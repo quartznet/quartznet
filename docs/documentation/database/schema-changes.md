@@ -807,14 +807,15 @@ completion.
 
 ## Version 4.9
 
-Two scripts: one mandatory ([#4272](https://github.com/quartznet/quartznet/issues/4272)) and one optional, only
-for a store configured with `UseExecutionHistory()` ([#4243](https://github.com/quartznet/quartznet/issues/4243)).
-4.8 changed no schema.
+Three scripts: one mandatory ([#4272](https://github.com/quartznet/quartznet/issues/4272)) and two optional, only
+for a store configured with `UseExecutionHistory()` ([#4243](https://github.com/quartznet/quartznet/issues/4243),
+[#4333](https://github.com/quartznet/quartznet/issues/4333)). 4.8 changed no schema.
 
 | Script | Status | Adds |
 |---|---|---|
 | [`migrations/4.9/add_fired_trigger_occurrence_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | **Mandatory** for 4.9 and later | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` |
 | [`migrations/4.9/add_trigger_status_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | The `QRTZ_TRIGGER_STATUS` table |
+| [`migrations/4.9/add_execution_due_delay_origin_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY` |
 
 On MySQL, a fresh install also declares the binary columns `MEDIUMBLOB`. An existing database keeps `BLOB`
 unless you [widen it](#wider-binary-columns-on-mysql).
@@ -850,6 +851,25 @@ both `NULL`. `SCHED_TIME` keeps meaning when the attempt was due.
   table and the script. No other store probes for it.
 - It creates a table and alters nothing, so it runs in any order beside 4.9's other scripts.
 
+### The execution history's due time, start delay, origin and exception type
+
+`QRTZ_EXECUTION_HISTORY` gains four nullable columns, all with no default, so a row a 4.8 node wrote leaves
+them `NULL`:
+
+- `DUE_TIME` — when the run was due: the occurrence it serves, so a backfill is due when its slot was, and
+  a retry when its occurrence was.
+- `START_DELAY` — how late the run's job started, in ticks: from when the attempt was due until the job was
+  called, the same number `quartz.job.execution.start_delay` records.
+- `ORIGIN` — why it ran, the integer of `FiringOrigin`: 0 schedule, 1 manual, 2 backfill.
+- `EXCEPTION_TYPE` — the full name of the type of what the job threw, cut to 200 characters.
+
+The History page shows a dash for a due time and a delay it does not have, no badge for an origin it does
+not have, and the message alone for a failure whose type it does not have.
+
+- A store configured with `UseExecutionHistory()` refuses to start without them; the startup check names the
+  column and the script. No other store probes for them.
+- It adds four nullable columns and alters nothing, so it runs in any order beside 4.9's other scripts.
+
 ### Rolling 4.8 → 4.9
 
 Run the occurrence script while 4.8 nodes are still up: the columns are nullable with no default, and a 4.8 node never
@@ -861,7 +881,11 @@ Run the trigger status script at any time. A 4.8 node never touches the table, s
 4.9 nodes record until every node is 4.9: a trigger's last run can be older than its previous fire time, and a
 4.8 node's success does not clear its failing count.
 
-A fresh install from `database/tables/`, and `ProvisionSchema()`, create both the columns and the table.
+Run the history columns script at any time too. A 4.8 node writes history rows that name their own columns and
+leave the four `NULL`, and never reads them; a 4.9 node's History page reads them as dashes until every node
+is 4.9.
+
+A fresh install from `database/tables/`, and `ProvisionSchema()`, create every column and the table.
 
 ### Wider binary columns on MySQL
 
