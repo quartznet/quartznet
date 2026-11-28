@@ -7,8 +7,9 @@
    of their own: two measures, two scales, one time axis. RunStatisticsLayout works out every coordinate:
    across as a percentage of the plot's width, down in CSS pixels, so a plot stretches with the page but keeps
    its height. The labels, bars and dots are HTML at the page's font size; only the duration lines are an SVG,
-   stretched across with strokes that do not scale. The same figures are in a table for a reader who does not
-   hover. No script lays any of it out, so a prerendered chart is the finished one. *@
+   stretched across with strokes that do not scale. A column shows its figures on hover and on keyboard focus, a screen
+   reader says them, and they are all in a table too. No script lays any of it out, so a prerendered chart is the
+   finished one. *@
 @if (Statistics is not null)
 {
     <section class="qz-run-chart" data-testid="run-statistics" aria-labelledby="@HeadingId">
@@ -36,12 +37,14 @@
                 <li><span class="qz-run-chart-line-key qz-run-chart-key-p95" aria-hidden="true"></span>95th percentile duration</li>
             </ul>
 
+            @* A group, not an image: its columns are marks a keyboard reaches. Tab enters at one column and the arrow keys
+               move along them; each says its figures, and shows them as a hover does. *@
             <div class="qz-run-chart-panel"
-                 role="img"
+                 role="group"
                  aria-labelledby="@(HeadingId + "-runs-title " + HeadingId + "-runs-desc")"
                  data-testid="run-statistics-runs">
                 <span class="qz-sr-only" id="@(HeadingId + "-runs-title")">Runs per @BucketWord(), by result</span>
-                <span class="qz-sr-only" id="@(HeadingId + "-runs-desc")">@RunsDescription()</span>
+                <span class="qz-sr-only" id="@(HeadingId + "-runs-desc")">@RunsDescription() The left and right arrow keys move from column to column.</span>
                 <span class="qz-run-chart-panel-label" data-testid="run-statistics-label">Runs</span>
                 <div class="qz-run-chart-plot" style="height: @Px(RunStatisticsLayout.RunsPlotHeight)">
                     @foreach (RunStatisticsLayout.Tick tick in _layout.RunTicks)
@@ -49,10 +52,12 @@
                         <span class="qz-run-chart-grid" style="top: @Px(tick.Y)"></span>
                         <span class="qz-run-chart-tick qz-run-chart-value" data-testid="run-statistics-label" style="top: @Px(tick.Y)">@tick.Label</span>
                     }
-                    @foreach (RunStatisticsLayout.Column column in _layout.Columns)
+                    @for (int i = 0; i < _layout.Columns.Count; i++)
                     {
+                        int index = i;
+                        RunStatisticsLayout.Column column = _layout.Columns[index];
                         ExecutionStatisticsBucket bucket = column.Bucket;
-                        <div class="qz-run-chart-bucket"
+                        <div class="@BucketClass(column)"
                              data-testid="run-statistics-bucket"
                              data-start="@bucket.StartUtc.ToString("O", CultureInfo.InvariantCulture)"
                              data-runs="@bucket.RunCount"
@@ -60,17 +65,25 @@
                              data-skipped="@bucket.SkippedCount"
                              data-cancelled="@bucket.CancelledCount"
                              data-failed="@bucket.FailedCount"
-                             title="@Tooltip(bucket)"
-                             style="left: @Percent(column.SlotLeft); width: @Percent(_layout.SlotWidth)">
-                            <div class="qz-run-chart-bar">
-                                @foreach (RunStatisticsLayout.Segment segment in column.Segments)
-                                {
-                                    <div class="qz-run-chart-segment @ResultClass(segment.Result)"
-                                         data-testid="run-statistics-segment"
-                                         data-result="@segment.Result"
-                                         data-count="@segment.Count"
-                                         style="top: @Px(segment.Top); height: @Px(segment.Height)"></div>
-                                }
+                             role="img"
+                             aria-label="@Tooltip(bucket)"
+                             tabindex="@(index == _activeColumn ? "0" : "-1")"
+                             style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)"
+                             @ref="_bucketElements[index]"
+                             @onfocus="() => OnBucketFocused(index)"
+                             @onkeydown="args => OnBucketKeyDownAsync(args, index)">
+                            <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
+                                <div class="qz-run-chart-bar">
+                                    @foreach (RunStatisticsLayout.Segment segment in column.Segments)
+                                    {
+                                        <div class="qz-run-chart-segment @ResultClass(segment.Result)"
+                                             data-testid="run-statistics-segment"
+                                             data-result="@segment.Result"
+                                             data-count="@segment.Count"
+                                             style="top: @Px(segment.Top); height: @Px(segment.Height)"></div>
+                                    }
+                                </div>
+                                @Tip(bucket)
                             </div>
                         </div>
                     }
@@ -90,12 +103,17 @@
                         <span class="qz-run-chart-grid" style="top: @Px(tick.Y)"></span>
                         <span class="qz-run-chart-tick qz-run-chart-value" data-testid="run-statistics-label" style="top: @Px(tick.Y)">@tick.Label</span>
                     }
+                    @* The same columns, for a pointer over the lines: they show the same figures, which the runs above give a
+                       keyboard and a screen reader. *@
                     @foreach (RunStatisticsLayout.Column column in _layout.Columns)
                     {
-                        <div class="qz-run-chart-bucket"
+                        <div class="@BucketClass(column)"
                              data-testid="run-statistics-duration-bucket"
-                             title="@Tooltip(column.Bucket)"
-                             style="left: @Percent(column.SlotLeft); width: @Percent(_layout.SlotWidth)"></div>
+                             style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)">
+                            <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
+                                @Tip(column.Bucket)
+                            </div>
+                        </div>
                     }
                     <svg class="qz-run-chart-lines"
                          viewBox="0 0 100 @N(RunStatisticsLayout.DurationsPlotHeight)"
@@ -184,6 +202,12 @@
 
     private RunStatisticsLayout _layout = RunStatisticsLayout.Create(new ExecutionStatistics(), null, DateTimeOffset.UnixEpoch);
 
+    /// <summary>The runs panel's columns by position, kept across renders, which capture an element once, as it is inserted.</summary>
+    private readonly Dictionary<int, ElementReference> _bucketElements = [];
+
+    /// <summary>The column Tab enters the runs panel at: the first, or the one focus was last on.</summary>
+    private int _activeColumn;
+
     /// <summary>
     /// What to chart; nothing is rendered without it.
     /// </summary>
@@ -218,7 +242,68 @@
     protected override void OnParametersSet()
     {
         _layout = RunStatisticsLayout.Create(Statistics ?? new ExecutionStatistics(), From, Before);
+        _activeColumn = Math.Clamp(_activeColumn, 0, Math.Max(0, _layout.Columns.Count - 1));
     }
+
+    /// <summary>
+    /// A column's hit area. One in the plot's right half shows its figures to the left of its slot, the others to the
+    /// right, so they open over the plot rather than past its edge.
+    /// </summary>
+    private static string BucketClass(RunStatisticsLayout.Column column) =>
+        column.Centre > 50 ? "qz-run-chart-bucket qz-run-chart-bucket-late" : "qz-run-chart-bucket";
+
+    private void OnBucketFocused(int index)
+    {
+        _activeColumn = index;
+    }
+
+    /// <summary>The left and right arrow keys move focus to the column beside, and the panel's tab stop with it.</summary>
+    private async Task OnBucketKeyDownAsync(KeyboardEventArgs args, int index)
+    {
+        int next = args.Key switch
+        {
+            "ArrowLeft" => index - 1,
+            "ArrowRight" => index + 1,
+            _ => index
+        };
+
+        if (next == index || next < 0 || next >= _layout.Columns.Count || !_bucketElements.TryGetValue(next, out ElementReference target))
+        {
+            return;
+        }
+
+        _activeColumn = next;
+        await target.FocusAsync();
+    }
+
+    /// <summary>
+    /// One column's figures as a hover or a keyboard focus shows them: values first, each result keyed by its colour,
+    /// every result listed even at zero, then the durations. A screen reader has them from the column's name instead.
+    /// </summary>
+    private RenderFragment Tip(ExecutionStatisticsBucket bucket) => __builder =>
+    {
+        <div class="qz-run-chart-tip" aria-hidden="true">
+            <p class="qz-run-chart-tip-head"><strong>@Count(bucket.RunCount) runs</strong> <span>@BucketLabel(bucket.StartUtc)</span></p>
+            <div class="qz-run-chart-tip-rows">
+                @foreach (JobRunResult result in LegendOrder)
+                {
+                    long count = bucket.CountOf(result);
+                    <span class="qz-run-chart-tip-value @(count == 0 ? "qz-run-chart-tip-zero" : null)">@Count(count)</span>
+                    <span class="qz-run-chart-tip-key @ResultClass(result)"></span>
+                    <span class="qz-run-chart-tip-label">@RunResultDisplay.Label(result)</span>
+                }
+                <span class="qz-run-chart-tip-value">@DisplayValueHelper.FormatDuration(bucket.P50Duration)</span>
+                <span class="qz-run-chart-tip-key qz-run-chart-tip-line qz-run-chart-key-p50"></span>
+                <span class="qz-run-chart-tip-label">Median</span>
+                <span class="qz-run-chart-tip-value">@DisplayValueHelper.FormatDuration(bucket.P95Duration)</span>
+                <span class="qz-run-chart-tip-key qz-run-chart-tip-line qz-run-chart-key-p95"></span>
+                <span class="qz-run-chart-tip-label">95th percentile</span>
+                <span class="qz-run-chart-tip-value">@DisplayValueHelper.FormatDuration(bucket.MaxDuration)</span>
+                <span class="qz-run-chart-tip-key"></span>
+                <span class="qz-run-chart-tip-label">Longest</span>
+            </div>
+        </div>
+    };
 
     private static string N(double value) => RunStatisticsLayout.Number(value);
 
@@ -266,7 +351,7 @@
                + DisplayValueHelper.FormatDuration(longest) + ".";
     }
 
-    /// <summary>One bucket in a sentence, values first: what a hover shows.</summary>
+    /// <summary>One bucket in a sentence, values first: the column's name, which a screen reader says on focus.</summary>
     private string Tooltip(ExecutionStatisticsBucket bucket)
     {
         List<string> results = [];

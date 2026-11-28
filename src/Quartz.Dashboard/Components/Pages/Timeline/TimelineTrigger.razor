@@ -19,7 +19,7 @@
                     @* Live fires set IsExecuting before GetTriggersOfJob reports Executing (Run now). *@
                     <StateIndicator State="@(Trigger.IsExecuting ? nameof(TriggerState.Executing) : Trigger.State!.ToString())" ShowLabel="false" />
                 }
-                <a class="qz-timeline-row-trigger-name qz-timeline-entity-link"
+                <a class="qz-timeline-chip qz-timeline-row-trigger-name qz-timeline-entity-link"
                    href="@Page.TriggerPath(Trigger.Group, Trigger.Name)"
                    title="@(Trigger.Group + '.' + Trigger.Name)">@Trigger.Name</a>
                 @if (menu.Any)

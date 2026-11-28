@@ -481,6 +481,52 @@ public class TimelinePageTest
                 "trigger rows must survive a Triggers-only refresh"));
     }
 
+    /// <summary>
+    /// The live badge is a tag, as the other badges are, in text that reads at AA on its tint; it was 12 px of muted
+    /// text beside the title.
+    /// </summary>
+    [Test]
+    public void TheLiveBadgeIsATagAsTheOtherBadgesAre()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+
+        page.WaitForAssertion(() => page.Find(".qz-timeline-live").TextContent.Should().Be("Live · 5s"));
+        IElement badge = page.Find(".qz-timeline-live");
+        badge.ClassList.Should().Contain("qz-tag").And.NotContain("qz-muted");
+        badge.ParentElement!.ClassList.Should().Contain("qz-page-header-title", "it sits on the title's line");
+    }
+
+    /// <summary>
+    /// The rows on a page are behind More filters with the two refreshes, so the card is the fields and the summary, two
+    /// rows, at 1024 px too; and a page size other than the default opens it, as any applied choice there does.
+    /// </summary>
+    [Test]
+    public void TheRowsOnAPageAreBehindMoreFiltersWhichOpensWhenTheyAreNotTheDefault()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+
+        page.WaitForAssertion(() => page.Find("#timeline-page-size").Closest(".qz-filter-card-more").Should().NotBeNull());
+        page.Find("[data-testid=filter-more-toggle]").GetAttribute("aria-expanded").Should().Be("false", "25 a page is the default");
+        page.FindAll(".qz-filter-card-row .qz-form-label").Select(label => label.TextContent).Should().Equal(["Window", "Job group", "Name"]);
+
+        page.Dispose();
+        context.Navigate("/quartz/timeline?window=1h&pageSize=50");
+        IRenderedComponent<Timeline> fifty = context.Render<Timeline>();
+
+        fifty.WaitForAssertion(() => fifty.Find("[data-testid=filter-more-toggle]").GetAttribute("aria-expanded").Should().Be("true",
+            "a page size someone chose is never out of sight"));
+        fifty.Find(".qz-filter-more-count").TextContent.Should().EndWith("1");
+        fifty.Find("#timeline-page-size").GetAttribute("value").Should().Be("50");
+    }
+
     [Test]
     public void TurningTriggersRefreshOffUpdatesTheLiveBadge()
     {

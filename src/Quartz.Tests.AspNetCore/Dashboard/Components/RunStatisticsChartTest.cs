@@ -58,12 +58,12 @@ public class RunStatisticsChartTest
             .Should().Equal(["Failed", "Succeeded"], "a column stacks failures from the baseline up, and leaves out a result with no run");
         buckets[1].QuerySelectorAll("[data-testid=run-statistics-segment]").Select(segment => segment.GetAttribute("data-result"))
             .Should().Equal(["Cancelled", "Skipped", "Succeeded"]);
-        buckets[0].GetAttribute("title").Should().Be(
+        buckets[0].GetAttribute("aria-label").Should().Be(
             "2026-10-05 11:00 · 42 runs: 40 succeeded, 2 failed · median 120 ms, 95th percentile 450 ms, longest 900 ms",
-            "a hover leads with the values");
+            "a column's name leads with the values");
 
         IElement runs = chart.Find("[data-testid=run-statistics-runs]");
-        runs.GetAttribute("role").Should().Be("img");
+        runs.GetAttribute("role").Should().Be("group", "its columns are marks a keyboard reaches, which an image's children cannot be");
         runs.GetAttribute("aria-labelledby").Should().Be("run-statistics-runs-title run-statistics-runs-desc");
         chart.Find("#run-statistics-runs-title").TextContent.Should().Be("Runs per hour, by result");
         chart.Find("#run-statistics-runs-desc").TextContent.Should().StartWith("61 runs from 2026-10-05 11:00: 53 succeeded, 5 skipped, 1 cancelled, 2 failed.");
@@ -122,9 +122,14 @@ public class RunStatisticsChartTest
             ["height: 140px", "height: 92px"], "a plot's height is in pixels, not a share of its width");
 
         IReadOnlyList<IElement> buckets = chart.FindAll("[data-testid=run-statistics-bucket]");
+        buckets.Select(bucket => bucket.QuerySelector(".qz-run-chart-slot")!.GetAttribute("style")).Should().Equal(
+            ["left: 0%; width: 100%", "left: 0%; width: 66.67%", "left: 33.33%; width: 66.67%"],
+            "11:00 to 14:00 is four slots across, a quarter each, and 13:00 is left empty");
         buckets.Select(bucket => bucket.GetAttribute("style")).Should().Equal(
-            ["left: 0%; width: 25%", "left: 25%; width: 25%", "left: 75%; width: 25%"],
-            "11:00 to 14:00 is four slots across, and 13:00 is left empty");
+            ["left: 0%; width: 25%", "left: 25%; width: 37.5%", "left: 62.5%; width: 37.5%"],
+            "a column answers a pointer up to halfway to the next, so 12:00 and 14:00 share the empty 13:00 between them");
+        chart.FindAll("[data-testid=run-statistics-duration-bucket]").Select(bucket => bucket.GetAttribute("style")).Should().Equal(
+            buckets.Select(bucket => bucket.GetAttribute("style")), "a pointer over the lines finds the same columns");
         buckets[0].QuerySelectorAll("[data-testid=run-statistics-segment]").Select(segment => segment.GetAttribute("style")).Should().Equal(
             ["top: 135.33px; height: 4.67px", "top: 42px; height: 91.33px"],
             "two failures of a 60-run axis are 4.67 of 140 pixels, and two pixels of the column show between the results");
@@ -149,6 +154,90 @@ public class RunStatisticsChartTest
             "the labels are the dashboard's rem size, the Timeline's, and follow the browser's font setting");
         css.Should().NotMatchRegex(@"\.qz-run-chart[^{]*\{[^}]*font-size: \d+px",
             "a pixel size would ignore the browser's font setting");
+    }
+
+    /// <summary>
+    /// Every result is parted from the one under it by two pixels, however small: one run on top of a thousand
+    /// failures was drawn two pixels tall and touching them, too short to give up the gap.
+    /// </summary>
+    [Test]
+    public void AResultOfOneRunStillStandsApartFromTheOneUnderIt()
+    {
+        IRenderedComponent<RunStatisticsChart> chart = context.Render<RunStatisticsChart>(parameters => parameters
+            .Add(x => x.Statistics, Hourly(Bucket(TwoOClock, succeeded: 1, failed: 1000, p50: 10, p95: 10, max: 10)))
+            .Add(x => x.Before, TwoOClock.AddMinutes(30))
+            .Add(x => x.Scope, "last hour"));
+
+        chart.FindAll("[data-testid=run-statistics-segment]").Select(segment => segment.GetAttribute("style")).Should().Equal(
+            ["top: 70px; height: 70px", "top: 66px; height: 2px"],
+            "1,000 of a 2,000-run axis is half the plot, and the one success above it is two pixels with two of surface under it");
+    }
+
+    /// <summary>
+    /// A keyboard reaches the columns: Tab stops once, at the first, and the arrow keys move along them. Each column's
+    /// name is its figures, and it shows them as a hover does, values first, every result listed even at zero.
+    /// </summary>
+    [Test]
+    public void EachColumnIsAKeyboardStopThatSaysAndShowsItsFigures()
+    {
+        IRenderedComponent<RunStatisticsChart> chart = context.Render<RunStatisticsChart>(parameters => parameters
+            .Add(x => x.Statistics, Hourly(
+                Bucket(TwoOClock.AddHours(-3), succeeded: 40, failed: 2, p50: 120, p95: 450, max: 900),
+                Bucket(TwoOClock.AddHours(-2), succeeded: 10, skipped: 5, cancelled: 1, p50: 80, p95: 200, max: 210),
+                Bucket(TwoOClock, succeeded: 3, p50: 100, p95: 100, max: 100)))
+            .Add(x => x.From, TwoOClock.AddHours(-3))
+            .Add(x => x.Before, TwoOClock.AddMinutes(23))
+            .Add(x => x.Scope, "last 24 hours"));
+
+        IReadOnlyList<IElement> buckets = chart.FindAll("[data-testid=run-statistics-bucket]");
+        buckets.Select(bucket => bucket.GetAttribute("tabindex")).Should().Equal(["0", "-1", "-1"], "the panel is one tab stop");
+        buckets.Should().OnlyContain(bucket => bucket.GetAttribute("role") == "img" && bucket.GetAttribute("aria-label")!.Contains(" runs: "));
+        chart.Find("#run-statistics-runs-desc").TextContent.Should().EndWith("The left and right arrow keys move from column to column.");
+
+        IElement tip = buckets[0].QuerySelector(".qz-run-chart-tip")!;
+        tip.GetAttribute("aria-hidden").Should().Be("true", "a screen reader has the figures from the column's name");
+        tip.QuerySelector(".qz-run-chart-tip-head")!.TextContent.Should().Be("42 runs 2026-10-05 11:00");
+        tip.QuerySelectorAll(".qz-run-chart-tip-value").Select(value => value.TextContent).Should().Equal(
+            ["40", "0", "0", "2", "120 ms", "450 ms", "900 ms"], "succeeded, skipped, cancelled and failed, then the median, the 95th percentile and the longest");
+        tip.QuerySelectorAll(".qz-run-chart-tip-key").Take(4).Select(key => key.GetAttribute("class")).Should().Equal(
+            ["qz-run-chart-tip-key qz-run-succeeded", "qz-run-chart-tip-key qz-run-skipped", "qz-run-chart-tip-key qz-run-cancelled", "qz-run-chart-tip-key qz-run-failed"],
+            "each result is keyed by its fill, as in the legend");
+        buckets[2].ClassList.Should().Contain("qz-run-chart-bucket-late", "the figures of a column in the right half open to its left");
+        buckets[0].ClassList.Should().NotContain("qz-run-chart-bucket-late");
+
+        buckets[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowRight" });
+
+        chart.WaitForAssertion(() => chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.GetAttribute("tabindex"))
+            .Should().Equal(["-1", "0", "-1"], "the tab stop moves with the focus"));
+        context.JSInterop.VerifyFocusAsyncInvoke();
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[1].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowLeft" });
+        chart.WaitForAssertion(() => chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.GetAttribute("tabindex"))
+            .Should().Equal(["0", "-1", "-1"]));
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowLeft" });
+        chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.GetAttribute("tabindex"))
+            .Should().Equal(["0", "-1", "-1"], "the first column has none before it");
+    }
+
+    /// <summary>
+    /// The gap between two results is painted the colour behind the column, the card's or the hover band's, so no grid
+    /// line shows through it; a column a keyboard is on is ringed and shows its figures as a hovered one does.
+    /// </summary>
+    [Test]
+    public void TheGapIsTheColourBehindAndAFocusedColumnShowsItsFiguresInARing()
+    {
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+
+        css.Should().MatchRegex(@"(?m)^\.qz-run-chart \{\s*--qz-run-chart-gap: var\(--qz-color-surface\);");
+        css.Should().MatchRegex(@"\.qz-run-chart-segment \+ \.qz-run-chart-segment \{\s*box-shadow: 0 2px 0 var\(--qz-run-chart-gap\);",
+            "every segment that sits on another paints the two pixels under it");
+        css.Should().MatchRegex(@"\.qz-run-chart-bucket:hover,\s*\.qz-run-chart-bucket:focus-visible \{\s*--qz-run-chart-gap: var\(--qz-color-surface-hover\);",
+            "on the hover band the gap is the band's colour");
+        css.Should().MatchRegex(@"\.qz-run-chart-bucket:focus-visible > \.qz-run-chart-slot \{\s*outline: 2px solid var\(--qz-color-focus\);",
+            "the ring is on the column's slot");
+        css.Should().MatchRegex(@"\.qz-run-chart-bucket:hover \.qz-run-chart-tip,\s*\.qz-run-chart-bucket:focus-visible \.qz-run-chart-tip \{\s*display: block;",
+            "a keyboard sees what a pointer does");
     }
 
     [Test]

@@ -53,6 +53,12 @@ internal sealed class TimelineService
     public static readonly int[] PageSizes = [10, 25, 50, 100];
 
     /// <summary>
+    /// How near the "now" line a label is left out, as a share of the axis: room for a 12 px time beside the line on the
+    /// narrowest Timeline a desktop width gives, about 650 px at 768, the last label too, which stands left of its tick.
+    /// </summary>
+    internal const double NowTickClearance = 0.06;
+
+    /// <summary>
     /// Jobs refresh options (30s and slower). Keys are stored in localStorage.
     /// </summary>
     public static readonly (string Key, string Label, TimeSpan? Interval)[] JobsRefreshOptions =
@@ -752,9 +758,17 @@ internal sealed class TimelineService
         ticks.Clear();
         long axisTicks = Math.Max(1, (bounds.AxisEnd - bounds.Start).Ticks);
         int divisions = window.TickCount;
+        bool live = bounds.AxisEnd > bounds.End;
         for (int i = 0; i <= divisions; i++)
         {
             double fraction = (double) i / divisions;
+
+            // A live axis draws a "now" line; a label on it or beside it would be crossed by it, so it is left out.
+            if (live && i > 0 && Math.Abs(fraction - bounds.NowFraction) < NowTickClearance)
+            {
+                continue;
+            }
+
             DateTimeOffset instant = bounds.Start + TimeSpan.FromTicks((long) (axisTicks * fraction));
             ticks.Add(new TimelineTick(fraction, format(instant, window.TickFormat)));
         }

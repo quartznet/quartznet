@@ -582,7 +582,7 @@ name, exactly), calendar, state, and *next fire before*. *Apply* reads them; pag
   link does:
   - Triggers: job, calendar and *next fire before*.
   - Execution History: exception type, outcome and origin.
-  - Timeline: *Jobs refresh* and *Triggers refresh*.
+  - Timeline: rows per page, *Jobs refresh* and *Triggers refresh*.
 
 - **Each filter is a query parameter**, so a filtered listing is a link:
   `/quartz/triggers?jobGroup=reports&jobName=export&state=Paused`.
@@ -765,8 +765,8 @@ ran in the selected window; each job shows one track per trigger (with bars and 
 most recent activity. **Older** / **Newer** shift the visible range; a panned view appends a `pan=` offset
 (seconds) to the URL.
 
-**Filters.** Job group, rows per page, window, and pan are query parameters. The name filter is not in the
-URL. It matches job names locally. Trigger names use one `QueryTriggers` with `NameContains`, capped at 500
+**Filters.** Job group, rows per page, window, and pan are query parameters; rows per page is behind *More
+filters* from 4.9. The name filter is not in the URL. It matches job names locally. Trigger names use one `QueryTriggers` with `NameContains`, capped at 500
 results. When the cap is hit, some trigger-name matches may be absent; job-name matching still runs over all
 visible rows.
 
@@ -1472,7 +1472,8 @@ job's summary and metrics, and the error if any.
   source that cannot count runs over time shows the page's success rate, failures, average and P95 duration,
   titled *(page)*.
 - **The chart**, from 4.4: runs per bucket stacked by result, and beneath it the median and 95th percentile
-  duration. It follows every filter and the window. Hover a column for its figures; *Show as a table* lists
+  duration. It follows every filter and the window. Hover a column for its figures, or, from 4.9, *Tab* to the
+  chart and move along it with *←* and *→*; a screen reader reads each column's figures. *Show as a table* lists
   them. See [Run statistics](#run-statistics).
 - **Filters**: window, job, trigger, node, outcome and, from 4.4, results and one job exactly, and, from 4.9,
   origin and exception type.

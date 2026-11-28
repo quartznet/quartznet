@@ -11,7 +11,7 @@
                 aria-expanded="@(Collapsed ? "false" : "true")"
                 @onclick="OnGroupToggledAsync">
             <span class="qz-timeline-section-chevron"><DashboardIcon Name="@(Collapsed ? "chevron-right" : "chevron-down")" /></span>
-            <span class="qz-timeline-section-name">@Section.JobGroup</span>
+            <span class="qz-timeline-chip qz-timeline-section-name">@Section.JobGroup</span>
             <span class="qz-muted">@Section.Rows.Count</span>
         </button>
 
