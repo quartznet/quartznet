@@ -30,7 +30,7 @@ namespace Quartz.Benchmark;
 /// <para>
 /// Every call but one goes through a shipped delegate member. The exception is the fired-trigger row:
 /// <c>IDriverDelegate.UpdateFiredTrigger</c> was deleted along with the last caller of it, so
-/// <see cref="UpdateFiredTriggerRow" /> reproduces what it did — the same statement, the same eleven
+/// <see cref="UpdateFiredTriggerRow" /> reproduces what it did — the same statement, the same thirteen
 /// parameters in the same order, through the same <c>PrepareCommand</c> and <c>AddCommandParameter</c>,
 /// against a table prefix substituted once rather than per call, and without disposing the command,
 /// because that is what the deleted member did. A baseline that quietly improves on the code it stands
@@ -163,6 +163,8 @@ public class TriggerFirePathBenchmark
         driverDelegate.AddCommandParameter(cmd, "isNonConcurrent", driverDelegate.GetDbBooleanValue(job.ConcurrentExecutionDisallowed));
         driverDelegate.AddCommandParameter(cmd, "requestsRecover", driverDelegate.GetDbBooleanValue(job.RequestsRecovery));
         driverDelegate.AddCommandParameter(cmd, "executionGroup", (object?) trigger.ExecutionGroup ?? DBNull.Value);
+        driverDelegate.AddCommandParameter(cmd, "occurrenceTime", driverDelegate.GetDbDateTimeValue(trigger.NextFireTimeUtc));
+        driverDelegate.AddCommandParameter(cmd, "firedRetryAttempt", trigger.RetryAttempt);
         driverDelegate.AddCommandParameter(cmd, "entryId", trigger.FireInstanceId);
 
         await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
