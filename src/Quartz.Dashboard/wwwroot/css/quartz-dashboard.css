@@ -4806,6 +4806,15 @@
     }
 }
 
+/* The one frame that switches to the preferences the browser stored, where the page was painted with others (its
+   cookie had gone): the theme, the rail and the zone change at once rather than animate into place. */
+.qz-dashboard.qz-settling,
+.qz-dashboard.qz-settling *,
+.qz-dashboard.qz-settling *::before,
+.qz-dashboard.qz-settling *::after {
+    transition: none !important;
+}
+
 /* ==========================================================================
    25b. EDITING AND ACTING ON A SELECTION
    ========================================================================== */
