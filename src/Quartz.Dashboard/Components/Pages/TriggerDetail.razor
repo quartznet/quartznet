@@ -498,7 +498,11 @@
     /// Whether the trigger on screen stays there until the new read arrives, as on a refresh: after an action on it,
     /// rather than when the page opens on another.
     /// </param>
-    private async Task LoadDataAsync(bool keepPage = false)
+    /// <returns>
+    /// Whether this read wrote the page: <see langword="false" /> when a newer read started before it answered, as the
+    /// reader moved to another trigger or the page was read again, and that read writes the page and moves focus.
+    /// </returns>
+    private async Task<bool> LoadDataAsync(bool keepPage = false)
     {
         // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
         // while the same trigger is read again.
@@ -518,7 +522,7 @@
                 _diagnosisFacts = null;
                 _lastUpdatedAt = null;
                 _staleReason = null;
-                return;
+                return true;
             }
 
             CancellationToken cancellationToken = _cancellation.Token;
@@ -553,7 +557,7 @@
             // The reader moved to another trigger, or the page was read again, while this read was out.
             if (read != _reads)
             {
-                return;
+                return false;
             }
 
             // The schedule editor keeps an edit the reader is making across every read of this trigger, a refresh or the
@@ -591,6 +595,8 @@
                 _isLoading = false;
             }
         }
+
+        return read == _reads;
     }
 
     /// <summary>
@@ -901,8 +907,10 @@
     private async Task OnDetailsSavedAsync()
     {
         _editing = false;
-        await LoadDataAsync(keepPage: true);
-        _pendingFocus = PageFocus.EditOpener;
+        if (await LoadDataAsync(keepPage: true))
+        {
+            _pendingFocus = PageFocus.EditOpener;
+        }
     }
 
     private void OnEditingUnavailable(string reason)
