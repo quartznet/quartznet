@@ -53,7 +53,8 @@
                        @bind="_triggerFilter" />
             </div>
             <div class="qz-form-group">
-                <label class="qz-form-label" for="history-exception-type-filter">Exception type</label>
+                @* Matched exactly, so the label asks for the full name; an Error cell's type links here with it. *@
+                <label class="qz-form-label" for="history-exception-type-filter">Exception type, full name</label>
                 <input id="history-exception-type-filter"
                        class="qz-input qz-input-mono"
                        placeholder="System.TimeoutException"
@@ -210,8 +211,9 @@
             </div>
         }
 
-        @* qz-history-table fixes the column widths, so a long key, summary or error is cut inside its cell
-           rather than pushing Run again off the page; the node column gives way on narrower screens. *@
+        @* qz-history-table fixes every column's width but the two keys', which share the rest and wrap a long key
+           rather than cut it. Below the width that gives each key its floor, the table scrolls inside its card. *@
+        <div class="qz-table-scroll qz-history-scroll">
         <table class="qz-table qz-history-table">
             <thead>
                 <tr>
@@ -277,12 +279,21 @@
                             }
                         </td>
                         <td class="qz-col-error" data-testid="history-error">
-                            @* The exception type, cut to two lines; the title, and the row's own page,
-                               carry the whole message. A row written before 4.9 carries no type, and the
-                               cell shows the message as before. *@
-                            @if (entry.ExceptionMessage is { Length: > 0 } error)
+                            @* The exception type on one line, never broken inside its name: cut with an ellipsis
+                               when the column is narrower, with the full type and the message in the title. It
+                               links to the listing narrowed to that type, which the filter matches exactly. A
+                               row written before 4.9 carries no type, and the cell shows the message, cut to two
+                               lines, as before. *@
+                            @if (entry.ExceptionType is { Length: > 0 } exceptionType)
                             {
-                                <span class="qz-history-clamp" title="@ErrorTitle(entry)">@ErrorText(entry)</span>
+                                <a class="qz-history-error-type"
+                                   data-testid="history-error-type"
+                                   href="@ExceptionTypePath(exceptionType)"
+                                   title="@ErrorTitle(entry)">@ShortExceptionType(exceptionType)</a>
+                            }
+                            else if (entry.ExceptionMessage is { Length: > 0 } error)
+                            {
+                                <span class="qz-history-clamp" title="@ErrorTitle(entry)">@error</span>
                             }
                         </td>
                         @if (CanRunAgain)
@@ -306,6 +317,7 @@
                 }
             </tbody>
         </table>
+        </div>
 
         <Pagination TotalItems="@_totalCount"
                     PageSize="@_currentPageSize"
@@ -1457,15 +1469,7 @@
             return "—";
         }
 
-        return delay < TimeSpan.FromSeconds(1) ? string.Empty : DisplayValueHelper.FormatDuration(delay);
-    }
-
-    /// <summary>
-    /// The exception type the Error cell shows: its short name, or the message when the row carries no type.
-    /// </summary>
-    private static string ErrorText(DashboardHistoryEntry entry)
-    {
-        return ShortExceptionType(entry.ExceptionType) ?? entry.ExceptionMessage ?? string.Empty;
+        return delay < TimeSpan.FromSeconds(1) ? string.Empty : DisplayValueHelper.FormatLateness(delay);
     }
 
     /// <summary>
@@ -1479,18 +1483,19 @@
     }
 
     /// <summary>
-    /// An exception type's short name — the part after its last dot — or <see langword="null" /> when it has none.
+    /// An exception type's short name: the part after the last dot of its name, which ends where a generic
+    /// type's arguments begin, so <c>Acme.RetryException`1[[System.String, …]]</c> is <c>RetryException`1</c>
+    /// rather than a piece of its argument's assembly name.
     /// </summary>
-    private static string? ShortExceptionType(string? exceptionType)
+    internal static string ShortExceptionType(string exceptionType)
     {
-        if (string.IsNullOrEmpty(exceptionType))
-        {
-            return null;
-        }
-
-        int dot = exceptionType.LastIndexOf('.');
-        return dot < 0 ? exceptionType : exceptionType[(dot + 1)..];
+        int arguments = exceptionType.IndexOf('[', StringComparison.Ordinal);
+        string name = arguments < 0 ? exceptionType : exceptionType[..arguments];
+        int dot = name.LastIndexOf('.');
+        return dot < 0 ? name : name[(dot + 1)..];
     }
+
+    private string ExceptionTypePath(string exceptionType) => DashboardLink.HistoryOfExceptionType(Options.Value, exceptionType);
 
     private string ExecutionPath(string entryId)
     {
@@ -1503,12 +1508,13 @@
     }
 
     /// <summary>
-    /// A key as the listing shows it: the name, which is what tells one row from the next, over its group,
-    /// each cut with an ellipsis, the whole key in the title, and a copy button the size of an icon.
+    /// A key as the listing shows it: the name, which is what tells one row from the next, over its group, the
+    /// whole key in the title, and a copy button the size of an icon. Neither is ever cut short: each wraps, at
+    /// the breaks <see cref="DisplayValueHelper.KeyLineSegments" /> marks, as a key in every other listing does.
     /// </summary>
     /// <remarks>
-    /// Not <see cref="KeyBadge" />, which reads <c>group.name</c> from the left: in a column this narrow that
-    /// left every row showing the same group and none of its name.
+    /// Not <see cref="KeyBadge" />, which reads <c>group.name</c> from the left: the name first is what a reader
+    /// scanning the rows wants, and the group under it is muted.
     /// </remarks>
     private RenderFragment KeyCell(string group, string name)
     {
@@ -1517,8 +1523,8 @@
 
         return @<span class="qz-history-key" title="@key">
             <span class="qz-history-key-text">
-                <span class="qz-history-key-name">@name</span>
-                <span class="qz-history-key-group">@group</span>
+                <span class="qz-history-key-name">@Breakable(name)</span>
+                <span class="qz-history-key-group">@Breakable(group)</span>
             </span>
             <button type="button"
                     class="qz-history-key-copy"
@@ -1541,6 +1547,24 @@
             </button>
         </span>;
     }
+
+    /// <summary>
+    /// Text with a break opportunity at each of the key breaks <see cref="DisplayValueHelper.KeyLineSegments" />
+    /// marks; the breaks add no text.
+    /// </summary>
+    private static RenderFragment Breakable(string text) => builder =>
+    {
+        List<string> segments = DisplayValueHelper.KeyLineSegments(text);
+        for (int i = 0; i < segments.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.AddMarkupContent(0, "<wbr>");
+            }
+
+            builder.AddContent(1, segments[i]);
+        }
+    };
 
     /// <summary>
     /// Copies a key to the clipboard through the same script the key badges use, and marks it copied.

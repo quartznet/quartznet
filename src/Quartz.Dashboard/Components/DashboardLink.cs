@@ -94,6 +94,15 @@ internal static class DashboardLink
     }
 
     /// <summary>
+    /// The History page narrowed to the failures of one exception type, by its full name: the filter matches it
+    /// exactly, so a page that shows the short name links with the whole one.
+    /// </summary>
+    internal static string HistoryOfExceptionType(QuartzDashboardOptions options, string exceptionType)
+    {
+        return To(options, "history?exceptionType=" + Uri.EscapeDataString(exceptionType));
+    }
+
+    /// <summary>
     /// Converts an absolute URI into a path relative to the dashboard root ("" for the root itself,
     /// no leading slash, query string and fragment stripped), or <see langword="null"/> when the URI
     /// is not a dashboard location. Handles both base URI shapes seen in standalone custom-path mode:

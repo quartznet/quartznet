@@ -393,7 +393,7 @@ public class SharedComponentsTest
             "the Jobs page's group heading shares a row with the group's state, and breaks the same way");
 
         // With the column no wider than the viewport, a fixed-layout table's key columns get what its fixed
-        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 484px and History 584px.
+        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 484px, and below 1440px History 604px.
         NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(484 + 276,
             "the job's key and its Copy button keep their width and the table scrolls instead");
         css.Should().MatchRegex(@"@media \(max-width: 1279px\) \{\s*\.qz-jobs-table \.qz-col-details \{\s*display: none;",
@@ -402,8 +402,8 @@ public class SharedComponentsTest
             "below 1440px Last success does, so the key keeps about 18rem");
         css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{\s*\.qz-jobs-table \{\s*min-width: 0;",
             "from a 768px window the table fits its card, its action buttons stacked, rather than scrolling in it");
-        NarrowMinWidth(css, 1024, ".qz-history-table").Should().BeGreaterThanOrEqualTo(584 + 2 * 120,
-            "the job's and the trigger's keys keep their width and the table scrolls instead");
+        NarrowMinWidth(css, 1439, ".qz-history-table").Should().BeGreaterThanOrEqualTo(604 + 2 * 184,
+            "the job's and the trigger's keys keep 11.5rem each and the table scrolls instead; HistoryPageTest holds every step");
 
         css.Should().MatchRegex(@"@media \(max-width: 640px\) \{\s*\.qz-page-header \{[^}]*flex-wrap: wrap;",
             "on a phone a page's title, description and refresh wrap rather than pushing Refresh off the screen");

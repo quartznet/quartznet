@@ -555,19 +555,88 @@ public class HistoryPageTest
     }
 
     /// <summary>
-    /// The stylesheet hides the node column, rather than the actions, when the screen is too narrow for both.
+    /// A key is never cut short, and never crushed: it wraps at its words, every column but Job and Trigger has a
+    /// width, and at every step the table is never narrower than its fixed columns, two keys of 12rem and its borders,
+    /// so below that it scrolls inside its card and never takes the page sideways. The node and the summary give way
+    /// before anything else, and the actions never. bUnit has no layout, so the widths are held here by arithmetic on
+    /// the stylesheet and measured in a browser.
     /// </summary>
     [Test]
-    public void TheNodeColumnGivesWayBeforeTheActions()
+    public void AKeyWrapsAtItsWordsAndKeepsItsFloor()
     {
-        string css = File.ReadAllText(DashboardStylesheet());
+        GivenHistory(Failed(retryAttempt: 1, retryScheduled: false) with
+        {
+            JobGroup = "demo",
+            JobName = "demoBlockingJobTrigger2",
+            TriggerGroup = "backfill:DEFAULT",
+            TriggerName = "Cron Trigger@2026-11-28T16:31:54Z"
+        });
 
-        Match narrow = Regex.Match(css, @"@media \(max-width: (\d+)px\) \{\s*\.qz-history-table \.qz-col-node \{\s*display: none;");
-        narrow.Success.Should().BeTrue("below a breakpoint the node column is the one that goes");
-        int.Parse(narrow.Groups[1].Value, CultureInfo.InvariantCulture).Should().BeGreaterThan(1500,
-            "at 1280px and at 1500px the node gives its width to the keys, so Run again stays on the page");
+        IRenderedComponent<History> page = context.Render<History>();
+
+        IElement table = page.Find("table.qz-history-table");
+        table.ParentElement!.ClassList.Should().Contain(["qz-table-scroll", "qz-history-scroll"],
+            "below the width that keeps both keys their floor the table scrolls inside its card");
+        IElement name = page.Find("[data-testid=history-job] .qz-history-key-name");
+        name.InnerHtml.Should().Be("demo<wbr>Blocking<wbr>Job<wbr>Trigger2", "the name breaks between its words, as a key badge's does");
+        name.TextContent.Should().Be("demoBlockingJobTrigger2", "the breaks add no text");
+        page.Find("[data-testid=history-trigger] .qz-history-key-group").InnerHtml.Should().Be("backfill:DEFAULT");
+
+        string css = File.ReadAllText(DashboardStylesheet());
+        string keys = Regex.Match(css, @"(?m)^\.qz-history-key-name,\s*\.qz-history-key-group \{([^}]*)\}").Groups[1].Value;
+        keys.Should().Contain("white-space: normal;").And.Contain("overflow-wrap: anywhere;", "a word longer than the column breaks as the last resort")
+            .And.NotContain("ellipsis", "a listing never cuts a key short");
+        css.Should().MatchRegex(@"(?m)^\.qz-history-error-type \{[^}]*white-space: nowrap;[^}]*\}", "a type never breaks inside its name")
+            .And.MatchRegex(@"(?m)^\.qz-history-error-type \{[^}]*text-overflow: ellipsis;");
+
+        // Each step's fixed columns, with two key floors and the table's two 1px borders, never exceed its minimum width.
+        // The floor is 12rem, and 11.5rem at the narrowest step, which a 1280px window beside the open sidebar holds.
+        const int TwoKeyFloors = 2 * 12 * 16;
+        const int TwoNarrowKeyFloors = 2 * 184;
+        const int Borders = 2;
+        string[] everyFixed = ["node", "fired", "duration", "late", "result", "summary", "error", "actions"];
+        Dictionary<string, int> widths = everyFixed.ToDictionary(column => column, column => Px(css, column));
+        HistoryMinWidth(css).Should().BeGreaterThanOrEqualTo(widths.Values.Sum() + TwoKeyFloors + Borders, "with the node and the summary shown");
+
+        (int Breakpoint, string Body)[] steps = [.. Regex.Matches(css, @"@media \(max-width: (\d+)px\) \{(.*?)\n\}", RegexOptions.Singleline)
+            .Where(m => m.Groups[2].Value.Contains(".qz-history-table {", StringComparison.Ordinal))
+            .Select(m => (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), m.Groups[2].Value))];
+        steps.Select(s => s.Breakpoint).Should().Equal([1719, 1439], "the node and the summary go first, then the narrow columns step down");
+
+        steps[0].Body.Should().MatchRegex(@"\.qz-history-table \.qz-col-node,\s*\.qz-history-table \.qz-col-summary \{\s*display: none;");
+        widths.Remove("node");
+        widths.Remove("summary");
+        HistoryMinWidth(steps[0].Body).Should().BeGreaterThanOrEqualTo(widths.Values.Sum() + TwoKeyFloors + Borders, "below 1720px");
+
+        foreach (string column in widths.Keys.ToList())
+        {
+            if (Regex.IsMatch(steps[1].Body, @"td\.qz-col-" + column + " "))
+            {
+                widths[column] = Px(steps[1].Body, column);
+            }
+        }
+
+        int narrowest = HistoryMinWidth(steps[1].Body);
+        narrowest.Should().BeGreaterThanOrEqualTo(widths.Values.Sum() + TwoNarrowKeyFloors + Borders, "below 1440px");
+        narrowest.Should().BeLessThanOrEqualTo(1280 - 240 - 2 * 24 - 10,
+            "at 1280px beside the open sidebar, its padding and a scrollbar, both keys keep their floor without scrolling");
         css.Should().NotMatchRegex(@"\.qz-history-table [^{]*\.qz-col-actions[^{]*\{\s*display: none",
             "the actions are what the layout exists to keep");
+    }
+
+    /// <summary>The first width in px a History column declares in <paramref name="css" />.</summary>
+    private static int Px(string css, string column)
+    {
+        Match declared = Regex.Match(css, @"\.qz-history-table th\.qz-col-" + column + @",\s*\.qz-history-table td\.qz-col-" + column + @" \{[^}]*?width: (\d+)px;");
+        declared.Success.Should().BeTrue($"the {column} column has a width");
+        return int.Parse(declared.Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
+    private static int HistoryMinWidth(string css)
+    {
+        Match declared = Regex.Match(css, @"\.qz-history-table \{[^}]*min-width: (\d+)px;");
+        declared.Success.Should().BeTrue("the table declares the width below which it scrolls");
+        return int.Parse(declared.Groups[1].Value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -1138,11 +1207,35 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        IElement shown = page.Find("[data-testid=history-error] .qz-history-clamp");
+        IElement shown = page.Find("[data-testid=history-error] [data-testid=history-error-type]");
         shown.TextContent.Should().Be("InvalidOperationException",
             "the cell names the type a reader groups failures by, not the namespace it lives in");
         shown.GetAttribute("title").Should().Be("System.InvalidOperationException: the upstream system is down",
-            "the cell is cut to two lines, and the title carries the whole of what failed");
+            "the type keeps to one line, and the title carries the whole of what failed");
+        shown.GetAttribute("href").Should().Be("quartz/history?exceptionType=System.InvalidOperationException",
+            "the type links to the listing narrowed to it by its full name, which the filter matches exactly");
+        page.Find("label[for=history-exception-type-filter]").TextContent.Should().Contain("full name",
+            "typed by hand, the filter needs the full name too, so its label asks for it");
+    }
+
+    /// <summary>
+    /// A generic exception type's name is cut at its type arguments before its short name is taken: the last dot of
+    /// the whole name is inside the arguments' assembly-qualified names.
+    /// </summary>
+    [Test]
+    public void AGenericExceptionTypeShowsItsOwnShortName()
+    {
+        const string generic = "Acme.Jobs.RetryException`1[[System.String, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]";
+        GivenHistory(Entry(100, succeeded: false, exceptionMessage: "gave up") with { ExceptionType = generic });
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        IElement shown = page.Find("[data-testid=history-error-type]");
+        shown.TextContent.Should().Be("RetryException`1", "the short name is the type's own, not a piece of its argument's assembly name");
+        shown.GetAttribute("href").Should().Be("quartz/history?exceptionType=" + Uri.EscapeDataString(generic),
+            "the link still carries the whole name the filter matches");
+        History.ShortExceptionType("System.InvalidOperationException").Should().Be("InvalidOperationException");
+        History.ShortExceptionType("Outer+NestedException").Should().Be("Outer+NestedException", "a name with no namespace is itself");
     }
 
     [Test]

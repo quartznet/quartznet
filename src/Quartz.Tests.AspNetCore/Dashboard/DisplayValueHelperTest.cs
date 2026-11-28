@@ -48,6 +48,18 @@ public sealed class DisplayValueHelperTest
             "a fraction of a millisecond is noise beside a run that took seconds; anything longer reads as everywhere else");
     }
 
+    [TestCase(12_000, "12 s")]
+    [TestCase(3_830, "3.83 s")]
+    [TestCase(252_031, "4m 12s")]
+    [TestCase(602_000, "10m 2s")]
+    [TestCase(7_530_000, "2h 5m")]
+    [TestCase(273_600_000, "3d 4h")]
+    public void HowLateARunStartedFitsANarrowColumn(double milliseconds, string expected)
+    {
+        DisplayValueHelper.FormatLateness(TimeSpan.FromMilliseconds(milliseconds)).Should().Be(expected,
+            "a minute or more is its two largest whole units, never a clock with its fraction of a second");
+    }
+
     [Test]
     public void AFormatterThatChartsDurationsKeepsTheFraction()
     {

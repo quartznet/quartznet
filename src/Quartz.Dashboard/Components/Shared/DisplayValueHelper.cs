@@ -135,6 +135,35 @@ internal static class DisplayValueHelper
     }
 
     /// <summary>
+    /// How late a run started, short enough for a narrow column: seconds under a minute, as
+    /// <see cref="FormatDuration" /> writes them, then the two largest whole units, <c>4m 12s</c>, <c>2h 5m</c>,
+    /// <c>3d 4h</c>.
+    /// </summary>
+    /// <remarks>
+    /// Not <see cref="FormatDuration" />'s clock for a minute or more, <c>0:04:12.0310000</c>, which runs past the
+    /// column and says the fraction of a second nobody reads beside four minutes.
+    /// </remarks>
+    public static string FormatLateness(TimeSpan delay)
+    {
+        if (delay < TimeSpan.FromMinutes(1))
+        {
+            return FormatDuration(delay);
+        }
+
+        if (delay < TimeSpan.FromHours(1))
+        {
+            return Units(delay.Minutes, "m", delay.Seconds, "s");
+        }
+
+        return delay < TimeSpan.FromDays(1)
+            ? Units(delay.Hours, "h", delay.Minutes, "m")
+            : Units((int) delay.TotalDays, "d", delay.Hours, "h");
+
+        static string Units(int first, string firstUnit, int second, string secondUnit) =>
+            first.ToString(CultureInfo.InvariantCulture) + firstUnit + " " + second.ToString(CultureInfo.InvariantCulture) + secondUnit;
+    }
+
+    /// <summary>
     /// A duration as a clock, <c>hh:mm:ss</c>, with its days in front from a day up:
     /// <c>1.02:00:00</c> for 26 hours.
     /// </summary>
