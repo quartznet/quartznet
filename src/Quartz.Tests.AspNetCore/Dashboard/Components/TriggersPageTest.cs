@@ -316,21 +316,21 @@ public class TriggersPageTest
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
 
         page.FindAll("button").First(button => button.TextContent.Trim() == "Unschedule").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
-        context.Toasts.Messages.Should().ContainSingle()
-            .Which.Message.Should().Be("Unscheduled trigger nightly.trigger-1.");
+        page.WaitForAssertion(() => context.Toasts.Messages.Should().ContainSingle()
+            .Which.Message.Should().Be("Unscheduled trigger nightly.trigger-1."));
 
         A.CallTo(() => context.Api.UnscheduleJob(A<string>._, A<TriggerKeyDto>._, A<CancellationToken>._))
             .Returns(false);
 
         page.FindAll("button").First(button => button.TextContent.Trim() == "Unschedule").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
-        context.Toasts.Messages[^1].Message.Should().Be(
+        page.WaitForAssertion(() => context.Toasts.Messages[^1].Message.Should().Be(
             "Trigger nightly.trigger-1 was not unscheduled - it no longer exists.",
             "a listing is a snapshot, so the answer to 'was it still there' is the one thing the page "
-            + "cannot work out for itself");
+            + "cannot work out for itself"));
     }
 
     [Test]
@@ -772,7 +772,7 @@ public class TriggersPageTest
         A.CallTo(() => context.Api.UnscheduleJobs(A<string>._, A<IReadOnlyCollection<TriggerKeyDto>>._, A<CancellationToken>._))
             .MustNotHaveHappened();
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         page.WaitForAssertion(() => A.CallTo(() => context.Api.UnscheduleJobs(
                 TestData.SchedulerName, A<IReadOnlyCollection<TriggerKeyDto>>.That.Matches(keys => keys.Count == 2), A<CancellationToken>._))
@@ -943,7 +943,7 @@ public class TriggersPageTest
         string listing = DashboardMarkup.ReferenceOf(page.Find("[data-testid=trigger-results]"));
         page.WaitForElement("input.qz-select-trigger[aria-label='Select nightly.trigger-2']")
             .Closest("tr")!.QuerySelectorAll("td.qz-col-actions button").First(button => button.TextContent.Trim() == "Unschedule").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
         page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
         int focusedSoFar = context.Focused().Count;
 
@@ -978,7 +978,7 @@ public class TriggersPageTest
 
         page.Find("input.qz-select-trigger[aria-label='Select nightly.trigger-2']")
             .Closest("tr")!.QuerySelectorAll("td.qz-col-actions button").First(button => button.TextContent.Trim() == "Unschedule").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         page.WaitForAssertion(() => page.FindAll("input.qz-select-trigger[aria-label='Select nightly.trigger-2']").Should().BeEmpty());
         page.Find(".qz-bulk-count").TextContent.Should().Be("1 selected", "the unscheduled trigger left the selection with its row");
@@ -1247,7 +1247,7 @@ public class TriggersPageTest
         int reads = Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryTriggers));
         int focusedSoFar = context.Focused().Count;
 
-        page.Find(".qz-pause-confirm").Click();
+        page.WaitForElement(".qz-pause-confirm").Click();
 
         page.WaitForAssertion(() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryTriggers))
             .Should().Be(reads + 1));

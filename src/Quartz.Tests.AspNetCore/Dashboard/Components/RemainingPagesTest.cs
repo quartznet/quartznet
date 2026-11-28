@@ -401,7 +401,7 @@ public class RemainingPagesTest
 
         IRenderedComponent<JobDetail> page = RenderJobDetail();
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages.Should().ContainSingle()
             .Which.Message.Should().Be("Job reports.job-1 was not deleted - it no longer exists.");
@@ -410,7 +410,7 @@ public class RemainingPagesTest
 
         A.CallTo(() => context.Api.DeleteJob(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).Returns(true);
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/quartz/jobs",
             "the job the page was showing is gone, so staying on it would show a not-found page");
@@ -453,14 +453,14 @@ public class RemainingPagesTest
 
         IRenderedComponent<Calendars> page = context.Render<Calendars>();
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages.Should().ContainSingle()
             .Which.Message.Should().Be("Deleted calendar holidays.");
 
         A.CallTo(() => context.Api.DeleteCalendar(A<string>._, "holidays", A<CancellationToken>._)).Returns(false);
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages[^1].Message.Should().Be(
             "Calendar holidays was not deleted - it no longer exists.",
@@ -477,7 +477,7 @@ public class RemainingPagesTest
         IRenderedComponent<CalendarDetail> page = context.Render<CalendarDetail>(parameters => parameters
             .Add(x => x.CalendarName, "holidays"));
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete calendar").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages.Should().ContainSingle()
             .Which.Message.Should().Be("Calendar holidays was not deleted - it no longer exists.");
@@ -485,7 +485,7 @@ public class RemainingPagesTest
 
         A.CallTo(() => context.Api.DeleteCalendar(A<string>._, "holidays", A<CancellationToken>._)).Returns(true);
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete calendar").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/quartz/calendars",
             "the calendar the page was showing is gone");

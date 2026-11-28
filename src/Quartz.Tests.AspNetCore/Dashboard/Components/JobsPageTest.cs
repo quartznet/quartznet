@@ -275,7 +275,7 @@ public class JobsPageTest
         page.Markup.Should().Contain("Delete reports.job-1? This cannot be undone.");
         A.CallTo(() => context.Api.DeleteJob(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).MustNotHaveHappened();
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         A.CallTo(() => context.Api.DeleteJob(
                 TestData.SchedulerName,
@@ -358,7 +358,7 @@ public class JobsPageTest
         IRenderedComponent<Jobs> page = context.Render<Jobs>();
 
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages.Should().ContainSingle()
             .Which.Message.Should().Be("Job reports.job-1 was not deleted - it no longer exists.",
@@ -469,7 +469,7 @@ public class JobsPageTest
         IRenderedComponent<Jobs> page = context.Render<Jobs>();
 
         page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages.Should().ContainSingle()
             .Which.Message.Should().Contain("read-only",
@@ -675,7 +675,7 @@ public class JobsPageTest
         IRenderedComponent<Jobs> page = context.Render<Jobs>();
         string listing = page.Find("[data-testid=job-results]").ReferenceOf();
         RowButton(page, "reports.job-2", "Delete").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
         page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
         int focusedSoFar = context.Focused().Count;
 
@@ -730,7 +730,7 @@ public class JobsPageTest
             .Returns(new ValueTask<PagedResult<JobKeyDto>>(reread.Task));
         int focusedSoFar = context.Focused().Count;
 
-        page.Find(".qz-pause-confirm").Click();
+        page.WaitForElement(".qz-pause-confirm").Click();
 
         page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
             .MustHaveHappenedTwiceExactly());

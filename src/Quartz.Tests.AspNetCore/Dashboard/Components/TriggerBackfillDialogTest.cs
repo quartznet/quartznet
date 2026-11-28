@@ -63,7 +63,7 @@ public sealed class TriggerBackfillDialogTest
         page.Find("#backfill-to").Change("2026-09-02T00:00:00");
         page.Find("#backfill-spacing").Change("00:01:00");
         page.Find("#backfill-max-slots").Change("50");
-        page.Find(".qz-backfill-confirm").Click();
+        page.WaitForElement(".qz-backfill-confirm").Click();
 
         page.WaitForAssertion(() =>
         {
@@ -217,7 +217,7 @@ public sealed class TriggerBackfillDialogTest
         page.Find("#backfill-to").Change("later");
         page.Find("#backfill-spacing").Change("soon");
         page.Find("#backfill-max-slots").Change("lots");
-        page.Find(".qz-backfill-confirm").Click();
+        page.WaitForElement(".qz-backfill-confirm").Click();
 
         page.WaitForAssertion(() => page.Find("[data-testid=backfill-errors]").TextContent.Should()
             .Contain("From: 'yesterday' is not a date and time.")
@@ -239,7 +239,7 @@ public sealed class TriggerBackfillDialogTest
 
         page.Find("#backfill-from").Change("2026-09-01T00:00");
         page.Find("#backfill-to").Change("2026-09-02T00:00");
-        page.Find(".qz-backfill-confirm").Click();
+        page.WaitForElement(".qz-backfill-confirm").Click();
 
         page.WaitForAssertion(() =>
         {
@@ -273,7 +273,7 @@ public sealed class TriggerBackfillDialogTest
 
         page.Find("#backfill-from").Change("2026-09-01T00:00");
         page.Find("#backfill-to").Change("2026-09-02T00:00");
-        page.Find(".qz-backfill-confirm").Click();
+        page.WaitForElement(".qz-backfill-confirm").Click();
 
         page.WaitForAssertion(() =>
         {

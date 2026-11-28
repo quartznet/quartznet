@@ -237,7 +237,7 @@ public sealed class CalendarEditorTest
         A.CallTo(() => context.Api.QueryTriggers(TestData.SchedulerName, A<DashboardTriggerQuery>.That.Matches(query => query.CalendarName == "existing" && query.Take == 0), A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
 
-        page.Find("[data-testid=calendar-replace-update]").Click();
+        page.WaitForElement("[data-testid=calendar-replace-update]").Click();
 
         AddCalendarRequest request = SentOnce(page);
         request.Replace.Should().BeTrue();
@@ -261,7 +261,7 @@ public sealed class CalendarEditorTest
 
         page.WaitForAssertion(() => page.Find("[data-testid=calendar-replace-used-by]").TextContent.Should().Be("No trigger uses it."));
         page.FindAll("[data-testid=calendar-replace-update]").Should().BeEmpty("with no trigger using it there is nothing to update");
-        page.Find("[data-testid=calendar-replace-cancel]").Click();
+        page.WaitForElement("[data-testid=calendar-replace-cancel]").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-replace-dialog]").Should().BeEmpty());
         sent.Should().BeEmpty();
@@ -292,7 +292,7 @@ public sealed class CalendarEditorTest
         page.WaitForAssertion(() => page.Find("[data-testid=calendar-replace-used-by]").TextContent.Should().Be("2 triggers use it.",
             "the count is the one the page read with the calendar"));
         Fake.ClearRecordedCalls(context.Api);
-        page.Find("[data-testid=calendar-replace-only]").Click();
+        page.WaitForElement("[data-testid=calendar-replace-only]").Click();
 
         AddCalendarRequest request = SentOnce(page);
         request.CalendarName.Should().Be("office");
@@ -625,7 +625,7 @@ public sealed class CalendarEditorTest
         TaskCompletionSource<ICalendar> reread = new();
         A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
             .Returns(new ValueTask<ICalendar>(reread.Task));
-        page.Find("[data-testid=calendar-replace-only]").Click();
+        page.WaitForElement("[data-testid=calendar-replace-only]").Click();
         page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty("the save closed the editor"));
 
         page.Render(parameters => parameters.Add(x => x.CalendarName, "weekends"));
@@ -719,7 +719,7 @@ public sealed class CalendarEditorTest
             .Returns(new ValueTask<List<string>>(reread.Task));
         int focusedSoFar = context.Focused().Count;
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         page.WaitForAssertion(() => A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._))
             .MustHaveHappenedTwiceExactly());
@@ -753,7 +753,7 @@ public sealed class CalendarEditorTest
         A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
             .Returns(new ValueTask<ICalendar>(reread.Task));
 
-        page.Find("[data-testid=calendar-replace-only]").Click();
+        page.WaitForElement("[data-testid=calendar-replace-only]").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty("a save closes the editor"));
         page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
@@ -782,7 +782,7 @@ public sealed class CalendarEditorTest
         page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-row]").Should().HaveCount(2));
         string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
         RowDelete(page, "existing").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
         page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
         int focusedSoFar = context.Focused().Count;
 
