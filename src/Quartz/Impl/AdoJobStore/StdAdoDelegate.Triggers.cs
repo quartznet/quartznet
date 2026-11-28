@@ -393,14 +393,15 @@ public partial class StdAdoDelegate
                         Priority = priority,
                         MisfireInstructionCode = MisfireInstruction.IgnoreMisfirePolicy,
 
-                        // A replay stands in for the firing the row records, so its previous fire time
-                        // is that firing's occurrence, which a retry's fire leaves unset on a fresh
-                        // trigger — without it the replay would report when it fired instead of the
-                        // occurrence it stands in for (#4272). And the firing may itself have been a
-                        // retry: the row records the attempt it was, so the replay counts it too,
-                        // without a read of the trigger's row — misfire handling may have zeroed that
-                        // count since.
-                        PreviousFireTimeUtc = occurrence,
+                        // A replay stands in for the firing the row records. A retry's fire leaves its
+                        // previous fire time unset on a fresh trigger, so a retry's replay takes that
+                        // firing's occurrence for it — without it the replay would report when it fired
+                        // instead of the occurrence it stands in for (#4272). A plain firing's replay
+                        // leaves it unset: Triggered sets it when the replay fires. And the firing may
+                        // itself have been a retry: the row records the attempt it was, so the replay
+                        // counts it too, without a read of the trigger's row — misfire handling may
+                        // have zeroed that count since.
+                        PreviousFireTimeUtc = retryAttempt > 0 ? occurrence : null,
                         RetryAttempt = retryAttempt,
 
                         // The replay is limited as the firing it stands in for was (#4081).
