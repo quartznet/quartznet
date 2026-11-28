@@ -145,7 +145,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_triggers.Count == 0)
     {
@@ -618,11 +618,15 @@
     /// read that fails keeps it, marked stale beside the time it was read. Only a page with nothing read to
     /// show has the error in its place.
     /// </remarks>
-    private async Task LoadDataAsync()
+    /// <param name="keepListing">
+    /// Whether the listing on screen stays there until the new one arrives, as on a refresh: after an action, which
+    /// reads the same triggers again, rather than after a change of filter or page.
+    /// </param>
+    private async Task LoadDataAsync(bool keepListing = false)
     {
-        // A refresh keeps the listing on screen until the new one arrives; the spinner is for a page with
-        // nothing read to show.
-        _isLoading = !_refreshing || _lastUpdatedAt is null;
+        // The spinner is for a page with nothing read to show, or one asked for another listing: the control the
+        // reader pressed stays where it was while the same listing is read again.
+        _isLoading = _lastUpdatedAt is null || !(_refreshing || keepListing);
         _error = null;
 
         try
@@ -1262,7 +1266,7 @@
         // The spent selection takes the bar away, and the button pressed with it.
         _selected.Clear();
         _focusResults = true;
-        await LoadDataAsync();
+        await LoadDataAsync(keepListing: true);
     }
 
     private async Task ExecuteMutatingActionAsync(
@@ -1290,7 +1294,7 @@
             {
                 Toasts.Info(noOpMessage);
             }
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {
@@ -1321,7 +1325,7 @@
 
             ActionLog.Record(schedulerName, actionVerb + "TriggerGroup", group, succeeded: true, note);
             Toasts.Success(actionVerb + " trigger group " + group + ".");
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {

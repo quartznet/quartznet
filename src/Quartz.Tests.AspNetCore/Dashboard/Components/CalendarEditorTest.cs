@@ -590,6 +590,71 @@ public sealed class CalendarEditorTest
     }
 
     /// <summary>
+    /// The read an action starts keeps the page on screen until it answers, as Refresh does: the row's Delete the reader
+    /// pressed stays where it was, and nothing else takes focus. Behind the spinner, on a store or a host that answers
+    /// after a delay, the page and the control with it would leave the screen while the read is out, and focus would fall
+    /// to the page's body as the page shrank.
+    /// </summary>
+    [Test]
+    public void AnActionsReadKeepsTheListingOnScreenUntilItAnswers()
+    {
+        GivenCalendarNames("existing", "holidays");
+        IRenderedComponent<Calendars> page = context.Render<Calendars>();
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-row]").Should().HaveCount(2));
+        RowDelete(page, "holidays").Click();
+        TaskCompletionSource<List<string>> reread = new();
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._))
+            .Returns(new ValueTask<List<string>>(reread.Task));
+        int focusedSoFar = context.Focused().Count;
+
+        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._))
+            .MustHaveHappenedTwiceExactly());
+        page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes as the read goes out");
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.FindAll("[data-testid=calendar-row]").Should().HaveCount(2, "the listing stays until the new one arrives");
+        RowDelete(page, "holidays").Should().NotBeNull();
+        context.Focused().Should().HaveCount(focusedSoFar, "focus stays on the Delete the dialog gave it back to");
+
+        reread.SetResult(["existing"]);
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-row]").Should().ContainSingle());
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A save on Calendar Detail closes the editor and reads the calendar again behind the calendar on screen, so the
+    /// page keeps its height and Edit calendar is back at once, rather than the spinner taking the page while it reads.
+    /// </summary>
+    [Test]
+    public void CalendarDetailReadsTheCalendarAgainBehindTheOneOnScreenAfterASave()
+    {
+        WeeklyCalendar calendar = new() { TimeZone = TimeZoneInfo.Utc };
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._)).Returns(calendar);
+        GivenUsers("office", 0);
+        IRenderedComponent<CalendarDetail> page = context.Render<CalendarDetail>(parameters => parameters.Add(x => x.CalendarName, "office"));
+        page.WaitForElement("[data-testid=calendar-edit]").Click();
+        Save(page);
+        page.WaitForElement("[data-testid=calendar-replace-only]");
+        TaskCompletionSource<ICalendar> reread = new();
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
+            .Returns(new ValueTask<ICalendar>(reread.Task));
+
+        page.Find("[data-testid=calendar-replace-only]").Click();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty("a save closes the editor"));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.FindAll("[data-testid=calendar-edit]").Should().ContainSingle("Edit calendar is back while the calendar is read again");
+        page.Find("h2.qz-calendar-name").TextContent.Should().Be("office");
+
+        reread.SetResult(calendar);
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-edit]").Should().ContainSingle());
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    /// <summary>
     /// A row's Delete closes its dialog before the call, so focus goes back to the row's button, and the read after it
     /// takes the row away with the button: focus goes on to the listing rather than fall to the page's body.
     /// </summary>

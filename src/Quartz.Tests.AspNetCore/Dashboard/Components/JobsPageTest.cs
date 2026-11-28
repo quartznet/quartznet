@@ -713,6 +713,67 @@ public class JobsPageTest
         context.LastDialogOpened().ReturnFocus.Should().Be(newRowsDelete);
     }
 
+    /// <summary>
+    /// The read an action starts keeps the page on screen until it answers, as Refresh does: the row's Pause the reader
+    /// pressed stays where it was, and nothing else takes focus. Behind the spinner, on a store or a host that answers
+    /// after a delay, the page and the control with it would leave the screen while the read is out, and focus would fall
+    /// to the page's body as the page shrank.
+    /// </summary>
+    [Test]
+    public void AnActionsReadKeepsTheListingOnScreenUntilItAnswers()
+    {
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 2));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        RowButton(page, "reports.job-1", "Pause").Click();
+        TaskCompletionSource<PagedResult<JobKeyDto>> reread = new();
+        A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<JobKeyDto>>(reread.Task));
+        int focusedSoFar = context.Focused().Count;
+
+        page.Find(".qz-pause-confirm").Click();
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .MustHaveHappenedTwiceExactly());
+        page.FindAll(".qz-pause-dialog").Should().BeEmpty("the dialog closes as the read goes out");
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2"]);
+        RowButton(page, "reports.job-1", "Pause").Should().NotBeNull();
+        context.Focused().Should().HaveCount(focusedSoFar, "focus stays on the Pause the dialog gave it back to");
+
+        reread.SetResult(TestData.Dashboard.Page<JobKeyDto>(TestData.Dashboard.JobKeys("reports", 2), 2));
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2"]));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The spinner stays for a page with nothing read to show, and for one asked for another listing: the first read,
+    /// and the read another page of the pager starts, put it up until they answer, as the jobs on screen are not the
+    /// ones asked for.
+    /// </summary>
+    [Test]
+    public void TheFirstReadAndAnotherPagesReadShowTheSpinner()
+    {
+        TaskCompletionSource<PagedResult<JobKeyDto>> first = new();
+        A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<JobKeyDto>>(first.Task));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        page.FindAll(".qz-loading-spinner").Should().ContainSingle("there is nothing read to show yet");
+
+        first.SetResult(TestData.Dashboard.Page<JobKeyDto>(TestData.Dashboard.JobKeys("reports", 25), 60));
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+        TaskCompletionSource<PagedResult<JobKeyDto>> second = new();
+        A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<JobKeyDto>>(second.Task));
+
+        page.FindAll(".qz-pagination button").First(button => button.TextContent.Trim() == "2").Click();
+
+        page.WaitForAssertion(() => page.FindAll(".qz-loading-spinner").Should().ContainSingle("the jobs on screen are not page 2's"));
+        second.SetResult(TestData.Dashboard.Page<JobKeyDto>(TestData.Dashboard.JobKeys("reports", 25, firstIndex: 26), 60));
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Contain("reports.job-26"));
+    }
+
     private static IElement Opener(IRenderedComponent<Jobs> page, string opener)
     {
         return opener switch
