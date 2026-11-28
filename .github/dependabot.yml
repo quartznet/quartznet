@@ -110,11 +110,14 @@ updates:
       - dependency-name: "StackExchange.Redis"
       - dependency-name: "System.Security.Cryptography.Pkcs"
       - dependency-name: "TimeZoneConverter"
-      # Oracle.ManagedDataAccess.Core 23.26.401 needs System.Security.Cryptography.Pkcs 10.0.13, and
-      # Dependabot raises that row with it as a required dependency, past the 9.0.21 floor that already
-      # fixes both Pkcs advisories (#4366). Lift this when the Pkcs floor moves.
+      # Oracle.ManagedDataAccess.Core 23.26.401 needs System.Security.Cryptography.Pkcs 10.0.13 (#4366) and
+      # Microsoft.Data.SqlClient 8.0.0 needs 10.0.15 (#4463). Dependabot raises the Pkcs row with either as a
+      # required dependency, past the shipped 9.0.21 floor that already fixes both Pkcs advisories. Lift these
+      # when the Pkcs floor moves.
       - dependency-name: "Oracle.ManagedDataAccess.Core"
         versions: [">= 23.26.401"]
+      - dependency-name: "Microsoft.Data.SqlClient"
+        versions: [">= 8.0.0"]
       # Npgsql 11 folds Npgsql.DependencyInjection into Npgsql, so AddNpgsqlDataSource is ambiguous beside the
       # 10.x that Aspire.Npgsql (13.6.5 and 17.0.0) still brings (CS0121, #4405, microsoft/aspire#22548). It also
       # removes NpgsqlConnectionStringBuilder.Multiplexing, which Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4
