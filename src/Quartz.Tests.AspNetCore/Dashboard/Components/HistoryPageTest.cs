@@ -1501,7 +1501,10 @@ public class HistoryPageTest
             call.Method.Name == nameof(IQuartzApiClient.QueryExecutions) && call.Arguments.Get<DashboardHistoryQuery>(0)!.IncludeBackfills;
 
         A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>.That.Matches(query => query.IncludeBackfills), A<CancellationToken>._))
-            .Throws(new NotSupportedException("The scheduler 'QuartzScheduler' is reached over HTTP and its host runs Quartz 4.8.0, whose history routes ignore includeBackfills."));
+            .Throws(new Quartz.HttpApiContract.OlderHostException(
+                "The scheduler 'QuartzScheduler' is reached over HTTP and its host runs Quartz 4.8.0, whose history routes ignore includeBackfills.",
+                new Version(4, 8, 0),
+                new Version(4, 9)));
         A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>.That.Matches(query => !query.IncludeBackfills), A<CancellationToken>._))
             .Returns(TestData.Dashboard.Page<DashboardHistoryEntry>([Run(JobRunResult.Succeeded)], 1));
 
@@ -1524,6 +1527,48 @@ public class HistoryPageTest
         page.WaitForAssertion(() => HistoryReads().Should().Be(reads + 1, "the refresh reads again"));
         Fake.GetCalls(context.Api).Count(AsksForBackfills).Should().Be(1,
             "and does not ask a source that refused again, which would ask a host its version every second");
+    }
+
+    /// <summary>
+    /// A source that cannot answer the read at all, a 4.9 host whose store keeps no history, is not a host too old for
+    /// the backfills: the page says what the source said, as it does for any filter, and blames no version.
+    /// </summary>
+    [Test]
+    public void ASourceThatKeepsNoHistoryIsNotTakenForAHostTooOldForBackfills()
+    {
+        A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>._, A<CancellationToken>._))
+            .Throws(new NotSupportedException("The scheduler 'QuartzScheduler' is reached over HTTP and its host keeps no history it can read."));
+
+        context.Navigate("/quartz/history?triggerGroup=nightly&triggerName=at-midnight");
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find("[data-testid=history-filter-unsupported]").TextContent.Should().Contain("keeps no history",
+            "the store's own words, as before");
+        page.FindAll("[data-testid=history-backfills-refused]").Should().BeEmpty("nothing about the host's version was said");
+        page.Find("[data-testid=history-exact-trigger-label]").TextContent.Should().Be("This trigger and its backfills");
+        A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>.That.Matches(query => !query.IncludeBackfills), A<CancellationToken>._))
+            .MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// The Origin filter narrows the trigger and its backfills to one of the two, and the label and the summary say
+    /// which is listed rather than promising backfills that are filtered out.
+    /// </summary>
+    [TestCase("schedule", "This trigger only", "Trigger: nightly.at-midnight only")]
+    [TestCase("manual", "This trigger only", "Trigger: nightly.at-midnight only")]
+    [TestCase("backfill", "Its backfills", "Trigger: nightly.at-midnight, its backfills only")]
+    [TestCase("", "This trigger and its backfills", "Trigger: nightly.at-midnight and its backfills")]
+    public void TheExactTriggerLabelSaysWhatTheOriginFilterLeaves(string origin, string label, string summary)
+    {
+        GivenHistory(Run(JobRunResult.Succeeded));
+        context.Navigate("/quartz/history?triggerGroup=nightly&triggerName=at-midnight" + (origin.Length > 0 ? "&origin=" + origin : ""));
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find("[data-testid=history-exact-trigger-label]").TextContent.Should().Be(label);
+        page.Markup.Should().Contain(summary);
+        page.Find("[data-testid=history-exact-trigger-label]").GetAttribute("title").Should().Contain(
+            "A row written before 4.9 carries no origin", "the tooltip says what either Origin choice hides");
     }
 
     [Test]

@@ -1534,7 +1534,7 @@ Every filter is a query parameter, so a narrowed view is a link:
 | Origin | `origin=schedule`, `manual` or `backfill`. From 4.9 |
 | Exception type | `exceptionType=System.InvalidOperationException`. From 4.9 |
 | One job exactly | `jobGroup` and `jobName`, which the Job Detail page's *View execution history* link writes |
-| One trigger exactly | `triggerGroup` and `triggerName`, which the Trigger Detail page's *View execution history* and Currently Executing's *Past runs* write. From 4.6. From 4.9 it lists the slots [backfilled](#backfilling-a-trigger) for the trigger too: *This trigger and its backfills*. *Origin: Scheduled* leaves them out, *Backfill* lists them alone |
+| One trigger exactly | `triggerGroup` and `triggerName`, which the Trigger Detail page's *View execution history* and Currently Executing's *Past runs* write. From 4.6. From 4.9 it lists the slots [backfilled](#backfilling-a-trigger) for the trigger too: *This trigger and its backfills*. *Origin: Scheduled* leaves them out, *Backfill* lists them alone, and the label says which. A row written before 4.9 carries no origin, so either choice hides it |
 | Window | `window=1h`, `24h`, `7d` or `30d`; absent is all retained |
 
 Below, **misfires** lists firings that did not happen, which never appear as executions: trigger, its job, the

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 
+using Quartz.HttpApiContract;
 using Quartz.Impl;
 
 namespace Quartz.Tests.Unit.HttpApi;
@@ -670,7 +671,10 @@ public class HttpExecutionHistoryStoreTest
             _ => async () => await store.QueryExecutionStatistics(new ExecutionStatisticsQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true })
         };
 
-        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Remote'*4.8.0.0*includeBackfills*4.9 or later*backfills*");
+        OlderHostException refusal = (await act.Should().ThrowAsync<OlderHostException>()
+            .WithMessage("*'Remote'*4.8.0.0*includeBackfills*4.9 or later*backfills*")).Which;
+        refusal.HostVersion.Should().Be(new Version(4, 8, 0, 0), "the dashboard reads the trigger alone only for a host it knows is too old");
+        refusal.Required.Should().Be(new Version(4, 9));
         handler.Requests.Should().Equal(["GET http://localhost:8080/schedulers/Remote"],
             "the history route is never asked a question the host would answer wrongly, and the version is read once");
 

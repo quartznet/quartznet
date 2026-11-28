@@ -1085,12 +1085,28 @@ public class TriggersPageTest
             "the fire time is in the dashboard's zone, as every time on the page is");
 
         IElement badge = page.Find("td.qz-col-last-run .qz-failing-badge");
-        badge.GetAttribute("title").Should().Be("the feed is down", "the badge says what the last failure said");
+        badge.GetAttribute("title").Should().Be(
+            "Its last 3 occurrences failed for good; the link lists every final failure of this trigger and its backfills. Last failure: the feed is down",
+            "the count is the trigger's own streak and the link every final failure, its backfills' too, so the badge says what each "
+            + "is, then what the last failure said");
         badge.GetAttribute("href").Should().EndWith("history?outcome=failed&triggerGroup=nightly&triggerName=trigger-1&result=failed",
             "the badge opens the trigger's final failures, not the trigger's own page");
         badge.GetAttribute("aria-label").Should().Be("failing ×3: the last 3 runs of nightly.trigger-1 failed. Open them in History",
             "the link's name starts with what it shows, then says whose runs and where it goes");
         page.FindAll("td.qz-col-last-run .qz-failing-badge").Should().ContainSingle("a trigger that has not failed has no badge");
+    }
+
+    [Test]
+    public void TheFailingBadgeOfOneFailureWithNoMessageSaysWhatItCounts()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1));
+        GivenRunStatuses(RunStatus("trigger-1", now.AddMinutes(-2), JobRunResult.Failed) with { ConsecutiveFailures = 1 });
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.Find("td.qz-col-last-run .qz-failing-badge").GetAttribute("title").Should().Be(
+            "Its last occurrence failed for good; the link lists every final failure of this trigger and its backfills.");
     }
 
     /// <summary>

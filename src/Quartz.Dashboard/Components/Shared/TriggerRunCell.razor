@@ -17,7 +17,7 @@
         <div class="qz-trigger-failing">
             <a class="qz-failing-badge"
                href="@FailuresHref"
-               title="@status.LastFailureMessage"
+               title="@FailingTitle(status)"
                aria-label="@DisplayValueHelper.FormatFailingLinkLabel(status.ConsecutiveFailures, status.Trigger.ToString())"
                @onclick:stopPropagation="true"
                @onkeydown:stopPropagation="true">@DisplayValueHelper.FormatFailing(status.ConsecutiveFailures)</a>
@@ -47,6 +47,21 @@ else
     /// </summary>
     [Parameter]
     public string? FailuresHref { get; set; }
+
+    /// <summary>
+    /// What the badge counts and what its link lists, which differ: the count is the trigger's own occurrences that
+    /// failed for good in a row, and the link every final failure of the trigger and of the slots backfilled for it.
+    /// Then what the last failure said.
+    /// </summary>
+    private static string FailingTitle(TriggerRunStatus status)
+    {
+        string count = status.ConsecutiveFailures == 1
+            ? "Its last occurrence failed for good"
+            : "Its last " + status.ConsecutiveFailures.ToString(System.Globalization.CultureInfo.InvariantCulture) + " occurrences failed for good";
+        string title = count + "; the link lists every final failure of this trigger and its backfills.";
+
+        return string.IsNullOrEmpty(status.LastFailureMessage) ? title : title + " Last failure: " + status.LastFailureMessage;
+    }
 
     private string SummaryTitle(TriggerRunStatus status)
     {
