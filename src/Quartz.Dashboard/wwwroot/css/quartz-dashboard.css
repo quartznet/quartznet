@@ -2290,10 +2290,11 @@ body{
     white-space: nowrap;
 }
 
+/* A late value wraps between its parts, 10 min | 2 s, never between a number and its unit, which a no-break
+   space joins. */
 .qz-history-table th.qz-col-late,
 .qz-history-table td.qz-col-late {
     width: 76px;
-    white-space: nowrap;
 }
 
 .qz-history-table th.qz-col-result,

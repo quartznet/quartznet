@@ -50,14 +50,23 @@ public sealed class DisplayValueHelperTest
 
     [TestCase(12_000, "12 s")]
     [TestCase(3_830, "3.83 s")]
-    [TestCase(252_031, "4m 12s")]
-    [TestCase(602_000, "10m 2s")]
-    [TestCase(7_530_000, "2h 5m")]
-    [TestCase(273_600_000, "3d 4h")]
-    public void HowLateARunStartedFitsANarrowColumn(double milliseconds, string expected)
+    [TestCase(10_800, "10.8 s")]
+    [TestCase(66_000, "1 min 6 s")]
+    [TestCase(252_031, "4 min 12 s")]
+    [TestCase(602_000, "10 min 2 s")]
+    [TestCase(7_530_000, "2 h 5 min")]
+    [TestCase(273_600_000, "3 d 4 h")]
+    public void HowLateARunStartedIsWrittenAsTheDashboardsOtherDurationsAre(double milliseconds, string expected)
     {
-        DisplayValueHelper.FormatLateness(TimeSpan.FromMilliseconds(milliseconds)).Should().Be(expected,
-            "a minute or more is its two largest whole units, never a clock with its fraction of a second");
+        // Written here with plain spaces; a number and its unit are joined by a no-break space, so a narrow column
+        // wraps between the parts and never inside one.
+        string formatted = DisplayValueHelper.FormatLateness(TimeSpan.FromMilliseconds(milliseconds));
+
+        formatted.Replace(DisplayValueHelper.NoBreakSpace, ' ').Should().Be(expected,
+            "a number, a space and its unit, as Duration and every other duration on the dashboard; a minute or more is its two "
+            + "largest whole units, never a clock with its fraction of a second");
+        formatted.Split(' ').Should().OnlyContain(part => part.Contains(DisplayValueHelper.NoBreakSpace),
+            "the only breakable space is between two number-and-unit parts");
     }
 
     [Test]
