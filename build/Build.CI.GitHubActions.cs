@@ -77,6 +77,26 @@ using Quartz.Build;
     ReadPermissions = [GitHubActionsPermissions.Contents],
     Env = ["UnitTestRuntime: 11"]
 )]
+// The Quartz.Weasel packages take Weasel [9.39.0, 11.0.0) and compile against the floor, which is what every
+// other leg builds and tests (#4451, #4452). This one runs the same assemblies on Weasel 10, the major Marten 10,
+// Wolverine 7 and Polecat 6 are built on, as an application beside them restores it: WeaselTestVersion is in
+// the leg's environment, so MSBuild sees it, and src/QuartzWeaselTestGraph.targets gives the two test projects
+// Weasel 10 with the drivers, Marten and Wolverine it asks for. WeaselTest runs the Weasel tests of both,
+// against every database, with the five containers in one job. Ubuntu alone, as the integration legs, and for a
+// change to what is built: Quartz's own store and schema code reach Weasel as much as Quartz.Weasel does.
+[GitHubActions(
+    "pr-tests-weasel10",
+    GitHubActionsImage.UbuntuLatest,
+    OnPullRequestBranches = ["main"],
+    OnPullRequestIncludePaths = ["src/**/*", "build/**/*", "database/**/*", "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "global.json", "NuGet.config", "testconfig.json", ".config/dotnet-tools.json", ".github/workflows/pr-tests-weasel10.yml"],
+    PublishArtifacts = false,
+    InvokedTargets = [nameof(ICompile.Compile), nameof(WeaselTest)],
+    CacheKeyFiles = [],
+    TimeoutMinutes = 25,
+    ConcurrencyCancelInProgress = true,
+    ReadPermissions = [GitHubActionsPermissions.Contents],
+    Env = ["WeaselTestVersion: 10.0.0"]
+)]
 [DatabaseIntegrationGitHubActions("pr-integration-basic", "basic")]
 [DatabaseIntegrationGitHubActions("pr-integration-postgres", "postgres")]
 [DatabaseIntegrationGitHubActions("pr-integration-sqlserver", "sqlserver")]

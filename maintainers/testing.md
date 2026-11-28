@@ -86,3 +86,10 @@ Per-file figures for a pull request: `https://sonarcloud.io/api/measures/compone
   packed packages: a Debug web application with the dashboard at a custom path, then both trim canaries
   trimmed and native. Both need the .NET 11 SDK installed; the native publish on Windows needs `vswhere`
   on `PATH`, as `PublishAot` does.
+- **`pr-tests-weasel10`** runs the Quartz.Weasel packages, compiled against the floor of their Weasel range, on
+  Weasel 10 (#4451), on ubuntu for the same paths. `dotnet fallout Compile WeaselTest --weasel-test-version
+  10.0.0` gives `Quartz.Tests.Unit` and `Quartz.Tests.Integration` the graph `src/QuartzWeaselTestGraph.targets`
+  describes: Weasel 10, its drivers, Marten 10 and Wolverine 7. It runs their Weasel tests against every
+  database, or the one `--database` names. `WeaselTestGraphTest` fails unless every Weasel assembly loaded is
+  the version asked for. Compile and test with the same setting, as for `UnitTestRuntime`. A Weasel test needs
+  no change to run on both graphs; one that checks Marten or Wolverine versions reads `WeaselTestGraph`.

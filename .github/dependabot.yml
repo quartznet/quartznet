@@ -116,15 +116,18 @@ updates:
       - dependency-name: "Oracle.ManagedDataAccess.Core"
         versions: [">= 23.26.401"]
       # Npgsql 11 folds Npgsql.DependencyInjection into Npgsql, so AddNpgsqlDataSource is ambiguous beside the
-      # 10.x that Aspire.Npgsql (13.6.5 and 17.0.0) still brings (CS0121, #4405). It also removes
-      # NpgsqlConnectionStringBuilder.Multiplexing, which Npgsql.EntityFrameworkCore.PostgreSQL 10 still sets,
-      # and that provider's 11 is net11.0 only. Weasel.Postgresql 10 floors Npgsql at 11.0.0: lift this with the
-      # Weasel range below, in the same change.
+      # 10.x that Aspire.Npgsql (13.6.5 and 17.0.0) still brings (CS0121, #4405, microsoft/aspire#22548). It also
+      # removes NpgsqlConnectionStringBuilder.Multiplexing, which Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4
+      # still sets when it creates or drops a database, and that provider's 11 is net11.0 only. Weasel 10 did not
+      # need this lifted: its Weasel.Postgresql floors Npgsql at 11.0.0, and pr-tests-weasel10 runs the Weasel
+      # tests on Npgsql 11 through src/QuartzWeaselTestGraph.targets while the rest stays on 10 (#4451). Lift this
+      # when Aspire.Npgsql and the provider on net10.0 run on Npgsql 11, and drop that file's Npgsql row with it.
       - dependency-name: "Npgsql"
         versions: [">= 11.0.0"]
-      # The Quartz.Weasel packages depend on Weasel by range, [9.39.0, 10.0.0): Weasel 10 is a new major
-      # the packages have to be built and tested against first. A single requirement with no comma in it,
-      # because the C# updater splits a requirement string on commas.
+      # The Quartz.Weasel packages depend on Weasel by range, [9.39.0, 11.0.0), which already takes Weasel 10
+      # (#4451): moving a row to 10 would only raise the floor. Weasel 11 is a new major the packages have to be
+      # tested against first, as pr-tests-weasel10 tests them on 10, before the ceiling moves. A single
+      # requirement with no comma in it, because the C# updater splits a requirement string on commas.
       #
       # The range's lower end is a floor every consumer inherits, so a minor or patch is not offered either:
       # the floor moves by hand, every Weasel row in one change, when Quartz needs a Weasel fix (as 9.36.0 did,
@@ -139,7 +142,8 @@ updates:
       # release reopened the same held update (#4048/#4049, #4054/#4055). Lift these with the Weasel floor,
       # in the same change. Security updates are not affected by an ignore. The WolverineFx rows themselves
       # move by hand for the example (6.64.2, #4244), while Quartz.Tests.Integration keeps 6.45.0 with a
-      # VersionOverride that goes when the floor moves.
+      # VersionOverride that goes when the floor moves. Marten 10 and Wolverine 7, on Weasel 10, are the
+      # pr-tests-weasel10 graph: src/QuartzWeaselTestGraph.targets names them, and they move there by hand.
       # Quartz.EntityFrameworkCore's tests build AppAny.Quartz.EntityFrameworkCore.Migrations' 0.6.3 model, which
       # MoveQuartzTablesFromAppAny is written for, and diff it against Quartz's. A later AppAny is a new move to
       # describe and test, not a bump.

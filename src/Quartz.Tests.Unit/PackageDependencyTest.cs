@@ -134,10 +134,10 @@ public class PackageDependencyTest
             + "Drop the entry of a floor that has left it");
     }
 
-    private const string WeaselRange = "[9.39.0, 10.0.0)";
+    private const string WeaselRange = "[9.39.0, 11.0.0)";
 
-    private const string WeaselReason = "9.39.0 is the first release with Weasel.Firebird, the ceiling is the next "
-        + "major, and every Weasel row moves with the others";
+    private const string WeaselReason = "9.39.0 is the first release with Weasel.Firebird, the ceiling admits Weasel 10, "
+        + "which pr-tests-weasel10 runs the tests on, and every Weasel row moves with the others";
 
     /// <summary>
     /// The floors outside the <c>Microsoft.*</c> families: the version each one is, and why.

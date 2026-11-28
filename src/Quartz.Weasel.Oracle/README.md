@@ -22,6 +22,7 @@ builder.Services.AddQuartz(q => q.UsePersistentStore(store =>
 ```
 <!-- endSnippet -->
 
+* Weasel 9.39.0 or later, and Weasel 10, the major Marten 10 and Wolverine 7 are built on.
 * The tables go in the session's current schema, unless the table prefix names another.
 * The tables are add-only: columns, indexes and foreign keys you added to them are kept.
 * No lock and no extra grant: nodes applying at once read the schema again and stop when it is done.

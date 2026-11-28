@@ -50,6 +50,9 @@ partial class Build : FalloutBuild, ICompile, IPack
     [Parameter("Major version of a newer .NET runtime the unit test hosts run on, such as 11, while the build stays on the SDK global.json names. Quartz.Tests.Unit is built for it, so it loads Quartz's asset for that framework; the other test projects roll forward to it. The run fails unless every host reports that runtime")]
     readonly int? UnitTestRuntime;
 
+    [Parameter("Weasel version the two test projects that run Quartz.Weasel restore instead of the floor of its range, such as 10.0.0, with the drivers src/QuartzWeaselTestGraph.targets names for it. The Quartz.Weasel packages still compile against the floor. WeaselTest is what runs on it")]
+    readonly string WeaselTestVersion;
+
     [GitRepository] readonly GitRepository GitRepository;
 
     AbsolutePath SourceDirectory => RootDirectory / "src";
@@ -152,6 +155,14 @@ partial class Build : FalloutBuild, ICompile, IPack
         {
             Environment.SetEnvironmentVariable(nameof(UnitTestRuntime), runtime.ToString(CultureInfo.InvariantCulture));
             Log.Information("Unit tests:\tbuilt for and run on .NET {Runtime}", runtime);
+        }
+
+        // The same for WeaselTestVersion, which src/QuartzWeaselTestGraph.targets reads: pr-tests-weasel10 sets it in
+        // its environment, and a value given on the command line goes there too, so Compile and dotnet test agree.
+        if (!string.IsNullOrEmpty(WeaselTestVersion))
+        {
+            Environment.SetEnvironmentVariable(nameof(WeaselTestVersion), WeaselTestVersion);
+            Log.Information("Weasel tests:\ton Weasel {WeaselTestVersion}", WeaselTestVersion);
         }
     }
 
@@ -697,7 +708,8 @@ partial class Build : FalloutBuild, ICompile, IPack
     /// through <c>dotnet test -e</c>, which sets them on those processes alone. Set on <c>dotnet test</c>
     /// itself they would roll the SDK forward too, and the leg would no longer be the pinned SDK running
     /// tests on a newer runtime. Every project then runs even when one fails: each failure is a finding
-    /// about the newer runtime, and one run should report all of them.
+    /// about the newer runtime, and one run should report all of them. <paramref name="completeOnFailure" />
+    /// asks for that alone, as <see cref="WeaselTest" /> does for a newer Weasel.
     /// </para>
     /// </remarks>
     /// <returns>
@@ -709,7 +721,8 @@ partial class Build : FalloutBuild, ICompile, IPack
         AbsolutePath resultsDirectory,
         Func<(Project Project, string Framework), string[]> applicationArguments,
         string timeZone = null,
-        bool rollForward = false)
+        bool rollForward = false,
+        bool completeOnFailure = false)
     {
         var configuration = ((ICompile) this).Configuration;
 
@@ -735,7 +748,7 @@ partial class Build : FalloutBuild, ICompile, IPack
                     .. GitHubActions.Instance is not null ? ["--report-github"] : Array.Empty<string>(),
                     .. applicationArguments(run).Select(x => x.DoubleQuoteIfNeeded()),
                 ])),
-                completeOnFailure: rollForward)
+                completeOnFailure: rollForward || completeOnFailure)
             .SelectMany(x => x.Output)
             .ToList();
     }
@@ -1276,6 +1289,46 @@ partial class Build : FalloutBuild, ICompile, IPack
             // uploads the directory when either fails. The filter is NUnit's, which reads the same
             // TestCategory expressions under Microsoft.Testing.Platform as it did under VSTest.
             RunTests(testRuns, TestResultsDirectory, _ => ["--filter", filter]);
+        });
+
+    /// <summary>
+    /// The Weasel tests of both test projects, against every database or against the one <see cref="Database" />
+    /// names: what <c>pr-tests-weasel10</c> runs with <see cref="WeaselTestVersion" /> set.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The Quartz.Weasel packages admit Weasel 10 as well as the floor they compile against (#4451, #4452). The
+    /// pull request legs build and test on the floor, so this is where the same assemblies run on the newest
+    /// major the range admits, with the drivers and the Marten and Wolverine it brings. It runs the unit Weasel
+    /// tests, which need no container, and the integration ones, and <c>WeaselTestGraphTest</c> fails the run
+    /// unless every Weasel assembly loaded is the version asked for.
+    /// </para>
+    /// <para>
+    /// Linux on GitHub Actions for the reason <see cref="IntegrationTest" /> gives. Both projects run even when
+    /// the first fails: each failure is a finding about the newer Weasel.
+    /// </para>
+    /// </remarks>
+    Target WeaselTest => _ => _
+        .DependsOn<ICompile>()
+        .Before<IPack>()
+        .OnlyWhenDynamic(() => Host is not GitHubActions || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        .Executes(() =>
+        {
+            var database = Database?.ToLowerInvariant();
+            Environment.SetEnvironmentVariable("QUARTZ_TEST_DATABASE", database ?? "all");
+
+            Log.Information("Weasel tests on Weasel {Version} against {Database}",
+                string.IsNullOrEmpty(WeaselTestVersion) ? "at the floor" : WeaselTestVersion, database ?? "all");
+
+            (Project Project, string Framework)[] testRuns = GetTestRuns("Quartz.Tests.Unit", "Quartz.Tests.Integration");
+
+            RunTests(testRuns, TestResultsDirectory, run =>
+            [
+                "--filter",
+                run.Project.Name == "Quartz.Tests.Unit"
+                    ? "FullyQualifiedName~Quartz.Tests.Unit.Weasel."
+                    : $"FullyQualifiedName~Quartz.Tests.Integration.Weasel.&{GetTestFilter(database)}",
+            ], completeOnFailure: true);
         });
 
     public Configure<DotNetPackSettings> PackSettings => _ => _

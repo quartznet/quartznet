@@ -24,11 +24,27 @@ the scripts under `database/migrations/`.
 
 | Dependency | Version |
 |---|---|
-| Weasel | `[9.39.0, 10.0.0)` from Quartz 4.4; `[9.35.1, 10.0.0)` in 4.3 |
-| JasperFx | 2.76.0 or later, through Weasel 9.39.0 |
+| Weasel | `[9.39.0, 11.0.0)` from Quartz 4.9: Weasel 9 or Weasel 10; `[9.39.0, 10.0.0)` in 4.4 to 4.8; `[9.35.1, 10.0.0)` in 4.3 |
+| JasperFx | 2.76.0 or later through Weasel 9.39.0; 3.15.0 or later through Weasel 10 |
 | System.Security.Cryptography.Pkcs | 9.0.21 or later, SQL Server and Oracle only: raises the driver's vulnerable copy |
 
 An application beside Marten or Wolverine resolves Weasel and JasperFx at least that high.
+
+### Weasel 10
+
+Weasel 10 is the major Marten 10, Wolverine 7 and Polecat 6 are built on. Quartz needs nothing new for it: the
+same packages, registration and tables. What moves is the application's graph:
+
+| Package | On Weasel 10 |
+|---|---|
+| JasperFx | 3.15.0 or later |
+| Npgsql | 11.0.0 or later. Npgsql 11 has no multiplexing: take `Multiplexing=true` out of the connection string |
+| MySqlConnector | 3.0.0 or later |
+| Microsoft.Data.SqlClient | 7.1.2 or later |
+| Oracle.ManagedDataAccess.Core | 23.26.401 or later |
+
+Move every `Weasel.*` package, and Marten and Wolverine, in one change: the Critter Stack supports no mix of
+majors. Weasel's [10.0 migration guide](https://weasel.jasperfx.net/migration-guide-10) has the rest.
 
 ```shell
 dotnet add package Quartz.Weasel.PostgreSQL
