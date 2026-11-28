@@ -266,8 +266,9 @@ public sealed class OracleWeaselModelTest
     {
         new OracleWeaselOptions().AutoCreate.Should().BeNull("unset follows the JasperFx profile");
         OracleQuartzDatabase.ApplyAttempts.Should().Be(10, "as many attempts as ProvisionSchema() gives a create that lost a race");
-        OracleQuartzDatabase.LostRaceErrors.Should().BeEquivalentTo([54, 955, 1418, 1430, 2260, 2275],
-            "the errors the Oracle leg's OracleWeaselSchemaTest raises from a real server");
+        OracleQuartzDatabase.LostRaceErrors.Should().BeEquivalentTo([54, 955, 1418, 1430, 2260, 2275, 4020],
+            "the errors the Oracle leg's OracleWeaselSchemaTest raises from a real server: ORA-04020 in its race of five appliers, on CI");
+        OracleQuartzDatabase.IsLostRace(FakeItEasy.A.Fake<DbException>()).Should().BeFalse("another provider's error is that provider's to classify");
     }
 
     private static async Task<(ServiceProvider Services, IDatabase Database)> BuildAsync(
