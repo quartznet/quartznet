@@ -30,6 +30,10 @@ the scripts under `database/migrations/`.
 
 An application beside Marten or Wolverine resolves Weasel and JasperFx at least that high.
 
+```shell
+dotnet add package Quartz.Weasel.PostgreSQL
+```
+
 ### Weasel 10
 
 Weasel 10 is the major Marten 10, Wolverine 7 and Polecat 6 are built on. Quartz needs nothing new for it: the
@@ -45,10 +49,6 @@ same packages, registration and tables. What moves is the application's graph:
 
 Move every `Weasel.*` package, and Marten and Wolverine, in one change: the Critter Stack supports no mix of
 majors. Weasel's [10.0 migration guide](https://weasel.jasperfx.net/migration-guide-10) has the rest.
-
-```shell
-dotnet add package Quartz.Weasel.PostgreSQL
-```
 
 ## Registering
 
