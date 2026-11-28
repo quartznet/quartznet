@@ -91,9 +91,16 @@ internal sealed class OracleQuartzDatabase : DatabaseBase<OracleConnection>, IQu
     /// <item><term>ORA-01430</term><description>the column to add is there</description></item>
     /// <item><term>ORA-02260</term><description>the table has its primary key</description></item>
     /// <item><term>ORA-02275</term><description>the foreign key is there</description></item>
+    /// <item><term>ORA-04020</term><description>a deadlock on the library cache between two appliers' DDL on related tables</description></item>
     /// </list>
+    /// <para>
+    /// ORA-04020 has no case of its own in that test: it takes two appliers' statements on a parent and a child
+    /// table landing in opposite order, which no single setup forces. <c>ConcurrentAppliersConvergeWithoutALock</c>
+    /// raised it on CI, on an <c>ALTER TABLE</c> of <c>QRTZ_SIMPROP_TRIGGERS</c>. The loser's statement is rolled
+    /// back, so reading the schema again and applying what is still missing is safe.
+    /// </para>
     /// </remarks>
-    internal static readonly int[] LostRaceErrors = [54, 955, 1418, 1430, 2260, 2275];
+    internal static readonly int[] LostRaceErrors = [54, 955, 1418, 1430, 2260, 2275, 4020];
 
     private const string CurrentSchemaSql = "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL";
 
