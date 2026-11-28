@@ -30,13 +30,14 @@ namespace Quartz.EntityFrameworkCore;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Three kinds of difference, and the move treats each its own way. <b>Wrong</b>: what makes Quartz fail or read
+/// Four kinds of difference, and the move treats each its own way. <b>Wrong</b>: what makes Quartz fail or read
 /// slowly — the missing history indexes, and on SQL Server the <c>NOT NULL</c> string properties and the narrow
 /// instance name. Repaired. <b>Different and harmless</b>: a nullability, a column type or a delete rule the
 /// scripts declare otherwise. Converged where the database changes it in place, without rewriting or rebuilding
 /// the table, and never by narrowing a column; left otherwise. <b>Spelling only</b>: <c>bigint(19)</c> for
 /// <c>bigint</c> on MySQL, <c>text</c> for <c>NVARCHAR(n)</c> on SQLite. Left, because the database is the same
-/// either way and respelling would rebuild tables.
+/// either way and respelling would rebuild tables. <b>Missing</b>: columns AppAny 0.6.3 never had, which 4.9
+/// adds. Added, nullable, with the model's store type.
 /// </para>
 /// <para>
 /// So the move rebuilds no table. Two convergences would, and are left: on SQL Server <c>MISFIRE_INSTR</c> from
@@ -77,6 +78,10 @@ internal static class AppAnyMove
     /// </para>
     /// </remarks>
     internal static readonly string[] MissingTables = ["TRIGGER_STATUS"];
+
+    /// <summary>The columns AppAny 0.6.3 never had, on QRTZ_FIRED_TRIGGERS, which the move adds.</summary>
+    /// <remarks>Named, not derived, for the reason <see cref="MissingTables" /> gives.</remarks>
+    internal static readonly string[] MissingColumns = ["OCCURRENCE_TIME", "RETRY_ATTEMPT"];
 
     /// <summary>A column AppAny declares otherwise, as AppAny declares it.</summary>
     internal sealed record AppAnyColumn(string Table, string Column, string StoreType, QuartzColumnKind Kind, bool Nullable);
@@ -176,6 +181,27 @@ internal static class AppAnyMove
                     descending: index.Descending);
             }
         }
+
+        // AppAny 0.6.3 never had these columns, and 4.9 adds them. They are named here rather than
+        // derived from AddedBy: the move runs again whenever a fresh database applies an application's
+        // migrations from the start, and a derived list would also add a column a later release brings,
+        // which that release's own migration then adds a second time.
+        foreach (QuartzColumnDefinition column in dialect.Table("FIRED_TRIGGERS").Columns.Where(c => MissingColumns.Contains(c.Name)))
+        {
+            AddColumn(migrationBuilder, naming, column);
+        }
+    }
+
+    private static void AddColumn(MigrationBuilder migrationBuilder, QuartzTableNaming naming, QuartzColumnDefinition column)
+    {
+        string name = naming.Column(column.Name);
+        string table = naming.Table("FIRED_TRIGGERS");
+        _ = column.Kind switch
+        {
+            QuartzColumnKind.Int64 => migrationBuilder.AddColumn<long>(name, table, column.StoreType, schema: naming.Schema, nullable: true),
+            QuartzColumnKind.Int32 => migrationBuilder.AddColumn<int>(name, table, column.StoreType, schema: naming.Schema, nullable: true),
+            _ => throw new InvalidOperationException($"FIRED_TRIGGERS.{column.Name} is a {column.Kind} column, which the move has no add for"),
+        };
     }
 
     private static void AlterColumn(MigrationBuilder migrationBuilder, QuartzTableNaming naming, AppAnyColumn appAny, QuartzColumnDefinition ours)
