@@ -225,7 +225,8 @@ public sealed class SqlServerEntityFrameworkCoreTest : EntityFrameworkCoreAppAny
         // 4.9 refuses to start against a schema without the fired row's occurrence and attempt, so the
         // workload would stop at schema validation before it reaches the insert this test is about.
         // Add just those two columns, as the 4.9 script does — the move would also repair STR_PROP_2,
-        // which is what the insert below has to fail on.
+        // which is what the insert below has to fail on — and drop them again afterwards, so the move
+        // meets the schema AppAny created and adds them itself.
         await using (DbCommand command = connection.CreateCommand())
         {
             command.CommandText = $"""
@@ -246,6 +247,12 @@ public sealed class SqlServerEntityFrameworkCoreTest : EntityFrameworkCoreAppAny
         (await run.Should().ThrowAsync<Exception>()).Which.ToString().Should().MatchRegex(
             @"Cannot insert the value NULL into column 'STR_PROP_2', table '[^']*SIMPROP_TRIGGERS'",
             "the insert of a trigger that leaves a string property empty fails on the NOT NULL column");
+
+        await using (DbCommand command = connection.CreateCommand())
+        {
+            command.CommandText = $"ALTER TABLE [dbo].[{tablePrefix}FIRED_TRIGGERS] DROP COLUMN [OCCURRENCE_TIME], [RETRY_ATTEMPT];";
+            await command.ExecuteNonQueryAsync();
+        }
     }
 }
 
