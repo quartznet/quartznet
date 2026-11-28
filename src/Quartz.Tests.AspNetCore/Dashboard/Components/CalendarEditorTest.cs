@@ -618,20 +618,45 @@ public sealed class CalendarEditorTest
     }
 
     /// <summary>
-    /// The replace question is handed Save calendar, which opened it and which focus goes back to as it closes.
+    /// The replace question is handed Save calendar, which opened it and which focus goes back to as it closes, and the
+    /// listing, which focus goes to instead when Save cannot take it: a confirmed replace closes the question while Save
+    /// is disabled, and one that saves closes the editor with it.
     /// </summary>
     [Test]
-    public void TheReplaceQuestionIsHandedSaveCalendar()
+    public void TheListingsReplaceQuestionIsHandedSaveCalendarAndTheListing()
     {
         GivenUsers("existing", 0);
-        IRenderedComponent<Calendars> page = RenderListing();
-        string save = page.Find("[data-testid=calendar-save]").ReferenceOf();
+        IRenderedComponent<Calendars> page = context.Render<Calendars>();
+        string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
+        page.WaitForElement("[data-testid=calendar-new]").Click();
+        string save = page.WaitForElement("[data-testid=calendar-save]").ReferenceOf();
         Fill(page, "existing", "Monthly");
 
         Save(page);
 
         page.WaitForElement("[data-testid=calendar-replace-dialog]");
-        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(save, null));
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(save, listing));
+    }
+
+    /// <summary>
+    /// On Calendar Detail the replace question falls back to the page's heading, which stays as the editor closes.
+    /// </summary>
+    [Test]
+    public void CalendarDetailsReplaceQuestionIsHandedSaveCalendarAndTheHeading()
+    {
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
+            .Returns(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+        GivenUsers("office", 0);
+        IRenderedComponent<CalendarDetail> page = context.Render<CalendarDetail>(parameters => parameters.Add(x => x.CalendarName, "office"));
+        page.WaitForElement("[data-testid=calendar-edit]");
+        string heading = page.Find("h1").ReferenceOf();
+        page.Find("[data-testid=calendar-edit]").Click();
+        string save = page.WaitForElement("[data-testid=calendar-save]").ReferenceOf();
+
+        Save(page);
+
+        page.WaitForElement("[data-testid=calendar-replace-dialog]");
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(save, heading));
     }
 
     /// <summary>

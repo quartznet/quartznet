@@ -26,7 +26,7 @@
         @if (_creating)
         {
             @* A name the listing holds is a replace, and the editor asks about it as one. *@
-            <CalendarEditor ExistingNames="@_calendarNames" OnSaved="OnCalendarSavedAsync" OnCancel="StopCreating" />
+            <CalendarEditor ExistingNames="@_calendarNames" ReturnFocusFallback="@_results" OnSaved="OnCalendarSavedAsync" OnCancel="StopCreating" />
         }
         else
         {
