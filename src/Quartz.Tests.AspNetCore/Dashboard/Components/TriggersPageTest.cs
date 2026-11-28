@@ -1263,6 +1263,28 @@ public class TriggersPageTest
         page.FindAll(".qz-loading-spinner").Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A filter applied asks for another listing, so the spinner stands in for the triggers on screen, which are not
+    /// the ones asked for, until the filtered listing arrives.
+    /// </summary>
+    [Test]
+    public void AFilterShowsTheSpinnerUntilItsListingArrives()
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+        page.WaitForElement("input.qz-select-trigger");
+        TaskCompletionSource<PagedResult<TriggerHeaderDto>> filtered = new();
+        A.CallTo(() => context.Api.QueryTriggers(A<string>._, A<DashboardTriggerQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<TriggerHeaderDto>>(filtered.Task));
+
+        page.Find("#trigger-filter-name").Change("trigger-2");
+        page.Find(".qz-filter-apply").Click();
+
+        page.WaitForAssertion(() => page.FindAll(".qz-loading-spinner").Should().ContainSingle("the triggers on screen are not the filtered ones"));
+        filtered.SetResult(TestData.Dashboard.Page<TriggerHeaderDto>(TestData.Dashboard.TriggerHeaders("nightly", 1, firstIndex: 2)));
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-2"]));
+    }
+
     /// <summary>The button of that label in the row of the trigger with that key.</summary>
     private static IElement RowButton(IRenderedComponent<Triggers> page, string trigger, string label)
     {

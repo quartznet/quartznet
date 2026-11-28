@@ -283,6 +283,13 @@
 
 @code {
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: one that answers
+    /// after the page has moved to another trigger, or after a newer read of this one, is dropped, as the newer read
+    /// writes the page.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private ITrigger? _trigger;
     private TriggerState _triggerState = TriggerState.None;
@@ -497,6 +504,7 @@
         // while the same trigger is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -542,7 +550,14 @@
                 },
                 cancellationToken);
 
-            // The schedule editor keeps an edit the reader is making across a refresh, and starts again otherwise.
+            // The reader moved to another trigger, or the page was read again, while this read was out.
+            if (read != _reads)
+            {
+                return;
+            }
+
+            // The schedule editor keeps an edit the reader is making across every read of this trigger, a refresh or the
+            // read an action starts, and starts again after its own save or on another trigger.
             _trigger = trigger;
             _triggerState = triggerState;
             _pause = pause;
@@ -552,6 +567,10 @@
             _diagnosisFacts = diagnosis;
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -567,7 +586,10 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 
