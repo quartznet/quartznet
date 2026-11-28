@@ -30,7 +30,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_trigger is null)
     {
@@ -484,14 +484,18 @@
     }
 
     /// <remarks>
-    /// What is on screen is replaced when the new read arrives, so a refresh that fails keeps it, marked stale
-    /// beside the time it was read. Only a page with nothing read to show has the error in its place.
+    /// What is on screen is replaced when the new read arrives, so a read that fails keeps it, marked stale beside
+    /// the time it was read. Only a page with nothing read to show has the error in its place.
     /// </remarks>
-    private async Task LoadDataAsync()
+    /// <param name="keepPage">
+    /// Whether the trigger on screen stays there until the new read arrives, as on a refresh: after an action on it,
+    /// rather than when the page opens on another.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        // A refresh keeps the trigger on screen until the new read arrives; the spinner is for a page with
-        // nothing read to show.
-        _isLoading = !_refreshing || _lastUpdatedAt is null;
+        // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
+        // while the same trigger is read again.
+        _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
 
         try
@@ -790,7 +794,7 @@
     /// <summary>The schedule editor has rescheduled the trigger, and paused it again where it was paused.</summary>
     private async Task OnRescheduledAsync()
     {
-        await LoadDataAsync();
+        await LoadDataAsync(keepPage: true);
     }
 
     private static string DisplayPreferredNode(PreferredNode preferredNode)
@@ -875,7 +879,7 @@
     private async Task OnDetailsSavedAsync()
     {
         _editing = false;
-        await LoadDataAsync();
+        await LoadDataAsync(keepPage: true);
         _pendingFocus = PageFocus.EditOpener;
     }
 
@@ -902,7 +906,7 @@
     private async Task OnBackfilledAsync()
     {
         _showBackfill = false;
-        await LoadDataAsync();
+        await LoadDataAsync(keepPage: true);
     }
 
     private void OnBackfillUnavailable(string reason)
@@ -970,7 +974,7 @@
             {
                 Toasts.Info(noOpMessage);
             }
-            await LoadDataAsync();
+            await LoadDataAsync(keepPage: true);
             return applied;
         }
         catch (Exception ex)

@@ -21,16 +21,7 @@ public class JobDetailPageTest
         context.WithScheduler();
 
         A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
-            .Returns(new JobDetailDto(
-                "release-stale",
-                "billing",
-                "Quartz.Tests.AspNetCore.Support.DummyJob",
-                Description: null,
-                Durable: true,
-                RequestsRecovery: false,
-                ConcurrentExecutionDisallowed: false,
-                PersistJobDataAfterExecution: false,
-                JobDataMap: new JobDataMap()));
+            .Returns(Job());
     }
 
     [TearDown]
@@ -61,6 +52,53 @@ public class JobDetailPageTest
         page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
     }
+
+    /// <summary>
+    /// The read an action starts keeps the page on screen until it answers, as Refresh does: Pause the reader
+    /// pressed stays where it was, and nothing else takes focus. Behind the spinner, on a store or a host that answers
+    /// after a delay, the page and the control with it would leave the screen while the read is out, and focus would fall
+    /// to the page's body as the page shrank.
+    /// </summary>
+    [Test]
+    public void AnActionsReadKeepsTheJobOnScreenUntilItAnswers()
+    {
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+        page.WaitForAssertion(() => page.HasButton("Pause").Should().BeTrue());
+        Button(page, "Pause").Click();
+        TaskCompletionSource<JobDetailDto> reread = new();
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(new ValueTask<JobDetailDto>(reread.Task));
+        int reads = Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetJobDetail));
+        int focusedSoFar = context.Focused().Count;
+
+        page.Find(".qz-pause-confirm").Click();
+
+        page.WaitForAssertion(() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetJobDetail))
+            .Should().BeGreaterThan(reads));
+        page.FindAll(".qz-pause-dialog").Should().BeEmpty("the dialog closes as the read goes out");
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.Markup.Should().Contain("Quartz.Tests.AspNetCore.Support.DummyJob", "the job stays until the new read arrives");
+        page.HasButton("Pause").Should().BeTrue();
+        context.Focused().Should().HaveCount(focusedSoFar, "focus stays on the Pause the dialog gave it back to");
+
+        reread.SetResult(Job());
+
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Quartz.Tests.AspNetCore.Support.DummyJob"));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    private static JobDetailDto Job() => new(
+        "release-stale",
+        "billing",
+        "Quartz.Tests.AspNetCore.Support.DummyJob",
+        Description: null,
+        Durable: true,
+        RequestsRecovery: false,
+        ConcurrentExecutionDisallowed: false,
+        PersistJobDataAfterExecution: false,
+        JobDataMap: new JobDataMap());
 
     private static AngleSharp.Dom.IElement Button(IRenderedComponent<JobDetail> page, string label)
     {

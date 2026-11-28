@@ -347,6 +347,39 @@ public class DashboardPageTest
         context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
     }
 
+    /// <summary>
+    /// The read an action starts keeps the page on screen until it answers, as the five-second read does: Pause all,
+    /// which the reader pressed, stays where it was, and nothing else takes focus. Behind the spinner, on a store or a
+    /// host that answers after a delay, the page and the button with it would leave the screen while the read is out,
+    /// and focus would fall to the page's body as the page shrank.
+    /// </summary>
+    [Test]
+    public void AnActionsReadKeepsThePageOnScreenUntilItAnswers()
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        page.WaitForAssertion(() => page.HasButton("Pause all").Should().BeTrue());
+        page.FindAll("button").Single(button => button.TextContent.Trim() == "Pause all").Click();
+        TaskCompletionSource<SchedulerDetailDto> reread = new();
+        A.CallTo(() => context.Api.GetScheduler(A<string>._, A<CancellationToken>._))
+            .Returns(new ValueTask<SchedulerDetailDto>(reread.Task));
+        int reads = Reads(nameof(IQuartzApiClient.GetScheduler));
+        int focusedSoFar = context.Focused().Count;
+
+        page.Find(".qz-pause-confirm").Click();
+
+        page.WaitForAssertion(() => Reads(nameof(IQuartzApiClient.GetScheduler)).Should().BeGreaterThan(reads));
+        page.FindAll(".qz-pause-dialog").Should().BeEmpty("the dialog closes as the read goes out");
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.FindAll(".qz-stat-card").Should().NotBeEmpty("the figures stay until the new ones arrive");
+        page.HasButton("Pause all").Should().BeTrue();
+        context.Focused().Should().HaveCount(focusedSoFar, "focus stays on Pause all, which the dialog gave it back to");
+
+        reread.SetResult(TestData.Dashboard.SchedulerDetail(SchedulerStatus.Running, TestData.SchedulerName, clustered: false, persistent: false));
+
+        page.WaitForAssertion(() => page.HasButton("Pause all").Should().BeTrue());
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
     [Test]
     public void OnlyTheActiveSchedulersActionsAreListed()
     {

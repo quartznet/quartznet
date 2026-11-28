@@ -27,7 +27,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_calendar is null)
     {
@@ -215,15 +215,19 @@
     }
 
     /// <remarks>
-    /// The calendar on screen is replaced when the new read arrives rather than emptied before it, so a refresh
-    /// that fails keeps it, marked stale beside the time it was read. Only a page with nothing read to show has
+    /// The calendar on screen is replaced when the new read arrives rather than emptied before it, so a read that
+    /// fails keeps it, marked stale beside the time it was read. Only a page with nothing read to show has
     /// the error in its place.
     /// </remarks>
-    private async Task LoadDataAsync()
+    /// <param name="keepPage">
+    /// Whether the calendar on screen stays there until the new read arrives, as on a refresh: after an action on it,
+    /// rather than when the page opens on another.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        // A refresh keeps the calendar on screen until the new read arrives; the spinner is for a page with
-        // nothing read to show.
-        _isLoading = !_refreshing || _lastUpdatedAt is null;
+        // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
+        // while the same calendar is read again.
+        _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
 
         try
@@ -340,7 +344,7 @@
     private async Task OnCalendarSavedAsync(string calendarName)
     {
         _editing = false;
-        await LoadDataAsync();
+        await LoadDataAsync(keepPage: true);
     }
 
     private void PromptDelete()

@@ -27,7 +27,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_job is null)
     {
@@ -409,15 +409,19 @@
     }
 
     /// <remarks>
-    /// What is on screen is replaced when the new read arrives rather than emptied before it, so a refresh that
-    /// fails keeps it, marked stale beside the time it was read. Only a page with nothing read to show has the
+    /// What is on screen is replaced when the new read arrives rather than emptied before it, so a read that fails
+    /// keeps it, marked stale beside the time it was read. Only a page with nothing read to show has the
     /// error in its place.
     /// </remarks>
-    private async Task LoadDataAsync()
+    /// <param name="keepPage">
+    /// Whether the job on screen stays there until the new read arrives, as on a refresh: after an action on it,
+    /// rather than when the page opens on another.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        // A refresh keeps the job on screen until the new read arrives; the spinner is for a page with nothing
-        // read to show.
-        _isLoading = !_refreshing || _lastUpdatedAt is null;
+        // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
+        // while the same job is read again.
+        _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
 
         try
@@ -729,7 +733,7 @@
             await operation();
             ActionLog.Record(schedulerName, actionName, target, succeeded: true);
             Toasts.Success(successMessage);
-            await LoadDataAsync();
+            await LoadDataAsync(keepPage: true);
             return true;
         }
         catch (Exception ex)
@@ -766,7 +770,7 @@
             {
                 Toasts.Info(noOpMessage);
             }
-            await LoadDataAsync();
+            await LoadDataAsync(keepPage: true);
             return applied;
         }
         catch (Exception ex)
@@ -812,7 +816,7 @@
     private async Task OnTriggerAddedAsync(TriggerKeyDto key)
     {
         _adding = false;
-        await LoadDataAsync();
+        await LoadDataAsync(keepPage: true);
         _focusTrigger = _triggers.Any(trigger => trigger.Group == key.Group && trigger.Name == key.Name) ? key : null;
         _pendingFocus = _focusTrigger is null ? FocusAfterAdd.Opener : FocusAfterAdd.AddedTrigger;
     }

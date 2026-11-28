@@ -32,7 +32,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_schedulerIsNotCreated)
     {
@@ -417,11 +417,16 @@
     }
 
     /// <summary>
-    /// Reads the whole page with the spinner up: when it opens, after an action, and when the scheduler changes.
+    /// Reads the whole page: with the spinner up when it opens and when the scheduler changes, and behind the figures
+    /// on screen after an action, as the five-second read does, so the control the reader pressed stays where it was.
     /// </summary>
-    private async Task LoadDataAsync()
+    /// <param name="keepPage">
+    /// Whether the figures on screen stay there until the new ones arrive: after an action, unless it moved the page
+    /// to another scheduler, which leaves nothing read to show.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        _isLoading = true;
+        _isLoading = _lastUpdatedAt is null || !keepPage;
         try
         {
             await ReadAsync();
@@ -776,7 +781,7 @@
 
             // The read has the header read the status again when the action changed it, and a switch to another
             // scheduler above has already told every page.
-            await LoadDataAsync();
+            await LoadDataAsync(keepPage: true);
         }
         catch (Exception ex)
         {

@@ -1228,6 +1228,41 @@ public class TriggersPageTest
     private TriggerRunStatus RunStatus(string triggerName, DateTimeOffset firedAt, JobRunResult result) =>
         new(context.SchedulerState.ActiveSchedulerName!, new TriggerKey(triggerName, "nightly"), firedAt, result);
 
+    /// <summary>
+    /// The read an action starts keeps the page on screen until it answers, as Refresh does: the row's Pause the reader
+    /// pressed stays where it was, and nothing else takes focus. Behind the spinner, on a store or a host that answers
+    /// after a delay, the page and the control with it would leave the screen while the read is out, and focus would fall
+    /// to the page's body as the page shrank.
+    /// </summary>
+    [Test]
+    public void AnActionsReadKeepsTheListingOnScreenUntilItAnswers()
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+        page.WaitForElement("input.qz-select-trigger");
+        RowButton(page, "nightly.trigger-1", "Pause").Click();
+        TaskCompletionSource<PagedResult<TriggerHeaderDto>> reread = new();
+        A.CallTo(() => context.Api.QueryTriggers(A<string>._, A<DashboardTriggerQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<TriggerHeaderDto>>(reread.Task));
+        int reads = Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryTriggers));
+        int focusedSoFar = context.Focused().Count;
+
+        page.Find(".qz-pause-confirm").Click();
+
+        page.WaitForAssertion(() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryTriggers))
+            .Should().Be(reads + 1));
+        page.FindAll(".qz-pause-dialog").Should().BeEmpty("the dialog closes as the read goes out");
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-2"]);
+        RowButton(page, "nightly.trigger-1", "Pause").Should().NotBeNull();
+        context.Focused().Should().HaveCount(focusedSoFar, "focus stays on the Pause the dialog gave it back to");
+
+        reread.SetResult(TestData.Dashboard.Page<TriggerHeaderDto>(TestData.Dashboard.TriggerHeaders("nightly", 2)));
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-2"]));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
     /// <summary>The button of that label in the row of the trigger with that key.</summary>
     private static IElement RowButton(IRenderedComponent<Triggers> page, string trigger, string label)
     {
