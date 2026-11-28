@@ -271,7 +271,7 @@ The other nine work with any store.
   | A misfire catch-up | the time its misfire policy gave it, a backfill's included (`FireNow`). `quartz.trigger.misfire` counts the misfire |
   | A backfill | the time the backfill scheduled it for, not its slot |
   | A manual run | when it was asked for, so near zero |
-  | A recovery | when the firing it runs again was due, so the outage is in it. Its trigger group is `RECOVERING_JOBS` |
+  | A recovery | when the attempt it runs again was due, so the outage is in it, and a recovered retry's backoff or catch-up's missed time is not. Its trigger group is `RECOVERING_JOBS` |
   | A refire (`RefireImmediately`) | not measured again |
   | Started before it was due, under `BatchTriggerAcquisitionFireAheadTimeWindow` | recorded as `0` |
 
