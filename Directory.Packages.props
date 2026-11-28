@@ -120,7 +120,7 @@
       nothing inherits it.
     -->
     <PackageVersion Include="Microsoft.Data.SQLite" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
@@ -317,7 +317,7 @@
       reference can go when the drivers floor a fixed one; Weasel 10's do, but the range still takes 9.39.0's.
       The tests and examples that reach Microsoft.Data.SqlClient name it for the same reason.
     -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
     <PackageVersion Include="TimeZoneConverter" Version="7.1.0" />
     <!--
       A range rather than a floor, and the only one in the file. It takes Weasel 9 and Weasel 10, the major
