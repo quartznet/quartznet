@@ -101,8 +101,12 @@ public class DashboardStylesheetTest
             {
                 Contrast(Token(body, "--qz-color-border-control"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
                     $"a field's edge is what shows where to type, on {background} in {theme}");
-                Contrast(Token(body, "--qz-color-primary"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
-                    $"the focus ring is drawn in the primary colour, on {background} in {theme}");
+            }
+
+            foreach (string background in Backgrounds.Concat(["--qz-color-primary-light", "--qz-color-primary-soft"]))
+            {
+                Contrast(Token(body, "--qz-color-focus"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
+                    $"the focus ring shows where focus is, on {background} in {theme}: a surface, or a selected item's tint");
             }
         }
 
@@ -112,6 +116,39 @@ public class DashboardStylesheetTest
         Rules(css, ".qz-run-badge").Should().ContainSingle().Which.Should()
             .Contain("background-color: var(--qz-color-info-bg);").And.Contain("color: var(--qz-color-info);",
                 "History's run badges are 12 px text on the info tint, the pair checked above; on the old tokens they were 4.24:1 in light and 3.13:1 in dark");
+    }
+
+    /// <summary>
+    /// Blue text is <c>--qz-color-primary-text</c>. <c>--qz-color-primary</c> is the blue of fills and edges, 3:1 and no more
+    /// in dark, so a rule that set text in it would pass <see cref="ThemeTokensPassAA" /> and still fail AA on the page.
+    /// </summary>
+    [Test]
+    public void BlueTextIsPrimaryText()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        Regex.Matches(css, @"(?<![-\w])color:\s*var\(--qz-color-primary\)").Should().BeEmpty(
+            "text in blue takes --qz-color-primary-text, which reads at 4.5:1 or more on every background");
+    }
+
+    /// <summary>
+    /// The stylesheet styles nothing outside the dashboard but one rule: the host's body loses the browser's 8 px margin
+    /// while a dashboard page is its child, else the window scrolls 16 px past the dashboard that fills it. At no
+    /// specificity, so a host's own rule for its body wins.
+    /// </summary>
+    [Test]
+    public void TheOnlyRuleOutsideTheDashboardZeroesTheBodyMarginUnderIt()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        List<string> outside = Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}")
+            .Select(static rule => (Selector: Regex.Replace(rule.Groups[1].Value.Trim(), @"\s+", " "), Body: rule.Groups[2].Value))
+            .Where(static rule => Regex.IsMatch(rule.Selector, @"(^|[\s,>(])(html|body|:root)\b"))
+            .Select(static rule => rule.Selector + " {" + Regex.Replace(rule.Body.Trim(), @"\s+", " ") + "}")
+            .ToList();
+
+        outside.Should().Equal([":where(body:has(> .qz-dashboard)) {margin: 0;}"],
+            "the host's document is the host's, but for the margin around a dashboard that fills the window");
     }
 
     /// <summary>

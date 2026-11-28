@@ -9,9 +9,7 @@
     <base href="@BaseHref" />
     <HeadOutlet @rendermode="RenderMode.InteractiveServer" />
 </head>
-@* The dashboard's own document, so its margin is set here: the stylesheet styles nothing outside .qz-dashboard, and
-   leaves the body of a host that embeds the dashboard in a Blazor app of its own as that host set it. *@
-<body style="margin: 0">
+<body>
     <AntiforgeryToken />
     <Routes @rendermode="RenderMode.InteractiveServer" />
     <script src="_framework/blazor.web.js"></script>

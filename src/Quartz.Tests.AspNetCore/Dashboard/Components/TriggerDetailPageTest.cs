@@ -208,7 +208,7 @@ public class TriggerDetailPageTest
 
         IRenderedComponent<TriggerDetail> page = Render();
 
-        page.WaitForAssertion(() => page.Markup.Should().Contain("<th>Overlap Policy</th><td>BufferOne</td>",
+        page.WaitForAssertion(() => page.Markup.Should().Contain("<th>Overlap policy</th><td>BufferOne</td>",
             "what a trigger does when its last firing is still running is part of what it is"));
     }
 
@@ -224,7 +224,7 @@ public class TriggerDetailPageTest
 
         IRenderedComponent<TriggerDetail> page = Render();
 
-        page.WaitForAssertion(() => page.Markup.Should().Contain("<th>Misfire Threshold</th><td>00:05:00</td>",
+        page.WaitForAssertion(() => page.Markup.Should().Contain("<th>Misfire threshold</th><td>00:05:00</td>",
             "how late a trigger may fire before it misfires is part of what it is"));
     }
 
