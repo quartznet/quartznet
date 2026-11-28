@@ -167,10 +167,10 @@
                page, not the history. They are read less often than the rows, so they say when. *@
             <p class="qz-muted" data-testid="history-statistics-read-at">Statistics read at @Scheduler.FormatInSelectedTimeZone(windowed.Before, "HH:mm:ss") · read again every @StatisticsRefreshInterval.TotalSeconds.ToString(CultureInfo.InvariantCulture) s and when a filter changes</p>
             <div class="qz-grid qz-grid-4" data-testid="history-window-stats">
-                <StatCard Title="@WindowStatTitle("Runs")" Value="@WindowRunCount(windowed).ToString("N0", CultureInfo.InvariantCulture)" Icon="▦" Color="info" />
-                <StatCard Title="@WindowStatTitle("Success rate")" Value="@WindowSuccessRate(windowed)" Icon="✔" Color="success" />
-                <StatCard Title="@WindowStatTitle("Failed")" Value="@WindowFailed(windowed)" Icon="⚠" Color="error" />
-                <StatCard Title="@WindowStatTitle("Longest run")" Value="@WindowLongestRun(windowed)" Icon="⏱️" Color="info" />
+                <StatCard Title="@WindowStatTitle("Runs")" Value="@WindowRunCount(windowed).ToString("N0", CultureInfo.InvariantCulture)" Icon="chart-column" Color="info" />
+                <StatCard Title="@WindowStatTitle("Success rate")" Value="@WindowSuccessRate(windowed)" Icon="circle-check" Color="success" />
+                <StatCard Title="@WindowStatTitle("Failed")" Value="@WindowFailed(windowed)" Icon="triangle-alert" Color="error" />
+                <StatCard Title="@WindowStatTitle("Longest run")" Value="@WindowLongestRun(windowed)" Icon="timer" Color="info" />
             </div>
 
             <RunStatisticsChart Statistics="@windowed.Statistics" From="@windowed.From" Before="@windowed.Before" Scope="@windowed.Window.Scope" />
@@ -182,10 +182,10 @@
         {
             @* A source that cannot count runs over time: the figures are over the rows on this page, and say so. *@
             <div class="qz-grid qz-grid-4">
-                <StatCard Title="@ScopedStatTitle("Success rate")" Value="@GetSuccessRateText()" Icon="✔" Color="success" />
-                <StatCard Title="@ScopedStatTitle("Failures")" Value="@_pageFailureCount.ToString()" Icon="⚠" Color="error" />
-                <StatCard Title="@ScopedStatTitle("Avg duration")" Value="@FormatDurationValue(_pageAverageDuration)" Icon="⏱️" Color="info" />
-                <StatCard Title="@ScopedStatTitle("P95 duration")" Value="@FormatDurationValue(_pageP95Duration)" Icon="📈" Color="info" />
+                <StatCard Title="@ScopedStatTitle("Success rate")" Value="@GetSuccessRateText()" Icon="circle-check" Color="success" />
+                <StatCard Title="@ScopedStatTitle("Failures")" Value="@_pageFailureCount.ToString()" Icon="triangle-alert" Color="error" />
+                <StatCard Title="@ScopedStatTitle("Avg duration")" Value="@FormatDurationValue(_pageAverageDuration)" Icon="timer" Color="info" />
+                <StatCard Title="@ScopedStatTitle("P95 duration")" Value="@FormatDurationValue(_pageP95Duration)" Icon="trending-up" Color="info" />
             </div>
         }
 

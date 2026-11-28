@@ -1,4 +1,5 @@
 @namespace Quartz.Dashboard.Components.Pages
+@using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Models
 @using Quartz.Dashboard.Services
 @inject SchedulerState Scheduler
@@ -20,7 +21,7 @@
                     aria-expanded="@(collapsed ? "false" : "true")"
                     aria-label="@(collapsed ? "Expand job" : "Collapse job")"
                     @onclick="OnJobToggledAsync">
-                <span class="qz-timeline-section-chevron" aria-hidden="true">@(collapsed ? "▸" : "▾")</span>
+                <span class="qz-timeline-section-chevron"><DashboardIcon Name="@(collapsed ? "chevron-right" : "chevron-down")" /></span>
             </button>
             @if (jobStatus != TimelineJobStatus.None)
             {
@@ -56,9 +57,7 @@
                             aria-expanded="@(menuOpen ? "true" : "false")"
                             @onclick="OnMenuToggledAsync"
                             @onclick:stopPropagation="true">
-                        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                            <path d="M3.2 5.4 8 10.2 12.8 5.4 11.5 4.2 8 7.8 4.5 4.2Z" />
-                        </svg>
+                        <DashboardIcon Name="chevron-down" />
                     </button>
                     @if (menuOpen)
                     {

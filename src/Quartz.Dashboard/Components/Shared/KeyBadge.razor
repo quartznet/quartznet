@@ -11,13 +11,16 @@
             }
             @_segments[i]
         }</span>
+    @* An icon, with its words in its name and title: the key column is the narrowest place a listing has, and the
+       button says it copied by its name as well as by its check mark. *@
     <button type="button"
-            class="qz-key-badge-copy"
-            aria-label="Copy key"
+            class="qz-key-badge-copy @(_copied ? "qz-key-badge-copied" : null)"
+            aria-label="@(_copied ? "Key copied" : "Copy key")"
+            title="@(_copied ? "Copied" : "Copy key")"
             @onclick="CopyAsync"
             @onclick:stopPropagation="true"
             @onclick:preventDefault="true">
-        @(_copied ? "Copied" : "Copy")
+        <DashboardIcon Name="@(_copied ? "check" : "copy")" />
     </button>
 </span>
 

@@ -85,39 +85,39 @@
                 {
                     @if (Can(Routes.Start))
                     {
-                        <button type="button" class="qz-button qz-button-primary" @onclick="StartSchedulerAsync">Start</button>
+                        <button type="button" class="qz-button qz-button-primary" @onclick="StartSchedulerAsync"><DashboardIcon Name="play" />Start</button>
                     }
                     @if (Can(Routes.Standby))
                     {
-                        <button type="button" class="qz-button" @onclick="StandbySchedulerAsync">Standby</button>
+                        <button type="button" class="qz-button" @onclick="StandbySchedulerAsync"><DashboardIcon Name="moon" />Standby</button>
                     }
                 }
                 @if (Can(Routes.PauseAll))
                 {
-                    <button type="button" class="qz-button" @ref="_pauseAllButton" @onclick="PromptPauseAll">Pause all</button>
+                    <button type="button" class="qz-button" @ref="_pauseAllButton" @onclick="PromptPauseAll"><DashboardIcon Name="circle-pause" />Pause all</button>
                 }
                 @if (Can(Routes.ResumeAll))
                 {
-                    <button type="button" class="qz-button" @onclick="ResumeAllAsync">Resume all</button>
+                    <button type="button" class="qz-button" @onclick="ResumeAllAsync"><DashboardIcon Name="circle-play" />Resume all</button>
                 }
                 @if (!_isWindow && !_isCluster && Can(Routes.Shutdown))
                 {
-                    <button type="button" class="qz-button qz-button-danger" @ref="_shutdownButton" @onclick="PromptShutdown">Shutdown</button>
+                    <button type="button" class="qz-button qz-button-danger" @ref="_shutdownButton" @onclick="PromptShutdown"><DashboardIcon Name="power" />Shutdown</button>
                 }
             </div>
         }
 
         <div class="qz-grid qz-grid-4">
-            <StatCard Title="Total Jobs" Value="@_totalJobs.ToString()" Icon="🧩" Color="info" />
-            <StatCard Title="Total Triggers" Value="@_totalTriggers.ToString()" Icon="⏱️" Color="info" />
-            <StatCard Title="Currently Executing" Value="@_currentlyExecuting.ToString()" Icon="▶" Color="success" />
-            <StatCard Title="Error Triggers" Value="@_errorTriggers.ToString()" Icon="⚠" Color="error" />
+            <StatCard Title="Total Jobs" Value="@_totalJobs.ToString()" Icon="package" Color="info" />
+            <StatCard Title="Total Triggers" Value="@_totalTriggers.ToString()" Icon="zap" Color="info" />
+            <StatCard Title="Currently Executing" Value="@_currentlyExecuting.ToString()" Icon="circle-play" Color="success" />
+            <StatCard Title="Error Triggers" Value="@_errorTriggers.ToString()" Icon="triangle-alert" Color="error" />
             <a class="qz-stat-card-link" href="@DashboardLink.To(Options.Value, "cluster")">
-                <StatCard Title="Nodes" Value="@NodesStatValue" Icon="🖧" Color="@NodesStatColor" />
+                <StatCard Title="Nodes" Value="@NodesStatValue" Icon="network" Color="@NodesStatColor" />
             </a>
-            <StatCard Title="Paused Groups" Value="@PausedGroupsStatValue" Icon="⏸" Color="@PausedGroupsStatColor" />
+            <StatCard Title="Paused Groups" Value="@PausedGroupsStatValue" Icon="pause" Color="@PausedGroupsStatColor" />
             <a class="qz-stat-card-link" href="@DashboardLink.To(Options.Value, "history#misfires")">
-                <StatCard Title="@MisfiresStatTitle" Value="@MisfiresStatValue" Icon="⏰" Color="@MisfiresStatColor" />
+                <StatCard Title="@MisfiresStatTitle" Value="@MisfiresStatValue" Icon="alarm-clock-off" Color="@MisfiresStatColor" />
             </a>
         </div>
 
