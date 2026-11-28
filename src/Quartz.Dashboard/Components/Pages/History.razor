@@ -155,7 +155,8 @@
 
     @if (!_isLoading && string.IsNullOrWhiteSpace(_error) && !_historyUnavailable && _filterUnsupported is null)
     {
-        @if (!PageSummaryAboveTable)
+        @* With no rows the empty state says so, and a count of none would say it twice. *@
+        @if (!PageSummaryAboveTable && _totalCount > 0)
         {
             @PageSummary
         }
@@ -358,6 +359,8 @@
             }
             else
             {
+                @* Scrolls inside its own box when its six columns are wider than the page, never the page sideways. *@
+                <div class="qz-table-scroll" data-testid="history-misfires-scroll">
                 <table class="qz-table">
                     <thead>
                         <tr>
@@ -392,6 +395,7 @@
                         }
                     </tbody>
                 </table>
+                </div>
             }
         </section>
     }

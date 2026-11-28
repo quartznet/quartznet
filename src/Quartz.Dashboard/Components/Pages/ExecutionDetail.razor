@@ -194,6 +194,12 @@
     /// <summary>Whether a Refresh is out, so a double click reads once.</summary>
     private bool _refreshing;
 
+    /// <summary>
+    /// How many reads the page has started. A read writes the page only while it is the latest: a Refresh still out when
+    /// the reader moves to another run or scheduler answers after the read that move started, and is dropped.
+    /// </summary>
+    private int _reads;
+
     private TimeProvider Clock => Services.GetService<TimeProvider>() ?? TimeProvider.System;
 
     /// <summary>
@@ -269,6 +275,7 @@
             _staleReason = null;
         }
 
+        int read = ++_reads;
         try
         {
             string? schedulerName = Scheduler.ActiveSchedulerName;
@@ -288,12 +295,22 @@
             bool jobGone = OffersRunAgain(entry)
                 && await RunAgainInput.IsJobGone(Api, schedulerName, new JobKeyDto(entry.JobGroup, entry.JobName), cancellationToken);
 
+            // The reader moved to another run or scheduler, or read the page again, while this read was out.
+            if (read != _reads)
+            {
+                return;
+            }
+
             _entry = entry;
             _metrics = metrics;
             _jobGone = jobGone;
             _error = null;
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -315,7 +332,10 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 

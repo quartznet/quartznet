@@ -36,7 +36,14 @@
     [Parameter]
     public string ItemName { get; set; } = string.Empty;
 
-    private string FullKey => DisplayValueHelper.FormatKey(GroupName, ItemName);
+    /// <summary>
+    /// A key that is a name alone, such as a calendar's, shown and copied as it is, in place of
+    /// <see cref="GroupName" /> and <see cref="ItemName" />.
+    /// </summary>
+    [Parameter]
+    public string? Key { get; set; }
+
+    private string FullKey => Key ?? DisplayValueHelper.FormatKey(GroupName, ItemName);
 
     private string CopyLabel => _copied ? "Key copied" : "Copy key";
 

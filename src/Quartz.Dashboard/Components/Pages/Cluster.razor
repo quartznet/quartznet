@@ -61,11 +61,11 @@
     }
     else if (_isClustered == false)
     {
-        @* A cluster of one, said as what it is rather than as a bare sentence over a one-row table. *@
-        <EmptyState Icon="network"
-                    Title="Not clustered"
-                    Text="This scheduler is not clustered: its job store keeps no check-in state, so the only node is this one."
-                    TestId="cluster-not-clustered" />
+        @* A cluster of one is information about the table under it, so it is one line with an icon, not an empty state. *@
+        <p class="qz-note" data-testid="cluster-not-clustered">
+            <DashboardIcon Name="info" Class="qz-note-icon" />
+            <span>This scheduler is not clustered: its job store keeps no check-in state, so the only node is this one.</span>
+        </p>
     }
 
     @if (_mixedVersions is { } mixed)

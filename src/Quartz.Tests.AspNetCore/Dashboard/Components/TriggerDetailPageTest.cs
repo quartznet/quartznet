@@ -1174,4 +1174,16 @@ public class TriggerDetailPageTest
             .Add(x => x.Group, TriggerGroup)
             .Add(x => x.Name, TriggerName));
     }
+
+    /// <summary>The page's own Unschedule is outlined in red and filled on hover, as Shutdown is.</summary>
+    [Test]
+    public void UnscheduleIsOutlined()
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.FindAll("button").Single(button => button.TextContent.Trim() == "Unschedule")
+            .ClassList.Should().Contain("qz-button-danger-outline").And.NotContain("qz-button-danger"));
+    }
 }

@@ -1592,4 +1592,31 @@ public class HistoryPageTest
         A.CallTo(() => context.Api.QueryMisfires(A<DashboardMisfireQuery>._, A<CancellationToken>._))
             .Returns(TestData.Dashboard.Page<DashboardMisfireEntry>(entries));
     }
+
+    /// <summary>
+    /// An empty listing says so once, in its empty state: the row count over it said "Showing 0 row(s)" as well.
+    /// </summary>
+    [Test]
+    public void AnEmptyListingSaysSoOnce()
+    {
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Find(".qz-empty-state-title").TextContent.Should().Be("No runs yet"));
+        page.FindAll("[data-testid=history-page-summary]").Should().BeEmpty("the empty state already says there are none");
+    }
+
+    /// <summary>
+    /// The misfires' table scrolls inside its own box when it is wider than the page, as every wide table does: outside
+    /// one, at 768 px, it took the whole content panel sideways.
+    /// </summary>
+    [Test]
+    public void TheMisfiresTableScrollsInItsOwnBox()
+    {
+        GivenHistory(Entry(100));
+        GivenMisfires(TestData.Dashboard.MisfireEntry("nightly"));
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Find("#misfires .qz-table-scroll > table.qz-table").Should().NotBeNull());
+    }
 }

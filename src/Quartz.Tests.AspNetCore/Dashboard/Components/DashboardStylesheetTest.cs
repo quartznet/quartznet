@@ -267,7 +267,9 @@ public class DashboardStylesheetTest
             "Last updated and Refresh share the title's row");
         Rules(css, ".qz-page-header-below").Should().ContainSingle().Which.Should().Contain("grid-row: 2;",
             "a description or a way back goes under the title");
-        Rules(css, ".qz-content").Should().Contain(body => body.Contains("padding: var(--qz-space-lg);", StringComparison.Ordinal));
+        Rules(css, ".qz-content").Should().Contain(body => body.Contains("padding: var(--qz-space-lg);", StringComparison.Ordinal)
+                && body.Contains("scrollbar-gutter: stable;", StringComparison.Ordinal),
+            "the scrollbar's room is kept on a page too short to scroll, so the content's right edge does not move between pages");
         Rules(css, ".qz-page-timeline").Should().ContainSingle().Which.Should().Contain("padding-top: var(--qz-space-lg);",
             "the Timeline's title is at the height of every other page's, 16 px lower than it was");
     }

@@ -13,7 +13,10 @@
     <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
 </HeadContent>
 
-<div class="qz-dashboard" data-theme="@SchedulerState.SelectedTheme">
+@* While the display settings are open, focus that lands anywhere outside them closes them: Tab past Theme reaches the
+   page under the popover, and it must not stay open over it. The settings stop their own focusin, so moving between
+   the button and the two selects keeps it open. No handler while it is closed, so a Tab elsewhere renders nothing. *@
+<div class="qz-dashboard" data-theme="@SchedulerState.SelectedTheme" @onfocusin="DashboardFocusIn">
     <div class="qz-layout @(_sidebarCollapsed ? "qz-sidebar-collapsed" : null)">
         <aside class="qz-sidebar" id="qz-sidebar" role="navigation" aria-label="Dashboard navigation">
             <NavMenu Collapsed="_sidebarCollapsed" CollapsedChanged="OnSidebarCollapsedChanged" />
@@ -31,7 +34,8 @@
                    disclosure: Escape and a click beside it close it, and focus goes back to the button. *@
                 <div class="@(_settingsOpen ? "qz-header-settings qz-header-settings-open" : "qz-header-settings")"
                      data-testid="header-settings"
-                     @onkeydown="OnSettingsKeyDownAsync">
+                     @onkeydown="OnSettingsKeyDownAsync"
+                     @onfocusin:stopPropagation="true">
                     <button type="button"
                             class="qz-button qz-button-ghost qz-header-settings-toggle"
                             data-testid="header-settings-toggle"
@@ -315,6 +319,20 @@
         catch (JSDisconnectedException)
         {
         }
+    }
+
+    /// <summary>The dashboard's focusin handler while the display settings are open; none while they are closed.</summary>
+    private EventCallback<FocusEventArgs> DashboardFocusIn => _settingsOpen
+        ? EventCallback.Factory.Create<FocusEventArgs>(this, CloseSettingsAsFocusLeaves)
+        : default;
+
+    /// <summary>
+    /// Closes the display settings as focus lands outside them, and leaves focus where it landed: the popover is not
+    /// modal, and the reader moved on.
+    /// </summary>
+    private void CloseSettingsAsFocusLeaves(FocusEventArgs args)
+    {
+        _settingsOpen = false;
     }
 
     private Task OnSettingsKeyDownAsync(KeyboardEventArgs args)
