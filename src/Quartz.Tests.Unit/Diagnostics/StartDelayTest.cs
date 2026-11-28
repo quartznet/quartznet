@@ -308,6 +308,64 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
     }
 
     /// <summary>
+    /// A recovery of a retry, or of a misfire catch-up, serves that firing's occurrence and keeps its attempt
+    /// (#4272), so its history row is due at the occurrence. Its delay is measured, as the histogram's is, from
+    /// when the recovery itself was due: its trigger starts at the occurrence, so the outage is in the delay, and
+    /// so are the retry's backoff and the time the catch-up missed.
+    /// </summary>
+    [TestCase(false, 902)]
+    [TestCase(true, 1202)]
+    public async Task ARecoveredRetryOrCatchUpsRowIsDueAtItsOccurrence(bool catchUp, double expectedSeconds)
+    {
+        MisfireStoreUnderTest store = await SqliteStore(Anchor());
+        using Harness harness = new(store);
+        DateTimeOffset occurrence = store.Clock.GetUtcNow();
+        IOperableTrigger trigger = catchUp
+            ? await StoreHourly<NoOpJob>(store, occurrence, requestRecovery: true)
+            : await StoreHourly<FailsFirstAttemptJob>(store, occurrence, RetryPolicy.Fixed(2, RetryDelay), requestRecovery: true);
+
+        if (catchUp)
+        {
+            // Ten minutes late: the misfire pass moves the trigger to now, and the catch-up fires then.
+            store.Clock.Advance(TimeSpan.FromMinutes(10));
+            await store.Sweep(store.Clock.GetUtcNow().AddMinutes(-1));
+        }
+        else
+        {
+            // The occurrence fails on time, and its retry is due five minutes later.
+            await harness.Run(await Fire(store, trigger.Key));
+            store.Clock.Advance(RetryDelay);
+        }
+
+        // Fired and never run: the node stops with the attempt in flight, and starts again ten minutes later.
+        TriggerFiredBundle leftBehind = await Fire(store, trigger.Key);
+        leftBehind.Trigger.RetryAttempt.Should().Be(catchUp ? 0 : 1, "the premise: the attempt left behind");
+        leftBehind.ScheduledFireTimeUtc.Should().Be(occurrence, "the premise: it serves the occurrence");
+        store.Clock.Advance(TimeSpan.FromMinutes(10));
+        await RecoverAtStartup(store);
+
+        IOperableTrigger recovery = (await store.Store.GetTriggersForJob(trigger.JobKey))
+            .Should().ContainSingle(x => x.Key.Group == SchedulerConstants.DefaultRecoveryGroup, "the premise: startup recovery stored a recovery trigger")
+            .Subject;
+
+        store.Clock.Advance(TimeSpan.FromSeconds(2));
+        TriggerFiredBundle bundle = await Fire(store, recovery.Key);
+        bundle.Recovering.Should().BeTrue("the premise: this firing is the recovery");
+        await harness.Run(bundle);
+
+        double sample = harness.StartDelays()[^1].Value;
+        ExecutionHistoryEntry row = harness.Rows()[^1];
+        row.RetryAttempt.Should().Be(catchUp ? 0 : 1, "the recovery runs again the attempt the stopped node left behind");
+        row.DueTimeUtc.Should().Be(occurrence,
+            "the row is due at the occurrence the recovered attempt serves, not at the time that attempt was due");
+        row.StartDelay!.Value.TotalSeconds.Should().Be(sample, "the row keeps the histogram's reading");
+        sample.Should().Be(expectedSeconds,
+            catchUp
+                ? "the recovery was due at the time the catch-up missed: ten minutes missed, ten minutes down and two seconds"
+                : "the recovery was due at the occurrence: the five-minute backoff, ten minutes down and two seconds");
+    }
+
+    /// <summary>
     /// The history row's delay is the histogram's sample, not a second reading of the clock: on a clock that
     /// moves a millisecond at every reading, two readings would differ.
     /// </summary>
