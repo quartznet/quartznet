@@ -138,7 +138,7 @@
 
     @* Where focus goes when the control that had it is gone: Clear selection and a bulk action take the bar away,
        the result's Dismiss removes itself, and focus must not fall to the page's body. *@
-    <section class="qz-focus-region qz-triggers-results" tabindex="-1" aria-label="Listed triggers" data-testid="trigger-results" @ref="_results">
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed triggers" data-testid="trigger-results" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />
@@ -155,7 +155,10 @@
     {
         @foreach (IGrouping<string, TriggerHeaderDto> group in GroupedTriggers)
         {
-            <section class="qz-section">
+            @* Keyed, as each row is, so the elements stay with their group and trigger when a read adds, takes away or
+               moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
+               another trigger would send focus back to the wrong row. *@
+            <section class="qz-section" @key="group.Key">
                 <h2>@group.Key</h2>
                 @if (CanPauseGroup || CanResumeGroup)
                 {
@@ -210,7 +213,8 @@
                             string triggerGroup = trigger.Group;
                             string triggerName = trigger.Name;
                             TriggerKeyDto triggerKey = new(triggerGroup, triggerName);
-                            <tr class="qz-row-link"
+                            <tr @key="triggerKey"
+                                class="qz-row-link"
                                 tabindex="0"
                                 role="link"
                                 @onclick="() => NavigateToTrigger(triggerGroup, triggerName)"
@@ -1124,9 +1128,8 @@
             target: DisplayValueHelper.FormatKey(group, name));
 
         // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Unschedule.
-        // The read after the call took the row away: the button is gone, or, the rows being drawn again in place, now
-        // unschedules the trigger listed after it. Focus goes on to the listing, as the dialog's fallback sends it when
-        // the row has gone before the dialog closes.
+        // The read after the call took the row away, and the button with it: focus goes on to the listing, as the
+        // dialog's fallback sends it when the row has gone before the dialog closes.
         _focusResults = !_triggers.Exists(trigger => trigger.Group == group && trigger.Name == name);
     }
 

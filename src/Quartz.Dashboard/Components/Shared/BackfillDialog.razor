@@ -13,7 +13,7 @@
    SchedulerBackfillExtensions.Backfill. The range is read on the clock the dashboard shows. *@
 @if (IsOpen)
 {
-    <ModalDialog Class="qz-backfill-dialog" LabelledBy="qz-backfill-dialog-title" TestId="backfill-dialog" OnCancel="CancelAsync">
+    <ModalDialog Class="qz-backfill-dialog" LabelledBy="qz-backfill-dialog-title" TestId="backfill-dialog" ReturnFocus="ReturnFocus" ReturnFocusFallback="ReturnFocusFallback" OnCancel="CancelAsync">
         <h3 id="qz-backfill-dialog-title">Backfill @Target</h3>
         <p>One firing of the job for each time the trigger had from <em>From</em> up to, not including, <em>To</em>. Times are in @Scheduler.SelectedTimeZoneId.</p>
 
@@ -94,6 +94,20 @@
 
     [Parameter]
     public bool IsOpen { get; set; }
+
+    /// <summary>
+    /// The control that opened the dialog, which focus goes back to as it closes, or <see langword="null" /> for
+    /// whatever had focus as it opened: see <see cref="ModalDialog.ReturnFocus" />.
+    /// </summary>
+    [Parameter]
+    public ElementReference? ReturnFocus { get; set; }
+
+    /// <summary>
+    /// Where focus goes as the dialog closes when <see cref="ReturnFocus" /> has left the page by then, or
+    /// <see langword="null" /> for none: see <see cref="ModalDialog.ReturnFocusFallback" />.
+    /// </summary>
+    [Parameter]
+    public ElementReference? ReturnFocusFallback { get; set; }
 
     /// <summary>
     /// Raised once a backfill has been scheduled, so the page can close the dialog and read again.

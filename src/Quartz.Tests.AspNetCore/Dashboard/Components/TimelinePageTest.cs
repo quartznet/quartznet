@@ -4,6 +4,8 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components;
+
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
 using Quartz.Dashboard.Services.Timeline;
@@ -164,7 +166,7 @@ public class TimelinePageTest
         IRenderedComponent<Timeline> page = context.Render<Timeline>();
         page.WaitForAssertion(() => page.Find("[data-testid=timeline-trigger-actions]").Should().NotBeNull());
 
-        page.Find("[data-testid=timeline-trigger-actions]").Click();
+        page.WaitForElement("[data-testid=timeline-trigger-actions]").Click();
 
         page.WaitForAssertion(() =>
         {
@@ -498,6 +500,74 @@ public class TimelinePageTest
                 "a stored 1s preference must show as the 5s floor in the Triggers refresh select");
             page.Find(".qz-timeline-live").TextContent.Should().Contain("5s");
         });
+    }
+
+    /// <summary>
+    /// Each dialog is handed the actions button whose menu opened it, which focus goes back to as it closes, and the
+    /// heading, which focus goes to instead when a refresh has taken the button's row away by then. The menu, and the
+    /// item pressed in it, are gone as the dialog opens, so without the button focus would fall to the page's body.
+    /// </summary>
+    [TestCase("timeline-trigger-actions", "Pause")]
+    [TestCase("timeline-trigger-actions", "Unschedule")]
+    [TestCase("timeline-job-actions", "Pause")]
+    [TestCase("timeline-job-actions", "Delete")]
+    public void EachDialogIsHandedTheActionsButtonThatOpenedIt(string menu, string item)
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+        IRenderedComponent<Timeline> page = RenderHoldingPreferences(out string heading);
+
+        page.WaitForElement("[data-testid=" + menu + "]").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == item).Click());
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(MeasuredAnchor(), heading));
+    }
+
+    /// <summary>
+    /// Unschedule closes its dialog before the call, so focus goes back to the trigger's actions button, and the read
+    /// after it takes the trigger's live row away with the button: focus goes on to the heading rather than fall to the
+    /// page's body.
+    /// </summary>
+    [Test]
+    public void ConfirmingUnscheduleMovesFocusToTheHeadingOnceTheTriggersRowHasGone()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+        A.CallTo(() => context.Api.UnscheduleJob(TestData.SchedulerName, new TriggerKeyDto("demo", "demo-trigger"), A<CancellationToken>._))
+            .ReturnsLazily(() =>
+            {
+                GivenTriggersOfJob("demo", "demo-job");
+                return new ValueTask<bool>(true);
+            });
+        IRenderedComponent<Timeline> page = RenderHoldingPreferences(out string heading);
+        page.WaitForElement("[data-testid=timeline-trigger-actions]").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == "Unschedule").Click());
+
+        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=timeline-trigger-actions]").Should().BeEmpty());
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(heading));
+    }
+
+    /// <summary>
+    /// The page with the read of its refresh preferences, which it makes after its first render, held: the page draws
+    /// itself again once that read answers, and only the first render's markup carries the heading's reference.
+    /// </summary>
+    private IRenderedComponent<Timeline> RenderHoldingPreferences(out string heading)
+    {
+        context.JSInterop.Setup<string?>("quartzDashboardPrefs.get", "qz-timeline-jobs-refresh");
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+        heading = page.Find("h1").ReferenceOf();
+        return page;
+    }
+
+    /// <summary>The actions button the open menu was measured from, the anchor the page holds as the menu's.</summary>
+    private string MeasuredAnchor()
+    {
+        return ((ElementReference) context.Invoked("quartzDashboardDom.actionsMenuSpace").Should().NotBeEmpty().And.Subject.Last().Arguments[0]!).Id;
     }
 
     private void GivenHistory(

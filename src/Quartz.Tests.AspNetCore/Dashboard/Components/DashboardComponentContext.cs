@@ -307,6 +307,39 @@ internal sealed class DashboardComponentContext : BunitContext
         return this;
     }
 
+    /// <summary>The calls of one JavaScript function, in order.</summary>
+    public List<JSRuntimeInvocation> Invoked(string identifier)
+    {
+        return JSInterop.Invocations.Where(invocation => invocation.Identifier == identifier).ToList();
+    }
+
+    /// <summary>The ids of the elements <c>FocusAsync</c> was asked to focus, in order.</summary>
+    public List<string> Focused()
+    {
+        return Invoked("Blazor._internal.domWrapper.focus")
+            .Select(invocation => ((ElementReference) invocation.Arguments[0]!).Id)
+            .ToList();
+    }
+
+    public string LastFocused() => Focused().Should().NotBeEmpty().And.Subject.Last();
+
+    /// <summary>
+    /// What the dialog that opened last was handed: the control focus goes back to as it closes, and where it goes
+    /// should that control have left the page by then.
+    /// </summary>
+    public DialogFocus LastDialogOpened()
+    {
+        IReadOnlyList<object?> arguments = Invoked("quartzDashboardDialog.open").Should().NotBeEmpty().And.Subject.Last().Arguments;
+        return new DialogFocus(IdAt(1), IdAt(2));
+
+        string? IdAt(int index) => index < arguments.Count && arguments[index] is ElementReference reference ? reference.Id : null;
+    }
+
+    /// <summary>
+    /// The ids of the elements a dialog gives focus to as it closes, <see langword="null" /> for one it was not handed.
+    /// </summary>
+    public sealed record DialogFocus(string? ReturnFocus, string? ReturnFocusFallback);
+
     /// <summary>
     /// An accessor that answers one request, for a case about what the request's cookies said.
     /// </summary>

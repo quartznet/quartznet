@@ -126,4 +126,15 @@ internal static class DashboardMarkup
 
         return false;
     }
+
+    /// <summary>
+    /// The id an element's <c>@ref</c> is focused by, read off its first render: a later render of the element does not
+    /// carry it again.
+    /// </summary>
+    public static string ReferenceOf(this IElement element)
+    {
+        string? id = element.GetAttribute("blazor:elementreference");
+        id.Should().NotBeNullOrEmpty();
+        return id!;
+    }
 }

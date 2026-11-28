@@ -569,6 +569,93 @@ public sealed class CalendarEditorTest
     }
 
     /// <summary>
+    /// The Delete question is handed the row's Delete, which focus goes back to as it closes, and the listing, which
+    /// focus goes to instead when that row has left the page by then. Without the button, focus goes back to whatever
+    /// had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
+    /// heading or its body.
+    /// </summary>
+    [Test]
+    public void TheDeleteQuestionIsHandedTheRowsDeleteAndTheListing()
+    {
+        GivenCalendarNames("existing", "holidays");
+        IRenderedComponent<Calendars> page = context.Render<Calendars>();
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-row]").Should().HaveCount(2));
+        string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
+        string control = RowDelete(page, "holidays").ReferenceOf();
+
+        RowDelete(page, "holidays").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, listing));
+    }
+
+    /// <summary>
+    /// A row's Delete closes its dialog before the call, so focus goes back to the row's button, and the read after it
+    /// takes the row away with the button: focus goes on to the listing rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ConfirmingARowsDeleteMovesFocusToTheListingOnceItsRowHasGone()
+    {
+        List<string> names = ["existing", "holidays"];
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._)).ReturnsLazily(() => names.ToList());
+        TaskCompletionSource<bool> deleted = new();
+        A.CallTo(() => context.Api.DeleteCalendar(TestData.SchedulerName, "existing", A<CancellationToken>._))
+            .Returns(new ValueTask<bool>(deleted.Task));
+        IRenderedComponent<Calendars> page = context.Render<Calendars>();
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-row]").Should().HaveCount(2));
+        string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
+        RowDelete(page, "existing").Click();
+        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
+        int focusedSoFar = context.Focused().Count;
+
+        names.Remove("existing");
+        deleted.SetResult(true);
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-row]").Should().ContainSingle());
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
+    }
+
+    /// <summary>
+    /// The replace question is handed Save calendar, which opened it and which focus goes back to as it closes.
+    /// </summary>
+    [Test]
+    public void TheReplaceQuestionIsHandedSaveCalendar()
+    {
+        GivenUsers("existing", 0);
+        IRenderedComponent<Calendars> page = RenderListing();
+        string save = page.Find("[data-testid=calendar-save]").ReferenceOf();
+        Fill(page, "existing", "Monthly");
+
+        Save(page);
+
+        page.WaitForElement("[data-testid=calendar-replace-dialog]");
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(save, null));
+    }
+
+    /// <summary>
+    /// A confirmed replace closes its question while Save calendar is disabled, which cannot take focus, so a replace
+    /// the scheduler refuses gives Save focus once it has ended: the editor stays open, the reason beside Save.
+    /// </summary>
+    [Test]
+    public void ARefusedReplaceGivesFocusBackToSaveCalendar()
+    {
+        GivenUsers("existing", 0);
+        A.CallTo(() => context.Api.AddCalendar(TestData.SchedulerName, A<AddCalendarRequest>._, A<CancellationToken>._))
+            .Throws(new InvalidOperationException("The store refused the calendar."));
+        IRenderedComponent<Calendars> page = RenderListing();
+        string save = page.Find("[data-testid=calendar-save]").ReferenceOf();
+        Fill(page, "existing", "Monthly");
+        Save(page);
+
+        page.WaitForElement("[data-testid=calendar-replace-only]").Click();
+
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(save));
+        page.FindAll("[data-testid=calendar-editor]").Should().ContainSingle("a refused replace leaves the editor open");
+    }
+
+    /// <summary>
     /// "Every day excluded" is about the days ticked as a whole: the group of day checks is the field that is marked
     /// invalid and names the message, as any other field the save found wrong is.
     /// </summary>
@@ -708,6 +795,15 @@ public sealed class CalendarEditorTest
         reads = () => Volatile.Read(ref made);
         readsAfterLeaving = () => Volatile.Read(ref madeAfterLeaving);
         return held;
+    }
+
+    /// <summary>The Delete in the row of the calendar with that name.</summary>
+    private static IElement RowDelete(IRenderedComponent<Calendars> page, string calendarName)
+    {
+        return page.FindAll("[data-testid=calendar-row]")
+            .Single(row => row.QuerySelector("a")?.TextContent.Trim() == calendarName)
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete");
     }
 
     private IRenderedComponent<Calendars> RenderListing()

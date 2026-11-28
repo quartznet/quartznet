@@ -4437,8 +4437,8 @@ body{
     }
 }
 
-/* A listing focus comes to when the control that had it removed itself, on the Agenda and the Triggers listing; the
-   ring says where it went. */
+/* A listing focus comes to when the control that had it removed itself, on the Agenda and the Triggers, Jobs and
+   Calendars listings; the ring says where it went. */
 .qz-focus-region:focus {
     outline: none;
 }
@@ -4448,8 +4448,9 @@ body{
     outline-offset: 4px;
 }
 
-/* Lays the Triggers listing's groups and pagination out as they were as children of the page. */
-.qz-triggers-results {
+/* Lays out what a listing's focus region holds, its groups or its table and the pagination, as they were as children
+   of the page: on the Triggers, Jobs and Calendars listings. */
+.qz-listing-results {
     display: flex;
     flex-direction: column;
     gap: var(--qz-space-md);

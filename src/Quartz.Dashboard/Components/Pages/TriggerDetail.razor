@@ -50,7 +50,7 @@
             <div class="qz-actions">
                 @if (CanPause)
                 {
-                    <button type="button" class="qz-button" @onclick="PromptPause">Pause</button>
+                    <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
                 }
                 @if (CanResume)
                 {
@@ -75,6 +75,7 @@
                             class="qz-button qz-trigger-backfill"
                             disabled="@(_backfillUnavailable is not null)"
                             title="@_backfillUnavailable"
+                            @ref="_backfillButton"
                             @onclick="PromptBackfill">Backfill…</button>
                 }
                 @if (CanSchedule)
@@ -87,7 +88,7 @@
                 }
                 @if (CanUnschedule)
                 {
-                    <button type="button" class="qz-button qz-button-danger" @onclick="PromptUnschedule">Unschedule</button>
+                    <button type="button" class="qz-button qz-button-danger" @ref="_unscheduleButton" @onclick="PromptUnschedule">Unschedule</button>
                 }
             </div>
 
@@ -253,6 +254,8 @@
 </div>
 
 <ConfirmDialog IsOpen="@_showUnscheduleConfirm"
+               ReturnFocus="@_unscheduleButton"
+               ReturnFocusFallback="@_heading"
                Title="Unschedule trigger"
                ConfirmText="Unschedule"
                Message="@($"Unschedule {DisplayValueHelper.FormatKey(Group, Name)}?")"
@@ -260,6 +263,8 @@
                OnCancel="CancelUnscheduleAsync" />
 
 <PauseDialog IsOpen="@_showPausePrompt"
+             ReturnFocus="@_pauseButton"
+             ReturnFocusFallback="@_heading"
              Title="Pause trigger"
              Message="@($"Pause {DisplayValueHelper.FormatKey(Group, Name)}?")"
              OnConfirm="PauseAsync"
@@ -269,6 +274,8 @@
 {
     <BackfillDialog Trigger="@_trigger"
                     IsOpen="@_showBackfill"
+                    ReturnFocus="@_backfillButton"
+                    ReturnFocusFallback="@_heading"
                     OnBackfilled="OnBackfilledAsync"
                     OnUnavailable="OnBackfillUnavailable"
                     OnCancel="CancelBackfill" />
@@ -375,6 +382,12 @@
     private ElementReference _duplicateOpener;
     private ElementReference _editOpener;
     private ElementReference _heading;
+
+    // The controls that open a dialog, which focus goes back to as it closes; the heading is where it goes when a read
+    // has taken the control away by then, as the trigger read as gone, or a read that failed, does.
+    private ElementReference _pauseButton;
+    private ElementReference _backfillButton;
+    private ElementReference _unscheduleButton;
 
     /// <summary>Where focus goes after the next render: never to the page's body when what had it goes.</summary>
     private PageFocus _pendingFocus;

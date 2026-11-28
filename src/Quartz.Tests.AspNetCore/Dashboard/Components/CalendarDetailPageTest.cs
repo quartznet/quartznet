@@ -188,6 +188,31 @@ public sealed class CalendarDetailPageTest
         page.Markup.Should().NotContain("do-not-print", "the page no longer reflects over a calendar's properties");
     }
 
+    /// <summary>
+    /// The Delete question is handed Delete calendar, which focus goes back to as it closes, and the heading, which focus
+    /// goes to instead when a read has taken the button away by then. Without the button, focus goes back to whatever
+    /// had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
+    /// heading or its body.
+    /// </summary>
+    [Test]
+    public void TheDeleteQuestionIsHandedDeleteCalendarAndTheHeading()
+    {
+        IRenderedComponent<CalendarDetail> page = Render(new WeeklyCalendar());
+        page.WaitForAssertion(() => page.HasButton("Delete calendar").Should().BeTrue());
+        string heading = page.Find("h1").ReferenceOf();
+        string control = DeleteCalendar(page).ReferenceOf();
+
+        DeleteCalendar(page).Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    private static IElement DeleteCalendar(IRenderedComponent<CalendarDetail> page)
+    {
+        return page.FindAll("button").Single(button => button.TextContent.Trim() == "Delete calendar");
+    }
+
     private IRenderedComponent<CalendarDetail> Render(ICalendar calendar)
     {
         A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, Name, A<CancellationToken>._)).Returns(calendar);

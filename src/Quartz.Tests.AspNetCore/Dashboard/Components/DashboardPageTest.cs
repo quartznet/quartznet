@@ -326,6 +326,27 @@ public class DashboardPageTest
         A.CallTo(() => context.Api.Shutdown(TestData.SchedulerName, A<CancellationToken>._)).MustHaveHappened();
     }
 
+    /// <summary>
+    /// Each dialog is handed the control that opened it, which focus goes back to as it closes, and the heading, which
+    /// focus goes to instead when a read has taken that control away by then: the page reads every five seconds, and a
+    /// read that fails leaves no controls. Without the control, focus goes back to whatever had it as the dialog opened:
+    /// after a click that moves no focus, as Safari's on a button, that is the page's heading or its body.
+    /// </summary>
+    [TestCase("Pause all")]
+    [TestCase("Shutdown")]
+    public void EachDialogIsHandedTheControlThatOpenedIt(string opener)
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        page.WaitForAssertion(() => page.HasButton(opener).Should().BeTrue());
+        string heading = page.Find("h1").ReferenceOf();
+        string control = page.FindAll("button").Single(button => button.TextContent.Trim() == opener).ReferenceOf();
+
+        page.FindAll("button").Single(button => button.TextContent.Trim() == opener).Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
     [Test]
     public void OnlyTheActiveSchedulersActionsAreListed()
     {
