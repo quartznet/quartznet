@@ -31,7 +31,7 @@
         else
         {
             <div class="qz-actions qz-group-actions">
-                <button type="button" class="qz-button qz-button-primary" data-testid="calendar-new" @onclick="StartCreating">New calendar</button>
+                <button type="button" class="qz-button qz-button-primary" data-testid="calendar-new" @ref="_newButton" @onclick="StartCreating">New calendar</button>
             </div>
         }
     }
@@ -77,7 +77,7 @@
                            calendar would send focus back to the wrong row. *@
                         <tr @key="calendarName" id="@RowId(index)" class="@(justSaved ? "qz-row-new" : null)" data-testid="calendar-row">
                             <td>
-                                <a href="@GetCalendarPath(calendarName)">@calendarName</a>
+                                <a href="@GetCalendarPath(calendarName)" @ref="_rowLinks[calendarName]">@calendarName</a>
                                 @* Under the name on a phone, where the Type column gives its width to the actions. *@
                                 <div class="qz-muted qz-calendar-type-inline">@type.Text</div>
                             </td>
@@ -143,6 +143,15 @@
 
     /// <summary>The row's Delete that opened the dialog asking about it.</summary>
     private ElementReference? _deleteOpener;
+
+    /// <summary>Each row's link, by the calendar's name: the saved calendar's takes focus as the form closes.</summary>
+    private readonly Dictionary<string, ElementReference> _rowLinks = new(StringComparer.Ordinal);
+
+    /// <summary>New calendar, which takes focus back when the form is closed without a save.</summary>
+    private ElementReference _newButton;
+
+    /// <summary>Whether the next render moves focus to <see cref="_newButton" />.</summary>
+    private bool _focusNew;
 
     /// <summary>Each listed calendar's type, by name, read with the names.</summary>
     private Dictionary<string, CalendarType> _types = new(StringComparer.Ordinal);
@@ -294,6 +303,7 @@
     private void StopCreating()
     {
         _creating = false;
+        _focusNew = true;
     }
 
     private static string RowId(int index) => "qz-calendar-row-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -308,19 +318,32 @@
             await _results.FocusAsync(preventScroll: true);
         }
 
+        if (_focusNew)
+        {
+            _focusNew = false;
+            await _newButton.FocusAsync(preventScroll: true);
+        }
+
         if (_revealSaved && _justSaved is { } saved)
         {
+            // The form that had focus closed with the save: the saved calendar's row is scrolled to and its link takes
+            // focus, or the listing does when it does not show the row.
             _revealSaved = false;
             int index = _calendarNames.IndexOf(saved);
-            if (index >= 0)
+            try
             {
-                try
+                if (index >= 0 && _rowLinks.TryGetValue(saved, out ElementReference link))
                 {
                     await JS.InvokeVoidAsync("quartzDashboardDom.revealById", RowId(index));
+                    await link.FocusAsync(preventScroll: true);
                 }
-                catch (JSDisconnectedException)
+                else
                 {
+                    await _results.FocusAsync(preventScroll: true);
                 }
+            }
+            catch (JSDisconnectedException)
+            {
             }
         }
     }

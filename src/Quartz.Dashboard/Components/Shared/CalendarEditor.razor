@@ -33,6 +33,7 @@
                 <label class="qz-form-label" for="calendar-name">Calendar name</label>
                 <input id="calendar-name"
                        class="qz-input"
+                       @ref="_nameInput"
                        aria-invalid="@InvalidAttribute(CalendarField.Name)"
                        aria-describedby="@DescribedBy(CalendarField.Name)"
                        @bind="_name"
@@ -52,6 +53,7 @@
         <div class="qz-form-group">
             <label class="qz-form-label" for="calendar-time-zone">Time zone</label>
             <input id="calendar-time-zone"
+                   @ref="_timeZoneInput"
                    class="qz-input qz-input-mono"
                    list="calendar-time-zones"
                    title="The zone the calendar's days and times are read in, by its system id"
@@ -303,6 +305,10 @@
     /// <summary>Save calendar, which opens the dialog asking about a replace and which focus goes back to as it closes.</summary>
     private ElementReference _saveButton;
 
+    // The first field, which takes focus as the editor opens: the name of a new calendar, the zone of one edited.
+    private ElementReference _nameInput;
+    private ElementReference _timeZoneInput;
+
     /// <summary>
     /// Whether Save calendar takes focus after the next render: a confirmed replace closes the dialog while the button
     /// is disabled, which cannot take focus, so it is given focus once a replace that leaves the editor open has ended.
@@ -387,16 +393,26 @@
         _ => "No day of the month is ticked: saved like this, the calendar excludes nothing.",
     };
 
+    /// <remarks>
+    /// The editor opens on asking, in place of the button pressed, which leaves the page with it: focus goes to the
+    /// first field, rather than fall to the page's body.
+    /// </remarks>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_focusSave || _saving)
-        {
-            return;
-        }
-
-        _focusSave = false;
         try
         {
+            if (firstRender)
+            {
+                await (IsNew ? _nameInput : _timeZoneInput).FocusAsync();
+                return;
+            }
+
+            if (!_focusSave || _saving)
+            {
+                return;
+            }
+
+            _focusSave = false;
             await _saveButton.FocusAsync(preventScroll: true);
         }
         catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
