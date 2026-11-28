@@ -291,6 +291,35 @@ public sealed class ReplacedTriggerAcquisitionSqliteTest
     }
 
     /// <summary>
+    /// A's reservation is out of date and never fired: a pause and resume let B acquire and fire the fire
+    /// time A holds, and B's firing of a <see cref="OverlapPolicy.BufferOne" /> trigger holds it
+    /// <c>BLOCKED</c> at the next fire time while it runs. A's release must not let go of B's hold, which
+    /// is B's completion's to let go of (#4349).
+    /// </summary>
+    [Test]
+    public async Task ReleasingAnOutdatedReservationLeavesAnotherNodesBufferOneHold()
+    {
+        await schedulerA.RescheduleJob(triggerKey, Trigger(TimeSpan.FromHours(1), due, OverlapPolicy.BufferOne));
+        IOperableTrigger heldByA = await ReserveOne(storeA);
+
+        await schedulerB.PauseTrigger(triggerKey);
+        await schedulerB.ResumeTrigger(triggerKey);
+        TriggerFiredBundle firedOnB = (await storeB.TriggersFired([await ReserveOne(storeB)])).Should().ContainSingle().Subject.TriggerFiredBundle!;
+        firedOnB.Should().NotBeNull("the premise: B fired the fire time A still holds");
+        (await StateOf()).Should().Be("BLOCKED", "the premise: B's firing holds its BufferOne trigger while it runs");
+        (await NextFireTimeStored()).Should().Be(due.AddHours(1), "the premise: B's fire moved the trigger past the fire time A holds");
+
+        await storeA.ReleaseAcquiredTrigger(heldByA);
+
+        (await StateOf()).Should().Be("BLOCKED", "B's firing still runs, and moved to WAITING the trigger could fire beside it");
+        (await FiredRows()).Should().Equal([("node-b", "EXECUTING")], "A's reservation row is deleted, and B's firing's row is not A's to touch");
+
+        await storeB.TriggeredJobComplete(firedOnB.Trigger, firedOnB.JobDetail, SchedulerInstruction.NoInstruction);
+        (await StateOf()).Should().Be("WAITING", "B's completion lets go of its own hold");
+        (await FiredRows()).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// What a replace cancels is a reservation, not an execution: the fired-trigger row of a firing still
     /// running stays, for its completion or for recovery to settle (#3759).
     /// </summary>
@@ -329,12 +358,13 @@ public sealed class ReplacedTriggerAcquisitionSqliteTest
         (await NextFireTimeStored()).Should().Be(due.AddHours(1));
     }
 
-    private static ITrigger Trigger(TimeSpan interval, DateTimeOffset startAt)
+    private static ITrigger Trigger(TimeSpan interval, DateTimeOffset startAt, OverlapPolicy policy = OverlapPolicy.Default)
     {
         return TriggerBuilder.Create()
             .WithIdentity(triggerKey)
             .ForJob(jobKey)
             .StartAt(startAt)
+            .WithOverlapPolicy(policy)
             .WithSimpleSchedule(x => x.WithInterval(interval).RepeatForever())
             .Build();
     }

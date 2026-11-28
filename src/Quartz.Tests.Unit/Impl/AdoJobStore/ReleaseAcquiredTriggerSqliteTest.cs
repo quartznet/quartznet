@@ -274,6 +274,34 @@ public sealed class ReleaseAcquiredTriggerSqliteTest
         (await FiredEntries()).Should().ContainSingle("the held trigger's firing is left alone");
     }
 
+    /// <summary>
+    /// A <see cref="OverlapPolicy.BufferOne" /> trigger's own fire committed and the scheduler released it.
+    /// The fire moved the trigger past the fire time the release holds and stored it <c>BLOCKED</c>, a hold
+    /// only the completion of that firing would let go of, and none is coming for a firing the scheduler
+    /// never dispatched. So the release lets go of it although the stored fire time is no longer the one it
+    /// holds (#4259, #4349).
+    /// </summary>
+    [Test]
+    public async Task ReleasingABufferOneTriggersOwnCommittedFireLetsGoOfIt()
+    {
+        IJobDetail job = JobBuilder.Create<ConcurrentJobUnderTest>().WithIdentity("concurrent", Group).StoreDurably().Build();
+        DateTimeOffset now = clock.GetUtcNow();
+        IOperableTrigger buffered = Hourly("buffered", job, now, OverlapPolicy.BufferOne);
+        await Schedule(job, buffered);
+
+        IOperableTrigger acquired = await AcquireOne(buffered.Key);
+        await FireCommitted(acquired);
+
+        (await StoredState(buffered.Key)).Should().Be(AdoConstants.StateBlocked, "the premise: a BufferOne trigger is held while its firing runs");
+        acquired.NextFireTimeUtc.Should().Be(now, "the premise: the release holds the fire time the fire moved the trigger past");
+
+        await store.ReleaseAcquiredTrigger(acquired);
+
+        (await FiredEntries()).Should().BeEmpty("the release deletes the fired row whatever its state");
+        (await StoredState(buffered.Key)).Should().Be(AdoConstants.StateWaiting,
+            "no completion is coming for a firing the scheduler never dispatched, so the release lets go of the hold its own fire put on");
+    }
+
     private static IJobDetail SerialJob()
     {
         return JobBuilder.Create<SerialJobUnderTest>().WithIdentity("serial", Group).StoreDurably().Build();
