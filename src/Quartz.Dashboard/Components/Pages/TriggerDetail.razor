@@ -383,8 +383,9 @@
     private ElementReference _editOpener;
     private ElementReference _heading;
 
-    // The controls that open a dialog, which focus goes back to as it closes; the heading is where it goes when a read
-    // has taken the control away by then, as the trigger read as gone, or a read that failed, does.
+    // The controls that open a dialog, which focus goes back to as it closes; the heading is where it goes when the
+    // control cannot take it by then: a read that finds the trigger gone, or fails, takes the controls away, and a data
+    // source that cannot backfill disables Backfill… as its dialog closes.
     private ElementReference _pauseButton;
     private ElementReference _backfillButton;
     private ElementReference _unscheduleButton;

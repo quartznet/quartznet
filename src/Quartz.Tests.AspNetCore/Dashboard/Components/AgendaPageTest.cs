@@ -237,8 +237,8 @@ public sealed class AgendaPageTest
 
     /// <summary>
     /// The pause dialog gives focus back to <em>Pause selected</em>, named, rather than to whatever had focus as it
-    /// opened: a click that moves no focus, as Safari's on a button, leaves that on the page's heading, and focusing the
-    /// heading as the dialog closes scrolls the listing back to its top.
+    /// opened: a click that moves no focus, as Safari's on a button, leaves that on the page's heading, and the next Tab
+    /// would go on from the top of the page.
     /// </summary>
     [Test]
     public void ThePauseDialogGivesFocusBackToPauseSelected()

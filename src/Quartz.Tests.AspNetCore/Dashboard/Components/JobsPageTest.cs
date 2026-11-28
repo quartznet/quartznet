@@ -640,7 +640,7 @@ public class JobsPageTest
     /// Each dialog is handed the control that opened it, which focus goes back to as it closes, and the listing, which
     /// focus goes to instead when that control has left the page by then. Without the control, focus goes back to
     /// whatever had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the
-    /// page's heading, and focusing the heading scrolls the page back to its top.
+    /// page's heading, and the next Tab would go on from the top of the page.
     /// </summary>
     [TestCase("a row's Pause")]
     [TestCase("a row's Delete")]

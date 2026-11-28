@@ -553,6 +553,34 @@ public class TimelinePageTest
     }
 
     /// <summary>
+    /// Delete job closes its dialog before the call, as Unschedule does, and the read after it draws the job as missing,
+    /// with no actions button: focus goes on to the heading rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ConfirmingDeleteJobMovesFocusToTheHeadingOnceTheJobsActionsHaveGone()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+        A.CallTo(() => context.Api.DeleteJob(TestData.SchedulerName, new JobKeyDto("demo", "demo-job"), A<CancellationToken>._))
+            .ReturnsLazily(() =>
+            {
+                GivenTriggersOfJob("demo", "demo-job");
+                A.CallTo(() => context.Api.GetJobDetail(A<string>._, new JobKeyDto("demo", "demo-job"), A<CancellationToken>._))
+                    .Throws(new KeyNotFoundException("Job 'demo.demo-job' was not found."));
+                return new ValueTask<bool>(true);
+            });
+        IRenderedComponent<Timeline> page = RenderHoldingPreferences(out string heading);
+        page.WaitForElement("[data-testid=timeline-job-actions]").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == "Delete").Click());
+
+        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=timeline-job-actions]").Should().BeEmpty());
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(heading));
+    }
+
+    /// <summary>
     /// The page with the read of its refresh preferences, which it makes after its first render, held: the page draws
     /// itself again once that read answers, and only the first render's markup carries the heading's reference.
     /// </summary>

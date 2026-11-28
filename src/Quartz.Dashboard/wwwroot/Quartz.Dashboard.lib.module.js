@@ -70,7 +70,7 @@ export function afterWebStarted() {
 
     window.quartzDashboardDialog = window.quartzDashboardDialog || (function () {
         // The elements that opened the dialogs still open, newest last, each with the element focus goes to when
-        // the opener has left the page: a dialog opened from a dialog returns focus to the first one when it closes.
+        // the opener cannot take it: a dialog opened from a dialog returns focus to the first one when it closes.
         const openers = [];
         const tabbable = "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
@@ -122,10 +122,10 @@ export function afterWebStarted() {
             },
 
             /**
-             * The dialog went: focus returns to what opened it, if that is still on the page, and otherwise to the
-             * fallback it was handed, such as the page's heading when the opener's row has gone. Neither scrolls
-             * the page: the reader stays where they were when the dialog opened, and a heading or a listing taller
-             * than the pane would otherwise take them to its top.
+             * The dialog went: focus returns to what opened it, and when that cannot take it - it has left the page,
+             * as a row a read took away has, or is disabled by then - to the fallback it was handed, such as the
+             * page's heading. Neither scrolls the page: the reader stays where they were when the dialog opened, and
+             * a heading or a listing taller than the pane would otherwise take them to its top.
              */
             close: function () {
                 const entry = openers.pop();
@@ -136,7 +136,8 @@ export function afterWebStarted() {
                 if (entry.opener && entry.opener.isConnected) {
                     entry.opener.focus({ preventScroll: true });
                 }
-                else if (entry.fallback && entry.fallback.isConnected) {
+
+                if (document.activeElement !== entry.opener && entry.fallback && entry.fallback.isConnected) {
                     entry.fallback.focus({ preventScroll: true });
                 }
             }
