@@ -525,6 +525,8 @@ From 4.3, *Backfill…* on a trigger's page runs its schedule over a past range:
 | Max slots | the most the range may hold; `1000` by default |
 
 - **The dialog counts the slots** as the range changes, the trigger's calendar applied.
+- **A slot runs under a trigger of its own**, `backfill:{group}.{name}@{slot}`. From 4.9 the trigger's *View execution
+  history* lists its slots with it, and a slot's Execution page links back to the trigger as *Backfill of*.
 - **A refusal is shown in the dialog**, which stays open: a range ending after now, more slots than allowed.
 - **Every backfill is in the [Action Log](#action-log)** as `BackfillTrigger`, with the user, the range and the
   counts (`2026-09-01T00:00:00Z to 2026-09-02T00:00:00Z: 24 slots, 20 scheduled, 4 already scheduled`).
@@ -1533,14 +1535,17 @@ Every filter is a query parameter, so a narrowed view is a link:
 | Origin | `origin=schedule`, `manual` or `backfill`. From 4.9 |
 | Exception type | `exceptionType=System.InvalidOperationException`. From 4.9 |
 | One job exactly | `jobGroup` and `jobName`, which the Job Detail page's *View execution history* link writes |
-| One trigger exactly | `triggerGroup` and `triggerName`, which the Trigger Detail page's *View execution history* and Currently Executing's *Past runs* write. From 4.6 |
+| One trigger exactly | `triggerGroup` and `triggerName`, which the Trigger Detail page's *View execution history* and Currently Executing's *Past runs* write. From 4.6. From 4.9 it lists the slots [backfilled](#backfilling-a-trigger) for the trigger too: *This trigger and its backfills*. *Origin: Scheduled* leaves them out, *Backfill* lists them alone |
 | Window | `window=1h`, `24h`, `7d` or `30d`; absent is all retained |
 
 Below, **misfires** lists firings that did not happen, which never appear as executions: trigger, its job, the
 node that noticed, the missed firing, when it was noticed, and the reason — `Misfire`, `Overlap` for one a
 trigger's [overlap policy](../how-tos/overlap-policy.md) skipped, or `Vetoed` for one a trigger listener
 refused. The overview's tile counts misfires only. With one job or one trigger selected, the section lists
-that one's.
+that one's, and a trigger's with its backfills.
+
+- **A host older than 4.9 cannot list a trigger's backfills.** The page then reads the trigger alone, as before 4.9:
+  the filter reads *This trigger only*, with the host's reason in its tooltip.
 
 ### Job run status
 

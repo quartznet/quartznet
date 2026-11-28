@@ -172,6 +172,19 @@ Each is raised before anything is scheduled.
 | `HttpScheduler` | One request to that route, whatever the slot count: the host's clock decides "now", and the host audits one `BackfillTrigger` |
 | Dashboard | *Backfill…* on a trigger's page; see [Backfilling a trigger](../packages/dashboard.md#backfilling-a-trigger) |
 
+## In the history
+
+A slot's runs are recorded under its own trigger key and `FiringOrigin.Backfill`. The job's history lists them,
+because a slot fires the same job. The trigger's, matched exactly, does not, unless asked:
+
+| Where | How |
+|---|---|
+| `ExecutionHistoryQuery`, `MisfireHistoryQuery`, `ExecutionStatisticsQuery` | `Trigger` and `IncludeBackfills = true`, from 4.9. Matched on the key, so rows written before 4.9 are listed too |
+| HTTP API | `includeBackfills=true` beside `triggerGroup` and `triggerName`; see [Filtering by job, time and result](../packages/http-api.md#filtering-by-job-time-and-result) |
+| Dashboard | A trigger's *View execution history*; see [Execution history and misfires](../packages/dashboard.md#execution-history-and-misfires) |
+
+The slot is after the last `@`: `a@b@2026-09-01T02:00:00Z` is a slot of `a@b`, never of `a`.
+
 ## A mixed 4.2 and 4.3 cluster
 
 The slots are plain one-shot simple triggers, so a 4.2 node fires them. Only the slot key is new: a job on a
