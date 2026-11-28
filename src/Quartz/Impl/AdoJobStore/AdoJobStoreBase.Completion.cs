@@ -108,7 +108,10 @@ internal abstract partial class AdoJobStoreBase
     /// acquire a fire time another node held (#4323). When the reservation row is still there, the trigger
     /// row is moved only while its stored next fire time is still the one this node acquired: after a pause
     /// and resume (or a <c>BLOCKED</c> round-trip) another node may have fired that fire time and acquired
-    /// the next one while this node's reservation row remained (#4349).
+    /// the next one while this node's reservation row remained (#4349). That holds for a <c>BLOCKED</c> row
+    /// too, which may be a peer's overlap hold at a later fire time, unless this node's own committed fire
+    /// stored it: that fire moved the trigger past the fire time itself, and no completion will let go of a
+    /// hold the scheduler never dispatched a firing for.
     /// </para>
     /// </remarks>
     private ValueTask ReleaseAcquiredTrigger(
@@ -150,7 +153,11 @@ internal abstract partial class AdoJobStoreBase
                 }
                 else
                 {
-                    await UpdateTriggerStateForRelease(conn, triggerKey, StoredTriggerState.Waiting, StoredTriggerState.Blocked, nextFireTimeUtc, cancellationToken).ConfigureAwait(false);
+                    // A row a fire wrote (EXECUTING) is this node's own committed fire: it moved the trigger past the
+                    // held fire time and put on the hold that only this release lets go of (#4259). An unfired
+                    // reservation keeps the guard, since a peer's fire may hold the trigger at a later fire time.
+                    bool firedHere = firings.Exists(x => x.FireInstanceId == fireInstanceId && x.FireInstanceState == StoredTriggerState.Executing);
+                    await UpdateTriggerStateForRelease(conn, triggerKey, StoredTriggerState.Waiting, StoredTriggerState.Blocked, firedHere ? null : nextFireTimeUtc, cancellationToken).ConfigureAwait(false);
                 }
             },
             "release acquired trigger");
