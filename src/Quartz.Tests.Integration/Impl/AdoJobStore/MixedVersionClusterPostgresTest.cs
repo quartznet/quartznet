@@ -34,8 +34,9 @@ namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 
 /// <summary>
 /// A released node of the previous minor and a working-tree node share one PostgreSQL cluster and one
-/// execution history through a rolling upgrade, and nothing is lost, doubled or overwritten; and a node of
-/// either version that stops cleanly beside the other is recovered or left alone as its version says.
+/// execution history through a rolling upgrade, and nothing is lost, doubled or overwritten; a node of
+/// either version that stops cleanly beside the other is recovered or left alone as its version says; and a
+/// retry a killed node was running is recovered once, as the recovering node's version reads its row.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -82,6 +83,13 @@ namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 /// a check-in short enough that a recovery is seconds away.
 /// </para>
 /// <para>
+/// <b>Killed.</b> From 4.9 a firing's fired-trigger row records the occurrence it serves and the attempt it
+/// is, so a recovery of a retry serves that occurrence and keeps the attempt (#4272); an older node leaves
+/// both columns <c>NULL</c> and recovers a row as it always has.
+/// <see cref="ARetryOnAKilledNodeIsRecoveredOnceFromWhatItsFiredRowRecords" /> kills a node of each version
+/// in the middle of a retry and has a node of the other version, or of the working tree, recover it.
+/// </para>
+/// <para>
 /// It runs in the PostgreSQL leg. Against a server at its shipped durability — the Testcontainers one
 /// runs with <c>fsync</c> off — it runs like this, and the report goes to the detailed output:
 /// </para>
@@ -115,6 +123,12 @@ public sealed class MixedVersionClusterPostgresTest
     private static bool ReleasedLeavesTheCluster => Version.Parse(ReleasedQuartz) >= new Version(4, 8);
 
     /// <summary>
+    /// Whether the released node starts a peer's recovered firing at the time it was due, its row's
+    /// <c>SCHED_TIME</c>, as a node does from 4.8 on, rather than at the time it fired, <c>FIRED_TIME</c>.
+    /// </summary>
+    private static bool ReleasedRecoversAtTheDueTime => Version.Parse(ReleasedQuartz) >= new Version(4, 8);
+
+    /// <summary>
     /// The release whose fresh install the database starts as: its install plus every migration through
     /// the released node's minor is the database an operator on that minor has.
     /// </summary>
@@ -134,8 +148,9 @@ public sealed class MixedVersionClusterPostgresTest
     private const string WorkingTree = "node-working-tree";
 
     /// <summary>
-    /// The second working-tree node of <see cref="ACleanlyStoppedNodeIsRecoveredOnlyIfItsVersionKeepsItsRow" />,
-    /// which joins once the first has left and is there when the released node stops.
+    /// A second working-tree node. In <see cref="ACleanlyStoppedNodeIsRecoveredOnlyIfItsVersionKeepsItsRow" /> it
+    /// joins once the first has left and is there when the released node stops; in
+    /// <see cref="ARetryOnAKilledNodeIsRecoveredOnceFromWhatItsFiredRowRecords" /> it recovers the first.
     /// </summary>
     private const string Joining = "node-joining";
 
@@ -232,16 +247,38 @@ public sealed class MixedVersionClusterPostgresTest
     /// </summary>
     private static readonly TimeSpan StopSettlesWithin = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The job of <see cref="ARetryOnAKilledNodeIsRecoveredOnceFromWhatItsFiredRowRecords" />, in the node's
+    /// <c>gate</c> group, which fails its first attempt and holds its retry until its node is killed.
+    /// </summary>
+    private const string RetryHeldJob = "retry-held";
+
+    /// <summary>How long after the failed first attempt its trigger's retry policy fires the job again.</summary>
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How long the killed node is given to fail the first attempt and start the retry before the test
+    /// says what is missing.
+    /// </summary>
+    private static readonly TimeSpan RetryStartsWithin = TimeSpan.FromSeconds(60);
+
     private const string CreateRunsTable =
         "CREATE TABLE " + RunsTable + " ("
         + "id BIGSERIAL PRIMARY KEY, trigger_group TEXT NOT NULL, trigger_name TEXT NOT NULL, job_group TEXT NOT NULL, "
         + "job_name TEXT NOT NULL, fire_instance_id TEXT NOT NULL, node TEXT NOT NULL, scheduled_fire_utc BIGINT NULL, "
         + "fired_utc BIGINT NOT NULL, started_utc BIGINT NOT NULL, started BIGINT NOT NULL, ended BIGINT NOT NULL, "
-        + "recovering BOOLEAN NOT NULL, progress INTEGER NULL, progress_message TEXT NULL)";
+        + "recovering BOOLEAN NOT NULL, retry_attempt INTEGER NOT NULL, progress INTEGER NULL, progress_message TEXT NULL)";
 
     private const string SelectRuns =
         "SELECT trigger_group, trigger_name, job_group, job_name, fire_instance_id, node, scheduled_fire_utc, fired_utc, started_utc, "
-        + "started, ended, recovering, progress, progress_message FROM " + RunsTable + " ORDER BY started";
+        + "started, ended, recovering, retry_attempt, progress, progress_message FROM " + RunsTable + " ORDER BY started";
+
+    private const string SelectFiredRow =
+        "SELECT instance_name, state, requests_recovery, fired_time, sched_time, occurrence_time, retry_attempt "
+        + "FROM qrtzv_fired_triggers WHERE sched_name = @schedulerName AND entry_id = @entryId";
+
+    private const string CountFiredRows =
+        "SELECT COUNT(*) FROM qrtzv_fired_triggers WHERE sched_name = @schedulerName AND instance_name = @instanceName";
 
     private const string SelectHistory =
         "SELECT instance_name, job_group, job_name, succeeded, result, summary, metrics, manual, fire_instance_id "
@@ -647,6 +684,249 @@ public sealed class MixedVersionClusterPostgresTest
                 + $"{ScannedFor(peer, stop.Node).Count} | {node.Logged(3522).Count} | {movedAfter} | {stop.Waited.TotalSeconds:F1} s |");
         }
 
+        return report.ToString();
+    }
+
+    /// <summary>
+    /// A node is killed while a job that requests recovery is in its first retry, and the node beside it
+    /// recovers that firing exactly once, from what the killed node's fired-trigger row records and as the
+    /// recovering node's version reads it (#4272).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The job fails its first attempt, its trigger's retry policy fires it again a second later on the node
+    /// it is pinned to, and the retry holds until the test kills that node's process. A working-tree node
+    /// writes the occurrence and the attempt on the fired row, in <c>OCCURRENCE_TIME</c> and
+    /// <c>RETRY_ATTEMPT</c>, and the released node leaves both <c>NULL</c>. <c>SCHED_TIME</c> is when the retry
+    /// was due, a retry delay after the occurrence. What the replay reports:
+    /// </para>
+    /// <list type="table">
+    /// <listheader><term>Killed, recovering</term><description>The replay's scheduled fire time and attempt</description></listheader>
+    /// <item><term>working tree, working tree</term><description>The occurrence, and attempt 1</description></item>
+    /// <item><term>released, working tree</term><description><c>SCHED_TIME</c> and attempt 0, as before 4.9</description></item>
+    /// <item><term>working tree, released</term><description><c>SCHED_TIME</c> from 4.8 and <c>FIRED_TIME</c> before it, and attempt 0</description></item>
+    /// </list>
+    /// <para>
+    /// Both nodes check in every second and recover a peer four seconds past that (<see cref="ShortCheckIn" />),
+    /// and log at Information, where event 3504 names the node a recovery scans. The replay is pinned to no
+    /// node, so the peer fires it at once.
+    /// </para>
+    /// </remarks>
+    [TestCase(WorkingTree, Joining)]
+    [TestCase(Released, WorkingTree)]
+    [TestCase(WorkingTree, Released)]
+    public async Task ARetryOnAKilledNodeIsRecoveredOnceFromWhatItsFiredRowRecords(string killedNode, string recoveringNode)
+    {
+        string connectionString = MigrationScriptTest.RequireConnectionString("PG_CONNECTION_STRING");
+        await PrepareDatabase(connectionString);
+
+        MixedVersionNodeProcess killed = null;
+        MixedVersionNodeProcess recovering = null;
+        try
+        {
+            // A released node starts on its minor's schema and the migrations run under it, as in the rolling
+            // upgrade; a working-tree node refuses the schema without them.
+            if (killedNode == Released)
+            {
+                killed = await StartNodeOfItsVersion(Released, connectionString);
+                await MigrateWhileReleasedIsUp(connectionString);
+                recovering = await StartNodeOfItsVersion(recoveringNode, connectionString);
+            }
+            else
+            {
+                if (recoveringNode == Released)
+                {
+                    recovering = await StartNodeOfItsVersion(Released, connectionString);
+                }
+
+                await MigrateWhileReleasedIsUp(connectionString);
+                recovering ??= await StartNodeOfItsVersion(recoveringNode, connectionString);
+                killed = await StartNodeOfItsVersion(killedNode, connectionString);
+            }
+
+            string bothAlive = string.Join(",", new[] { killedNode + ":Alive", recoveringNode + ":Alive" }.Order(StringComparer.Ordinal));
+            await PollUntil(StopSettlesWithin, async () =>
+                (await killed.Send("cluster-nodes"))["nodes"] == bothAlive && (await recovering.Send("cluster-nodes"))["nodes"] == bothAlive);
+            (await recovering.Send("cluster-nodes"))["nodes"].Should().Be(bothAlive, "each node sees the other checking in before one is killed");
+
+            Dictionary<string, string> scheduled = await killed.Send("schedule",
+                ("name", RetryHeldJob), ("group", "kill"), ("job", RetryHeldJob), ("type", RetryHeldJob),
+                ("start", DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1)), ("intervalMs", 1000), ("repeat", 0), ("pin", killedNode),
+                ("retry", RetryPolicy.Fixed(1, RetryDelay).ToStoredString()));
+            long occurrence = long.Parse(scheduled["first"], CultureInfo.InvariantCulture);
+
+            Run retry = null;
+            await PollUntil(RetryStartsWithin, async () =>
+            {
+                retry = (await ReadRuns(connectionString)).FirstOrDefault(x => x.Job == "gate." + RetryHeldJob && x.RetryAttempt == 1 && !x.Recovering);
+                return retry is not null;
+            });
+            retry.Should().NotBeNull("{0} fails the first attempt, and the trigger's retry policy fires the job again {1} s later",
+                killedNode, RetryDelay.TotalSeconds);
+
+            FiredRow row = await ReadFiredRow(connectionString, retry.FireInstanceId);
+            row.Should().NotBeNull("the retry holds, so its fired-trigger row is there until its node is killed");
+
+            DateTimeOffset killing = DateTimeOffset.UtcNow;
+            await killed.Kill();
+
+            bool settled = await PollUntil(StopSettlesWithin, async () =>
+                ScannedFor(recovering, killedNode).Count > 0
+                && (await ReadRuns(connectionString)).Any(x => x.Job == "gate." + RetryHeldJob && x.Recovering));
+
+            // A second replay, from a second scan or a doubled trigger, would arrive at one of the peer's next
+            // check-ins.
+            await Task.Delay(ShortCheckIn.Interval + ShortCheckIn.Threshold);
+
+            List<Run> runs = (await ReadRuns(connectionString)).Where(x => x.Job == "gate." + RetryHeldJob).ToList();
+            Dictionary<string, StateRow> rowsLeft = await ReadSchedulerStates(connectionString);
+            long firedRowsLeft = await CountFiredRowsOf(connectionString, killedNode);
+            List<Run> replays = runs.Where(x => x.Recovering).ToList();
+
+            (long expectedScheduled, int expectedAttempt, string because) = recoveringNode == Released
+                ? ReleasedRecoversAtTheDueTime
+                    ? (row.ScheduledTime, 0, "from 4.8 a released node starts the replay at the row's SCHED_TIME, and it reads no attempt")
+                    : (row.FiredTime, 0, "a released node before 4.8 starts the replay at the row's FIRED_TIME, and it reads no attempt")
+                : killedNode == Released
+                    ? (row.ScheduledTime, 0, "the released node left OCCURRENCE_TIME and RETRY_ATTEMPT NULL, which the working tree reads as SCHED_TIME and attempt 0, as before 4.9")
+                    : (occurrence, 1, "the working tree recorded the occurrence and the attempt on the row, and the replay serves both");
+
+            TestContext.Out.WriteLine(KillReport(killed, recovering, occurrence, row, replays, killing, expectedScheduled, expectedAttempt));
+
+            using (new AssertionScope())
+            {
+                runs.Where(x => !x.Recovering).Select(x => (x.Node, x.RetryAttempt, x.ScheduledFireUtc)).Should().Equal(
+                    [(killedNode, 0, (long?) occurrence), (killedNode, 1, (long?) occurrence)],
+                    "the trigger pinned to {0} fires there, fails its first attempt, and fires its retry of the same occurrence", killedNode);
+
+                row.InstanceName.Should().Be(killedNode);
+                row.State.Should().Be("EXECUTING", "the retry was running when its node was killed");
+                row.RequestsRecovery.Should().BeTrue("the job requests recovery");
+                row.ScheduledTime.Should().BeGreaterThanOrEqualTo(occurrence + RetryDelay.Ticks, "SCHED_TIME is when the retry was due, a retry delay after the first attempt failed");
+                if (killedNode == Released)
+                {
+                    row.OccurrenceTime.Should().BeNull("the released node never names OCCURRENCE_TIME");
+                    row.RetryAttempt.Should().BeNull("the released node never names the fired row's RETRY_ATTEMPT");
+                }
+                else
+                {
+                    row.OccurrenceTime.Should().Be(occurrence, "the working tree records the occurrence the retry serves");
+                    row.RetryAttempt.Should().Be(1, "the working tree records the attempt the retry is");
+                }
+
+                settled.Should().BeTrue("{0} recovers {1} and fires the replay within {2} s", recoveringNode, killedNode, StopSettlesWithin.TotalSeconds);
+                ScannedFor(recovering, killedNode).Should().ContainSingle("{0} recovers the killed {1} once", recoveringNode, killedNode);
+                replays.Should().ContainSingle("the retry {0} was running is recovered exactly once", killedNode);
+                replays.Should().OnlyContain(x => x.Node == recoveringNode, "only {0} is left to fire the replay", recoveringNode);
+                replays.Select(x => x.ScheduledFireUtc).Should().Equal([expectedScheduled], because);
+                replays.Select(x => x.RetryAttempt).Should().Equal([expectedAttempt], because);
+
+                rowsLeft.Should().NotContainKey(killedNode, "{0} was recovered, and its state row with it", killedNode);
+                firedRowsLeft.Should().Be(0, "the recovery deletes the killed node's fired-trigger rows");
+            }
+
+            await recovering.Stop(waitForJobs: true);
+        }
+        finally
+        {
+            MixedVersionNodeProcess[] nodes = [.. new[] { killed, recovering }.Where(x => x is not null)];
+            TestContext.Out.WriteLine(string.Join(Environment.NewLine, nodes.Select(x => x.Describe())));
+
+            foreach (MixedVersionNodeProcess node in nodes)
+            {
+                await node.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts a node of the version its instance id names, on the short check-in, and starts its scheduler.
+    /// </summary>
+    private static async Task<MixedVersionNodeProcess> StartNodeOfItsVersion(string instanceId, string connectionString)
+    {
+        bool released = instanceId == Released;
+        MixedVersionNodeProcess node = await StartWithShortCheckIn(NodeAssembly(released ? ReleasedQuartz : null), instanceId, connectionString);
+        try
+        {
+            node.Build.Should().Be(released ? "released" : "working-tree");
+            if (released)
+            {
+                node.QuartzVersion.Should().StartWith(ReleasedQuartz, "the old node has to run the released package, not the working tree");
+            }
+
+            await node.Send("start");
+            return node;
+        }
+        catch
+        {
+            await node.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task<FiredRow> ReadFiredRow(string connectionString, string entryId)
+    {
+        await using NpgsqlConnection connection = new(connectionString);
+        await connection.OpenAsync();
+        await using NpgsqlCommand command = new(SelectFiredRow, connection);
+        command.Parameters.AddWithValue("schedulerName", SchedulerName);
+        command.Parameters.AddWithValue("entryId", entryId);
+
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return new FiredRow(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.IsDBNull(2) ? null : reader.GetBoolean(2),
+            reader.GetInt64(3),
+            reader.GetInt64(4),
+            reader.IsDBNull(5) ? null : reader.GetInt64(5),
+            reader.IsDBNull(6) ? null : reader.GetInt32(6));
+    }
+
+    private static async Task<long> CountFiredRowsOf(string connectionString, string instanceName)
+    {
+        await using NpgsqlConnection connection = new(connectionString);
+        await connection.OpenAsync();
+        await using NpgsqlCommand command = new(CountFiredRows, connection);
+        command.Parameters.AddWithValue("schedulerName", SchedulerName);
+        command.Parameters.AddWithValue("instanceName", instanceName);
+        return (long) (await command.ExecuteScalarAsync() ?? 0L);
+    }
+
+    private static string KillReport(
+        MixedVersionNodeProcess killed,
+        MixedVersionNodeProcess recovering,
+        long occurrence,
+        FiredRow row,
+        List<Run> replays,
+        DateTimeOffset killing,
+        long expectedScheduled,
+        int expectedAttempt)
+    {
+        static string Time(long? ticks) => ticks is { } value
+            ? new DateTimeOffset(value, TimeSpan.Zero).ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
+            : "NULL";
+
+        StringBuilder report = new();
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"{killed.InstanceId} (Quartz {killed.QuartzVersion}) killed at {Time(killing.UtcTicks)} in the retry of the {Time(occurrence)} occurrence; "
+            + $"{recovering.InstanceId} (Quartz {recovering.QuartzVersion}) recovers it.");
+        report.AppendLine();
+        report.AppendLine("| | Scheduled fire time | Attempt |");
+        report.AppendLine("|---|---|---:|");
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"| Fired row | FIRED_TIME {Time(row.FiredTime)}, SCHED_TIME {Time(row.ScheduledTime)}, OCCURRENCE_TIME {Time(row.OccurrenceTime)} | {row.RetryAttempt?.ToString(CultureInfo.InvariantCulture) ?? "NULL"} |");
+        foreach (Run replay in replays)
+        {
+            report.AppendLine(CultureInfo.InvariantCulture, $"| Replay on {replay.Node} | {Time(replay.ScheduledFireUtc)} | {replay.RetryAttempt} |");
+        }
+
+        report.AppendLine(CultureInfo.InvariantCulture, $"| Expected | {Time(expectedScheduled)} | {expectedAttempt} |");
         return report.ToString();
     }
 
@@ -1578,8 +1858,9 @@ public sealed class MixedVersionClusterPostgresTest
                 reader.GetInt64(9),
                 reader.GetInt64(10),
                 reader.GetBoolean(11),
-                reader.IsDBNull(12) ? null : reader.GetInt32(12),
-                reader.IsDBNull(13) ? null : reader.GetString(13)));
+                reader.GetInt32(12),
+                reader.IsDBNull(13) ? null : reader.GetInt32(13),
+                reader.IsDBNull(14) ? null : reader.GetString(14)));
         }
 
         return runs;
@@ -1901,6 +2182,7 @@ public sealed class MixedVersionClusterPostgresTest
         long Started,
         long Ended,
         bool Recovering,
+        int RetryAttempt,
         int? Progress,
         string ProgressMessage)
     {
@@ -1913,9 +2195,22 @@ public sealed class MixedVersionClusterPostgresTest
             string scheduled = ScheduledFireUtc is { } ticks
                 ? new DateTimeOffset(ticks, TimeSpan.Zero).ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
                 : "-";
-            return $"{Trigger} on {Node} (fire instance {FireInstanceId}, scheduled {scheduled})";
+            return $"{Trigger} on {Node} (fire instance {FireInstanceId}, scheduled {scheduled}, attempt {RetryAttempt}{(Recovering ? ", recovering" : "")})";
         }
     }
+
+    /// <summary>
+    /// One <c>QRTZ_FIRED_TRIGGERS</c> row, as the columns hold it: the times in UTC ticks, and the 4.9
+    /// occurrence and attempt <see langword="null" /> when the node that wrote it did not write them.
+    /// </summary>
+    private sealed record FiredRow(
+        string InstanceName,
+        string State,
+        bool? RequestsRecovery,
+        long FiredTime,
+        long ScheduledTime,
+        long? OccurrenceTime,
+        int? RetryAttempt);
 
     private sealed record TriggerColumns(
         string State,

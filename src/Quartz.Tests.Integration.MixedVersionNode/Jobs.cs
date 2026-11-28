@@ -97,6 +97,36 @@ public sealed class SerialJob : RecordingJob
 }
 
 /// <summary>
+/// Requests recovery, fails its first attempt so that its trigger's retry policy fires it again, and holds
+/// that retry until the test kills the node under it. Its recovery, on whichever node recovers it, is
+/// recorded and succeeds.
+/// </summary>
+/// <remarks>
+/// Each attempt is recorded as it starts rather than when it ends, because the held one never ends.
+/// </remarks>
+public sealed class RetryHeldJob : IJob
+{
+    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        long startedUtc = TimeProvider.System.GetUtcNow().UtcTicks;
+        long started = Stopwatch.GetTimestamp();
+        await Runs.Record(context, startedUtc, started, started, progress: null).ConfigureAwait(false);
+
+        if (context.Recovering)
+        {
+            return;
+        }
+
+        if (context.RetryAttempt == 0)
+        {
+            throw new InvalidOperationException("The first attempt fails, so the trigger's retry policy fires the job again.");
+        }
+
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
 /// On the working tree, reports progress, waits for it to reach its fired-trigger row, holds while the
 /// other node writes rows of its own, and reads the row again. On the released build it only holds, so
 /// that its fired rows sit beside the working tree's.
