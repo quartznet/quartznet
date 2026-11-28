@@ -381,6 +381,7 @@ From 4.4:
 | `ExecutionHistoryQuery.Job`, `FiredFrom`, `FiredBefore`, `Results`; `MisfireHistoryQuery.Job`, `Reasons` | [Query parameters](http-api.md#filtering-by-job-time-and-result); `NotSupportedException` against a host before 4.4 |
 | `ExecutionHistoryQuery.Trigger`, `FireInstanceId`; `MisfireHistoryQuery.Trigger`; `ExecutionStatisticsQuery.Trigger`, `FireInstanceId` | From 4.6. The same query parameters; `NotSupportedException` against a host before 4.6 |
 | `ExecutionHistoryQuery.Origin`, `ExceptionType` | From 4.9. `origin` and `exceptionType`; `NotSupportedException` against a host before 4.9 |
+| `IncludeBackfills` on `ExecutionHistoryQuery`, `MisfireHistoryQuery` and `ExecutionStatisticsQuery` | From 4.9, with a trigger only. `includeBackfills=true`; `NotSupportedException` against a host before 4.9, which would answer the trigger's own rows alone |
 | `QueryMisfires` | Names every `MisfireReason`, so `Vetoed` rows are [listed](http-api.md#vetoes-are-listed-when-asked-for) |
 | `QueryJobRunStatuses`, `GetJobRunStatus` | The [`…/history/job-status` routes](http-api.md#job-run-status); `NotSupportedException` when the host keeps no status |
 | `QueryTriggerRunStatuses` | From 4.9. The [`…/history/trigger-status` routes](http-api.md#trigger-run-status), named triggers in fetches of 1000 paged here; `NotSupportedException` when the host is older than 4.9 or keeps no status |

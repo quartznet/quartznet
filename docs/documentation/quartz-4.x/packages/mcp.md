@@ -92,7 +92,7 @@ most 200; above is refused, never cut) and answer `hasMore`.
 | `list_triggers` | `QueryTriggers` | View | `state`, `groupContains`, `nameContains`, `job`, `nextFireBefore` |
 | `get_trigger` | `GetTrigger`, `GetTriggerState`, `GetTriggerFireTimes` | View | `group`, `name` |
 | `list_executing` | `QueryFireInstances` | View | none |
-| `query_history` | `QueryExecutionHistory` | View | `job`, `trigger`, `results`, `firedFrom`, `firedBefore`, `failedFinally` |
+| `query_history` | `QueryExecutionHistory` | View | `job`, `trigger`, `includeBackfills` (from 4.9: the trigger's backfilled slots too), `results`, `firedFrom`, `firedBefore`, `failedFinally` |
 | `get_job_run_status` | `GetJobRunStatus` | View | `group`, `name` |
 | `pause_trigger` | `PauseTrigger` | Operate | `group`, `name`, `reason` (3–500 characters) |
 | `pause_job` | `PauseJob` | Operate | `group`, `name`, `reason` (3–500 characters) |

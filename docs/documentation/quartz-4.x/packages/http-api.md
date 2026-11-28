@@ -795,6 +795,7 @@ On `…/history/executions`, from 4.4 unless the row says otherwise:
 |---|---|
 | `jobGroup` and `jobName` | One job exactly. Both or neither; one alone is `400` |
 | `triggerGroup` and `triggerName` | One trigger exactly. Both or neither; one alone is `400`. From 4.6 |
+| `includeBackfills` | `true`: that trigger and the slots [backfilled](../how-tos/backfill.md) for it, which run under triggers of their own. Ignored without a trigger. From 4.9 |
 | `fireInstanceId` | One firing exactly: `?fireInstanceId=web-01-17`. From 4.6 |
 | `firedFrom` | Fired at or after, a `DateTimeOffset` |
 | `firedBefore` | Fired before, exclusive |
@@ -803,8 +804,8 @@ On `…/history/executions`, from 4.4 unless the row says otherwise:
 | `exceptionType` | The failures of one exception type, matched exactly by its full name: `?exceptionType=System.InvalidOperationException`. From 4.9 |
 
 - A name that is no result is `400`, naming the ones that are. A name that is no origin is `400`, naming the ones that are.
-- `jobGroup` and `jobName`, and `triggerGroup` and `triggerName`, narrow `…/history/misfires` too.
-- **A host before 4.4 ignores these parameters**, and one before 4.6 ignores the trigger and the firing, and one before 4.9 the origin and the exception type; either
+- `jobGroup` and `jobName`, and `triggerGroup` and `triggerName` with `includeBackfills`, narrow `…/history/misfires` too.
+- **A host before 4.4 ignores these parameters**, and one before 4.6 ignores the trigger and the firing, and one before 4.9 the origin, the exception type and `includeBackfills`; either
   answers every row. `HttpExecutionHistoryStore` reads the host's version from `GET {ApiPath}/schedulers/{name}`
   before its first filtered read, and throws `NotSupportedException` for an older host instead of sending the
   filter.
@@ -928,7 +929,7 @@ GET /quartz-api/schedulers/QuartzScheduler/history/statistics?jobGroup=billing&j
 
 | Parameter | Matches |
 |---|---|
-| `schedulerInstanceId`, `jobContains`, `triggerContains`, `failedFinally`, `triggerGroup` + `triggerName`, `fireInstanceId`, `firedFrom`, `firedBefore`, `results` | As on `…/history/executions` |
+| `schedulerInstanceId`, `jobContains`, `triggerContains`, `failedFinally`, `triggerGroup` + `triggerName`, `includeBackfills`, `fireInstanceId`, `firedFrom`, `firedBefore`, `results` | As on `…/history/executions` |
 | `jobGroup` and `jobName` | One job exactly. `jobGroup` alone counts the group; `jobName` alone is `400` |
 | `bucket` | A `TimeSpan`: `01:00:00` when absent, `1.00:00:00` for a day. Under `00:01:00` is `400` |
 
