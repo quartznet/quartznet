@@ -34,10 +34,10 @@ public class DashboardStylesheetTest
         "--qz-color-success", "--qz-color-warning", "--qz-color-danger", "--qz-color-info"
     ];
 
-    /// <summary>The page, a card, a table's head and a hovered row or link.</summary>
+    /// <summary>The page, a card, a table's head, a hovered row or link, and a keyboard-focused row.</summary>
     private static readonly string[] Backgrounds =
     [
-        "--qz-color-surface", "--qz-color-bg", "--qz-color-surface-alt", "--qz-color-surface-hover"
+        "--qz-color-surface", "--qz-color-bg", "--qz-color-surface-alt", "--qz-color-surface-hover", "--qz-color-primary-soft"
     ];
 
     /// <summary>Text on a fill or on its own tint: buttons, the tooltip, the active navigation item, alerts and tags.</summary>
@@ -76,6 +76,13 @@ public class DashboardStylesheetTest
             }
 
             string theme = Regex.Replace(block.Groups[1].Value, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline).Trim();
+            // The dark-by-preference block is a :root inside a media query: name the query, or its failure reads as light's.
+            Match media = Regex.Match(css[..block.Index], @"(@media[^{}]*)\{$");
+            if (media.Success)
+            {
+                theme = media.Groups[1].Value.Trim() + " " + theme;
+            }
+
             themes.Add(theme);
 
             foreach (string text in TextTokens)
@@ -93,10 +100,10 @@ public class DashboardStylesheetTest
                     $"{text} on {background} is {where} in {theme}");
             }
 
-            foreach (string background in new[] { "--qz-color-surface", "--qz-color-bg" })
+            foreach (string background in Backgrounds)
             {
                 Contrast(Token(body, "--qz-color-border-control"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
-                    $"a field's edge is what shows where to type, on {background} in {theme}");
+                    $"a field's edge is what shows where to type, on {background} in {theme}: Job Detail's data-map fields sit in rows that hover");
             }
 
             foreach (string background in Backgrounds.Concat(["--qz-color-primary-light"]))
@@ -135,6 +142,18 @@ public class DashboardStylesheetTest
         Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should()
             .Contain("outline: 2px solid var(--qz-color-focus);", $"{selector} is where a keyboard user is")
             .And.Contain("box-shadow: none;", "the halo is gone, not drawn beside the ring");
+    }
+
+    /// <summary>
+    /// A link and a checkbox draw the dashboard's ring, not the browser's: View details, a calendar's name, the
+    /// Calendars and Live Logs checkboxes. At no specificity for a link, so a link's own ring wins.
+    /// </summary>
+    [TestCase(":where(.qz-dashboard) :where(a:focus-visible)")]
+    [TestCase(":where(.qz-dashboard) input[type=\"checkbox\"]:focus-visible")]
+    public void ALinkAndACheckboxDrawTheFocusRing(string selector)
+    {
+        Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should()
+            .Contain("outline: 2px solid var(--qz-color-focus);", $"{selector} is where a keyboard user is");
     }
 
     /// <summary>
