@@ -75,6 +75,13 @@ public sealed class DashboardAgentTest
         (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, FireInstanceId = fireInstanceId + "-other" }))
             .Items.Should().BeEmpty("and applies it, rather than answering every row");
 
+        (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, Origin = FiringOrigin.Manual }))
+            .Items.Should().ContainSingle("TriggerJob ran it by hand, and the agent's carrier reads the origin it is asked for");
+        (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, Origin = FiringOrigin.Backfill }))
+            .Items.Should().BeEmpty("and applies it, rather than answering every run whatever its origin");
+        (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, ExceptionType = typeof(InvalidOperationException).FullName }))
+            .Items.Should().BeEmpty("the run threw nothing, so a filter by exception type that reaches the store lists nothing");
+
         PagedResult<DashboardHistoryEntry> w2History = await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w2.Key });
         w2History.Items.Should().BeEmpty("the other worker ran nothing");
         otherReading.IsCompleted.Should().BeFalse("the other worker streamed nothing");

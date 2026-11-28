@@ -622,6 +622,8 @@ internal sealed class AgentCarrier
                 FiredFrom = Query.GetDateTimeOffset("firedFrom"),
                 FiredBefore = Query.GetDateTimeOffset("firedBefore"),
                 Results = Query.GetAll("results"),
+                Origin = Query.Get("origin"),
+                ExceptionType = Query.Get("exceptionType"),
                 Reasons = Query.GetAll("reasons"),
             };
         }
