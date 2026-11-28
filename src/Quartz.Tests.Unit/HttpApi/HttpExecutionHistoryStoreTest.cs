@@ -613,6 +613,74 @@ public class HttpExecutionHistoryStoreTest
     }
 
     [Test]
+    public async Task ATriggersBackfillsAreAskedOfAHostThatReadsThemOnEveryHistoryRead()
+    {
+        handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.9.0.0"));
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+        HttpExecutionHistoryStore store = Store();
+        TriggerKey trigger = new("at-midnight", "reports");
+
+        await store.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true });
+        handler.LastRequestUri.Should().Be(
+            "http://localhost:8080/schedulers/Remote/history/executions?take=250&triggerGroup=reports&triggerName=at-midnight&includeBackfills=true");
+
+        await store.QueryMisfires(new MisfireHistoryQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true });
+        handler.LastRequestUri.Should().Be(
+            "http://localhost:8080/schedulers/Remote/history/misfires?take=250&triggerGroup=reports&triggerName=at-midnight&includeBackfills=true"
+            + "&reasons=Missed&reasons=Overlap&reasons=Vetoed");
+
+        handler.Respond(HttpStatusCode.OK, """{ "bucketSize": "01:00:00", "buckets": [], "truncated": false }""");
+        await store.QueryExecutionStatistics(new ExecutionStatisticsQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true });
+        handler.LastRequestUri.Should().Be(
+            "http://localhost:8080/schedulers/Remote/history/statistics?triggerGroup=reports&triggerName=at-midnight&includeBackfills=true&bucket=01%3A00%3A00");
+
+        handler.Requests.Count(request => request.EndsWith("/schedulers/Remote", StringComparison.Ordinal)).Should().Be(1,
+            "a host seen at 4.9 answers the backfills and the 4.6 lookup alike, so its version is read once");
+    }
+
+    [Test]
+    public async Task IncludeBackfillsWithoutATriggerIsNotSentNorAsksTheHost()
+    {
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+
+        await Store().QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote", IncludeBackfills = true });
+
+        handler.Requests.Should().Equal(["GET http://localhost:8080/schedulers/Remote/history/executions?take=250"],
+            "with no trigger there is nothing to widen, and nothing to ask the host's version for");
+    }
+
+    /// <summary>
+    /// A 4.8 host ignores <c>includeBackfills</c>, so a trigger's history sent to it would come back as its own
+    /// rows alone, read as though they were all.
+    /// </summary>
+    [TestCase("executions")]
+    [TestCase("misfires")]
+    [TestCase("statistics")]
+    public async Task ATriggersBackfillsAreRefusedBeforeTheyReachAHostOlderThan49(string read)
+    {
+        handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.8.0.0"));
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+        HttpExecutionHistoryStore store = Store();
+        TriggerKey trigger = new("at-midnight", "reports");
+
+        Func<Task> act = read switch
+        {
+            "executions" => async () => await store.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true }),
+            "misfires" => async () => await store.QueryMisfires(new MisfireHistoryQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true }),
+            _ => async () => await store.QueryExecutionStatistics(new ExecutionStatisticsQuery { SchedulerName = "Remote", Trigger = trigger, IncludeBackfills = true })
+        };
+
+        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Remote'*4.8.0.0*includeBackfills*4.9 or later*backfills*");
+        handler.Requests.Should().Equal(["GET http://localhost:8080/schedulers/Remote"],
+            "the history route is never asked a question the host would answer wrongly, and the version is read once");
+
+        await store.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote", Trigger = trigger });
+        handler.LastRequestUri.Should().Be(
+            "http://localhost:8080/schedulers/Remote/history/executions?take=250&triggerGroup=reports&triggerName=at-midnight",
+            "the trigger alone is a 4.6 read, which the host answers");
+    }
+
+    [Test]
     public async Task TheMisfireAndStatisticsLookupsAreSentToAHostThatReadsThem()
     {
         handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.6.0.0"));

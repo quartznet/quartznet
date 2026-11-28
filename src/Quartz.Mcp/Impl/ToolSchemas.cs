@@ -52,6 +52,7 @@ internal static class ToolSchemas
         ["state"] = "Only triggers in this state.",
         ["job"] = "Only rows of this job.",
         ["trigger"] = "Only rows of this trigger.",
+        ["includeBackfills"] = "true to list, with trigger, the runs of the slots backfilled for it as well: a backfill runs each slot under a trigger of its own, keyed backfill:{group} and {name}@{slot}.",
         ["nextFireBefore"] = "Only triggers whose next fire time is before this instant.",
         ["results"] = "Only runs with one of these results.",
         ["firedFrom"] = "Only runs fired at or after this instant.",

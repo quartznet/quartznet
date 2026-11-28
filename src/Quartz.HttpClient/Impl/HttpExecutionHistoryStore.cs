@@ -52,7 +52,8 @@ namespace Quartz.Impl;
 /// A host ignores the query parameters it does not know, and would answer a filtered read with rows the
 /// filter excludes. So before the first read that carries a 4.4 filter, the first run statistics read, and
 /// the first read by trigger or firing, the host's version is read from <c>GET …/schedulers/{name}</c>, and
-/// a host older than 4.4 — 4.6 for a trigger or a firing — is refused with
+/// a host older than 4.4 — 4.6 for a trigger or a firing, 4.9 for an origin, an exception type or a
+/// trigger's backfills — is refused with
 /// <see cref="NotSupportedException" /> before anything is sent.
 /// </para>
 /// <para>
@@ -74,7 +75,8 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     private static readonly Version FirstExactLookupVersion = new(4, 6);
 
     /// <summary>
-    /// The first version whose executions route reads the origin and exception-type filters.
+    /// The first version whose executions route reads the origin and exception-type filters, and whose history
+    /// routes read <c>includeBackfills</c>.
     /// </summary>
     private static readonly Version FirstOriginVersion = new(4, 9);
 
@@ -203,8 +205,9 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     /// <see cref="ExecutionHistoryQuery.FiredBefore" /> and <see cref="ExecutionHistoryQuery.Results" /> need
     /// a host at 4.4 or later, <see cref="ExecutionHistoryQuery.Trigger" /> and
     /// <see cref="ExecutionHistoryQuery.FireInstanceId" /> one at 4.6 or later, and
-    /// <see cref="ExecutionHistoryQuery.Origin" /> and <see cref="ExecutionHistoryQuery.ExceptionType" />
-    /// one at 4.9 or later; each raises <see cref="NotSupportedException" /> against an older one. An empty
+    /// <see cref="ExecutionHistoryQuery.Origin" />, <see cref="ExecutionHistoryQuery.ExceptionType" /> and a
+    /// trigger's <see cref="ExecutionHistoryQuery.IncludeBackfills" /> one at 4.9 or later; each raises
+    /// <see cref="NotSupportedException" /> against an older one. An empty
     /// <see cref="ExecutionHistoryQuery.Results" /> lists nothing, and is answered without asking.
     /// </remarks>
     public async ValueTask<PagedResult<ExecutionHistoryEntry>> QueryExecutions(ExecutionHistoryQuery query, CancellationToken cancellationToken = default)
@@ -216,6 +219,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             return Nothing<ExecutionHistoryEntry>(query);
         }
 
+        await RequireBackfills(query.Trigger, query.IncludeBackfills, cancellationToken).ConfigureAwait(false);
         await RequireLookups(query.Trigger, query.FireInstanceId, cancellationToken).ConfigureAwait(false);
 
         if (query.Job is not null || query.FiredFrom is not null || query.FiredBefore is not null || query.Results is not null)
@@ -274,6 +278,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         }
 
         AddLookups(parameters, query.Trigger, query.FireInstanceId);
+        AddBackfills(parameters, query.Trigger, query.IncludeBackfills);
 
         PagedResultDto<ExecutionHistoryEntryDto> result = await Read<PagedResultDto<ExecutionHistoryEntryDto>>(
             At(SchedulerRoutes.QueryExecutionHistory).WithQuery(parameters.ToString()), cancellationToken).ConfigureAwait(false);
@@ -328,9 +333,10 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     /// </para>
     /// <para>
     /// <see cref="MisfireHistoryQuery.Job" /> and a <see cref="MisfireHistoryQuery.Reasons" /> of the
-    /// caller's own need a host at 4.4 or later, and <see cref="MisfireHistoryQuery.Trigger" /> one at 4.6
-    /// or later; each raises <see cref="NotSupportedException" /> against an older one. An empty set of
-    /// reasons lists nothing, and is answered without asking.
+    /// caller's own need a host at 4.4 or later, <see cref="MisfireHistoryQuery.Trigger" /> one at 4.6 or
+    /// later, and a trigger's <see cref="MisfireHistoryQuery.IncludeBackfills" /> one at 4.9 or later; each
+    /// raises <see cref="NotSupportedException" /> against an older one. An empty set of reasons lists
+    /// nothing, and is answered without asking.
     /// </para>
     /// </remarks>
     public async ValueTask<PagedResult<MisfireHistoryEntry>> QueryMisfires(MisfireHistoryQuery query, CancellationToken cancellationToken = default)
@@ -342,6 +348,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             return Nothing<MisfireHistoryEntry>(query);
         }
 
+        await RequireBackfills(query.Trigger, query.IncludeBackfills, cancellationToken).ConfigureAwait(false);
         await RequireLookups(query.Trigger, fireInstanceId: null, cancellationToken).ConfigureAwait(false);
 
         if (query.Job is not null || query.Reasons is not null)
@@ -354,6 +361,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         AddFilters(parameters, query.SchedulerInstanceId, query.TriggerContains);
         AddJob(parameters, query.Job);
         AddLookups(parameters, query.Trigger, fireInstanceId: null);
+        AddBackfills(parameters, query.Trigger, query.IncludeBackfills);
 
         foreach (MisfireReason reason in query.Reasons ?? Enum.GetValues<MisfireReason>())
         {
@@ -528,7 +536,8 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     /// <para>
     /// A host before 4.4 has no such route. Its version is read first, as before a filtered read, and an
     /// older host is refused without being asked; <see cref="ExecutionStatisticsQuery.Trigger" /> and
-    /// <see cref="ExecutionStatisticsQuery.FireInstanceId" /> need 4.6. An empty
+    /// <see cref="ExecutionStatisticsQuery.FireInstanceId" /> need 4.6, and a trigger's
+    /// <see cref="ExecutionStatisticsQuery.IncludeBackfills" /> 4.9. An empty
     /// <see cref="ExecutionStatisticsQuery.Results" /> counts nothing, and is answered without asking.
     /// </para>
     /// <para>
@@ -549,6 +558,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             return new ExecutionStatistics { BucketSize = query.BucketSize };
         }
 
+        await RequireBackfills(query.Trigger, query.IncludeBackfills, cancellationToken).ConfigureAwait(false);
         await RequireLookups(query.Trigger, query.FireInstanceId, cancellationToken).ConfigureAwait(false);
         await RequireHost(
             FirstFilteringVersion,
@@ -579,6 +589,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         }
 
         AddLookups(parameters, query.Trigger, query.FireInstanceId);
+        AddBackfills(parameters, query.Trigger, query.IncludeBackfills);
 
         if (query.FiredFrom is { } firedFrom)
         {
@@ -689,6 +700,37 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             "whose history routes ignore the origin and exception type filters and would answer with rows they exclude",
             "to filter its history by origin and exception type",
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Refuses a read of a trigger with its backfills before it is sent to a host older than 4.9, which ignores
+    /// <c>includeBackfills</c> and would answer with the trigger's own rows alone. Asked before the 4.6 check,
+    /// so a host new enough for both has its version read once.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The host is older than 4.9.</exception>
+    private ValueTask RequireBackfills(TriggerKey? trigger, bool includeBackfills, CancellationToken cancellationToken)
+    {
+        if (trigger is null || !includeBackfills)
+        {
+            return default;
+        }
+
+        return RequireHost(
+            FirstOriginVersion,
+            "whose history routes ignore includeBackfills and would answer with the trigger's own rows alone, without the slots backfilled for it",
+            "to read a trigger's history with its backfills",
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks for the slots backfilled for <paramref name="trigger" />, only when there is a trigger to widen.
+    /// </summary>
+    private static void AddBackfills(QueryStringBuilder parameters, TriggerKey? trigger, bool includeBackfills)
+    {
+        if (trigger is not null && includeBackfills)
+        {
+            parameters.Add("includeBackfills", true);
+        }
     }
 
     /// <summary>

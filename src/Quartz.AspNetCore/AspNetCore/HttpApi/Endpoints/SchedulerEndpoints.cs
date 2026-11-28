@@ -473,7 +473,8 @@ internal static class SchedulerEndpoints
     /// <para>
     /// From 4.9, <c>origin</c> narrows to the runs that ran for one reason — <c>schedule</c>,
     /// <c>manual</c> or <c>backfill</c> — and <c>exceptionType</c> to the runs that failed with one
-    /// exception type, matched exactly by its full name. A host before 4.9 ignores both.
+    /// exception type, matched exactly by its full name. <c>includeBackfills=true</c> widens the trigger to
+    /// the slots backfilled for it, which are triggers of their own. A host before 4.9 ignores all three.
     /// </para>
     /// <para>
     /// A store that cannot answer the read answers <c>501</c>, naming <see cref="NotSupportedException" />, here
@@ -505,6 +506,7 @@ internal static class SchedulerEndpoints
         [Description(FireInstanceIdDescription)] string? fireInstanceId = null,
         [Description(OriginDescription)] string? origin = null,
         [Description(ExceptionTypeDescription)] string? exceptionType = null,
+        [Description(IncludeBackfillsDescription)] bool includeBackfills = false,
         CancellationToken cancellationToken = default)
     {
         ListingParameters listing = endpointHelper.Listing(skip, take, includeTotalCount);
@@ -514,6 +516,7 @@ internal static class SchedulerEndpoints
             JobName = jobName,
             TriggerGroup = triggerGroup,
             TriggerName = triggerName,
+            IncludeBackfills = includeBackfills,
             FireInstanceId = fireInstanceId,
             FiredFrom = firedFrom,
             FiredBefore = firedBefore,
@@ -545,6 +548,8 @@ internal static class SchedulerEndpoints
     private const string OriginDescription = "Only the executions that ran for this reason: Schedule, Manual, Backfill";
 
     private const string ExceptionTypeDescription = "Only the executions that failed with this exception type, matched exactly by its full name";
+
+    private const string IncludeBackfillsDescription = "With triggerGroup and triggerName, the slots backfilled for that trigger as well";
 
     private const string ReasonsDescription = "Only these reasons: Missed, Overlap, Vetoed. Repeated or comma-separated; "
                                               + "without it, Missed and Overlap, which every client can read";
@@ -581,7 +586,8 @@ internal static class SchedulerEndpoints
     /// <para>
     /// Read from the store <see cref="QueryExecutionHistory" /> reads. <c>schedulerInstanceId</c> and
     /// <c>triggerContains</c> narrow as they do there; from 4.4, <c>jobGroup</c> with <c>jobName</c>
-    /// narrows to one job, and from 4.6 <c>triggerGroup</c> with <c>triggerName</c> to one trigger.
+    /// narrows to one job, from 4.6 <c>triggerGroup</c> with <c>triggerName</c> to one trigger, and from 4.9
+    /// <c>includeBackfills=true</c> widens that trigger to the slots backfilled for it.
     /// </para>
     /// <para>
     /// <c>reasons</c> names the reasons to list. Without it the listing leaves out <c>Vetoed</c>: a 4.3
@@ -607,6 +613,7 @@ internal static class SchedulerEndpoints
         [FromQuery, Description(ReasonsDescription)] string[]? reasons = null,
         [Description(TriggerGroupDescription)] string? triggerGroup = null,
         [Description(TriggerNameDescription)] string? triggerName = null,
+        [Description(IncludeBackfillsDescription)] bool includeBackfills = false,
         CancellationToken cancellationToken = default)
     {
         ListingParameters listing = endpointHelper.Listing(skip, take, includeTotalCount);
@@ -616,6 +623,7 @@ internal static class SchedulerEndpoints
             JobName = jobName,
             TriggerGroup = triggerGroup,
             TriggerName = triggerName,
+            IncludeBackfills = includeBackfills,
             Reasons = reasons
         };
 
@@ -855,6 +863,7 @@ internal static class SchedulerEndpoints
         [Description(TriggerGroupDescription)] string? triggerGroup = null,
         [Description(TriggerNameDescription)] string? triggerName = null,
         [Description(FireInstanceIdDescription)] string? fireInstanceId = null,
+        [Description(IncludeBackfillsDescription)] bool includeBackfills = false,
         CancellationToken cancellationToken = default)
     {
         HistoryParameters filters = new()
@@ -863,6 +872,7 @@ internal static class SchedulerEndpoints
             JobName = jobName,
             TriggerGroup = triggerGroup,
             TriggerName = triggerName,
+            IncludeBackfills = includeBackfills,
             FireInstanceId = fireInstanceId,
             FiredFrom = firedFrom,
             FiredBefore = firedBefore,

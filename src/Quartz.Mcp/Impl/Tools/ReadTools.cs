@@ -404,6 +404,7 @@ internal sealed class QueryHistoryTool()
             JobName = arguments.Job?.Name,
             TriggerGroup = arguments.Trigger?.Group,
             TriggerName = arguments.Trigger?.Name,
+            IncludeBackfills = arguments.IncludeBackfills ?? false,
             FiredFrom = arguments.FiredFrom,
             FiredBefore = arguments.FiredBefore,
             Results = arguments.Results is { Length: > 0 } results ? [.. results.Select(static result => result.ToString())] : null,

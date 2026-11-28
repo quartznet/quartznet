@@ -160,6 +160,7 @@ internal sealed record QueryHistoryArguments(
     string Scheduler,
     McpKeyArguments? Job = null,
     McpKeyArguments? Trigger = null,
+    bool? IncludeBackfills = null,
     JobRunResult[]? Results = null,
     DateTimeOffset? FiredFrom = null,
     DateTimeOffset? FiredBefore = null,
