@@ -992,10 +992,16 @@ internal abstract partial class AdoJobStoreBase
 
         recoveryTrigger.JobDataMap = jobDataMap;
 
-        // A replay stands in for the firing the row records, so its previous fire time is that
-        // firing's occurrence, which a retry's fire leaves unset on a fresh trigger — without it the
-        // replay would report when it fired instead of the occurrence it stands in for (#4272).
-        recoveryTrigger.PreviousFireTimeUtc = firedTrigger.OccurrenceTimestamp ?? firedTrigger.ScheduleTimestamp;
+        // A replay stands in for the firing the row records. A retry's fire leaves its previous fire
+        // time unset on a fresh trigger, so a retry's replay takes that firing's occurrence for it —
+        // without it the replay would report when it fired instead of the occurrence it stands in for
+        // (#4272). A plain firing's replay leaves it unset: Triggered sets it when the replay fires,
+        // and setting it here would make it the occurrence, the same as its scheduled fire time, which
+        // leaves a job working over the two an empty window.
+        if (firedTrigger.RetryAttempt > 0)
+        {
+            recoveryTrigger.PreviousFireTimeUtc = firedTrigger.OccurrenceTimestamp ?? firedTrigger.ScheduleTimestamp;
+        }
 
         // And the firing may itself have been a retry: the row records the attempt it was, so the
         // replay counts it too, without a read of the trigger's row — misfire handling may have
