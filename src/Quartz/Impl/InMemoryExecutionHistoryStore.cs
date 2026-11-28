@@ -198,7 +198,8 @@ internal sealed class InMemoryExecutionHistoryStore : IExecutionHistoryStore, IT
 
         if (query.Trigger is { } trigger)
         {
-            filtered = filtered.Where(x => IsTrigger(x.TriggerGroup, x.TriggerName, trigger));
+            bool includeBackfills = query.IncludeBackfills;
+            filtered = filtered.Where(x => IsTrigger(x.TriggerGroup, x.TriggerName, trigger, includeBackfills));
         }
 
         if (!string.IsNullOrWhiteSpace(query.FireInstanceId))
@@ -260,7 +261,8 @@ internal sealed class InMemoryExecutionHistoryStore : IExecutionHistoryStore, IT
 
         if (query.Trigger is { } trigger)
         {
-            filtered = filtered.Where(x => IsTrigger(x.TriggerGroup, x.TriggerName, trigger));
+            bool includeBackfills = query.IncludeBackfills;
+            filtered = filtered.Where(x => IsTrigger(x.TriggerGroup, x.TriggerName, trigger, includeBackfills));
         }
 
         if (query.Reasons is { } reasons)
@@ -398,11 +400,15 @@ internal sealed class InMemoryExecutionHistoryStore : IExecutionHistoryStore, IT
                && string.Equals(entry.JobGroup, job.Group, StringComparison.Ordinal);
     }
 
-    /// <summary>Whether a row's trigger is <paramref name="trigger" />, as written: both feeds name it so.</summary>
-    private static bool IsTrigger(string group, string name, TriggerKey trigger)
+    /// <summary>
+    /// Whether a row's trigger is <paramref name="trigger" />, as written: both feeds name it so. With
+    /// <paramref name="includeBackfills" />, a slot a backfill of it scheduled is too.
+    /// </summary>
+    private static bool IsTrigger(string group, string name, TriggerKey trigger, bool includeBackfills)
     {
-        return string.Equals(name, trigger.Name, StringComparison.Ordinal)
-               && string.Equals(group, trigger.Group, StringComparison.Ordinal);
+        return (string.Equals(name, trigger.Name, StringComparison.Ordinal)
+                && string.Equals(group, trigger.Group, StringComparison.Ordinal))
+               || (includeBackfills && Backfilling.IsSlotOf(group, name, trigger));
     }
 
     private static IEnumerable<T> OnNode<T>(List<T> entries, string? schedulerInstanceId, Func<T, string> nodeOf)

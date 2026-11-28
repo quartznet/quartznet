@@ -970,7 +970,7 @@ public partial class StdAdoDelegate
             HistoryKeyExpression(AdoConstants.ColumnTriggerGroup, AdoConstants.ColumnTriggerName),
             query.TriggerContains);
         AppendJobPredicate(predicateBuilder, parameters, query.Job);
-        AppendTriggerPredicate(predicateBuilder, parameters, query.Trigger);
+        AppendTriggerPredicate(predicateBuilder, parameters, query.Trigger, query.IncludeBackfills);
 
         if (query.Reasons is { } reasons)
         {
@@ -1312,7 +1312,7 @@ public partial class StdAdoDelegate
             query.TriggerContains);
         AppendFailedFinallyPredicate(predicate, parameters, query.FailedFinally);
         AppendJobPredicate(predicate, parameters, query.Job);
-        AppendTriggerPredicate(predicate, parameters, query.Trigger);
+        AppendTriggerPredicate(predicate, parameters, query.Trigger, query.IncludeBackfills);
         AppendFireInstancePredicate(predicate, parameters, query.FireInstanceId);
         AppendOriginPredicate(predicate, parameters, query.Origin);
         AppendExceptionTypePredicate(predicate, parameters, query.ExceptionType);
@@ -1406,20 +1406,34 @@ public partial class StdAdoDelegate
         parameters.Add(new KeyValuePair<string, object?>(SqlParameters.JobName, job.Name));
     }
 
-    /// <summary>Narrows a history read to one trigger, matched exactly.</summary>
-    private static void AppendTriggerPredicate(
+    /// <summary>
+    /// Narrows a history read to one trigger, matched exactly, and with <paramref name="includeBackfills" /> to
+    /// the slots a backfill of it scheduled as well.
+    /// </summary>
+    private void AppendTriggerPredicate(
         StringBuilder predicate,
         List<KeyValuePair<string, object?>> parameters,
-        TriggerKey? trigger)
+        TriggerKey? trigger,
+        bool includeBackfills)
     {
         if (trigger is null)
         {
             return;
         }
 
-        predicate.Append(StdAdoConstants.SqlHistoryTriggerPredicate);
+        predicate.Append(includeBackfills ? StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate : StdAdoConstants.SqlHistoryTriggerPredicate);
         parameters.Add(new KeyValuePair<string, object?>(SqlParameters.TriggerGroup, trigger.Group));
         parameters.Add(new KeyValuePair<string, object?>(SqlParameters.TriggerName, trigger.Name));
+
+        if (includeBackfills)
+        {
+            // The name is matched literally: %, _, the escape character and the dialect's own wildcards in it
+            // are escaped. "@" is no wildcard anywhere.
+            string slot = EscapeSqlLikeWildcards(trigger.Name, AdditionalLikeWildcards) + "@%";
+            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillGroup, SchedulerConstants.BackfillGroupPrefix + trigger.Group));
+            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillSlot, slot));
+            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillNestedSlot, slot + "@%"));
+        }
     }
 
     /// <summary>Narrows an execution read to one firing, matched exactly.</summary>

@@ -354,6 +354,15 @@ internal static class SqlParameters
     /// <summary>The full name of the type of what a history row's job threw.</summary>
     public const string HistoryExceptionType = "historyExceptionType";
 
+    /// <summary>The group a backfill of a history read's trigger schedules its slots into.</summary>
+    public const string HistoryBackfillGroup = "historyBackfillGroup";
+
+    /// <summary>The <c>LIKE</c> pattern a slot of a history read's trigger is named by: its name, <c>@</c>, anything.</summary>
+    public const string HistoryBackfillSlot = "historyBackfillSlot";
+
+    /// <summary>The <c>LIKE</c> pattern of a name with a second <c>@</c> after the trigger's: a slot of another trigger.</summary>
+    public const string HistoryBackfillNestedSlot = "historyBackfillNestedSlot";
+
     /// <summary>The instant a history page starts at, inclusive.</summary>
     public const string HistoryFiredFrom = "historyFiredFrom";
 

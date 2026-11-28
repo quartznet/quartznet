@@ -472,6 +472,7 @@ namespace Quartz
         public string? FireInstanceId { get; init; }
         public System.DateTimeOffset? FiredBefore { get; init; }
         public System.DateTimeOffset? FiredFrom { get; init; }
+        public bool IncludeBackfills { get; init; }
         public Quartz.JobKey? Job { get; init; }
         public string? JobContains { get; init; }
         public Quartz.FiringOrigin? Origin { get; init; }
@@ -557,6 +558,7 @@ namespace Quartz
         public string? FireInstanceId { get; init; }
         public System.DateTimeOffset? FiredBefore { get; init; }
         public System.DateTimeOffset? FiredFrom { get; init; }
+        public bool IncludeBackfills { get; init; }
         public Quartz.JobKey? Job { get; init; }
         public string? JobContains { get; init; }
         public string? JobGroup { get; init; }
@@ -1413,6 +1415,7 @@ namespace Quartz
     public sealed record MisfireHistoryQuery : Quartz.PagedQuery, System.IEquatable<Quartz.MisfireHistoryQuery>
     {
         public MisfireHistoryQuery() { }
+        public bool IncludeBackfills { get; init; }
         public Quartz.JobKey? Job { get; init; }
         public System.Collections.Generic.IReadOnlyCollection<Quartz.MisfireReason>? Reasons { get; init; }
         public string? SchedulerInstanceId { get; init; }

@@ -194,6 +194,48 @@ public abstract class ExecutionOutcomeRoundTripTest
             .TotalCount.Should().Be(1, "outcome.t2's misfire, and not outcome.t's");
     }
 
+    /// <summary>
+    /// A trigger's backfills on this dialect: two <c>LIKE</c>s with their <c>ESCAPE</c> beside the exact match,
+    /// five parameters bound in order, and a name whose <c>%</c>, <c>_</c>, <c>!</c> and T-SQL's <c>[</c> are
+    /// characters rather than a pattern.
+    /// </summary>
+    [Test]
+    public async Task ATriggersBackfillsAreLookedUpWithItsNameReadLiterally()
+    {
+        using AdoExecutionHistoryStore store = await CreateStore(_ => { });
+
+        const string Name = "50%_off![x]";
+        const string BackfillGroup = SchedulerConstants.BackfillGroupPrefix + "outcome";
+        const string Slot = "@2026-09-01T00:00:00Z";
+
+        await store.AddExecution(Run("nightly", "own", Now.AddMinutes(-6), JobRunResult.Succeeded) with { TriggerName = Name });
+        await store.AddExecution(Run("nightly", "slot", Now.AddMinutes(-5), JobRunResult.Failed) with { TriggerGroup = BackfillGroup, TriggerName = Name + Slot });
+        await store.AddExecution(Run("nightly", "nested", Now.AddMinutes(-4), JobRunResult.Succeeded) with { TriggerGroup = BackfillGroup, TriggerName = Name + "@x" + Slot });
+        await store.AddExecution(Run("nightly", "wildcards", Now.AddMinutes(-3), JobRunResult.Succeeded) with { TriggerGroup = BackfillGroup, TriggerName = "50abcoff[x]" + Slot });
+        await store.AddExecution(Run("nightly", "class", Now.AddMinutes(-2), JobRunResult.Succeeded) with { TriggerGroup = BackfillGroup, TriggerName = "50%_off!x" + Slot });
+        await store.AddExecution(Run("nightly", "elsewhere", Now.AddMinutes(-1), JobRunResult.Succeeded) with { TriggerGroup = SchedulerConstants.BackfillGroupPrefix + "other", TriggerName = Name + Slot });
+
+        TriggerKey trigger = new(Name, "outcome");
+
+        (await store.QueryExecutions(Query() with { Trigger = trigger })).Items.Select(row => row.EntryId)
+            .Should().Equal(["own"], "without the option the trigger is matched exactly");
+
+        PagedResult<ExecutionHistoryEntry> withBackfills = await store.QueryExecutions(Query() with { Trigger = trigger, IncludeBackfills = true, IncludeTotalCount = true });
+        withBackfills.Items.Select(row => row.EntryId).Should().Equal(["slot", "own"],
+            "the slot backfilled for the trigger, and not a slot of a trigger named after it, nor a name its wildcards would match unescaped");
+        withBackfills.TotalCount.Should().Be(2);
+
+        (await RunCount(store, Statistics() with { Trigger = trigger, IncludeBackfills = true })).Should().Be(2);
+        (await store.QueryExecutions(Query() with { Trigger = trigger, IncludeBackfills = true, Results = [JobRunResult.Failed] }))
+            .Items.Should().ContainSingle("the predicate binds before the result filter's, in order").Which.EntryId.Should().Be("slot");
+
+        await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "node-a", "outcome", Name, null, Now, null));
+        await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "node-a", BackfillGroup, Name + Slot, null, Now, null));
+        await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "node-a", BackfillGroup, "50abcoff[x]" + Slot, null, Now, null));
+        (await store.QueryMisfires(new MisfireHistoryQuery { SchedulerName = schedulerName, Trigger = trigger, IncludeBackfills = true, IncludeTotalCount = true }))
+            .TotalCount.Should().Be(2, "the misfire feed reads the same predicate");
+    }
+
     [TestCaseSource(typeof(MultibyteTexts), nameof(MultibyteTexts.Kinds))]
     public async Task AMultibyteSummaryAndFailureAreKeptToWhatTheirColumnsHold(MultibyteText kind)
     {

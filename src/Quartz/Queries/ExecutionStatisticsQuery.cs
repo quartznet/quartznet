@@ -84,6 +84,15 @@ public sealed record ExecutionStatisticsQuery
     public TriggerKey? Trigger { get; init; }
 
     /// <summary>
+    /// Whether <see cref="Trigger" /> also counts the runs of the slots backfilled for it. Ignored when
+    /// <see cref="Trigger" /> is null.
+    /// </summary>
+    /// <remarks>
+    /// As <see cref="ExecutionHistoryQuery.IncludeBackfills" />.
+    /// </remarks>
+    public bool IncludeBackfills { get; init; }
+
+    /// <summary>
     /// Counts only the runs of this firing, matched exactly, or every firing's when null.
     /// </summary>
     public string? FireInstanceId { get; init; }
@@ -136,6 +145,7 @@ public sealed record ExecutionStatisticsQuery
         FailedFinally = FailedFinally,
         Job = Job,
         Trigger = Trigger,
+        IncludeBackfills = IncludeBackfills,
         FireInstanceId = FireInstanceId,
         FiredFrom = FiredFrom,
         FiredBefore = FiredBefore,
