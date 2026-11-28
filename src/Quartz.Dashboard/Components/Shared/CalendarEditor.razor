@@ -264,7 +264,7 @@
 
 @if (_pending is { } pending)
 {
-    <ModalDialog Class="qz-calendar-replace-dialog" LabelledBy="qz-calendar-replace-title" TestId="calendar-replace-dialog" ReturnFocus="@_saveButton" OnCancel="CancelReplace">
+    <ModalDialog Class="qz-calendar-replace-dialog" LabelledBy="qz-calendar-replace-title" TestId="calendar-replace-dialog" ReturnFocus="@_saveButton" ReturnFocusFallback="ReturnFocusFallback" OnCancel="CancelReplace">
         <h3 id="qz-calendar-replace-title">Replace calendar @pending.Name?</h3>
         <p data-testid="calendar-replace-used-by">@UsedByText(pending)</p>
         @if (pending.UsedBy != 0)
@@ -358,6 +358,14 @@
 
     [Parameter]
     public EventCallback OnCancel { get; set; }
+
+    /// <summary>
+    /// Where focus goes as the replace question closes when Save calendar cannot take it by then, or
+    /// <see langword="null" /> for none: a confirmed replace closes the question while Save is disabled, and one that
+    /// saves closes the editor with it. See <see cref="ModalDialog.ReturnFocusFallback" />.
+    /// </summary>
+    [Parameter]
+    public ElementReference? ReturnFocusFallback { get; set; }
 
     private bool IsNew => Calendar is null;
 

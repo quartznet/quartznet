@@ -73,7 +73,7 @@
         @if (_editing && CanEdit)
         {
             @* The editor holds the type, the zone and the rules, so the view of them is not drawn twice. *@
-            <CalendarEditor Calendar="@_calendar" CalendarName="@CalendarName" UsedBy="@_usedBy" OnSaved="OnCalendarSavedAsync" OnCancel="StopEditing" />
+            <CalendarEditor Calendar="@_calendar" CalendarName="@CalendarName" UsedBy="@_usedBy" ReturnFocusFallback="@_heading" OnSaved="OnCalendarSavedAsync" OnCancel="StopEditing" />
         }
         else
         {
@@ -125,7 +125,8 @@
     private bool _showDeleteConfirm;
 
     // Delete calendar, which focus goes back to as its dialog closes, and the heading, where it goes when a read has
-    // taken the button away by then: the calendar read as gone, or a read that failed, leaves no actions.
+    // taken the button away by then: the calendar read as gone, or a read that failed, leaves no actions. The
+    // editor's replace question falls back to the heading too, as a replace that saves closes the editor.
     private ElementReference _deleteButton;
     private ElementReference _heading;
 
