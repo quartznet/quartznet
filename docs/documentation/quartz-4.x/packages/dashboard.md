@@ -38,7 +38,8 @@ Sixteen pages, listed under [The pages](#the-pages).
 - **Three composable authorization levels**: who reaches the dashboard, which schedulers they see, and whether
   anyone may change anything. See [Production hardening](#production-hardening).
 - **A time zone picker and a theme toggle** in the header. Absolute times render in the picked zone; ages such
-  as a last check-in or last fire are also shown relative.
+  as a last check-in or last fire are also shown relative. Below 1400 px wide, from 4.9, both are behind the
+  settings button at the header's right, so the header keeps to one row.
 - **Triage**, from 4.9: a trigger's page says [why it isn't firing](#why-isn-t-it-firing), the Overview lists what
   [needs attention](#needs-attention), the [Cluster](#cluster) page shows each node's Quartz version, and the
   header [finds a job or trigger by name](#finding-a-job-or-trigger-by-name).
@@ -212,7 +213,7 @@ A page reads again on a timer or when you ask it to:
 | Cluster, and the Overview's other tiles, execution groups, and *Needs attention*'s failing jobs and overdue count | Every five seconds |
 | The Overview's runs of the last 24 hours | Every 30 seconds |
 | Timeline | On its Jobs and Triggers refresh intervals |
-| Jobs, Triggers, Calendars, Schedulers, Agenda, and one job, trigger or calendar | When you press **Refresh**, beside *Last updated* |
+| Jobs, Triggers, Calendars, Schedulers, Agenda, and one job, trigger, calendar or, from 4.9, execution | When you press **Refresh**, beside *Last updated* |
 
 - A timer stops while the browser tab is hidden. The page reads once when the tab is shown again.
 - **Refresh** also reads the scheduler status in the header. So does the Overview, when the status it read
@@ -222,10 +223,11 @@ A page reads again on a timer or when you ask it to:
 - Changing the time zone redraws the page and reads nothing. On the Timeline, bar tooltips take the new
   zone at its next refresh.
 
-On the Overview, Jobs, Triggers, Execution History, Calendars, Schedulers, and one job, trigger or calendar,
-a refresh that fails keeps what the page last read and marks it **Stale** beside *Last updated*, with the
-reason on hover. The next refresh that answers clears the mark. Only a page with nothing read yet shows the
-error and *Retry*.
+On the Overview, Jobs, Triggers, Execution History, Calendars, Schedulers, and one job, trigger, calendar or
+execution, a refresh that fails keeps what the page last read and marks it **Stale** beside *Last updated*, with
+the reason on hover. The next refresh that answers clears the mark. Only a page with nothing read yet shows the
+error and *Retry*. A job, trigger or calendar that is not there shows the error without *Retry*: asking again
+cannot bring it back.
 
 ### Overview
 
@@ -571,7 +573,12 @@ created.
 ### Filtering the listings
 
 From 4.3, the Triggers page filters by everything `TriggerQuery` can: group and name (contains), job (group and
-name, exactly), calendar, state, and *next fire before*. *Apply filters* reads them; paging is unchanged.
+name, exactly), calendar, state, and *next fire before*. *Apply* reads them; paging is unchanged.
+
+- **From 4.9, every listing's filters are one card.** The quick filters are on top: on Triggers *All states*,
+  *Error*, *Executing* and *Awaiting*, applied on a press. Group, name and state are under them. Job, calendar
+  and *next fire before* are behind **More filters**, which opens by itself when one of them is applied, as a
+  calendar's *Used by* link does.
 
 - **Each filter is a query parameter**, so a filtered listing is a link:
   `/quartz/triggers?jobGroup=reports&jobName=export&state=Paused`.
@@ -613,7 +620,7 @@ selection offers *Pause selected*, *Resume selected* and *Unschedule selected*.
 A [continuation](../how-tos/job-continuations.md) is a trigger waiting for another trigger's firing; it
 deliberately does not fire on its own.
 
-- The trigger listing has an **Awaiting only** filter beside *Error only* and *Executing only*.
+- The trigger listing has an **Awaiting** quick filter beside *Error* and *Executing*.
 - Waiting has its own colour in the state column, and each waiting row names the trigger it waits for, with the
   releasing outcomes on hover.
 - The detail page shows **Continues after**, linking to the parent, and **When**.

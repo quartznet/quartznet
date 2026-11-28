@@ -3333,9 +3333,15 @@
 
 /* Narrow: the search takes a row of its own under the scheduler picker, the box as wide as the row. */
 @media (max-width: 768px) {
+    /* The search takes a row of its own under the scheduler; the settings button stays beside the scheduler, so the
+       header is two rows, not a third for the button alone. */
     .qz-header-left {
+        flex: 1 1 0;
         flex-wrap: wrap;
-        width: 100%;
+    }
+
+    .qz-header-settings {
+        align-self: flex-start;
     }
 
     .qz-header-search {
@@ -5221,13 +5227,13 @@
     gap: var(--qz-space-md);
 }
 
-/* A key is never cut short: it wraps between its words, and as a link it is underlined, not told apart by colour. */
+/* A key is never cut short: it wraps between its words. As a link it is in the link colour inside its badge, which the
+   listing's every row has in the same place, and underlined on hover: an underline under every mono key was busy. */
 .qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value {
     white-space: normal;
     overflow-wrap: anywhere;
     text-overflow: clip;
     color: var(--qz-color-link);
-    text-decoration: underline;
 }
 
 .qz-agenda-only-next {

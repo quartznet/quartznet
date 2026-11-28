@@ -352,6 +352,8 @@ public class DashboardStylesheetTest
         Rules(css, ".qz-table td a:has(> .qz-key-badge)").Should().ContainSingle().Which.Should().Contain("text-decoration: none;");
         Rules(css, ".qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value").Should().ContainSingle().Which.Should()
             .Contain("text-decoration: underline;");
+        Rules(css, ".qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value").Should().ContainSingle().Which.Should()
+            .NotContain("text-decoration", "the Agenda's keys were underlined all the time");
     }
 
     private static string Stylesheet() => File.ReadAllText(HistoryPageTest.DashboardStylesheet());

@@ -211,7 +211,7 @@ foreach (TriggerHeader trigger in waiting.Items)
 ```
 <!-- endSnippet -->
 
-* [Dashboard](../packages/dashboard.md#continuations): an **Awaiting only** filter on the trigger listing;
+* [Dashboard](../packages/dashboard.md#continuations): an **Awaiting** filter on the trigger listing;
   the detail page shows the parent and releasing outcomes.
 * [HTTP API](../packages/http-api.md#continuations): state `"Awaiting"`; the header carries
   `continuesAfterTriggerName`, `continuesAfterTriggerGroup` and `continuationCondition`.
