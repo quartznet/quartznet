@@ -6,7 +6,10 @@
    The reason is in the title: a refresh raises no toast, and the page is still the one the reader was on.
    A page that does not refresh on a timer passes OnRefresh, and gets a Refresh button here. *@
 <span class="qz-last-updated">
-    <span class="qz-muted" style="font-size: var(--qz-font-size-xs);">Last updated: @Scheduler.FormatInSelectedTimeZone(At, "HH:mm:ss")</span>
+    @if (At is { } at)
+    {
+        <span class="qz-muted" style="font-size: var(--qz-font-size-xs);">Last updated: @Scheduler.FormatInSelectedTimeZone(at, "HH:mm:ss")</span>
+    }
     @if (!string.IsNullOrWhiteSpace(StaleReason))
     {
         <span class="qz-state-indicator qz-state-paused"

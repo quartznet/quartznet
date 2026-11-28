@@ -205,4 +205,29 @@ public class JobDetailPageTest
         page.FindAll(".qz-detail-actions button").Select(static button => button.TextContent.Trim())
             .Should().Contain(["Pause", "Trigger now", "Delete"], "the actions have a row of their own under the summary");
     }
+
+    /// <summary>
+    /// The page's own danger action is outlined in red and filled on hover, as Shutdown is; its question's confirm stays
+    /// solid. A page with nothing read yet says no "Last updated", where it said "n/a", and keeps Refresh.
+    /// </summary>
+    [Test]
+    public void DeleteIsOutlinedAndANotFoundSaysNoLastUpdated()
+    {
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => Button(page, "Delete").ClassList.Should().Contain("qz-button-danger-outline")
+            .And.NotContain("qz-button-danger"));
+
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Throws(new KeyNotFoundException("Job 'billing.gone' was not found."));
+        IRenderedComponent<JobDetail> gone = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "gone"));
+
+        gone.WaitForAssertion(() => gone.Find(".qz-error-alert").Should().NotBeNull());
+        gone.Find(".qz-last-updated").TextContent.Should().NotContain("Last updated", "nothing was read, so there is no time to give");
+        gone.Find("[data-testid=refresh]").Should().NotBeNull();
+    }
 }

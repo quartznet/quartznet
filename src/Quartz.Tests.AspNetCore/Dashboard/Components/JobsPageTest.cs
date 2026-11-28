@@ -102,6 +102,23 @@ public class JobsPageTest
             "a page past the end shows the last page rather than an empty one that looks like a deleted group");
     }
 
+    /// <summary>
+    /// Each filter box is named by its label, the word shown over it. An aria-label of its "contains" hint won over that
+    /// label: a screen reader heard two boxes called "contains", and voice control found neither by "Group" or "Name".
+    /// </summary>
+    [TestCase("job-filter-group", "Group")]
+    [TestCase("job-filter-name", "Name")]
+    public void EachFilterBoxIsNamedByItsLabel(string id, string label)
+    {
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 1));
+        GivenGroups(("reports", false));
+
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        page.Find("#" + id).HasAttribute("aria-label").Should().BeFalse("an aria-label would win over the label that names the box");
+        page.Find($"label[for={id}]").TextContent.Trim().Should().Be(label);
+    }
+
     [Test]
     public void AGroupFilterNarrowsTheListing()
     {

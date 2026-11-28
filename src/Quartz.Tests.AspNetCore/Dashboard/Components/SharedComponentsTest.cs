@@ -702,4 +702,28 @@ public class SharedComponentsTest
             layout.Find("[data-testid=header-settings-toggle]").GetAttribute("aria-expanded").Should().Be("false");
         });
     }
+
+    /// <summary>
+    /// The display settings close when focus lands outside them, as Tab past Theme takes it to the page under the panel,
+    /// and leave it there: the popover is not modal. The settings stop their own focusin, so moving between the button
+    /// and the two selects keeps them open; the browser check holds that part.
+    /// </summary>
+    [Test]
+    public void TheDisplaySettingsCloseWhenFocusLeavesThem()
+    {
+        IRenderedComponent<DashboardLayout> layout = context.Render<DashboardLayout>(parameters => parameters
+            .Add(x => x.Body, builder => builder.AddMarkupContent(0, "<button type=\"button\" id=\"on-the-page\">Refresh</button>")));
+        layout.Find("[data-testid=header-settings-toggle]").Click();
+        layout.WaitForAssertion(() => layout.Find("[data-testid=header-settings]").ClassList.Should().Contain("qz-header-settings-open"));
+        int focusesSoFar = context.Focused().Count;
+
+        layout.Find("#on-the-page").FocusIn();
+
+        layout.WaitForAssertion(() =>
+        {
+            layout.Find("[data-testid=header-settings]").ClassList.Should().NotContain("qz-header-settings-open");
+            layout.Find("[data-testid=header-settings-toggle]").GetAttribute("aria-expanded").Should().Be("false");
+        });
+        context.Focused().Should().HaveCount(focusesSoFar, "focus stays where the reader took it");
+    }
 }

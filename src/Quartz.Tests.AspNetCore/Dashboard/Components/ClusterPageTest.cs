@@ -515,17 +515,19 @@ public class ClusterPageTest
     }
 
     /// <summary>
-    /// A scheduler that is not clustered says so in an empty state over its one node, not as a bare sentence.
+    /// A scheduler that is not clustered says so in a note of one line over its one node: it is information about the
+    /// table under it, not an empty state, which drew a card 170 px tall over a table of one row.
     /// </summary>
     [Test]
-    public void AClusterOfOneSaysSoInAnEmptyState()
+    public void AClusterOfOneSaysSoInANoteOverItsNode()
     {
         context.WithScheduler(clustered: false);
         GivenNodes(new ClusterNodeDto(TestData.SchedulerInstanceId, LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true));
 
         IRenderedComponent<Cluster> page = context.Render<Cluster>();
 
-        page.WaitForAssertion(() => page.Find("[data-testid=cluster-not-clustered] .qz-empty-state-title").TextContent.Should().Be("Not clustered"));
-        page.Find("[data-testid=cluster-not-clustered] .qz-empty-state-text").TextContent.Should().StartWith("This scheduler is not clustered");
+        page.WaitForAssertion(() => page.Find("p.qz-note[data-testid=cluster-not-clustered]").TextContent.Trim()
+            .Should().StartWith("This scheduler is not clustered"));
+        page.FindAll(".qz-empty-state").Should().BeEmpty("the page has a node to show");
     }
 }

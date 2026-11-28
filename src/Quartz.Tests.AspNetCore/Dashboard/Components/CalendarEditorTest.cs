@@ -629,7 +629,7 @@ public sealed class CalendarEditorTest
         page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty("the save closed the editor"));
 
         page.Render(parameters => parameters.Add(x => x.CalendarName, "weekends"));
-        page.WaitForAssertion(() => page.Find("h2.qz-calendar-name").TextContent.Should().Be("weekends"));
+        page.WaitForAssertion(() => page.Find("[data-testid=detail-summary] .qz-key-badge-value").TextContent.Should().Be("weekends"));
         int focusedSoFar = context.Focused().Count;
         int rendersSoFar = page.RenderCount;
         reread.SetResult(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
@@ -758,7 +758,7 @@ public sealed class CalendarEditorTest
         page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty("a save closes the editor"));
         page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
         page.FindAll("[data-testid=calendar-edit]").Should().ContainSingle("Edit calendar is back while the calendar is read again");
-        page.Find("h2.qz-calendar-name").TextContent.Should().Be("office");
+        page.Find("[data-testid=detail-summary] .qz-key-badge-value").TextContent.Should().Be("office");
 
         reread.SetResult(calendar);
 

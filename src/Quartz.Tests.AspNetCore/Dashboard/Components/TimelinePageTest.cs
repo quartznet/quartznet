@@ -444,6 +444,21 @@ public class TimelinePageTest
                 .MustHaveHappenedOnceExactly());
     }
 
+    /// <summary>
+    /// The name box is named by its "Name" label, not by its "contains" hint, which an aria-label made its name.
+    /// </summary>
+    [Test]
+    public void TheNameBoxIsNamedByItsLabel()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+
+        page.WaitForAssertion(() => page.Find("#timeline-name").HasAttribute("aria-label").Should().BeFalse());
+        page.Find("label[for=timeline-name]").TextContent.Trim().Should().Be("Name");
+    }
+
     [Test]
     public void TriggerRowsRemainVisibleAfterHydrateAndTriggersRefresh()
     {

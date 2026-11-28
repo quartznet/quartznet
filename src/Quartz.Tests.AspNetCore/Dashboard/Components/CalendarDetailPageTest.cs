@@ -236,7 +236,7 @@ public sealed class CalendarDetailPageTest
 
         page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the first read has answered"));
         page.FindAll("[data-testid=calendar-weekly-summary]").Should().ContainSingle("the page shows the calendar it is on");
-        page.Find("h2.qz-calendar-name").TextContent.Should().Be("weekends");
+        page.Find("[data-testid=detail-summary] .qz-key-badge-value").TextContent.Should().Be("weekends");
     }
 
     private IRenderedComponent<CalendarDetail> Render(ICalendar calendar)
@@ -262,5 +262,23 @@ public sealed class CalendarDetailPageTest
         public DateTimeOffset GetNextIncludedTimeUtc(DateTimeOffset timeUtc) => timeUtc;
 
         public ICalendar Clone() => new OfficeClosuresCalendar { Description = Description, CalendarBase = CalendarBase?.Clone() };
+    }
+
+    /// <summary>
+    /// The calendar's name is the summary's key, a key badge with Copy as on the other detail pages; how many triggers
+    /// use it is in the summary's right group; and Delete calendar is outlined in red.
+    /// </summary>
+    [Test]
+    public void TheNameIsAKeyBadgeAndItsUseIsOnTheRight()
+    {
+        IRenderedComponent<CalendarDetail> page = Render(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+
+        page.WaitForAssertion(() => page.Find("[data-testid=detail-summary] .qz-detail-key .qz-key-badge-value").TextContent.Should().Be(Name));
+        page.Find("[data-testid=detail-summary] .qz-detail-key .qz-key-badge").GetAttribute("title").Should().Be(Name,
+            "the name is copied as it is, with no group before it");
+        page.Find("[data-testid=detail-summary] .qz-detail-key .qz-key-badge-copy").Should().NotBeNull();
+        page.Find("[data-testid=detail-summary] .qz-detail-meta [data-testid=calendar-used-by]").Should().NotBeNull();
+        page.FindAll("button").Single(button => button.TextContent.Trim() == "Delete calendar")
+            .ClassList.Should().Contain("qz-button-danger-outline").And.NotContain("qz-button-danger");
     }
 }

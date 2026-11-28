@@ -576,9 +576,12 @@ From 4.3, the Triggers page filters by everything `TriggerQuery` can: group and 
 name, exactly), calendar, state, and *next fire before*. *Apply* reads them; paging is unchanged.
 
 - **From 4.9, every listing's filters are one card.** The quick filters are on top: on Triggers *All states*,
-  *Error*, *Executing* and *Awaiting*, applied on a press. Group, name and state are under them. Job, calendar
-  and *next fire before* are behind **More filters**, which opens by itself when one of them is applied, as a
-  calendar's *Used by* link does.
+  *Error*, *Executing* and *Awaiting*, applied on a press. The fields used most are under them, and the rest
+  are behind **More filters**, which opens by itself when one of them is applied, as a calendar's *Used by*
+  link does:
+  - Triggers: job, calendar and *next fire before*.
+  - Execution History: exception type, outcome and origin.
+  - Timeline: *Jobs refresh* and *Triggers refresh*.
 
 - **Each filter is a query parameter**, so a filtered listing is a link:
   `/quartz/triggers?jobGroup=reports&jobName=export&state=Paused`.
@@ -766,8 +769,8 @@ URL. It matches job names locally. Trigger names use one `QueryTriggers` with `N
 results. When the cap is hit, some trigger-name matches may be absent; job-name matching still runs over all
 visible rows.
 
-**Jobs refresh / Triggers refresh.** Two independent refresh intervals, stored per browser in localStorage,
-control how often the page reloads:
+**Jobs refresh / Triggers refresh.** Two independent refresh intervals, behind *More filters* from 4.9 and stored
+per browser in localStorage, control how often the page reloads:
 
 | Control | What it reloads | Default | Storage key | Options |
 |---|---|---|---|---|

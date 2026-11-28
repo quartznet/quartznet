@@ -798,6 +798,9 @@
     min-height: 0;
     padding: var(--qz-space-lg);
     overflow-y: auto;
+    /* The scrollbar's room is kept whether or not the page is long enough to need it, so the right edge of the content
+       stays put from page to page instead of moving about 10 px. */
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--qz-color-border-strong) var(--qz-color-surface);
 }
@@ -1065,6 +1068,28 @@
 
 .qz-detail-meta > p {
     margin: 0;
+}
+
+/* The state and the links of a detail page's summary are one size, whatever each is. */
+.qz-detail-meta {
+    font-size: var(--qz-font-size-sm);
+}
+
+/* A note of one line about what follows, such as the Cluster page's "not clustered": an icon and the words, muted. */
+.qz-note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--qz-space-sm);
+    margin: 0;
+    color: var(--qz-color-text-secondary);
+    font-size: var(--qz-font-size-sm);
+}
+
+.qz-note-icon {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--qz-color-info);
 }
 
 /* The page's own buttons, in a row of their own under the summary: the actions come after what they act on. */
@@ -3818,12 +3843,6 @@
     color: var(--qz-via-mcp-text);
 }
 
-/* The Action Log's one filter sits the page's own gap above the table, not three gaps. */
-.qz-action-log-filters,
-.qz-action-log-filters .qz-form-group {
-    margin-bottom: 0;
-}
-
 /* A timestamp on one line: wrapped, it takes four on a narrow screen. */
 .qz-action-log-time {
     white-space: nowrap;
@@ -6055,14 +6074,6 @@
     margin-top: var(--qz-space-md);
 }
 
-/* Calendar Detail: the calendar's name is the key of the detail summary. */
-.qz-detail-key > h2.qz-calendar-name {
-    margin: 0;
-    overflow-wrap: anywhere;
-    font-size: var(--qz-font-size-lg);
-    font-weight: var(--qz-font-weight-semibold);
-    letter-spacing: var(--qz-tracking-tight);
-}
 
 /* The Replace question's three actions fit on one row from 480 px up; below that they stack. */
 .qz-confirm-dialog.qz-calendar-replace-dialog {

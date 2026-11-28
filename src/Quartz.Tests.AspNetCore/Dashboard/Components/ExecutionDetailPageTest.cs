@@ -693,6 +693,34 @@ public class ExecutionDetailPageTest
     }
 
     /// <summary>
+    /// A Refresh still out as the page moves to another run is dropped when it answers: it would otherwise put the first
+    /// run back over the second.
+    /// </summary>
+    [Test]
+    public void ARefreshThatAnswersAfterThePageMovedToAnotherRunIsDropped()
+    {
+        TaskCompletionSource<DashboardHistoryEntry?> refresh = new();
+        A.CallTo(() => context.Api.GetExecution(A<string>._, "entry-1", A<CancellationToken>._))
+            .ReturnsNextFromSequence(
+                new ValueTask<DashboardHistoryEntry?>(Entry() with { Log = "the first run" }),
+                new ValueTask<DashboardHistoryEntry?>(refresh.Task));
+        A.CallTo(() => context.Api.GetExecution(A<string>._, "entry-2", A<CancellationToken>._))
+            .Returns(Entry() with { EntryId = "entry-2", Log = "the second run" });
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-log]").TextContent.Should().Be("the first run"));
+
+        page.Find("[data-testid=refresh]").Click();
+        page.Render(parameters => parameters.Add(p => p.EntryId, "entry-2"));
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-log]").TextContent.Should().Be("the second run"));
+        int rendersSoFar = page.RenderCount;
+
+        refresh.SetResult(Entry() with { Log = "the first run, read again" });
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the refresh has answered"));
+        page.Find("[data-testid=execution-log]").TextContent.Should().Be("the second run", "the page shows the run it is on");
+    }
+
+    /// <summary>
     /// A Refresh that fails keeps the run on screen, marked stale beside the time it was read, rather than putting the
     /// error in its place.
     /// </summary>

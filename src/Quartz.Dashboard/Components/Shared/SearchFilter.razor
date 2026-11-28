@@ -1,10 +1,11 @@
 @implements IDisposable
 
+@* Named by the page's own label for its Id, never by its placeholder: an aria-label would win over that label, and two
+   boxes whose hint is "contains" would both be heard as "contains", and not be found by the word their label shows. *@
 <input type="text"
        id="@Id"
        class="qz-input qz-search-filter"
        placeholder="@Placeholder"
-       aria-label="@Placeholder"
        value="@_value"
        @oninput="OnInputAsync" />
 

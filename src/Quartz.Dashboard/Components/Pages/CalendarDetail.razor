@@ -37,13 +37,13 @@
         @* Every detail page's summary: the key, here the calendar's name, on the left; where to go from it on the
            right; the actions under them. *@
         <div class="qz-detail-summary" data-testid="detail-summary">
-            <div class="qz-detail-key"><h2 class="qz-calendar-name">@CalendarName</h2></div>
+            <div class="qz-detail-key"><KeyBadge Key="@CalendarName" /></div>
             <div class="qz-detail-meta">
                 <p data-testid="calendar-used-by">
                     @if (_usedBy is 0)
                     {
                         @* Nothing to list, so nothing to link to. *@
-                        <span>Not used by any trigger</span>
+                        <span class="qz-muted">Not used by any trigger</span>
                     }
                     else if (_usedBy is { } usedBy)
                     {
@@ -66,7 +66,7 @@
                 }
                 @if (CanDelete)
                 {
-                    <button type="button" class="qz-button qz-button-danger" @ref="_deleteButton" @onclick="PromptDelete">Delete calendar</button>
+                    <button type="button" class="qz-button qz-button-danger-outline" @ref="_deleteButton" @onclick="PromptDelete">Delete calendar</button>
                 }
             </div>
         }
