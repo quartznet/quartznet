@@ -282,19 +282,21 @@ internal sealed class JobRunShell
 
                     StartedActivity activity = QuartzActivitySource.StartJobExecute(context, timeProvider);
 
-                    // The execution's instruments start here, the start delay among them. It runs from when the
-                    // store says this attempt was due until the middleware, or the job, is called, so everything
-                    // that held the firing back is in it.
-                    Instrumentation instrumentation = qs.resources.Meters.StartJobExecute(context, firedTriggerBundle.DueTimeUtc, timeProvider);
-
-                    // The start delay the history records, measured here so it is the number the histogram
-                    // records, from the same due time and on the same clock. The first run only, as the
-                    // histogram is: a refire runs the same firing again at once, and measured from the same
-                    // due time it would report the run before it as lateness.
+                    // How late the firing's job started: from when the store says this attempt was due until the
+                    // middleware, or the job, is called, so everything that held the firing back is in it. Read
+                    // from the clock once, and that one reading is both the histogram's sample and the history
+                    // row's delay. The first run only: a refire runs the same firing again at once, and measured
+                    // from the same due time it would report the run before it as lateness, so the firing's
+                    // one row keeps its first run's delay.
+                    TimeSpan? startDelay = null;
                     if (context.RefireCount == 0)
                     {
-                        context.RecordStartDelay(Meters.MeasureStartDelay(firedTriggerBundle.DueTimeUtc, context, timeProvider));
+                        startDelay = Meters.MeasureStartDelay(firedTriggerBundle.DueTimeUtc, context, timeProvider);
+                        context.RecordStartDelay(startDelay.Value);
                     }
+
+                    // The execution's instruments start here, the start delay among them.
+                    Instrumentation instrumentation = qs.resources.Meters.StartJobExecute(context, startDelay);
 
                     // Execute the job, through this scheduler's middleware when it has any. Inside the
                     // activity and the instrumentation above, so what a middleware costs is part of what the

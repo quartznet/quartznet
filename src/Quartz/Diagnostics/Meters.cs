@@ -515,17 +515,16 @@ internal sealed class Meters : IDisposable
     /// Records the start of a job's run: one more running, and how late the firing's first run started.
     /// </summary>
     /// <param name="context">The firing.</param>
-    /// <param name="dueTimeUtc">
-    /// When this attempt was due, as the store fired it: <see cref="Extensibility.TriggerFiredBundle.DueTimeUtc" />.
-    /// <see langword="null" /> from a store that does not say, and then the start delay is measured from
-    /// <see cref="IJobExecutionContext.ScheduledFireTimeUtc" />.
+    /// <param name="startDelay">
+    /// How late the firing's job started, as <see cref="MeasureStartDelay" /> measured it, or
+    /// <see langword="null" /> for a refire, which is not measured again.
     /// </param>
-    /// <param name="timeProvider">The clock the firing is timed by, read only when the start delay is recorded.</param>
-    public Instrumentation StartJobExecute(IJobExecutionContext context, DateTimeOffset? dueTimeUtc, TimeProvider timeProvider)
+    public Instrumentation StartJobExecute(IJobExecutionContext context, TimeSpan? startDelay)
     {
-        // A firing's first run only. A refire runs the same firing again at once, and measured from the same
-        // due time it would report the run before it as lateness.
-        bool recordStartDelay = jobExecuteStartDelay.Enabled && context.RefireCount == 0;
+        // A firing's first run only, which is the only run the run shell measures: a refire runs the same
+        // firing again at once, and measured from the same due time it would report the run before it as
+        // lateness.
+        bool recordStartDelay = jobExecuteStartDelay.Enabled && startDelay.HasValue;
 
         // Nothing is subscribed to any of the three instruments, so the whole tag list is work for a
         // measurement no one will read. Each is asked: an application is free to configure a view that keeps one.
@@ -559,7 +558,7 @@ internal sealed class Meters : IDisposable
 
         if (recordStartDelay)
         {
-            RecordStartDelay(tagList, context, dueTimeUtc, timeProvider);
+            RecordStartDelay(tagList, context, startDelay!.Value);
         }
 
         jobExecuteInProgress.Add(1, tagList);
@@ -582,8 +581,9 @@ internal sealed class Meters : IDisposable
     /// sample would pull every percentile of the histogram down.
     /// </para>
     /// <para>
-    /// The history records the same number: the run shell measures it here too, so the row and the histogram
-    /// agree. The two readings are one call apart, on the same clock and from the same due time.
+    /// The history records the same number: the run shell reads the clock here once, and hands that one
+    /// reading to <see cref="StartJobExecute" /> and to the firing's context, so the row and the histogram
+    /// agree exactly.
     /// </para>
     /// </remarks>
     /// <param name="dueTimeUtc">When this attempt was due, or <see langword="null" /> when the store did not say.</param>
@@ -596,10 +596,11 @@ internal sealed class Meters : IDisposable
         return delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
     }
 
-    private void RecordStartDelay(TagList tags, IJobExecutionContext context, DateTimeOffset? dueTimeUtc, TimeProvider timeProvider)
+    /// <param name="tags">The identity tags, by value: the origin added here stays off the running count's.</param>
+    /// <param name="context">The firing.</param>
+    /// <param name="delay">How late the firing's job started.</param>
+    private void RecordStartDelay(TagList tags, IJobExecutionContext context, TimeSpan delay)
     {
-        TimeSpan delay = MeasureStartDelay(dueTimeUtc, context, timeProvider);
-
         tags.Add(ActivityTags.FiringOrigin, FiringOriginTag(context.GetOccurrence().Origin));
         jobExecuteStartDelay.Record(delay.TotalSeconds, tags);
     }

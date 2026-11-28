@@ -38,7 +38,8 @@ namespace Quartz.Tests.Unit.Diagnostics;
 
 /// <summary>
 /// <c>quartz.job.execution.start_delay</c>: how late a firing's job started against the time its attempt was
-/// due, and the two attributes the <c>Quartz.Job.Execute</c> span gained beside it (#4242).
+/// due, and the two attributes the <c>Quartz.Job.Execute</c> span gained beside it (#4242). Beside each, the
+/// firing's history row: due at the occurrence it serves, and late by the delay the histogram records (#4333).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -93,6 +94,11 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
                     [OriginTag] = "schedule",
                 },
                 "{0}: the duration histogram's identity attributes, and why the firing ran", store.Name);
+
+            ExecutionHistoryEntry row = harness.Rows().Should().ContainSingle().Subject;
+            row.DueTimeUtc.Should().Be(due, "{0}: the history row is due when the trigger was", store.Name);
+            row.StartDelay.Should().Be(TimeSpan.FromSeconds(7), "{0}: and late by the histogram's seven seconds", store.Name);
+            row.Origin.Should().Be(FiringOrigin.Schedule, "{0}", store.Name);
         }
     }
 
@@ -134,6 +140,10 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
 
             harness.StartDelays().Select(x => x.Value).Should().Equal([0, 2],
                 "{0}: the retry was two seconds late; measured from the occurrence it would report the backoff as lateness", store.Name);
+
+            harness.Rows().Select(x => (x.RetryAttempt, x.DueTimeUtc, x.StartDelay)).Should().Equal(
+                [(0, occurrence, TimeSpan.Zero), (1, occurrence, TimeSpan.FromSeconds(2))],
+                "{0}: both rows are due at the one occurrence they serve, and each is late by its own attempt's delay", store.Name);
         }
     }
 
@@ -157,6 +167,12 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
             measurement.Value.Should().Be(2,
                 "{0}: the backfill started the firing now, and the job ran two seconds later; the slot is in the past by design", store.Name);
             measurement.Tags.Should().Contain(OriginTag, "backfill");
+
+            ExecutionHistoryEntry row = harness.Rows().Should().ContainSingle().Subject;
+            row.Origin.Should().Be(FiringOrigin.Backfill, "{0}", store.Name);
+            row.DueTimeUtc.Should().Be(now.AddHours(-2), "{0}: the row is due at the slot the backfill filled", store.Name);
+            row.StartDelay.Should().Be(TimeSpan.FromSeconds(2),
+                "{0}: and late from when the backfill started the firing; from its slot it would read two hours", store.Name);
         }
     }
 
@@ -168,6 +184,7 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
             using Harness harness = new(store);
             JobKey jobKey = new("manual-" + Guid.NewGuid().ToString("N"), Group);
             await harness.Scheduler.AddJob(JobBuilder.Create<NoOpJob>().WithIdentity(jobKey).StoreDurably().Build());
+            DateTimeOffset askedAt = store.Clock.GetUtcNow();
             await harness.Scheduler.TriggerJob(jobKey);
 
             TriggerKey manual = (await store.Store.GetTriggersForJob(jobKey)).Should().ContainSingle().Which.Key;
@@ -179,6 +196,11 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
             measurement.Value.Should().Be(1, "{0}: a manual run is due when it is asked for", store.Name);
             measurement.Tags.Should().Contain(OriginTag, "manual",
                 "a manual run's delay is near zero by construction, and the tag is how an alert leaves it out");
+
+            ExecutionHistoryEntry row = harness.Rows().Should().ContainSingle().Subject;
+            row.Origin.Should().Be(FiringOrigin.Manual, "{0}", store.Name);
+            row.DueTimeUtc.Should().Be(askedAt, "{0}: a manual run is due when it was asked for", store.Name);
+            row.StartDelay.Should().Be(TimeSpan.FromSeconds(1), "{0}", store.Name);
         }
     }
 
@@ -237,6 +259,13 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
             measurement.Value.Should().Be(2,
                 "{0}: the catch-up was due when the misfire pass rescheduled it; from the time it missed it would read 602", store.Name);
             measurement.Tags.Should().Contain(OriginTag, origin == FiringOrigin.Backfill ? "backfill" : "schedule");
+
+            ExecutionHistoryEntry row = harness.Rows().Should().ContainSingle().Subject;
+            row.Origin.Should().Be(origin, "{0}", store.Name);
+            row.DueTimeUtc.Should().Be(origin == FiringOrigin.Backfill ? missed.AddHours(-2) : missed,
+                "{0}: the row is due at the occurrence the catch-up serves: the time it missed, or a backfill's slot", store.Name);
+            row.StartDelay.Should().Be(TimeSpan.FromSeconds(2),
+                "{0}: and late from when its misfire policy rescheduled it, as the histogram measures it", store.Name);
         }
     }
 
@@ -271,6 +300,69 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
         measurement.Value.Should().Be(602, "the recovered firing was due ten minutes and two seconds before the recovery ran it");
         measurement.Tags.Should().Contain("quartz.trigger.group", SchedulerConstants.DefaultRecoveryGroup,
             "a recovery's trigger is in RECOVERING_JOBS, which is how an alert leaves the outage out");
+
+        ExecutionHistoryEntry row = harness.Rows().Should().ContainSingle().Subject;
+        row.DueTimeUtc.Should().Be(due, "the recovered run is due at the occurrence the stopped node was running");
+        row.StartDelay.Should().Be(TimeSpan.FromSeconds(602), "and late by the outage, as the histogram measures it");
+        row.Origin.Should().Be(FiringOrigin.Schedule);
+    }
+
+    /// <summary>
+    /// The history row's delay is the histogram's sample, not a second reading of the clock: on a clock that
+    /// moves a millisecond at every reading, two readings would differ.
+    /// </summary>
+    [Test]
+    public async Task TheHistoryRowKeepsTheDelayTheHistogramRecorded()
+    {
+        foreach (MisfireStoreUnderTest store in await BothStores(Anchor()))
+        {
+            using Harness harness = new(store);
+            IOperableTrigger trigger = await StoreHourly<NoOpJob>(store, store.Clock.GetUtcNow());
+            TriggerFiredBundle bundle = await Fire(store, trigger.Key);
+            store.Clock.Advance(TimeSpan.FromSeconds(3));
+
+            store.Clock.AutoAdvanceAmount = TimeSpan.FromMilliseconds(1);
+            try
+            {
+                await harness.Run(bundle);
+            }
+            finally
+            {
+                store.Clock.AutoAdvanceAmount = TimeSpan.Zero;
+            }
+
+            double sample = harness.StartDelays().Should().ContainSingle().Subject.Value;
+            sample.Should().BeGreaterThanOrEqualTo(3, "{0}: the premise: the job started three seconds late or more", store.Name);
+            harness.Rows().Should().ContainSingle().Which.StartDelay!.Value.TotalSeconds.Should().Be(sample,
+                "{0}: the run shell reads the clock once for both, so the row and the histogram agree to the tick", store.Name);
+        }
+    }
+
+    /// <summary>
+    /// A refire runs inside the firing, which has one history row, and that row keeps the delay of the firing's
+    /// first run: the refire is not measured again.
+    /// </summary>
+    [Test]
+    public async Task ARefiredFiringsRowKeepsItsFirstRunsDelay()
+    {
+        foreach (MisfireStoreUnderTest store in await BothStores(Anchor()))
+        {
+            using Harness harness = new(store);
+            DateTimeOffset due = store.Clock.GetUtcNow();
+            IOperableTrigger trigger = await StoreHourly<SlowFirstRunRefiresOnceJob>(store, due);
+            TriggerFiredBundle bundle = await Fire(store, trigger.Key);
+            store.Clock.Advance(TimeSpan.FromSeconds(3));
+
+            SlowFirstRunRefiresOnceJob.Clock = store.Clock;
+            await harness.Run(bundle);
+
+            harness.Durations().Should().HaveCount(2, "{0}: the premise: the job ran twice in the one firing", store.Name);
+            ExecutionHistoryEntry row = harness.Rows().Should().ContainSingle("{0}: the refire is inside the one firing", store.Name).Subject;
+            row.DueTimeUtc.Should().Be(due, "{0}", store.Name);
+            row.StartDelay.Should().Be(TimeSpan.FromSeconds(3),
+                "{0}: the firing started three seconds late; measured at the refire it would read 33, the first run's thirty seconds as lateness", store.Name);
+            harness.StartDelays().Should().ContainSingle().Which.Value.Should().Be(3, "{0}: the histogram's one sample is the row's delay", store.Name);
+        }
     }
 
     [Test]
@@ -333,7 +425,7 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
         bundle.DueTimeUtc.Should().BeNull("the premise: nothing set it");
 
         using JobExecutionContextImpl context = new(A.Fake<IScheduler>(), bundle, new NoOpJob());
-        meters.StartJobExecute(context, bundle.DueTimeUtc, clock);
+        meters.StartJobExecute(context, Meters.MeasureStartDelay(bundle.DueTimeUtc, context, clock));
 
         startDelays.GetMeasurementSnapshot().Should().ContainSingle().Which.Value.Should().Be(expected);
     }
@@ -412,6 +504,7 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
         private readonly Meters meters;
         private readonly MetricCollector<double> startDelays;
         private readonly MetricCollector<double> durations;
+        private readonly HistoryRows rows = new();
 
         public Harness(MisfireStoreUnderTest store)
         {
@@ -434,6 +527,7 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
 
             scheduler = new QuartzScheduler(resources, store.Clock);
             shellFactory.Initialize(scheduler.Scheduler);
+            scheduler.Scheduler.ListenerManager.AddJobListener(rows, Quartz.Matchers.AllJobs());
         }
 
         public string SchedulerName { get; }
@@ -454,11 +548,35 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
 
         public IReadOnlyList<CollectedMeasurement<double>> Durations() => durations.GetMeasurementSnapshot();
 
+        /// <summary>The history rows of the firings run so far, oldest first, as the recorder builds them.</summary>
+        public IReadOnlyList<ExecutionHistoryEntry> Rows() => [.. rows.Rows];
+
         public void Dispose()
         {
             startDelays.Dispose();
             durations.Dispose();
             meters.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Builds each firing's history row as <c>ExecutionHistoryPlugin</c> does, from the context the run shell
+    /// hands its job listeners, so a case reads the due time and the delay the row would be stored with.
+    /// </summary>
+    private sealed class HistoryRows : IJobListener
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<ExecutionHistoryEntry> Rows { get; } = new();
+
+        public string Name => nameof(HistoryRows);
+
+        public ValueTask JobToBeExecuted(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
+
+        public ValueTask JobExecutionVetoed(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
+
+        public ValueTask JobWasExecuted(IJobExecutionContext context, JobExecutionException jobException, CancellationToken cancellationToken = default)
+        {
+            Rows.Enqueue(ExecutionHistoryEntries.Execution(context, jobException, NullLogger.Instance, entryId: null));
+            return default;
         }
     }
 
@@ -488,6 +606,29 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
         {
             if (context.RefireCount == 0)
             {
+                throw new JobExecutionException("again") { RefireImmediately = true };
+            }
+
+            return default;
+        }
+    }
+
+    /// <summary>
+    /// Takes <see cref="FirstRun" /> on the clock the test moves the first time it runs, then asks to be run again
+    /// at once.
+    /// </summary>
+    public sealed class SlowFirstRunRefiresOnceJob : IJob
+    {
+        internal static readonly TimeSpan FirstRun = TimeSpan.FromSeconds(30);
+
+        // The fixture is not run in parallel, and the one case that uses the job sets this before each run.
+        internal static FakeTimeProvider Clock;
+
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            if (context.RefireCount == 0)
+            {
+                Clock.Advance(FirstRun);
                 throw new JobExecutionException("again") { RefireImmediately = true };
             }
 

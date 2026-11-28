@@ -143,7 +143,7 @@ public class EmptyJobDataMapTest
         ActivitySource.AddActivityListener(listener);
 
         StartedActivity started = QuartzActivitySource.StartJobExecute(context, TimeProvider.System);
-        meters.StartJobExecute(context, dueTimeUtc: null, TimeProvider.System);
+        meters.StartJobExecute(context, Meters.MeasureStartDelay(dueTimeUtc: null, context, TimeProvider.System));
         started.Stop();
 
         startDelays.GetMeasurementSnapshot().Should().ContainSingle()
