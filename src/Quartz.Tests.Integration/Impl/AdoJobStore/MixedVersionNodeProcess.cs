@@ -199,6 +199,20 @@ internal sealed class MixedVersionNodeProcess : IAsyncDisposable
     }
 
     /// <summary>
+    /// Kills the process as a crash would, with no shutdown, so its <c>QRTZ_SCHEDULER_STATE</c> row and its
+    /// fired-trigger rows stay behind for a peer to recover. It is this process's own child, killed by its
+    /// handle.
+    /// </summary>
+    public async Task Kill()
+    {
+        process.Kill(entireProcessTree: true);
+
+        using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(1));
+        await process.WaitForExitAsync(timeout.Token);
+        await pumps.WaitAsync(timeout.Token);
+    }
+
+    /// <summary>
     /// The lines the node logged under one event id, of those it still keeps.
     /// </summary>
     public List<string> Logged(int eventId)

@@ -46,9 +46,9 @@ internal static class Runs
 
         insert = $"INSERT INTO {options.RunsTable} "
                  + "(trigger_group, trigger_name, job_group, job_name, fire_instance_id, node, scheduled_fire_utc, fired_utc, "
-                 + "started_utc, started, ended, recovering, progress, progress_message) VALUES "
+                 + "started_utc, started, ended, recovering, retry_attempt, progress, progress_message) VALUES "
                  + "(@triggerGroup, @triggerName, @jobGroup, @jobName, @fireInstanceId, @node, @scheduledFireUtc, @firedUtc, "
-                 + "@startedUtc, @started, @ended, @recovering, @progress, @progressMessage)";
+                 + "@startedUtc, @started, @ended, @recovering, @retryAttempt, @progress, @progressMessage)";
 
         selectProgress = $"SELECT progress, progress_message FROM {options.TablePrefix}fired_triggers "
                          + "WHERE sched_name = @schedulerName AND entry_id = @entryId";
@@ -74,6 +74,7 @@ internal static class Runs
         command.Parameters.AddWithValue("started", started);
         command.Parameters.AddWithValue("ended", ended);
         command.Parameters.AddWithValue("recovering", context.Recovering);
+        command.Parameters.AddWithValue("retryAttempt", context.RetryAttempt);
         command.Parameters.AddWithValue("progress", (object?) progress?.Percent ?? DBNull.Value);
         command.Parameters.AddWithValue("progressMessage", (object?) progress?.Message ?? DBNull.Value);
 

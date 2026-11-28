@@ -449,6 +449,7 @@ internal sealed class Node
         "state" => JobBuilder.Create<StateJob>().WithIdentity(key).StoreDurably().Build(),
         "progress" => JobBuilder.Create<ProgressJob>().WithIdentity(key).StoreDurably().Build(),
         "held" => JobBuilder.Create<HeldJob>().WithIdentity(key).StoreDurably().Build(),
+        "retry-held" => JobBuilder.Create<RetryHeldJob>().WithIdentity(key).StoreDurably().RequestRecovery().Build(),
         _ => throw new ArgumentException($"'{type}' is not a job type this node has.")
     };
 
