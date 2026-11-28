@@ -6,6 +6,8 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components.Web;
+
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
@@ -789,6 +791,40 @@ public class JobsPageTest
         page.WaitForAssertion(() => page.FindAll(".qz-loading-spinner").Should().ContainSingle("the jobs on screen are not page 2's"));
         second.SetResult(TestData.Dashboard.Page<JobKeyDto>(TestData.Dashboard.JobKeys("reports", 25, firstIndex: 26), 60));
         page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Contain("reports.job-26"));
+    }
+
+    /// <summary>
+    /// A read that answers after a newer one is dropped. The pager stays on screen while an action's read is out, so a
+    /// reader can move to page 2 before the read a Pause started answers, and that read would write page 1's jobs under a
+    /// pager that says page 2.
+    /// </summary>
+    [Test]
+    public async Task AnActionsReadThatAnswersAfterAnotherPagesReadIsDropped()
+    {
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 30));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+        TaskCompletionSource<PagedResult<JobKeyDto>> pausesRead = new();
+        A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<JobKeyDto>>(pausesRead.Task)).Once();
+        RowButton(page, "reports.job-1", "Pause").Click();
+
+        // The dialog's Confirm is done once the Pause and the read after it are.
+        Task paused = page.WaitForElement(".qz-pause-confirm").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .MustHaveHappenedTwiceExactly());
+
+        page.FindAll(".qz-pagination button").First(button => button.TextContent.Trim() == "2").Click();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(
+            TestData.Dashboard.JobKeys("reports", 5, firstIndex: 26).Select(job => job.Group + "." + job.Name)));
+
+        pausesRead.SetResult(TestData.Dashboard.Page<JobKeyDto>(TestData.Dashboard.JobKeys("reports", 25), 30));
+        await paused;
+
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(
+            TestData.Dashboard.JobKeys("reports", 5, firstIndex: 26).Select(job => job.Group + "." + job.Name),
+            "the page shows the jobs of the page its pager is on");
+        page.Find(".qz-pagination [aria-current=page]").TextContent.Trim().Should().Be("2");
     }
 
     private static IElement Opener(IRenderedComponent<Jobs> page, string opener)

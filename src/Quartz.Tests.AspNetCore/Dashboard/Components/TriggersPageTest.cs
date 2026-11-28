@@ -5,6 +5,7 @@ using Bunit;
 using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
@@ -1283,6 +1284,73 @@ public class TriggersPageTest
         page.WaitForAssertion(() => page.FindAll(".qz-loading-spinner").Should().ContainSingle("the triggers on screen are not the filtered ones"));
         filtered.SetResult(TestData.Dashboard.Page<TriggerHeaderDto>(TestData.Dashboard.TriggerHeaders("nightly", 1, firstIndex: 2)));
         page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-2"]));
+    }
+
+    /// <summary>
+    /// A read that answers after a newer one is dropped. The filters stay on screen while an action's read is out, so a
+    /// reader can apply one before the read a Pause started answers, and that read would write the unfiltered triggers
+    /// under the filter.
+    /// </summary>
+    [Test]
+    public async Task AnActionsReadThatAnswersAfterAFiltersReadIsDropped()
+    {
+        GivenTriggers([.. TestData.Dashboard.TriggerHeaders("nightly", 2), .. TestData.Dashboard.TriggerHeaders("weekly", 2)]);
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+        page.WaitForElement("input.qz-select-trigger");
+        TaskCompletionSource<PagedResult<TriggerHeaderDto>> pausesRead = new();
+        A.CallTo(() => context.Api.QueryTriggers(A<string>._, A<DashboardTriggerQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<PagedResult<TriggerHeaderDto>>(pausesRead.Task)).Once();
+        int reads = Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryTriggers));
+        RowButton(page, "nightly.trigger-1", "Pause").Click();
+
+        // The dialog's Confirm is done once the Pause and the read after it are.
+        Task paused = page.WaitForElement(".qz-pause-confirm").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryTriggers))
+            .Should().Be(reads + 1));
+
+        page.Find("#trigger-filter-group").Change("weekly");
+        page.Find(".qz-filter-apply").Click();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["weekly.trigger-1", "weekly.trigger-2"]));
+
+        pausesRead.SetResult(TestData.Dashboard.Page<TriggerHeaderDto>(
+            [.. TestData.Dashboard.TriggerHeaders("nightly", 2), .. TestData.Dashboard.TriggerHeaders("weekly", 2)]));
+        await paused;
+
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["weekly.trigger-1", "weekly.trigger-2"],
+            "the page shows the triggers its filter lists");
+    }
+
+    /// <summary>
+    /// The calendar names the filter suggests are the active scheduler's: names read for the scheduler the page was on,
+    /// that answer after a switch to another one whose read has asked for its own, are dropped.
+    /// </summary>
+    [Test]
+    public async Task CalendarNamesThatAnswerAfterASchedulerSwitchAreDropped()
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
+        TaskCompletionSource<List<string>> firstNames = new();
+        A.CallTo(() => context.Api.GetCalendarNames(TestData.SchedulerName, A<CancellationToken>._))
+            .Returns(new ValueTask<List<string>>(firstNames.Task));
+        A.CallTo(() => context.Api.GetCalendarNames("other", A<CancellationToken>._))
+            .Returns(new List<string> { "month-end" });
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        await page.InvokeAsync(() =>
+        {
+            context.SchedulerState.ActiveSchedulerName = "other";
+        });
+        page.WaitForAssertion(() => page.FindAll("#trigger-filter-calendars option").Select(option => option.GetAttribute("value"))
+            .Should().Equal(["month-end"]));
+
+        // Whatever the switch left queued on the renderer has run once this has, so the next render is the first read's.
+        await page.InvokeAsync(() => { });
+        int rendersSoFar = page.RenderCount;
+
+        firstNames.SetResult(["holidays"]);
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the first scheduler's read has answered"));
+        page.FindAll("#trigger-filter-calendars option").Select(option => option.GetAttribute("value"))
+            .Should().Equal(["month-end"], "the filter suggests the active scheduler's calendars");
     }
 
     /// <summary>The button of that label in the row of the trigger with that key.</summary>
