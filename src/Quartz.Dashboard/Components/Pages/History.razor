@@ -142,10 +142,24 @@
                     }
                     @if (_appliedExactTrigger is { } exactTrigger)
                     {
+                        @* The slots a backfill ran for the trigger are triggers of their own, so they are listed with it
+                           here; Origin narrows back to its scheduled runs, or to the backfills alone. A source that
+                           cannot list them is read for the trigger alone, and the chip says so. *@
                         <div class="qz-filter-applied" data-testid="history-exact-trigger">
-                            <span class="qz-form-label">This trigger only</span>
+                            @if (IncludesBackfills)
+                            {
+                                <span class="qz-form-label" data-testid="history-exact-trigger-label" title="A backfill runs each slot under a trigger of its own. Choose Origin: Scheduled to leave them out, or Backfill to list them alone.">This trigger and its backfills</span>
+                            }
+                            else
+                            {
+                                <span class="qz-form-label" data-testid="history-exact-trigger-label" title="@_backfillsRefused">This trigger only</span>
+                            }
                             <KeyBadge GroupName="@exactTrigger.Group" ItemName="@exactTrigger.Name" />
                             <button type="button" class="qz-button qz-button-ghost" data-testid="history-exact-trigger-clear" @onclick="ClearExactTriggerAsync">Every trigger</button>
+                            @if (!IncludesBackfills)
+                            {
+                                <span class="qz-muted" data-testid="history-backfills-refused" title="@_backfillsRefused">Without its backfills: this scheduler's source cannot list them, as a host older than 4.9 cannot.</span>
+                            }
                         </div>
                     }
                 </div>
@@ -475,13 +489,37 @@
     private JobKeyDto? _appliedExactJob;
 
     /// <summary>
-    /// The one trigger the listing is narrowed to, or <see langword="null" /> for every trigger.
+    /// The one trigger the listing is narrowed to, with the slots backfilled for it, or <see langword="null" />
+    /// for every trigger.
     /// </summary>
     /// <remarks>
     /// Set by the <c>triggerGroup</c> and <c>triggerName</c> query parameters, which the Trigger Detail
-    /// page's history link writes, for the reason <see cref="_appliedExactJob" /> exists.
+    /// page's history link writes, for the reason <see cref="_appliedExactJob" /> exists. A backfill runs each
+    /// slot under a trigger of its own, which the trigger's key alone never lists, where its job's does: the
+    /// listing, the misfires and the chart all ask for them, and the Origin filter narrows them back out.
     /// </remarks>
     private TriggerKeyDto? _appliedExactTrigger;
+
+    /// <summary>
+    /// The scheduler whose source refused to list a trigger's backfills, or <see langword="null" />.
+    /// </summary>
+    /// <remarks>
+    /// A scheduler in another process whose host is older than 4.9 ignores <c>includeBackfills</c>, and the HTTP
+    /// client refuses the read rather than answer with the trigger's own rows as though they were all. The page
+    /// then reads the trigger alone, as it did before 4.9, and says so, rather than show no history at all; it
+    /// stops asking that scheduler, so the refresh does not ask the host's version every second.
+    /// </remarks>
+    private string? _backfillsRefusedFor;
+
+    /// <summary>What the source said when it refused the backfills, for the chip's title.</summary>
+    private string? _backfillsRefused;
+
+    /// <summary>
+    /// Whether the exact trigger's reads ask for the slots backfilled for it: a trigger is applied, and the
+    /// scheduler's source has not refused them.
+    /// </summary>
+    private bool IncludesBackfills => _appliedExactTrigger is not null
+                                      && !string.Equals(_backfillsRefusedFor, Scheduler.ActiveSchedulerName, StringComparison.Ordinal);
 
     /// <summary>
     /// The results the listing is narrowed to, in the order the page offers them; empty for every result.
@@ -758,7 +796,7 @@
             DateTimeOffset now = Clock.GetUtcNow();
             _windowFrom = _appliedWindow.From(now);
 
-            PagedResult<DashboardHistoryEntry> page = await Api.QueryExecutions(HistoryQuery(schedulerName, _page), cancellationToken);
+            PagedResult<DashboardHistoryEntry> page = await ReadPageAsync(schedulerName, cancellationToken);
 
             int totalCount = page.TotalCount ?? page.Items.Count;
             int totalPages = Math.Max(1, (int) Math.Ceiling((double) totalCount / _pageSize));
@@ -819,6 +857,31 @@
     }
 
     /// <summary>
+    /// Reads the page; a source that refuses an exact trigger's backfills is read again for the trigger alone.
+    /// </summary>
+    /// <remarks>
+    /// A second refusal is the source's answer to the read itself — no history, or another filter it cannot
+    /// apply — and <see cref="LoadDataAsync" /> says which.
+    /// </remarks>
+    private async Task<PagedResult<DashboardHistoryEntry>> ReadPageAsync(string schedulerName, CancellationToken cancellationToken)
+    {
+        if (IncludesBackfills)
+        {
+            try
+            {
+                return await Api.QueryExecutions(HistoryQuery(schedulerName, _page), cancellationToken);
+            }
+            catch (NotSupportedException ex)
+            {
+                _backfillsRefusedFor = schedulerName;
+                _backfillsRefused = ex.Message;
+            }
+        }
+
+        return await Api.QueryExecutions(HistoryQuery(schedulerName, _page), cancellationToken);
+    }
+
+    /// <summary>
     /// Empties the rows and the misfires, for a read that has none of either to show.
     /// </summary>
     private void ClearRows()
@@ -869,6 +932,7 @@
             _appliedExactJob?.Name,
             _appliedExactTrigger?.Group,
             _appliedExactTrigger?.Name,
+            IncludesBackfills ? "backfills" : string.Empty,
             string.Join(",", _appliedResults),
             _appliedWindow.Key);
 
@@ -902,6 +966,7 @@
         FailedFinally = HasOutcomeFilter ? true : null,
         Job = _appliedExactJob is { } exactJob ? new JobKey(exactJob.Name, exactJob.Group) : null,
         Trigger = _appliedExactTrigger is { } exactTrigger ? new TriggerKey(exactTrigger.Name, exactTrigger.Group) : null,
+        IncludeBackfills = IncludesBackfills,
         Results = _appliedResults.Count == 0 ? null : [.. _appliedResults]
     };
 
@@ -946,6 +1011,7 @@
         FailedFinally = HasOutcomeFilter ? true : null,
         Job = _appliedExactJob,
         Trigger = _appliedExactTrigger,
+        IncludeBackfills = IncludesBackfills,
         Results = _appliedResults.Count == 0 ? null : [.. _appliedResults],
         Origin = OriginFilterValue(),
         ExceptionType = string.IsNullOrWhiteSpace(_appliedExceptionTypeFilter) ? null : _appliedExceptionTypeFilter,
@@ -966,6 +1032,7 @@
         TriggerFilter = _appliedTriggerFilter,
         Job = _appliedExactJob,
         Trigger = _appliedExactTrigger,
+        IncludeBackfills = IncludesBackfills,
         Take = _pageSize
     };
 
@@ -1278,9 +1345,9 @@
 
     /// <summary>
     /// One key's part of the summary: <c>Any job</c>, <c>Job: night</c>, <c>Job: reports.nightly only</c>, or
-    /// both of the last two at once.
+    /// both of the last two at once. An exact trigger reads <c>Trigger: reports.nightly and its backfills</c>.
     /// </summary>
-    private static string KeyFilterSummary(string noun, string filter, string? exactGroup, string? exactName)
+    private static string KeyFilterSummary(string noun, string filter, string? exactGroup, string? exactName, string exactly = " only")
     {
         string label = char.ToUpperInvariant(noun[0]) + noun[1..] + ": ";
         if (exactGroup is null || exactName is null)
@@ -1289,13 +1356,13 @@
         }
 
         string key = DisplayValueHelper.FormatKey(exactGroup, exactName);
-        return string.IsNullOrWhiteSpace(filter) ? label + key + " only" : label + key + " only, matching " + filter;
+        return string.IsNullOrWhiteSpace(filter) ? label + key + exactly : label + key + exactly + ", matching " + filter;
     }
 
     private string BuildFilterSummary()
     {
         string jobPart = KeyFilterSummary("job", _appliedJobFilter, _appliedExactJob?.Group, _appliedExactJob?.Name);
-        string triggerPart = KeyFilterSummary("trigger", _appliedTriggerFilter, _appliedExactTrigger?.Group, _appliedExactTrigger?.Name);
+        string triggerPart = KeyFilterSummary("trigger", _appliedTriggerFilter, _appliedExactTrigger?.Group, _appliedExactTrigger?.Name, IncludesBackfills ? " and its backfills" : " only");
         string outcomePart = HasOutcomeFilter ? "Failed after retries" : "Any outcome";
         string originPart = HasOriginFilter ? "Origin: " + OriginLabel(_appliedOriginFilter) : "Any origin";
         string exceptionPart = HasExceptionTypeFilter ? "Exception type: " + _appliedExceptionTypeFilter : "Any exception type";

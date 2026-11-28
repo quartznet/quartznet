@@ -152,6 +152,37 @@ public sealed class DashboardHistorySeamTest
             .Items.Should().ContainSingle("the misfire listing's trigger reached the store too").Which.TriggerName.Should().Be("at-midnight");
     }
 
+    /// <summary>
+    /// A trigger's backfills, asked for on both feeds, survive the adapters in both directions.
+    /// </summary>
+    [Test]
+    public async Task ATriggersBackfillsSurviveBothAdapters()
+    {
+        ExecutionHistoryStoreOverDashboardStore quartzStore = new(TestData.Dashboard.HistoryStore());
+        const string BackfillGroup = SchedulerConstants.BackfillGroupPrefix + "DummyTriggerGroup";
+        const string Slot = "at-midnight@2026-09-01T00:00:00Z";
+
+        await quartzStore.AddExecution(Execution("acme") with { EntryId = "own" });
+        await quartzStore.AddExecution(Execution("acme") with { EntryId = "slot", TriggerGroup = BackfillGroup, TriggerName = Slot });
+
+        ExecutionHistoryQuery exact = new() { SchedulerName = "acme", Trigger = new TriggerKey("at-midnight", "DummyTriggerGroup") };
+        (await quartzStore.QueryExecutions(exact)).Items.Should().ContainSingle();
+        (await quartzStore.QueryExecutions(exact with { IncludeBackfills = true })).Items.Select(row => row.EntryId)
+            .Should().BeEquivalentTo(["own", "slot"], "the option reached the store through both adapters, or the slot would be missing");
+
+        MisfireHistoryEntry missed = new("acme", "node-a", "DummyTriggerGroup", "at-midnight", null, DateTimeOffset.UtcNow, null);
+        await quartzStore.AddMisfire(missed);
+        await quartzStore.AddMisfire(missed with { TriggerGroup = BackfillGroup, TriggerName = Slot });
+
+        (await quartzStore.QueryMisfires(new MisfireHistoryQuery
+            {
+                SchedulerName = "acme",
+                Trigger = new TriggerKey("at-midnight", "DummyTriggerGroup"),
+                IncludeBackfills = true
+            }))
+            .Items.Should().HaveCount(2, "and on the misfire feed too");
+    }
+
     [Test]
     public async Task TheMisfireJobAndReasonsSurviveBothAdapters()
     {

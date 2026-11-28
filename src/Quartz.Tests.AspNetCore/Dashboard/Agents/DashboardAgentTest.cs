@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+
 using Quartz.Configuration;
 using Quartz.Dashboard.Services;
 using Quartz.Extensibility;
@@ -81,6 +83,24 @@ public sealed class DashboardAgentTest
             .Items.Should().BeEmpty("and applies it, rather than answering every run whatever its origin");
         (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, ExceptionType = typeof(InvalidOperationException).FullName }))
             .Items.Should().BeEmpty("the run threw nothing, so a filter by exception type that reaches the store lists nothing");
+
+        DashboardHistoryEntry ran = w1History.Items[0];
+        await w1.Services.GetRequiredService<IExecutionHistoryStore>().AddExecution(new ExecutionHistoryEntry(
+            SchedulerName: w1.Scheduler.SchedulerName,
+            SchedulerInstanceId: ran.SchedulerInstanceId,
+            JobGroup: ran.JobGroup,
+            JobName: ran.JobName,
+            TriggerGroup: SchedulerConstants.BackfillGroupPrefix + ran.TriggerGroup,
+            TriggerName: ran.TriggerName + "@2026-07-01T11:00:00Z",
+            FiredAtUtc: ran.FiredAtUtc,
+            Duration: TimeSpan.FromMilliseconds(5),
+            Succeeded: true,
+            ExceptionMessage: null));
+        TriggerKeyDto ranTrigger = new(ran.TriggerGroup, ran.TriggerName);
+        (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, Trigger = ranTrigger, IncludeBackfills = true }))
+            .Items.Should().HaveCount(2, "the agent's carrier reads includeBackfills, so the slot backfilled for the trigger is listed with it");
+        (await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w1.Key, Trigger = ranTrigger }))
+            .Items.Should().ContainSingle("and without it the trigger is matched exactly");
 
         PagedResult<DashboardHistoryEntry> w2History = await dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = w2.Key });
         w2History.Items.Should().BeEmpty("the other worker ran nothing");
