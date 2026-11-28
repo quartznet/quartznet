@@ -772,7 +772,8 @@ missed) is in the container's `IExecutionHistoryStore`, served by eight routes:
 
 A 4.3 client ignores the seven members, and a 4.3 host sends none: its rows have no input.
 
-**When a run was due, how late it started and why it ran**, from 4.9. See [History](dashboard.md#history).
+**When a run was due, how late it started and why it ran**, from 4.9. See
+[Execution history and misfires](dashboard.md#execution-history-and-misfires).
 
 | Member | What |
 |---|---|
