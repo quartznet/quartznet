@@ -121,6 +121,13 @@
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: one that answers
+    /// after the page has moved to another job, or after a newer read of this one, is dropped, as the newer read
+    /// writes the page.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private object? _job;
     private readonly List<object> _triggers = [];
@@ -149,10 +156,13 @@
 
     private JobDataMap? JobDataMap => DisplayValueHelper.GetJobDataMap(_job, "JobDataMap");
 
-    protected override async Task OnInitializedAsync()
+    /// <remarks>
+    /// Subscribes only: <see cref="OnParametersSetAsync" /> reads, and it runs on the first render too. Reading here as
+    /// well read the job, its triggers and their states twice on every visit.
+    /// </remarks>
+    protected override void OnInitialized()
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
-        await LoadDataAsync();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -181,6 +191,7 @@
         bool showingARead = !_isLoading && string.IsNullOrWhiteSpace(_error);
         _isLoading = !(keepPage && showingARead);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -205,6 +216,12 @@
                 triggerStates[key] = state;
             }
 
+            // The reader moved to another job, or the page was read again, while this read was out.
+            if (read != _reads)
+            {
+                return;
+            }
+
             _job = job;
             _triggerDataMap = CloneJobDataMap(JobDataMap);
             _triggers.Clear();
@@ -215,13 +232,20 @@
                 _triggerStates[triggerState.Key] = triggerState.Value;
             }
         }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
+        }
         catch (Exception ex)
         {
             _error = ex.Message;
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 
