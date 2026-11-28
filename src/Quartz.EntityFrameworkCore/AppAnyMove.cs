@@ -60,9 +60,27 @@ internal static class AppAnyMove
     /// <summary>The execution-history indexes AppAny 0.6.3 does not create, on every dialect.</summary>
     internal static readonly string[] MissingIndexes = ["EH_JOB_TIME", "EH_FIRE_INST", "EH_TRIG_TIME"];
 
+    /// <summary>
+    /// The tables AppAny 0.6.3 does not create, on every dialect: each is created as this package models it, with its
+    /// primary key, which is the only index any of them has.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Named, not derived from the release that added each table. The move is a migration of the application's own,
+    /// so a fresh database that applies the application's migrations from the start runs it again, after AppAny's and
+    /// before the ones scaffolded since. A list derived from the model would then also create a table a later release
+    /// added, and that release's migration would create it a second time.
+    /// </para>
+    /// <para>
+    /// So the list holds only what Quartz added after AppAny 0.6.3 and before this package's first release:
+    /// <c>TRIGGER_STATUS</c>, 4.9's. A table a later release adds reaches a moved schema as it reaches any other,
+    /// through the migration the application scaffolds for that release, and never joins this list.
+    /// </para>
+    /// </remarks>
     internal static readonly string[] MissingTables = ["TRIGGER_STATUS"];
 
     /// <summary>The columns AppAny 0.6.3 never had, on QRTZ_FIRED_TRIGGERS, which the move adds.</summary>
+    /// <remarks>Named, not derived, for the reason <see cref="MissingTables" /> gives.</remarks>
     internal static readonly string[] MissingColumns = ["OCCURRENCE_TIME", "RETRY_ATTEMPT"];
 
     /// <summary>A column AppAny declares otherwise, as AppAny declares it.</summary>
