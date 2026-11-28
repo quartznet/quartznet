@@ -176,13 +176,13 @@
         <table class="qz-table qz-properties-table">
             <tbody>
                 <tr><th>Type</th><td>@TriggerDisplay.TypeName(_trigger)</td></tr>
-                <tr><th>Execution Group</th><td>@(_trigger.ExecutionGroup is { Length: > 0 } executionGroup ? executionGroup : "\u2014")</td></tr>
+                <tr><th>Execution group</th><td>@(_trigger.ExecutionGroup is { Length: > 0 } executionGroup ? executionGroup : "\u2014")</td></tr>
                 <tr><th>Description</th><td>@_trigger.Description</td></tr>
                 <tr><th>Priority</th><td>@_trigger.Priority</td></tr>
                 <tr><th>Calendar</th><td>@(_trigger.CalendarName is { Length: > 0 } calendarName ? calendarName : "\u2014")</td></tr>
-                <tr><th>Preferred Node</th><td>@DisplayPreferredNode(_trigger.PreferredNode)</td></tr>
-                <tr><th>Misfire Instruction</th><td>@_misfireName</td></tr>
-                <tr><th>Misfire Threshold</th><td>@TriggerDetailsForm.MisfireThresholdOf(_trigger)</td></tr>
+                <tr><th>Preferred node</th><td>@DisplayPreferredNode(_trigger.PreferredNode)</td></tr>
+                <tr><th>Misfire instruction</th><td>@_misfireName</td></tr>
+                <tr><th>Misfire threshold</th><td>@TriggerDetailsForm.MisfireThresholdOf(_trigger)</td></tr>
                 <tr>
                     <th>Schedule</th>
                     <td data-testid="trigger-schedule">
@@ -193,11 +193,11 @@
                         }
                     </td>
                 </tr>
-                <tr><th>Next Fire</th><td>@FormatDate(_trigger.NextFireTimeUtc)</td></tr>
-                <tr><th>Previous Fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
-                <tr><th>Retry Policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
-                <tr><th>Retry Attempt</th><td>@_trigger.RetryAttempt</td></tr>
-                <tr><th>Overlap Policy</th><td>@_trigger.OverlapPolicy</td></tr>
+                <tr><th>Next fire</th><td>@FormatDate(_trigger.NextFireTimeUtc)</td></tr>
+                <tr><th>Previous fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
+                <tr><th>Retry policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
+                <tr><th>Retry attempt</th><td>@_trigger.RetryAttempt</td></tr>
+                <tr><th>Overlap policy</th><td>@_trigger.OverlapPolicy</td></tr>
                 @if (_trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true })
                 {
                     <tr><th>Interval</th><td>Measured from completion</td></tr>

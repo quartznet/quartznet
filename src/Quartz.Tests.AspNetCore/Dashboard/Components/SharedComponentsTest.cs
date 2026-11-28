@@ -255,6 +255,33 @@ public class SharedComponentsTest
     }
 
     /// <summary>
+    /// The copy button is an icon, so it says what it does in its name and title, and says it copied the same way: by its
+    /// name and title, and by a check mark in place of the copy icon. A copy the browser refused leaves it as it was.
+    /// </summary>
+    [TestCase(true, "Key copied", "Copied", "check", TestName = "TheKeyBadgeSaysWhenItHasCopiedTheKey")]
+    [TestCase(false, "Copy key", "Copy key", "copy", TestName = "TheKeyBadgeStaysACopyButtonWhenTheCopyIsRefused")]
+    public void TheKeyBadgesCopyButtonSaysWhatItDid(bool copied, string name, string title, string icon)
+    {
+        context.JSInterop.Setup<bool>("quartzDashboardClipboard.copyText", "reports.nightly").SetResult(copied);
+        IRenderedComponent<KeyBadge> badge = context.Render<KeyBadge>(parameters => parameters
+            .Add(x => x.GroupName, "reports")
+            .Add(x => x.ItemName, "nightly"));
+        badge.Find(".qz-key-badge-copy").GetAttribute("aria-label").Should().Be("Copy key");
+
+        badge.Find(".qz-key-badge-copy").Click();
+
+        badge.WaitForAssertion(() =>
+        {
+            IElement button = badge.Find(".qz-key-badge-copy");
+            button.GetAttribute("aria-label").Should().Be(name);
+            button.GetAttribute("title").Should().Be(title);
+            button.QuerySelector("svg.qz-icon")!.GetAttribute("data-icon").Should().Be(icon);
+            button.ClassList.Contains("qz-key-badge-copied").Should().Be(copied, "the check is drawn in the success colour");
+        });
+        context.JSInterop.VerifyInvoke("quartzDashboardClipboard.copyText");
+    }
+
+    /// <summary>
     /// A listing never cuts a key short: one too long for its column wraps, between the key's words, which the badge
     /// marks as break opportunities, and only a word longer than the column breaks inside. Two keys that differ only
     /// at their end stay apart.

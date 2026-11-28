@@ -77,6 +77,8 @@
     --qz-color-primary-soft: #eef4ff;
     /* Blue as text on a surface or on the tint above. */
     --qz-color-primary-text: #1d4ed8;
+    /* The focus ring: at least 3:1 on every surface it can be drawn on, the selected tints too. */
+    --qz-color-focus: #2563eb;
     --qz-color-secondary: #667085;
     --qz-color-secondary-hover: #475467;
 
@@ -85,7 +87,6 @@
     --qz-color-surface-hover: #f2f4f7;
     --qz-color-surface-alt: #f8f9fb;
     --qz-color-surface-raised: #ffffff;
-    --qz-color-surface-sunken: #eff1f4;
     --qz-color-border: #e4e7ec;
     --qz-color-border-strong: #d0d5dd;
     --qz-color-border-control: #7d8696;
@@ -157,6 +158,8 @@
         --qz-color-primary-light: #18253f;
         --qz-color-primary-soft: #18253f;
         --qz-color-primary-text: #86aefc;
+        /* The focus ring: at least 3:1 on every surface it can be drawn on, the selected tints too. */
+        --qz-color-focus: #86aefc;
         --qz-color-secondary: #8d97a6;
         --qz-color-secondary-hover: #b1b9c5;
 
@@ -165,7 +168,6 @@
         --qz-color-surface-hover: #1e242e;
         --qz-color-surface-alt: #191e26;
         --qz-color-surface-raised: #1b2029;
-        --qz-color-surface-sunken: #0f1318;
         --qz-color-border: #262c37;
         --qz-color-border-strong: #343c49;
         --qz-color-border-control: #5f6a7c;
@@ -236,6 +238,8 @@
     --qz-color-primary-soft: #eef4ff;
     /* Blue as text on a surface or on the tint above. */
     --qz-color-primary-text: #1d4ed8;
+    /* The focus ring: at least 3:1 on every surface it can be drawn on, the selected tints too. */
+    --qz-color-focus: #2563eb;
     --qz-color-secondary: #667085;
     --qz-color-secondary-hover: #475467;
 
@@ -244,7 +248,6 @@
     --qz-color-surface-hover: #f2f4f7;
     --qz-color-surface-alt: #f8f9fb;
     --qz-color-surface-raised: #ffffff;
-    --qz-color-surface-sunken: #eff1f4;
     --qz-color-border: #e4e7ec;
     --qz-color-border-strong: #d0d5dd;
     --qz-color-border-control: #7d8696;
@@ -314,6 +317,8 @@
     --qz-color-primary-light: #18253f;
     --qz-color-primary-soft: #18253f;
     --qz-color-primary-text: #86aefc;
+    /* The focus ring: at least 3:1 on every surface it can be drawn on, the selected tints too. */
+    --qz-color-focus: #86aefc;
     --qz-color-secondary: #8d97a6;
     --qz-color-secondary-hover: #b1b9c5;
 
@@ -322,7 +327,6 @@
     --qz-color-surface-hover: #1e242e;
     --qz-color-surface-alt: #191e26;
     --qz-color-surface-raised: #1b2029;
-    --qz-color-surface-sunken: #0f1318;
     --qz-color-border: #262c37;
     --qz-color-border-strong: #343c49;
     --qz-color-border-control: #5f6a7c;
@@ -405,6 +409,14 @@
     box-sizing: border-box;
 }
 
+/* The one rule outside .qz-dashboard. The dashboard fills the window and scrolls inside itself, so a browser's own 8 px
+   body margin framed it and made the window scroll 16 px: in the dashboard's own document, and in a host that maps the
+   dashboard into a Blazor app of its own (MapQuartzDashboard with a host app) without a CSS reset. It applies only while
+   a dashboard page is the body's child, and :where() keeps it at no specificity, so any rule of the host's wins. */
+:where(body:has(> .qz-dashboard)) {
+    margin: 0;
+}
+
 /* A link with no class of its own: in the theme's link colour, never the browser's blue and purple, which are
    1.9:1 on the dark theme. :where() keeps each rule at no specificity, so a link with a class of its own keeps
    the look that class gives it. */
@@ -425,7 +437,7 @@
 }
 
 :where(.qz-dashboard) :where(a:focus-visible) {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
     border-radius: var(--qz-radius-sm);
 }
@@ -516,11 +528,15 @@
     white-space: nowrap;
 }
 
+/* The rail is as wide as the toggle: its brand row keeps only the toggle, in one row as tall as the header, so the
+   brand's bottom rule and the header's are still one line. Below 1024 px, where the rail has no toggle, the logo stays. */
 .qz-sidebar-collapsed .qz-sidebar-brand {
-    flex-direction: column;
     justify-content: center;
-    gap: var(--qz-space-xs);
-    padding: var(--qz-space-sm);
+    padding: 0;
+}
+
+.qz-sidebar-collapsed .qz-sidebar-brand-logo {
+    display: none;
 }
 
 .qz-sidebar-brand-logo {
@@ -597,7 +613,7 @@
 }
 
 .qz-nav-link:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: -2px;
 }
 
@@ -910,7 +926,7 @@
 }
 
 .qz-stat-card-link:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
     border-radius: var(--qz-radius-lg);
 }
@@ -1024,30 +1040,6 @@
     max-width: 100%;
 }
 
-.qz-badge-group {
-    background-color: var(--qz-color-surface-alt);
-    color: var(--qz-color-text-secondary);
-    padding: 3px 6px;
-    border-radius: var(--qz-radius-sm) 0 0 var(--qz-radius-sm);
-    border: 1px solid var(--qz-color-border);
-    border-right: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.qz-badge-name {
-    background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
-    padding: 3px 6px;
-    border-radius: 0 var(--qz-radius-sm) var(--qz-radius-sm) 0;
-    border: 1px solid var(--qz-color-border);
-    font-weight: var(--qz-font-weight-medium);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .qz-key-badge {
     display: inline-flex;
     align-items: stretch;
@@ -1101,7 +1093,7 @@
 }
 
 .qz-key-badge-copy:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: -2px;
 }
 
@@ -1357,7 +1349,7 @@
 }
 
 .qz-table tbody tr.qz-row-link:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: -2px;
     background-color: var(--qz-color-primary-soft);
 }
@@ -1689,7 +1681,7 @@
 }
 
 .qz-log-follow:has(> .qz-execution-log:focus-visible) {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
 }
 
@@ -1963,7 +1955,7 @@
 
 .qz-btn:focus-visible,
 .qz-button:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
 }
 
@@ -2576,11 +2568,11 @@
 
 .qz-history-key-copy:hover {
     background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
 }
 
 .qz-history-key-copy:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 1px;
 }
 
@@ -3130,7 +3122,7 @@
 
 /* A browser makes a scroller a Tab stop; it gets the ring the dashboard's buttons and links have, not the browser's. */
 .qz-table-scroll:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
 }
 
@@ -3196,6 +3188,47 @@
 @media (min-width: 1280px) {
     .qz-needs-attention-columns {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* The overdue line and the failing line read as one block, in one style: what needs attention is said by the links,
+   the badges and the table under them. */
+.qz-needs-attention > p,
+.qz-needs-attention-failing > p {
+    margin: 0 0 var(--qz-space-sm);
+    color: var(--qz-color-text-secondary);
+}
+
+/* The line above it is the table's space, so the table starts where the runs chart beside it does. */
+.qz-needs-attention-failing .qz-table {
+    margin-top: 0;
+}
+
+/* Side by side, the failing line takes a row of its own, so the failing jobs' table and the runs chart start together. */
+@media (min-width: 1280px) {
+    .qz-needs-attention-columns:has(> .qz-needs-attention-failing) {
+        grid-template-rows: auto 1fr;
+        row-gap: 0;
+    }
+
+    .qz-needs-attention-columns:has(> .qz-needs-attention-failing) > .qz-needs-attention-failing {
+        display: contents;
+    }
+
+    .qz-needs-attention-failing > p {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .qz-needs-attention-failing > .qz-table-scroll {
+        grid-column: 1;
+        grid-row: 2;
+        align-self: start;
+    }
+
+    .qz-needs-attention-columns:has(> .qz-needs-attention-failing) > .qz-needs-attention-runs {
+        grid-column: 2;
+        grid-row: 2;
     }
 }
 
@@ -3511,30 +3544,6 @@
     font-weight: var(--qz-font-weight-medium);
     line-height: 1.5;
     white-space: nowrap;
-}
-
-.qz-tag-cron {
-    background-color: var(--qz-color-info-bg);
-    border-color: var(--qz-color-info);
-    color: var(--qz-color-info);
-}
-
-.qz-tag-simple {
-    background-color: var(--qz-color-success-bg);
-    border-color: var(--qz-color-success);
-    color: var(--qz-color-success);
-}
-
-.qz-tag-daily {
-    background-color: var(--qz-color-warning-bg);
-    border-color: var(--qz-color-warning);
-    color: var(--qz-color-warning);
-}
-
-.qz-tag-calendar {
-    background-color: var(--qz-color-primary-light);
-    border-color: var(--qz-color-primary);
-    color: var(--qz-color-primary);
 }
 
 /* The Action Log's Via badge: which surface an action came through. The page's own buttons keep the plain
@@ -3886,7 +3895,7 @@
 
 .qz-input:focus {
     /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 1px;
     border-color: var(--qz-color-primary);
     box-shadow: none;
@@ -3928,7 +3937,7 @@
 
 .qz-select:focus {
     /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 1px;
     border-color: var(--qz-color-primary);
     box-shadow: none;
@@ -4072,46 +4081,6 @@
 }
 
 /* ==========================================================================
-   22. TOOLTIP
-   ========================================================================== */
-
-.qz-tooltip {
-    position: relative;
-    display: inline-flex;
-}
-
-.qz-tooltip-content {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    padding: var(--qz-space-xs) var(--qz-space-sm);
-    background-color: var(--qz-color-text);
-    color: var(--qz-color-text-inverse);
-    font-size: var(--qz-font-size-xs);
-    border-radius: var(--qz-radius-sm);
-    white-space: nowrap;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity var(--qz-transition-fast);
-    z-index: 100;
-}
-
-.qz-tooltip-content::after {
-    content: "";
-    position: absolute;
-    top: 100%;
-    left: 50%;
-    transform: translateX(-50%);
-    border: 4px solid transparent;
-    border-top-color: var(--qz-color-text);
-}
-
-.qz-tooltip:hover .qz-tooltip-content {
-    opacity: 1;
-}
-
-/* ==========================================================================
    23. SCHEDULER SELECTOR
    ========================================================================== */
 
@@ -4151,7 +4120,7 @@
 
 .qz-scheduler-select:focus {
     /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 1px;
     border-color: var(--qz-color-primary);
     box-shadow: none;
@@ -4728,7 +4697,7 @@
 }
 
 .qz-focus-region:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 4px;
 }
 
@@ -4782,6 +4751,10 @@
 
     .qz-sidebar-toggle {
         display: none;
+    }
+
+    .qz-sidebar-collapsed .qz-sidebar-brand-logo {
+        display: block;
     }
 
     .qz-nav-link {
@@ -5175,7 +5148,7 @@
 }
 
 .qz-timeline-entity-link:hover {
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     text-decoration: underline;
 }
 
@@ -5384,7 +5357,7 @@
 }
 
 .qz-timeline-entity-link:hover {
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     text-decoration: underline;
 }
 
@@ -5746,7 +5719,7 @@
 }
 
 :where(.qz-dashboard) input[type="checkbox"]:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
 }
 

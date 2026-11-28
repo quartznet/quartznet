@@ -348,9 +348,9 @@ public sealed class TriggerDetailsEditorTest
 
         page.WaitForAssertion(() =>
         {
-            page.Markup.Should().Contain("<th>Preferred Node</th><td>auto (claimed by node-b)</td>",
+            page.Markup.Should().Contain("<th>Preferred node</th><td>auto (claimed by node-b)</td>",
                 "an automatic pin a node has claimed says which node, and that it will be released");
-            page.Markup.Should().Contain("<th>Misfire Instruction</th><td>DoNothing</td>",
+            page.Markup.Should().Contain("<th>Misfire instruction</th><td>DoNothing</td>",
                 "the instruction is shown by the name its family gives it, not as a number");
             page.Markup.Should().Contain("<th>Calendar</th><td>—</td>");
         });

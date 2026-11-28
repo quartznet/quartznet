@@ -147,7 +147,7 @@ public class ActionLogViaTest
         scroller.GetAttribute("tabindex").Should().Be("0", "a keyboard scrolls it only once it can be focused");
 
         string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
-        Regex.IsMatch(css, @"\.qz-table-scroll:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--qz-color-primary\)").Should().BeTrue(
+        Regex.IsMatch(css, @"\.qz-table-scroll:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--qz-color-focus\)").Should().BeTrue(
             "every table scroller gets the ring the dashboard's buttons and links have");
     }
 
