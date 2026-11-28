@@ -101,6 +101,13 @@
 
 @code {
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: one that answers
+    /// after the page has moved to another trigger, or after a newer read of this one, is dropped, as the newer read
+    /// writes the page.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private object? _trigger;
     private string _triggerState = "Unknown";
@@ -134,11 +141,14 @@
     /// </summary>
     private bool IsPreviewingAnEdit => !string.Equals(_editedCronExpression.Trim(), _cronExpression, StringComparison.Ordinal);
 
-    protected override async Task OnInitializedAsync()
+    /// <remarks>
+    /// Subscribes only: <see cref="OnParametersSetAsync" /> reads, and it runs on the first render too. Reading here as
+    /// well read the trigger and its state twice on every visit.
+    /// </remarks>
+    protected override void OnInitialized()
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
-        await LoadDataAsync();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -167,6 +177,7 @@
         bool showingARead = !_isLoading && string.IsNullOrWhiteSpace(_error);
         _isLoading = !(keepPage && showingARead);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -180,10 +191,21 @@
 
             TriggerDetailDto detail = await Api.GetTrigger(schedulerName, Group, Name);
             string triggerState = await Api.GetTriggerState(schedulerName, Group, Name);
+
+            // The reader moved to another trigger, or the page was read again, while this read was out.
+            if (read != _reads)
+            {
+                return;
+            }
+
             _trigger = detail.Value;
             _triggerState = triggerState;
             _cronExpression = DisplayValueHelper.GetString(_trigger, "CronExpressionString", "CronExpression");
             _editedCronExpression = _cronExpression ?? string.Empty;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (Exception ex)
         {
@@ -191,7 +213,10 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 

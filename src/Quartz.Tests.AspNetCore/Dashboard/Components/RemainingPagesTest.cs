@@ -379,6 +379,167 @@ public class RemainingPagesTest
         context.LastDialogOpened().ReturnFocus.Should().Be(newRowsDelete);
     }
 
+    /// <summary>
+    /// The first render reads the job once, with its triggers, and shows the spinner until that read answers. The page
+    /// read everything twice, once as it was initialized and once as its parameters were set, which Blazor does on the
+    /// first render too.
+    /// </summary>
+    [Test]
+    public void TheFirstRenderReadsTheJobOnce()
+    {
+        TaskCompletionSource<JobDetailDto> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetJob(A<string>._, A<string>._, A<string>._)).Returns(first.Task);
+        A.CallTo(() => context.Api.GetJobTriggers(A<string>._, A<string>._, A<string>._))
+            .Returns([new TriggerHeaderDto("nightly", "trigger-1")]);
+
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+
+        page.FindAll(".qz-loading-spinner").Should().ContainSingle("there is nothing read to show yet");
+        first.SetResult(Job("job-1"));
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "nightly.trigger-1"]));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+        A.CallTo(() => context.Api.GetJob(A<string>._, A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.GetJobTriggers(A<string>._, A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+    }
+
+    /// <summary>
+    /// The first render reads the trigger once, with its state, and shows the spinner until that read answers.
+    /// </summary>
+    [Test]
+    public void TheFirstRenderReadsTheTriggerOnce()
+    {
+        TaskCompletionSource<TriggerDetailDto> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetTrigger(A<string>._, "nightly", "trigger-1")).Returns(first.Task);
+
+        IRenderedComponent<TriggerDetail> page = RenderTriggerDetail("trigger-1");
+
+        page.FindAll(".qz-loading-spinner").Should().ContainSingle("there is nothing read to show yet");
+        first.SetResult(Trigger());
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Every night"));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+        A.CallTo(() => context.Api.GetTrigger(A<string>._, A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.GetTriggerState(A<string>._, A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+    }
+
+    /// <summary>
+    /// The first render reads the calendar once, and shows the spinner until that read answers.
+    /// </summary>
+    [Test]
+    public void TheFirstRenderReadsTheCalendarOnce()
+    {
+        TaskCompletionSource<CalendarDetailDto> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetCalendar(A<string>._, "holidays")).Returns(first.Task);
+
+        IRenderedComponent<CalendarDetail> page = RenderCalendarDetail("holidays");
+
+        page.FindAll(".qz-loading-spinner").Should().ContainSingle("there is nothing read to show yet");
+        first.SetResult(Calendar("Holidays off"));
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Holidays off"));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+        A.CallTo(() => context.Api.GetCalendar(A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+    }
+
+    /// <summary>
+    /// The read an action starts is dropped when it answers after the page has moved to another job. The page stays on
+    /// screen while that read is out, so a reader can move on before it answers, and the read went on with the new job's
+    /// key: it wrote the first job, with the second job's triggers, over the second.
+    /// </summary>
+    [Test]
+    public void AReadThatAnswersAfterThePageMovedToAnotherJobIsDropped()
+    {
+        GivenJob();
+        A.CallTo(() => context.Api.PauseJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.GetJob(A<string>._, "reports", "job-2")).Returns(Job("job-2") with { JobType = "Billing.CloseBooksJob" });
+        A.CallTo(() => context.Api.GetJobTriggers(A<string>._, "reports", "job-2")).Returns([new TriggerHeaderDto("monthly", "trigger-9")]);
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "nightly.trigger-1"]));
+        TaskCompletionSource<JobDetailDto> pausesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetJob(A<string>._, "reports", "job-1")).Returns(pausesRead.Task);
+        int readsSoFar = Calls(nameof(IQuartzApiClient.GetJob));
+        Action(page, "Pause").Click();
+        page.WaitForAssertion(() => Calls(nameof(IQuartzApiClient.GetJob)).Should().Be(readsSoFar + 1, "the Pause's read is out"));
+
+        page.Render(parameters => parameters.Add(x => x.Name, "job-2"));
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Billing.CloseBooksJob"));
+        int rendersSoFar = page.RenderCount;
+        pausesRead.SetResult(Job("job-1"));
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the Pause's read has answered"));
+        page.Markup.Should().Contain("Billing.CloseBooksJob", "the page shows the job it is on");
+        page.Markup.Should().NotContain("Quartz.Tests.AspNetCore.Support.DummyJob", "the first job's answer is dropped");
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-2", "monthly.trigger-9"]);
+    }
+
+    /// <summary>
+    /// The read an action starts is dropped when it answers after the page has moved to another trigger, as Job Detail's
+    /// is: it went on with the new trigger's key, and wrote the first trigger with the second trigger's state.
+    /// </summary>
+    [Test]
+    public void AReadThatAnswersAfterThePageMovedToAnotherTriggerIsDropped()
+    {
+        A.CallTo(() => context.Api.GetTrigger(A<string>._, "nightly", "trigger-1")).Returns(Trigger());
+        A.CallTo(() => context.Api.GetTrigger(A<string>._, "nightly", "trigger-2"))
+            .Returns(new TriggerDetailDto(JsonSerializer.SerializeToElement(new { TriggerType = "Cron", Description = "Every noon" })));
+        A.CallTo(() => context.Api.GetTriggerState(A<string>._, "nightly", "trigger-2")).Returns("Paused");
+        A.CallTo(() => context.Api.PauseTrigger(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<TriggerDetail> page = RenderTriggerDetail("trigger-1");
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Every night"));
+        TaskCompletionSource<TriggerDetailDto> pausesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetTrigger(A<string>._, "nightly", "trigger-1")).Returns(pausesRead.Task);
+        int readsSoFar = Calls(nameof(IQuartzApiClient.GetTrigger));
+        Action(page, "Pause").Click();
+        page.WaitForAssertion(() => Calls(nameof(IQuartzApiClient.GetTrigger)).Should().Be(readsSoFar + 1, "the Pause's read is out"));
+
+        page.Render(parameters => parameters.Add(x => x.Name, "trigger-2"));
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Every noon"));
+        int rendersSoFar = page.RenderCount;
+        pausesRead.SetResult(Trigger());
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the Pause's read has answered"));
+        page.Markup.Should().Contain("Every noon", "the page shows the trigger it is on");
+        page.Markup.Should().NotContain("Every night", "the first trigger's answer is dropped");
+    }
+
+    /// <summary>
+    /// A read still out as the page moves to another calendar is dropped when it answers, and leaves the spinner up for
+    /// the newer read: it wrote the first calendar's rows beside the second's, and took the spinner away while the
+    /// second calendar was still being read.
+    /// </summary>
+    [Test]
+    public void AReadThatAnswersAfterThePageMovedToAnotherCalendarIsDropped()
+    {
+        A.CallTo(() => context.Api.GetCalendar(A<string>._, "holidays")).Returns(Calendar("Holidays off"));
+        IRenderedComponent<CalendarDetail> page = RenderCalendarDetail("holidays");
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Holidays off"));
+        TaskCompletionSource<CalendarDetailDto> stale = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CalendarDetailDto> weekends = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetCalendar(A<string>._, "holidays")).Returns(stale.Task);
+        A.CallTo(() => context.Api.GetCalendar(A<string>._, "weekends")).Returns(weekends.Task);
+
+        // Another scheduler: the page reads the calendar again, and moves to another before that read answers.
+        page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "other");
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetCalendar("other", "holidays")).MustHaveHappenedOnceExactly());
+        page.Render(parameters => parameters.Add(x => x.CalendarName, "weekends"));
+        int rendersSoFar = page.RenderCount;
+        stale.SetResult(Calendar("Holidays off"));
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the read for the scheduler change has answered"));
+        page.FindAll(".qz-loading-spinner").Should().ContainSingle("the calendar the page is on is still being read");
+        page.Markup.Should().NotContain("Holidays off", "the first calendar's answer is dropped");
+
+        weekends.SetResult(Calendar("Weekends off"));
+
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Weekends off"));
+        page.Markup.Should().NotContain("Holidays off");
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    /// <summary>How many calls of that member the pages made of the data source.</summary>
+    private int Calls(string member)
+    {
+        return Fake.GetCalls(context.Api).Count(call => call.Method.Name == member);
+    }
+
     /// <summary>The page's own action of that label, beside its key.</summary>
     private static IElement Action<TPage>(IRenderedComponent<TPage> page, string label)
         where TPage : Microsoft.AspNetCore.Components.IComponent
