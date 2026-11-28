@@ -112,13 +112,22 @@ public sealed class AppAnyModelDiffTest
         || difference.Contains("QRTZ_FIRED_TRIGGERS.INSTANCE_NAME ", StringComparison.Ordinal);
 
     /// <summary>
-    /// What AppAny 0.6.3 never had: the two fired-trigger columns 4.9 adds, which the move adds.
-    /// The match is case-insensitive because PostgreSQL folds the names to lower case.
+    /// What AppAny 0.6.3 never had: the two fired-trigger columns and the four history columns 4.9 adds, which
+    /// the move adds. The match is case-insensitive because PostgreSQL folds the names to lower case.
     /// </summary>
     private static bool IsAddedColumn(string difference) =>
         difference.StartsWith("AddColumn ", StringComparison.Ordinal)
-        && (difference.Contains("fired_triggers.occurrence_time ", StringComparison.OrdinalIgnoreCase)
-            || difference.Contains("fired_triggers.retry_attempt ", StringComparison.OrdinalIgnoreCase));
+        && AddedColumns.Any(column => difference.Contains(column, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string[] AddedColumns =
+    [
+        "fired_triggers.occurrence_time ",
+        "fired_triggers.retry_attempt ",
+        "execution_history.due_time ",
+        "execution_history.start_delay ",
+        "execution_history.origin ",
+        "execution_history.exception_type ",
+    ];
 
     private static void Section(StringBuilder text, string heading, IEnumerable<string> lines)
     {
