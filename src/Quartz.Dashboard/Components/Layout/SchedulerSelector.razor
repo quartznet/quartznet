@@ -43,6 +43,7 @@
     protected override async Task OnInitializedAsync()
     {
         SchedulerState.OnSchedulerChanged += OnStateChanged;
+        SchedulerState.OnRefreshed += OnStateChanged;
         await LoadSchedulersAsync();
     }
 
@@ -110,6 +111,7 @@
     public void Dispose()
     {
         SchedulerState.OnSchedulerChanged -= OnStateChanged;
+        SchedulerState.OnRefreshed -= OnStateChanged;
     }
 
     private async void OnStateChanged(object? sender, EventArgs e)

@@ -5,6 +5,7 @@ using FakeItEasy;
 using Quartz.Dashboard.Services;
 
 using DashboardPage = Quartz.Dashboard.Components.Pages.Dashboard;
+using SchedulerSelector = Quartz.Dashboard.Components.Layout.SchedulerSelector;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
@@ -89,6 +90,76 @@ public class DashboardPageTest
             page.FindAll("[data-testid=stale-marker]").Should().BeEmpty("the next refresh that answers clears the mark");
             page.StatCardValue("Currently Executing").Should().Be("1");
         });
+    }
+
+    /// <summary>
+    /// The read an action starts keeps the page on screen until it answers: Pause all, which the reader pressed,
+    /// stays where it was, and the page reads itself once.
+    /// </summary>
+    /// <remarks>
+    /// The read put the spinner in the page's place, and the page then told every page the scheduler had changed so
+    /// that the header read its status, which had this page read itself a second time behind the spinner. A page is
+    /// drawn at the first wait of the handler that changed it, so on a store that answers the action at once and the
+    /// read after a delay, the figures and the button with them left the screen while the read was out, and focus
+    /// fell to the page's body.
+    /// </remarks>
+    [Test]
+    public void AnActionsReadKeepsThePageOnScreenUntilItAnswers()
+    {
+        GivenCounts(jobs: 3, triggers: 2, errorTriggers: 0, executing: 0);
+        GivenTheScheduler("Started");
+        A.CallTo(() => context.Api.PauseAll(A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        page.WaitForAssertion(() => page.StatCardValue("Total Jobs").Should().Be("3"));
+        TaskCompletionSource<SchedulerDetailDto> reread = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetScheduler(A<string>._)).Returns(reread.Task);
+
+        page.FindAll("button").First(button => button.TextContent.Trim() == "Pause all").Click();
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetScheduler(A<string>._)).MustHaveHappenedTwiceExactly());
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty("the spinner is for a page with nothing read to show");
+        page.StatCardValue("Total Jobs").Should().Be("3", "the figures stay until the new ones arrive");
+        page.TextOfAll("button").Should().Contain("Pause all");
+
+        GivenCounts(jobs: 4, triggers: 2, errorTriggers: 0, executing: 0);
+        reread.SetResult(new SchedulerDetailDto(DashboardComponentContext.SchedulerName + "-instance", DashboardComponentContext.SchedulerName, "Started"));
+
+        page.WaitForAssertion(() => page.StatCardValue("Total Jobs").Should().Be("4"));
+        page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+        Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetScheduler)).Should().Be(2,
+            "the page reads itself once after the action, and only the header is told to read its status");
+    }
+
+    /// <summary>
+    /// The header reads the scheduler's status again after an action on the page, as the page reads its figures.
+    /// </summary>
+    [Test]
+    public void TheHeaderReadsTheStatusAgainAfterAnAction()
+    {
+        GivenTheScheduler("Standby");
+        A.CallTo(() => context.Api.StartScheduler(A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<SchedulerSelector> header = context.Render<SchedulerSelector>();
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        header.WaitForAssertion(() => header.Find(".qz-scheduler-status").TextContent.Trim().Should().Be("Standby"));
+        GivenTheScheduler("Started");
+
+        page.FindAll("button").First(button => button.TextContent.Trim() == "Start").Click();
+
+        header.WaitForAssertion(() => header.Find(".qz-scheduler-status").TextContent.Trim().Should().Be("Started",
+            "the scheduler the header shows was started"));
+    }
+
+    /// <summary>
+    /// The active scheduler, the only one there is, in <paramref name="status" />: what the page and the header read
+    /// of it, and the list an action reads again.
+    /// </summary>
+    private void GivenTheScheduler(string status)
+    {
+        const string schedulerName = DashboardComponentContext.SchedulerName;
+        A.CallTo(() => context.Api.GetSchedulers())
+            .Returns([new SchedulerHeaderDto(schedulerName, schedulerName + "-instance", status)]);
+        A.CallTo(() => context.Api.GetScheduler(A<string>._))
+            .Returns(new SchedulerDetailDto(schedulerName + "-instance", schedulerName, status));
     }
 
     /// <remarks>
