@@ -236,7 +236,11 @@
     /// Whether the calendar on screen stays there until the new read arrives, as on a refresh: after an action on it,
     /// rather than when the page opens on another.
     /// </param>
-    private async Task LoadDataAsync(bool keepPage = false)
+    /// <returns>
+    /// Whether this read wrote the page: <see langword="false" /> when a newer read started before it answered, as the
+    /// reader moved to another calendar or the page was read again, and that read writes the page and moves focus.
+    /// </returns>
+    private async Task<bool> LoadDataAsync(bool keepPage = false)
     {
         // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
         // while the same calendar is read again.
@@ -250,7 +254,7 @@
             if (string.IsNullOrWhiteSpace(schedulerName))
             {
                 ClearCalendar();
-                return;
+                return true;
             }
 
             CancellationToken cancellationToken = _cancellation.Token;
@@ -261,7 +265,7 @@
             // The reader moved to another calendar, or the page was read again, while this read was out.
             if (read != _reads)
             {
-                return;
+                return false;
             }
 
             _calendar = calendar;
@@ -296,6 +300,8 @@
                 _isLoading = false;
             }
         }
+
+        return read == _reads;
     }
 
     /// <summary>
@@ -373,8 +379,10 @@
     private async Task OnCalendarSavedAsync(string calendarName)
     {
         _editing = false;
-        await LoadDataAsync(keepPage: true);
-        _focusEdit = true;
+        if (await LoadDataAsync(keepPage: true))
+        {
+            _focusEdit = true;
+        }
     }
 
     /// <summary>

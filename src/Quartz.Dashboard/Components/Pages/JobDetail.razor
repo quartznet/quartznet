@@ -427,7 +427,11 @@
     /// Whether the job on screen stays there until the new read arrives, as on a refresh: after an action on it,
     /// rather than when the page opens on another.
     /// </param>
-    private async Task LoadDataAsync(bool keepPage = false)
+    /// <returns>
+    /// Whether this read wrote the page: <see langword="false" /> when a newer read started before it answered, as the
+    /// reader moved to another job or the page was read again, and that read writes the page and moves focus.
+    /// </returns>
+    private async Task<bool> LoadDataAsync(bool keepPage = false)
     {
         // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
         // while the same job is read again.
@@ -441,7 +445,7 @@
             if (string.IsNullOrWhiteSpace(schedulerName))
             {
                 ClearJob();
-                return;
+                return true;
             }
 
             CancellationToken cancellationToken = _cancellation.Token;
@@ -459,7 +463,7 @@
             // The reader moved to another job, or the page was read again, while this read was out.
             if (read != _reads)
             {
-                return;
+                return false;
             }
 
             _job = job;
@@ -504,6 +508,8 @@
                 _isLoading = false;
             }
         }
+
+        return read == _reads;
     }
 
     /// <summary>
@@ -842,7 +848,11 @@
     private async Task OnTriggerAddedAsync(TriggerKeyDto key)
     {
         _adding = false;
-        await LoadDataAsync(keepPage: true);
+        if (!await LoadDataAsync(keepPage: true))
+        {
+            return;
+        }
+
         _focusTrigger = _triggers.Any(trigger => trigger.Group == key.Group && trigger.Name == key.Name) ? key : null;
         _pendingFocus = _focusTrigger is null ? FocusAfterAdd.Opener : FocusAfterAdd.AddedTrigger;
     }

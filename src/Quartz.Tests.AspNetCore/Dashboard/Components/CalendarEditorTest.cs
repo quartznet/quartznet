@@ -606,6 +606,39 @@ public sealed class CalendarEditorTest
     }
 
     /// <summary>
+    /// A save whose read answers after the page has moved to another calendar moves no focus: the read is dropped, and
+    /// the page it was for has gone, so Edit calendar on the page now shown is not the button the save was about.
+    /// </summary>
+    [Test]
+    public void ASaveWhoseReadIsDroppedMovesNoFocus()
+    {
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
+            .Returns(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "weekends", A<CancellationToken>._))
+            .Returns(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+        GivenUsers("office", 0);
+        GivenUsers("weekends", 0);
+        IRenderedComponent<CalendarDetail> page = context.Render<CalendarDetail>(parameters => parameters.Add(x => x.CalendarName, "office"));
+        page.WaitForElement("[data-testid=calendar-edit]").Click();
+        Save(page);
+        page.WaitForElement("[data-testid=calendar-replace-only]");
+        TaskCompletionSource<ICalendar> reread = new();
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
+            .Returns(new ValueTask<ICalendar>(reread.Task));
+        page.Find("[data-testid=calendar-replace-only]").Click();
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty("the save closed the editor"));
+
+        page.Render(parameters => parameters.Add(x => x.CalendarName, "weekends"));
+        page.WaitForAssertion(() => page.Find("h2.qz-calendar-name").TextContent.Should().Be("weekends"));
+        int focusedSoFar = context.Focused().Count;
+        int rendersSoFar = page.RenderCount;
+        reread.SetResult(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the save's read has answered"));
+        context.Focused().Should().HaveCount(focusedSoFar, "the save's read was dropped, and the page it was for has gone");
+    }
+
+    /// <summary>
     /// On Calendar Detail the editor puts focus in its first field, the zone, as it opens in place of Edit calendar, and
     /// Edit calendar takes it back as the editor closes, whether it saved or not.
     /// </summary>
