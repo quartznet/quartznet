@@ -43,8 +43,9 @@ Sixteen pages, listed under [The pages](#the-pages).
 - **Triage**, from 4.9: a trigger's page says [why it isn't firing](#why-isn-t-it-firing), the Overview lists what
   [needs attention](#needs-attention), the [Cluster](#cluster) page shows each node's Quartz version, and the
   header [finds a job or trigger by name](#finding-a-job-or-trigger-by-name).
-- **A collapsible sidebar.** Its toggle folds it to an icon rail. The choice is kept per browser in
-  `qz_sidebar_collapsed`, beside the theme and time zone.
+- **A collapsible sidebar.** Its toggle folds it to an icon rail. The choice is kept per browser, as the theme and
+  time zone are: in local storage and in a cookie (`qz_sidebar_collapsed`, `qz_theme`, `qz_tz`), so a page arrives
+  in them.
 
 ## Installation
 

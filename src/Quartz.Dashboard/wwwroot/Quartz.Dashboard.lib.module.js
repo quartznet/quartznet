@@ -31,6 +31,10 @@ export function afterWebStarted() {
         }
     };
 
+    // The dashboard's preferences, each kept in localStorage and in a cookie of the same name: qz_theme (system, light
+    // or dark), qz_tz (a time zone id), qz_sidebar_collapsed (1 or 0) and qz_scheduler (the picked scheduler's key),
+    // each value URI-encoded. localStorage is the record of the choice. The cookie is its copy for the server, which
+    // reads it while it prerenders the page, so the page arrives painted with the choice.
     window.quartzDashboardPrefs = window.quartzDashboardPrefs || {
         get: function (key) {
             try {
@@ -61,10 +65,21 @@ export function afterWebStarted() {
             catch {
             }
 
+            // Path is the dashboard's base path without its trailing slash, so the cookie reaches the dashboard's root as
+            // it is typed (/ops) as well as its pages and its circuit under it (/ops/_blazor); a second dashboard at
+            // another path keeps its own. Earlier versions wrote it at /ops/, which a request to /ops does not carry, and
+            // that copy is expired here. Kept for a year, sent on a same-site navigation, Secure on https, and not
+            // HttpOnly, since this script writes it.
             const basePath = new URL(document.baseURI).pathname;
+            const path = basePath.length > 1 && basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
             const encodedKey = encodeURIComponent(key);
             const encodedValue = encodeURIComponent(value);
-            document.cookie = encodedKey + "=" + encodedValue + "; path=" + basePath + "; max-age=31536000; samesite=lax";
+            const secure = window.location.protocol === "https:" ? "; secure" : "";
+            if (path !== basePath) {
+                document.cookie = encodedKey + "=; path=" + basePath + "; max-age=0; samesite=lax" + secure;
+            }
+
+            document.cookie = encodedKey + "=" + encodedValue + "; path=" + path + "; max-age=31536000; samesite=lax" + secure;
         }
     };
 
@@ -332,6 +347,20 @@ export function afterWebStarted() {
     })();
 
     window.quartzDashboardDom = window.quartzDashboardDom || {
+        /**
+         * The layout's frame that switched to preferences the page was not painted with has been applied with
+         * qz-settling holding every transition. Laying it out now settles the new values with nothing animating, and
+         * nothing changes when the class goes, so nothing animates after it either.
+         */
+        releaseTransitions: function (element) {
+            if (!element) {
+                return;
+            }
+
+            void element.offsetWidth;
+            element.classList.remove("qz-settling");
+        },
+
         /**
          * Axis pan without Blazor pointermove traffic: preview locally, commit once on pointerup.
          */

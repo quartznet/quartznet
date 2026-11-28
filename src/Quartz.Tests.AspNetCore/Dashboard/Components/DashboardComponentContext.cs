@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 
 using FakeItEasy;
 
@@ -50,11 +51,16 @@ internal sealed class DashboardComponentContext : BunitContext
     /// The key the browser's <c>qz_scheduler</c> cookie carries, or <see langword="null" /> for a visit with
     /// no cookie — which is what the fake request every other case renders under says.
     /// </param>
+    /// <param name="requestCookies">
+    /// More of the request's <c>Cookie</c> header, as the browser sends it, for a case about the display preferences
+    /// a page is painted with. A context given some leaves the time zone to them rather than pinning it to UTC.
+    /// </param>
     public DashboardComponentContext(
         Action<QuartzDashboardOptions>? configure = null,
         bool registerEventSource = true,
         string? remoteEventSourceFor = null,
-        string? rememberedScheduler = null)
+        string? rememberedScheduler = null,
+        string? requestCookies = null)
     {
         Options = new QuartzDashboardOptions();
         configure?.Invoke(Options);
@@ -95,19 +101,34 @@ internal sealed class DashboardComponentContext : BunitContext
 
         Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(Options));
 
-        // The request the circuit was opened by, which is where the cookies come from. A case about the
-        // remembered scheduler supplies one carrying the cookie; every other case renders under a fake
-        // whose cookies are blank.
-        if (rememberedScheduler is null)
+        // The request the page was rendered for, which is where the cookies come from. A case about the
+        // remembered scheduler or the display preferences supplies one carrying them; every other case renders
+        // under a fake whose cookies are blank.
+        List<string> cookies = [];
+        if (rememberedScheduler is not null)
+        {
+            cookies.Add(SchedulerState.SchedulerCookieName + "=" + Uri.EscapeDataString(rememberedScheduler));
+        }
+
+        if (requestCookies is not null)
+        {
+            cookies.Add(requestCookies);
+        }
+
+        if (cookies.Count == 0)
         {
             Services.AddSingleton(A.Fake<IHttpContextAccessor>());
         }
         else
         {
             DefaultHttpContext request = new();
-            request.Request.Headers.Cookie = SchedulerState.SchedulerCookieName + "=" + Uri.EscapeDataString(rememberedScheduler);
+            request.Request.Headers.Cookie = string.Join("; ", cookies);
             Services.AddSingleton<IHttpContextAccessor>(new FixedHttpContextAccessor(request));
         }
+
+        // What a prerender hands the circuit, which the layout takes its display preferences from. Added before
+        // anything is resolved, since that freezes the container.
+        PersistentState = AddBunitPersistentComponentState();
 
         Services.AddSingleton<IAuthorizationService>(AuthorizationService);
         Services.AddSingleton<AuthenticationStateProvider>(AuthenticationState);
@@ -182,7 +203,10 @@ internal sealed class DashboardComponentContext : BunitContext
                 new KeyNotFoundException($"Calendar '{calendarName}' was not found in scheduler '{schedulerName}'."));
 
         SchedulerState = Services.GetRequiredService<SchedulerState>();
-        SchedulerState.SelectedTimeZoneId = TimeZoneInfo.Utc.Id;
+        if (requestCookies is null)
+        {
+            SchedulerState.SelectedTimeZoneId = TimeZoneInfo.Utc.Id;
+        }
         Toasts = Services.GetRequiredService<ToastService>();
         ActionLog = Services.GetRequiredService<DashboardActionLog>();
     }
@@ -212,6 +236,12 @@ internal sealed class DashboardComponentContext : BunitContext
     public FakeSchedulerEventSource? RemoteEvents { get; }
 
     public QuartzDashboardOptions Options { get; }
+
+    /// <summary>
+    /// The persisted component state: what a case persists here before rendering is what a circuit starts from, and
+    /// what the components persist when it is triggered is what a prerender would hand on.
+    /// </summary>
+    public BunitPersistentComponentState PersistentState { get; }
 
     public SchedulerState SchedulerState { get; }
 

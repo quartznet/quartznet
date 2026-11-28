@@ -23,10 +23,24 @@ using Microsoft.AspNetCore.Http;
 
 namespace Quartz.Dashboard.Services;
 
+/// <remarks>
+/// The display preferences, the theme, the time zone and the sidebar, are kept in the browser under the names below,
+/// each in local storage and in a cookie of the same name (<c>quartzDashboardPrefs</c> in the script module writes
+/// both). Local storage is the record of the choice; the cookie is its copy for the server, which reads it here while
+/// the page prerenders, so the page arrives painted with the choice rather than switching to it once the circuit has
+/// read local storage. A value that is not one of the theme's three, a zone this machine does not know, or a sidebar
+/// flag other than <c>1</c>, <c>0</c>, <c>true</c> or <c>false</c> is ignored.
+/// </remarks>
 internal sealed class SchedulerState
 {
-    private const string themeCookieName = "qz_theme";
-    private const string timeZoneCookieName = "qz_tz";
+    /// <summary>The theme: <c>system</c>, <c>light</c> or <c>dark</c>.</summary>
+    internal const string ThemePreferenceKey = "qz_theme";
+
+    /// <summary>The time zone times are shown in, by its id.</summary>
+    internal const string TimeZonePreferenceKey = "qz_tz";
+
+    /// <summary>Whether the navigation is folded to its icon rail: <c>1</c> or <c>0</c>.</summary>
+    internal const string SidebarCollapsedPreferenceKey = "qz_sidebar_collapsed";
 
     /// <summary>
     /// The cookie the picker writes the selected scheduler's key into, so the next visit opens on it.
@@ -47,16 +61,21 @@ internal sealed class SchedulerState
             return;
         }
 
-        string? themeCookie = httpContext.Request.Cookies[themeCookieName];
+        string? themeCookie = httpContext.Request.Cookies[ThemePreferenceKey];
         if (!string.IsNullOrWhiteSpace(themeCookie))
         {
             selectedTheme = NormalizeTheme(themeCookie);
         }
 
-        string? timeZoneCookie = httpContext.Request.Cookies[timeZoneCookieName];
+        string? timeZoneCookie = httpContext.Request.Cookies[TimeZonePreferenceKey];
         if (!string.IsNullOrWhiteSpace(timeZoneCookie))
         {
             selectedTimeZoneId = NormalizeTimeZoneId(timeZoneCookie);
+        }
+
+        if (ParseSidebarCollapsed(httpContext.Request.Cookies[SidebarCollapsedPreferenceKey]) is bool collapsed)
+        {
+            SidebarCollapsed = collapsed;
         }
 
         string? schedulerCookie = httpContext.Request.Cookies[SchedulerCookieName];
@@ -229,6 +248,41 @@ internal sealed class SchedulerState
             string normalized = NormalizeTheme(value);
             selectedTheme = normalized;
         }
+    }
+
+    /// <summary>Whether the navigation is folded to its icon rail.</summary>
+    public bool SidebarCollapsed { get; set; }
+
+    /// <summary>The theme, the time zone and the sidebar as they stand.</summary>
+    public DisplayPreferences DisplayPreferences => new(SelectedTheme, SelectedTimeZoneId, SidebarCollapsed);
+
+    /// <summary>
+    /// Takes the theme, the time zone and the sidebar from <paramref name="preferences" />, each checked as a cookie's
+    /// would be.
+    /// </summary>
+    public void Apply(DisplayPreferences preferences)
+    {
+        SelectedTheme = preferences.Theme;
+        SelectedTimeZoneId = preferences.TimeZoneId;
+        SidebarCollapsed = preferences.SidebarCollapsed;
+    }
+
+    /// <summary>
+    /// What a stored sidebar flag says, or <see langword="null" /> when it says nothing this dashboard wrote.
+    /// </summary>
+    public static bool? ParseSidebarCollapsed(string? value)
+    {
+        if (string.Equals(value, "1", StringComparison.Ordinal) || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(value, "0", StringComparison.Ordinal) || string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return null;
     }
 
     public DateTimeOffset ConvertToSelectedTimeZone(DateTimeOffset value)

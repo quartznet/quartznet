@@ -348,6 +348,35 @@ public class DashboardEndpointsTest
     }
 
     [Test]
+    public async Task ThePrerenderedPageIsPaintedWithThePreferencesTheRequestsCookiesCarry()
+    {
+        // The first frame the browser paints is this markup, before any script has run: a theme, a rail or a zone
+        // that arrived only with the circuit would switch in front of the reader.
+        await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+            using HttpRequestMessage request = new(HttpMethod.Get, "/quartz");
+            request.Headers.Add("Cookie", "qz_theme=dark; qz_tz=UTC; qz_sidebar_collapsed=1");
+
+            using HttpResponseMessage response = await client.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            string body = await response.Content.ReadAsStringAsync();
+            body.Should().MatchRegex("<div class=\"qz-dashboard\"[^>]* data-theme=\"dark\"");
+            body.Should().Contain("class=\"qz-layout qz-sidebar-collapsed\"");
+            body.Should().MatchRegex("<option value=\"UTC\"[^>]* selected>");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Test]
     public async Task CustomDashboardPathShouldHonorApplicationPathBase()
     {
         await using WebApplication app = CreateApp(
