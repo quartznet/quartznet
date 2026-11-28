@@ -52,8 +52,9 @@
     public ElementReference? ReturnFocus { get; set; }
 
     /// <summary>
-    /// Where focus goes as the dialog closes when <see cref="ReturnFocus" /> has left the page by then: a dialog opened
-    /// from a row a refresh may take away gives the page's heading, so focus never falls to the body.
+    /// Where focus goes as the dialog closes when <see cref="ReturnFocus" /> cannot take it by then, having left the
+    /// page or been disabled: a dialog opened from a row a read may take away gives the listing or the page's heading,
+    /// so focus never falls to the body.
     /// </summary>
     [Parameter]
     public ElementReference? ReturnFocusFallback { get; set; }

@@ -383,7 +383,7 @@
 
     // The controls that open a dialog, which focus goes back to as it closes. Without one, focus goes back to whatever
     // had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
-    // heading, and focusing the heading scrolls the page back to its top.
+    // heading, and the next Tab would go on from the top of the page.
     private readonly Dictionary<TriggerKeyDto, ElementReference> _rowPauseButtons = [];
     private readonly Dictionary<TriggerKeyDto, ElementReference> _rowUnscheduleButtons = [];
     private readonly Dictionary<string, ElementReference> _groupPauseButtons = new(StringComparer.Ordinal);
