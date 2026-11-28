@@ -96,8 +96,15 @@
     /// <summary>Shift+Tab before the first control lands on the opening guard, which sends focus to the last.</summary>
     private Task FocusLastAsync() => CallAsync("quartzDashboardDialog.focusLast", _dialog);
 
+    /// <remarks>
+    /// Blazor disposes the dialog while it builds the render that removes it, before that render reaches the browser,
+    /// so a close sent at once ran against the page as it was: it gave focus to an opener the same render then disabled
+    /// or took away, as a confirmed save disables its button, and focus fell to the body. Yielding first sends the close
+    /// after that render, and focus goes to the opener or the fallback as the page now is.
+    /// </remarks>
     public async ValueTask DisposeAsync()
     {
+        await Task.Yield();
         await CallAsync("quartzDashboardDialog.close");
     }
 

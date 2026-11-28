@@ -51,7 +51,9 @@ public sealed class ModalDialogTest
 
         dialog.Render(parameters => parameters.Add(x => x.IsOpen, false));
 
-        context.Invoked("quartzDashboardDialog.close").Should().ContainSingle("focus goes back to what opened the dialog as it closes");
+        // Sent after the render that removed the dialog, so focus moves to the page as it now is.
+        dialog.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.close").Should().ContainSingle(
+            "focus goes back to what opened the dialog as it closes"));
     }
 
     [Test]
