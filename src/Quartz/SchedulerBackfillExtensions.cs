@@ -428,6 +428,42 @@ internal static class Backfilling
         return triggerName + "@" + SlotText(slot);
     }
 
+    /// <summary>
+    /// Whether the trigger keyed <paramref name="group" /> and <paramref name="name" /> is one a backfill of
+    /// <paramref name="trigger" /> scheduled: group <see cref="SchedulerConstants.BackfillGroupPrefix" /> and the
+    /// trigger's group, name the trigger's name, <c>@</c> and a slot.
+    /// </summary>
+    /// <remarks>
+    /// The slot is after the last <c>@</c>, because the slot text never holds one. So <c>a@b@2026-09-01T02:00:00Z</c>
+    /// is a slot of <c>a@b</c>, never of <c>a</c>. The ADO.NET store's
+    /// <c>StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate</c> matches the same keys.
+    /// </remarks>
+    internal static bool IsSlotOf(string group, string name, TriggerKey trigger)
+    {
+        string prefix = SchedulerConstants.BackfillGroupPrefix;
+        int at = name.LastIndexOf('@');
+
+        return at == trigger.Name.Length
+               && group.Length == prefix.Length + trigger.Group.Length
+               && group.StartsWith(prefix, StringComparison.Ordinal)
+               && group.AsSpan(prefix.Length).SequenceEqual(trigger.Group)
+               && name.AsSpan(0, at).SequenceEqual(trigger.Name);
+    }
+
+    /// <summary>
+    /// The trigger a backfill scheduled the trigger keyed <paramref name="group" /> and <paramref name="name" />
+    /// for, or <see langword="null" /> when no backfill did: the inverse of <see cref="IsSlotOf" />.
+    /// </summary>
+    internal static TriggerKey? BackfilledTrigger(string group, string name)
+    {
+        string prefix = SchedulerConstants.BackfillGroupPrefix;
+        int at = name.LastIndexOf('@');
+
+        return at >= 0 && group.StartsWith(prefix, StringComparison.Ordinal)
+            ? new TriggerKey(name[..at], group[prefix.Length..])
+            : null;
+    }
+
     private static string SlotText(DateTimeOffset slot)
     {
         return slot.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture) + "Z";

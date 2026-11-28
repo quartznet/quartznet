@@ -79,6 +79,25 @@ public sealed record ExecutionHistoryQuery : PagedQuery
     public TriggerKey? Trigger { get; init; }
 
     /// <summary>
+    /// Whether <see cref="Trigger" /> also lists the executions of the slots backfilled for it. Ignored when
+    /// <see cref="Trigger" /> is null.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A backfill schedules each slot as a trigger of its own: group
+    /// <see cref="SchedulerConstants.BackfillGroupPrefix" /> and the trigger's group, name the trigger's name,
+    /// <c>@</c> and the slot. <see cref="Trigger" />, matched exactly, never lists those, where
+    /// <see cref="Job" /> does, because a slot fires the same job.
+    /// </para>
+    /// <para>
+    /// Matched on the key, so a row written before 4.9 is listed too. The slot is after the last <c>@</c>:
+    /// a backfill of <c>a@b</c> is a slot of <c>a@b</c>, never of <c>a</c>. <see cref="Origin" /> narrows the
+    /// rows written from 4.9 back to the trigger's own runs, or to the backfills alone.
+    /// </para>
+    /// </remarks>
+    public bool IncludeBackfills { get; init; }
+
+    /// <summary>
     /// Lists only the executions of this firing, matched exactly, or every firing's when null.
     /// </summary>
     /// <remarks>

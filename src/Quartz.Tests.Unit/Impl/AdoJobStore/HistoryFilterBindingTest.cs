@@ -46,25 +46,18 @@ public sealed partial class HistoryFilterBindingTest
     private StdAdoDelegate adoDelegate = null!;
     private FakeCommand command = null!;
     private ConnectionAndTransactionHolder conn = null!;
+    private IDbProvider dbProvider = null!;
 
     [SetUp]
     public void SetUp()
     {
         command = new FakeCommand();
 
-        IDbProvider dbProvider = A.Fake<IDbProvider>();
+        dbProvider = A.Fake<IDbProvider>();
         A.CallTo(() => dbProvider.Metadata).Returns(new DbMetadata { BindByName = true, ParameterNamePrefix = "@" });
         A.CallTo(() => dbProvider.CreateCommand()).Returns(command);
 
-        adoDelegate = new StdAdoDelegate();
-        adoDelegate.Initialize(new DriverDelegateContext
-        {
-            TablePrefix = "QRTZ_",
-            SchedulerName = "TESTSCHED",
-            InstanceId = "node-1",
-            TypeLoader = new SimpleTypeLoader(),
-            DbProvider = dbProvider,
-        });
+        adoDelegate = Initialized(new StdAdoDelegate());
 
         conn = new ConnectionAndTransactionHolder(A.Fake<DbConnection>(), null);
 
@@ -155,6 +148,107 @@ public sealed partial class HistoryFilterBindingTest
         command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerPredicate)
             .And.Contain(StdAdoConstants.SqlExecutionHistoryFireInstancePredicate);
         AssertBoundInStatementOrder(SqlParameters.TriggerGroup, SqlParameters.TriggerName, SqlParameters.HistoryFireInstanceId);
+    }
+
+    [Test]
+    public async Task ATriggerWithItsBackfillsBindsItsSlotPatternsEscapedAndInStatementOrder()
+    {
+        await Read(new ExecutionHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            JobContains = "night",
+            Trigger = new TriggerKey("50%_off![x]", "nightly"),
+            IncludeBackfills = true,
+            FireInstanceId = "node-a-17",
+            Origin = FiringOrigin.Backfill
+        });
+
+        command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate)
+            .And.NotContain(StdAdoConstants.SqlHistoryTriggerPredicate, "the exact match is the first half of the wider one, not a filter beside it");
+        Bound().Should().Contain([
+            (SqlParameters.TriggerGroup, "nightly"),
+            (SqlParameters.TriggerName, "50%_off![x]"),
+            (SqlParameters.HistoryBackfillGroup, "backfill:nightly"),
+            (SqlParameters.HistoryBackfillSlot, "50!%!_off!![x]@%"),
+            (SqlParameters.HistoryBackfillNestedSlot, "50!%!_off!![x]@%@%")
+        ], "the name's %, _ and ! are escaped, and [ is no wildcard outside the T-SQL family");
+        AssertBoundInStatementOrder(
+            SqlParameters.TriggerGroup,
+            SqlParameters.TriggerName,
+            SqlParameters.HistoryBackfillGroup,
+            SqlParameters.HistoryBackfillSlot,
+            SqlParameters.HistoryBackfillNestedSlot,
+            SqlParameters.HistoryFireInstanceId);
+    }
+
+    [Test]
+    public async Task SqlServerEscapesTheBracketOfATriggerNameInItsSlotPatterns()
+    {
+        adoDelegate = Initialized(new SqlServerDelegate());
+
+        await Read(new ExecutionHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("[ab]c", "nightly"),
+            IncludeBackfills = true
+        });
+
+        Bound().Should().Contain([
+            (SqlParameters.HistoryBackfillSlot, "![ab]c@%"),
+            (SqlParameters.HistoryBackfillNestedSlot, "![ab]c@%@%")
+        ], "T-SQL reads [ as the start of a character class, so [ab]c@% would match ac@ and a slot");
+    }
+
+    [Test]
+    public async Task TheMisfireListingAndTheRunStatisticsBindATriggerWithItsBackfillsInStatementOrder()
+    {
+        await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            TriggerContains = "mid",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Reasons = [MisfireReason.Missed]
+        }, DateTimeOffset.UnixEpoch);
+
+        command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate);
+        AssertBoundInStatementOrder(SqlParameters.HistoryBackfillGroup, SqlParameters.HistoryBackfillSlot, SqlParameters.HistoryBackfillNestedSlot);
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Results = [JobRunResult.Failed]
+        }, DateTimeOffset.UnixEpoch);
+
+        command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+            "the chart counts the rows the listing lists");
+        AssertBoundInStatementOrder(SqlParameters.HistoryBackfillGroup, SqlParameters.HistoryBackfillSlot, SqlParameters.HistoryBackfillNestedSlot);
+    }
+
+    [Test]
+    public async Task IncludeBackfillsWithoutATriggerAddsNothing()
+    {
+        await Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", IncludeBackfills = true });
+
+        command.CommandText.Should().NotContain("@" + SqlParameters.HistoryBackfillGroup, "with no trigger there is nothing to widen")
+            .And.NotContain("@" + SqlParameters.TriggerName);
+    }
+
+    private StdAdoDelegate Initialized(StdAdoDelegate driverDelegate)
+    {
+        driverDelegate.Initialize(new DriverDelegateContext
+        {
+            TablePrefix = "QRTZ_",
+            SchedulerName = "TESTSCHED",
+            InstanceId = "node-1",
+            TypeLoader = new SimpleTypeLoader(),
+            DbProvider = dbProvider,
+        });
+
+        return driverDelegate;
     }
 
     /// <summary>

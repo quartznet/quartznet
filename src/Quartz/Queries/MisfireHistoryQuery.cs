@@ -54,6 +54,16 @@ public sealed record MisfireHistoryQuery : PagedQuery
     public TriggerKey? Trigger { get; init; }
 
     /// <summary>
+    /// Whether <see cref="Trigger" /> also lists the misfires of the slots backfilled for it. Ignored when
+    /// <see cref="Trigger" /> is null.
+    /// </summary>
+    /// <remarks>
+    /// As <see cref="ExecutionHistoryQuery.IncludeBackfills" />: a slot an overlap policy skipped or a listener
+    /// vetoed is recorded under the slot's own trigger key.
+    /// </remarks>
+    public bool IncludeBackfills { get; init; }
+
+    /// <summary>
     /// Lists only the misfires whose <see cref="MisfireHistoryEntry.Reason" /> is one of these, or every
     /// reason when null. An empty set lists nothing.
     /// </summary>

@@ -2001,6 +2001,23 @@ internal static class StdAdoConstants
     public static readonly string SqlHistoryTriggerPredicate =
         Invariant($" AND {AdoConstants.ColumnTriggerGroup} = @{SqlParameters.TriggerGroup} AND {AdoConstants.ColumnTriggerName} = @{SqlParameters.TriggerName}");
 
+    /// <summary>
+    /// One trigger's rows and the rows of the slots a backfill of it scheduled: group <c>backfill:</c> and its
+    /// group, name its name, <c>@</c> and a slot that holds no <c>@</c>. <c>Backfilling.IsSlotOf</c>
+    /// is the same match.
+    /// </summary>
+    /// <remarks>
+    /// Both halves start with an equality on the group, so each half can seek <c>IDX_QRTZ_EH_TRIG_TIME</c>. The
+    /// patterns are bound with the name's wildcards escaped, and each is a parameter of its own, for a dialect
+    /// that binds by position. The database's collation decides case, as it does for the exact match; SQLite's
+    /// <c>LIKE</c> ignores ASCII case.
+    /// </remarks>
+    public static readonly string SqlHistoryTriggerWithBackfillsPredicate =
+        Invariant($" AND (({AdoConstants.ColumnTriggerGroup} = @{SqlParameters.TriggerGroup} AND {AdoConstants.ColumnTriggerName} = @{SqlParameters.TriggerName})")
+        + Invariant($" OR ({AdoConstants.ColumnTriggerGroup} = @{SqlParameters.HistoryBackfillGroup}")
+        + Invariant($" AND {AdoConstants.ColumnTriggerName} LIKE @{SqlParameters.HistoryBackfillSlot}{SqlLikeEscapeClause}")
+        + Invariant($" AND {AdoConstants.ColumnTriggerName} NOT LIKE @{SqlParameters.HistoryBackfillNestedSlot}{SqlLikeEscapeClause}))");
+
     /// <summary>One firing's executions, matched exactly: the read <c>IDX_QRTZ_EH_FIRE_INST</c> answers.</summary>
     public static readonly string SqlExecutionHistoryFireInstancePredicate =
         Invariant($" AND {AdoConstants.ColumnFireInstanceId} = @{SqlParameters.HistoryFireInstanceId}");
