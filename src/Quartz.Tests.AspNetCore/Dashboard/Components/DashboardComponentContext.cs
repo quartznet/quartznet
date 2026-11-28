@@ -52,7 +52,7 @@ internal sealed class DashboardComponentContext : BunitContext
         IQuartzApiClient api = DispatchProxy.Create<IQuartzApiClient, EmptySchedulerApiClient>();
         Executing = ((EmptySchedulerApiClient) (object) api).Executing;
         Api = A.Fake<IQuartzApiClient>(options => options.Wrapping(api));
-        Clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 5, 14, 23, 0, TimeSpan.Zero));
+        Clock = new FakeTimeProvider(PinnedNow);
 
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(Api);
@@ -92,6 +92,9 @@ internal sealed class DashboardComponentContext : BunitContext
     /// <summary>Where the browser is now, which is what a page navigating away moves.</summary>
     public string CurrentUri => Services.GetRequiredService<NavigationManager>().Uri;
 
+    /// <summary>The instant the context's clock starts at: 14:23 UTC on 5 October 2026.</summary>
+    public static readonly DateTimeOffset PinnedNow = new(2026, 10, 5, 14, 23, 0, TimeSpan.Zero);
+
     /// <summary>
     /// A zone nine hours ahead of the UTC the context pins, with no daylight saving to move it around the pinned
     /// clock.
@@ -105,12 +108,11 @@ internal sealed class DashboardComponentContext : BunitContext
     {
         get
         {
-            DateTimeOffset pinned = new(2026, 10, 5, 14, 23, 0, TimeSpan.Zero);
             TimeSpan nine = TimeSpan.FromHours(9);
             return TimeZoneInfo.GetSystemTimeZones().First(zone =>
-                zone.GetUtcOffset(pinned) == nine
-                && zone.GetUtcOffset(pinned.AddMonths(6)) == nine
-                && zone.GetUtcOffset(pinned.AddMonths(-6)) == nine);
+                zone.GetUtcOffset(PinnedNow) == nine
+                && zone.GetUtcOffset(PinnedNow.AddMonths(6)) == nine
+                && zone.GetUtcOffset(PinnedNow.AddMonths(-6)) == nine);
         }
     }
 

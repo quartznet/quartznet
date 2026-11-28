@@ -355,6 +355,31 @@ public class RemainingPagesTest
     }
 
     /// <summary>
+    /// A delete whose read after it fails puts the error in the listing's place, which takes the row's Delete away with
+    /// the rows, so focus goes on to the listing then too, rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ADeleteWhoseReadFailsMovesFocusToTheListing()
+    {
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).Returns(Task.FromResult<List<string>>(["holidays", "weekends"]));
+        TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.DeleteCalendar(A<string>._, "holidays")).Returns(deleted.Task);
+        IRenderedComponent<CalendarsPage> page = context.Render<CalendarsPage>();
+        string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
+        CalendarRowDelete(page, "holidays").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
+        int focusedSoFar = context.Focused().Count;
+
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).Throws(new InvalidOperationException("the store is not answering"));
+        deleted.SetResult();
+
+        page.WaitForAssertion(() => page.Markup.Should().Contain("the store is not answering"));
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
+    }
+
+    /// <summary>
     /// The calendars are keyed by name, so a calendar a read lists above the others gets a row of its own, whose Delete
     /// its dialog is handed. Drawn again in place, the row would be one recorded for another calendar.
     /// </summary>
@@ -506,7 +531,7 @@ public class RemainingPagesTest
     /// second calendar was still being read.
     /// </summary>
     [Test]
-    public void AReadThatAnswersAfterThePageMovedToAnotherCalendarIsDropped()
+    public async Task AReadThatAnswersAfterThePageMovedToAnotherCalendarIsDropped()
     {
         A.CallTo(() => context.Api.GetCalendar(A<string>._, "holidays")).Returns(Calendar("Holidays off"));
         IRenderedComponent<CalendarDetail> page = RenderCalendarDetail("holidays");
@@ -517,7 +542,7 @@ public class RemainingPagesTest
         A.CallTo(() => context.Api.GetCalendar(A<string>._, "weekends")).Returns(weekends.Task);
 
         // Another scheduler: the page reads the calendar again, and moves to another before that read answers.
-        page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "other");
+        await page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "other");
         page.WaitForAssertion(() => A.CallTo(() => context.Api.GetCalendar("other", "holidays")).MustHaveHappenedOnceExactly());
         page.Render(parameters => parameters.Add(x => x.CalendarName, "weekends"));
         int rendersSoFar = page.RenderCount;
