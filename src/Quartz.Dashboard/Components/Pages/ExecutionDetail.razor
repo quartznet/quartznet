@@ -64,15 +64,47 @@
                 <tr><th>Trigger</th><td><KeyBadge GroupName="@_entry.TriggerGroup" ItemName="@_entry.TriggerName" /></td></tr>
                 <tr><th>Node</th><td class="qz-table-cell-mono">@_entry.SchedulerInstanceId</td></tr>
                 <tr><th>Fired</th><td>@Scheduler.FormatInSelectedTimeZone(_entry.FiredAtUtc, "u")</td></tr>
-                <tr><th>Due</th><td data-testid="execution-due">@(_entry.DueTimeUtc is { } due ? Scheduler.FormatInSelectedTimeZone(due, "u") : "—")</td></tr>
+                @* The stored time is the occurrence the run serves. It reads "Due" only where the run's lateness is
+                   measured from it too, so that Fired minus Due is about Started late by; a backfill's is the slot it
+                   filled, and a retry's or a catch-up's the occurrence its later attempt served. *@
+                @{ DueRow due = DueRowOf(_entry); }
+                <tr><th data-testid="execution-due-label">@due.Label</th><td data-testid="execution-due">@if (_entry.DueTimeUtc is { } dueTime)
+                    {
+                        @Scheduler.FormatInSelectedTimeZone(dueTime, "u")
+                        @if (due.Note is { } note)
+                        {
+                            <span class="qz-muted" data-testid="execution-due-note"> · @note</span>
+                        }
+                    }
+                    else
+                    {
+                        @("—")
+                    }</td></tr>
                 <tr><th>Duration</th><td>@FormatDuration(_entry.Duration)</td></tr>
                 <tr><th>Started late by</th><td data-testid="execution-start-delay">@FormatStartDelay(_entry.StartDelay)</td></tr>
                 <tr><th>Result</th><td><StateIndicator State="@RunResultDisplay.Label(_entry)" /></td></tr>
                 <tr><th>Summary</th><td data-testid="execution-summary">@(string.IsNullOrEmpty(_entry.Summary) ? "—" : _entry.Summary)</td></tr>
-                <tr><th>Manual</th><td data-testid="execution-manual">@(_entry.Manual ? "Yes: asked for with Trigger now or TriggerJob" : "No: fired by its schedule")</td></tr>
+                @* A row written before 4.9 says only whether it was run by hand; one that knows its origin says that
+                   instead, and once. *@
+                @if (_entry.Origin is null)
+                {
+                    <tr><th>Manual</th><td data-testid="execution-manual">@(_entry.Manual ? "Yes: asked for with Trigger now or TriggerJob" : "No: fired by its schedule")</td></tr>
+                }
                 <tr><th>Origin</th><td data-testid="execution-origin">@OriginLabel(_entry)</td></tr>
                 <tr><th>Attempt</th><td>@AttemptLabel(_entry)</td></tr>
-                <tr><th>Exception</th><td data-testid="execution-exception">@ExceptionText(_entry)</td></tr>
+                <tr><th>Exception</th><td data-testid="execution-exception">@if (string.IsNullOrEmpty(_entry.ExceptionMessage))
+                    {
+                        @("—")
+                    }
+                    else if (_entry.ExceptionType is { Length: > 0 } exceptionType)
+                    {
+                        @* The type links to the listing narrowed to it, by its full name, which the filter matches exactly. *@
+                        <a class="qz-details-link" data-testid="execution-exception-type" href="@DashboardLink.HistoryOfExceptionType(Options.Value, exceptionType)" title="Every failure of this type">@exceptionType</a>@(": " + _entry.ExceptionMessage)
+                    }
+                    else
+                    {
+                        @_entry.ExceptionMessage
+                    }</td></tr>
                 <tr><th>Fire instance</th><td class="qz-table-cell-mono" data-testid="execution-fire-instance">@(string.IsNullOrEmpty(_entry.FireInstanceId) ? "—" : _entry.FireInstanceId)</td></tr>
                 <tr><th>Input</th><td data-testid="execution-input-state">@RunAgainInput.State(_entry)</td></tr>
             </tbody>
@@ -303,12 +335,12 @@
             return "—";
         }
 
-        return delay < TimeSpan.FromSeconds(1) ? "under a second" : FormatDuration(delay);
+        return delay < TimeSpan.FromSeconds(1) ? "under a second" : DisplayValueHelper.FormatLateness(delay);
     }
 
     /// <summary>
-    /// Why the run ran, in the words the history page's filter uses; a row written before 4.9 does not say,
-    /// and falls back to the Manual flag it was written with.
+    /// Why the run ran, in the words the history page's filter uses; a dash for a row written before 4.9, whose
+    /// Manual row says what it knows.
     /// </summary>
     private static string OriginLabel(DashboardHistoryEntry entry)
     {
@@ -317,21 +349,47 @@
             FiringOrigin.Schedule => "Scheduled: fired by its schedule",
             FiringOrigin.Manual => "Manual: asked for with Trigger now or TriggerJob",
             FiringOrigin.Backfill => "Backfill: a slot the schedule had",
-            _ => entry.Manual ? "Manual: asked for with Trigger now or TriggerJob" : "—"
+            _ => "—"
         };
     }
 
+    /// <summary>What the row's stored time is called, and what a reader needs told beside it.</summary>
+    /// <param name="Label">Due, Slot or Occurrence.</param>
+    /// <param name="Note">Said after the time, or <see langword="null" /> when the label says it all.</param>
+    private readonly record struct DueRow(string Label, string? Note);
+
     /// <summary>
-    /// The exception: its type, then its message; the message alone when the row carries no type.
+    /// How far a run's fire time may be from its due time plus its delay and still be the same instant read
+    /// twice: the delay is measured to the job's start, a moment after the fire.
     /// </summary>
-    private static string ExceptionText(DashboardHistoryEntry entry)
+    private static readonly TimeSpan SameInstant = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// What the stored time, the occurrence the run serves, is to this run. The delay is measured from when the
+    /// attempt was due, which is the occurrence for a scheduled, manual or plainly recovered run, and later for the
+    /// others: a backfill from when the backfill ran it, a retry after its backoff, a catch-up when its misfire
+    /// policy rescheduled it. Only where the two are one is the time called Due.
+    /// </summary>
+    private static DueRow DueRowOf(DashboardHistoryEntry entry)
     {
-        if (string.IsNullOrEmpty(entry.ExceptionMessage))
+        if (entry.DueTimeUtc is not { } occurrence)
         {
-            return "—";
+            return new DueRow("Due", null);
         }
 
-        return entry.ExceptionType is { Length: > 0 } type ? type + ": " + entry.ExceptionMessage : entry.ExceptionMessage;
+        if (entry.Origin == FiringOrigin.Backfill)
+        {
+            return new DueRow("Slot", "the slot it filled; it was due when the backfill ran it");
+        }
+
+        // A catch-up is not marked on the row: it shows as a fire time further from the occurrence than its delay.
+        TimeSpan beyondTheDelay = entry.FiredAtUtc - occurrence - (entry.StartDelay ?? TimeSpan.Zero);
+        if (entry.RetryAttempt > 0 || beyondTheDelay > SameInstant)
+        {
+            return new DueRow("Occurrence", "the occurrence it serves; this attempt was due later");
+        }
+
+        return new DueRow("Due", null);
     }
 
     private static string FormatDuration(TimeSpan duration)
