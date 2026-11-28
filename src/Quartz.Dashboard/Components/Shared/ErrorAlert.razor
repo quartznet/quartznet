@@ -1,10 +1,12 @@
 @if (!string.IsNullOrWhiteSpace(Message))
 {
     <div class="qz-error-alert" role="alert">
+        <DashboardIcon Name="circle-alert" Class="qz-alert-icon" />
         <span>@Message</span>
         @if (OnRetry.HasDelegate)
         {
             <button type="button" class="qz-button qz-button-danger" @onclick="RetryAsync">
+                <DashboardIcon Name="refresh-cw" />
                 @(string.IsNullOrWhiteSpace(RetryText) ? "Retry" : RetryText)
             </button>
         }

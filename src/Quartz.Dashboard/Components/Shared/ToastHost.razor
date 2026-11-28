@@ -8,8 +8,9 @@
         @foreach (ToastMessage toast in Toasts.Messages)
         {
             <div class="qz-toast @GetToastClass(toast.Level)">
+                <DashboardIcon Name="@GetToastIcon(toast.Level)" Class="qz-toast-icon" />
                 <span>@toast.Message</span>
-                <button type="button" class="qz-toast-close" @onclick="() => Toasts.Dismiss(toast.Id)" aria-label="Dismiss notification">&times;</button>
+                <button type="button" class="qz-toast-close" @onclick="() => Toasts.Dismiss(toast.Id)" aria-label="Dismiss notification"><DashboardIcon Name="x" /></button>
             </div>
         }
     </div>
@@ -34,6 +35,18 @@
             ToastLevel.Warning => "qz-toast-warning",
             ToastLevel.Error => "qz-toast-error",
             _ => "qz-toast-info"
+        };
+    }
+
+    /// <summary>The icon beside a toast's words, so its kind is never told by its colour alone.</summary>
+    private static string GetToastIcon(ToastLevel level)
+    {
+        return level switch
+        {
+            ToastLevel.Success => "circle-check",
+            ToastLevel.Warning => "triangle-alert",
+            ToastLevel.Error => "circle-alert",
+            _ => "info"
         };
     }
 

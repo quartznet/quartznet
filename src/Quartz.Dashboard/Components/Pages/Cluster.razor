@@ -70,6 +70,7 @@
         @* The one fact a rolling upgrade has to keep in view: until the last node is upgraded, the older ones
            change what the cluster does, and nothing else on the page says so. *@
         <div class="qz-alert qz-alert-warning qz-mixed-versions" role="status" data-testid="cluster-mixed-versions">
+            <DashboardIcon Name="triangle-alert" Class="qz-alert-icon" />
             <div class="qz-alert-content">
                 <strong>The live nodes run different Quartz versions:</strong>
                 @string.Join("; ", mixed.Groups.Select(group => group.Version + " on " + string.Join(", ", group.InstanceIds))).

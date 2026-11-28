@@ -3,7 +3,7 @@
         <span class="qz-stat-card-title">@Title</span>
         @if (!string.IsNullOrWhiteSpace(Icon))
         {
-            <span class="qz-stat-card-icon">@Icon</span>
+            <span class="qz-stat-card-icon"><DashboardIcon Name="@Icon" /></span>
         }
     </div>
     <div class="qz-stat-card-value">@Value</div>
@@ -16,6 +16,7 @@
     [Parameter]
     public string Value { get; set; } = "0";
 
+    /// <summary>The name of the card's icon, one <see cref="DashboardIcons" /> has.</summary>
     [Parameter]
     public string Icon { get; set; } = string.Empty;
 

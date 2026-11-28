@@ -1,4 +1,5 @@
 @using Microsoft.Extensions.Options
+@using Quartz.Dashboard.Components.Shared
 @inject NavigationManager NavigationManager
 @inject IOptions<QuartzDashboardOptions> Options
 @implements IDisposable
@@ -20,16 +21,7 @@
             title="@(Collapsed ? "Expand navigation" : "Collapse navigation")"
             @onclick="ToggleCollapsed">
         <span class="qz-sr-only">@(Collapsed ? "Expand navigation" : "Collapse navigation")</span>
-        <svg class="qz-sidebar-toggle-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            @if (Collapsed)
-            {
-                <polyline points="6,3 11,8 6,13" />
-            }
-            else
-            {
-                <polyline points="10,3 5,8 10,13" />
-            }
-        </svg>
+        <DashboardIcon Name="@(Collapsed ? "panel-left-open" : "panel-left-close")" Class="qz-sidebar-toggle-icon" />
     </button>
 </div>
 
@@ -39,12 +31,7 @@
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("")" href="@Link("")" title="@LinkTitle("Dashboard")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="1" y="1" width="7" height="7" rx="1" />
-                    <rect x="10" y="1" width="7" height="7" rx="1" />
-                    <rect x="1" y="10" width="7" height="7" rx="1" />
-                    <rect x="10" y="10" width="7" height="7" rx="1" />
-                </svg>
+                <DashboardIcon Name="layout-dashboard" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Dashboard</span>
             </a>
         </li>
@@ -53,34 +40,21 @@
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("jobs")" href="@Link("jobs")" title="@LinkTitle("Jobs")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="2" width="14" height="14" rx="2" />
-                    <line x1="6" y1="6" x2="12" y2="6" />
-                    <line x1="6" y1="9" x2="12" y2="9" />
-                    <line x1="6" y1="12" x2="9" y2="12" />
-                </svg>
+                <DashboardIcon Name="package" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Jobs</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("triggers")" href="@Link("triggers")" title="@LinkTitle("Triggers")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="9" cy="9" r="7" />
-                    <polyline points="9,5 9,9 12,11" />
-                </svg>
+                <DashboardIcon Name="zap" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Triggers</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("calendars")" href="@Link("calendars")" title="@LinkTitle("Calendars")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="3" width="14" height="13" rx="2" />
-                    <line x1="2" y1="7" x2="16" y2="7" />
-                    <line x1="6" y1="1" x2="6" y2="4" />
-                    <line x1="12" y1="1" x2="12" y2="4" />
-                </svg>
+                <DashboardIcon Name="calendar-days" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Calendars</span>
             </a>
         </li>
@@ -89,101 +63,56 @@
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("executing")" href="@Link("executing")" title="@LinkTitle("Executing")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="6,3 15,9 6,15" />
-                </svg>
+                <DashboardIcon Name="circle-play" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Executing</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("schedulers")" href="@Link("schedulers")" title="@LinkTitle("Schedulers")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="2" width="14" height="4" rx="1" />
-                    <rect x="2" y="7" width="14" height="4" rx="1" />
-                    <rect x="2" y="12" width="14" height="4" rx="1" />
-                    <line x1="5" y1="4" x2="5" y2="4" />
-                    <line x1="5" y1="9" x2="5" y2="9" />
-                    <line x1="5" y1="14" x2="5" y2="14" />
-                </svg>
+                <DashboardIcon Name="server" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Schedulers</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("cluster")" href="@Link("cluster")" title="@LinkTitle("Cluster")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="9" cy="3" r="2" />
-                    <circle cx="3" cy="14" r="2" />
-                    <circle cx="15" cy="14" r="2" />
-                    <line x1="9" y1="5" x2="4" y2="12" />
-                    <line x1="9" y1="5" x2="14" y2="12" />
-                    <line x1="5" y1="14" x2="13" y2="14" />
-                </svg>
+                <DashboardIcon Name="network" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Cluster</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("history")" href="@Link("history")" title="@LinkTitle("History")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="1,9 4,6 7,9" />
-                    <path d="M4,6 L4,13 A5,5 0 1,0 14,13" />
-                    <polyline points="12,10 12,13 15,13" />
-                </svg>
+                <DashboardIcon Name="history" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">History</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("timeline")" href="@Link("timeline")" title="@LinkTitle("Timeline")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="2" y1="4" x2="16" y2="4" />
-                    <line x1="2" y1="9" x2="16" y2="9" />
-                    <line x1="2" y1="14" x2="16" y2="14" />
-                    <rect x="4" y="2.5" width="5" height="3" rx="0.5" fill="currentColor" stroke="none" />
-                    <rect x="7" y="7.5" width="7" height="3" rx="0.5" fill="currentColor" stroke="none" />
-                    <rect x="3" y="12.5" width="4" height="3" rx="0.5" fill="currentColor" stroke="none" />
-                </svg>
+                <DashboardIcon Name="chart-gantt" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Timeline</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("agenda")" href="@Link("agenda")" title="@LinkTitle("Agenda")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="3" width="14" height="13" rx="1.5" />
-                    <line x1="2" y1="7" x2="16" y2="7" />
-                    <line x1="6" y1="1.5" x2="6" y2="4.5" />
-                    <line x1="12" y1="1.5" x2="12" y2="4.5" />
-                    <line x1="5" y1="10" x2="13" y2="10" />
-                    <line x1="5" y1="13" x2="10" y2="13" />
-                </svg>
+                <DashboardIcon Name="calendar-clock" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Agenda</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("live")" href="@Link("live")" title="@LinkTitle("Live Logs")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4,4 A7.07,7.07 0 0,1 14,4" />
-                    <path d="M6,7 A4.24,4.24 0 0,1 12,7" />
-                    <circle cx="9" cy="11" r="1.5" fill="currentColor" />
-                </svg>
+                <DashboardIcon Name="radio" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Live Logs</span>
             </a>
         </li>
 
         <li class="qz-nav-item">
             <a class="qz-nav-link @NavClass("actions")" href="@Link("actions")" title="@LinkTitle("Action Log")">
-                <svg class="qz-nav-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="3" y1="4" x2="15" y2="4" />
-                    <line x1="3" y1="9" x2="15" y2="9" />
-                    <line x1="3" y1="14" x2="15" y2="14" />
-                    <circle cx="6" cy="4" r="1" fill="currentColor" />
-                    <circle cx="12" cy="9" r="1" fill="currentColor" />
-                    <circle cx="8" cy="14" r="1" fill="currentColor" />
-                </svg>
+                <DashboardIcon Name="scroll-text" Class="qz-nav-icon" />
                 <span class="qz-nav-link-text">Action Log</span>
             </a>
         </li>
