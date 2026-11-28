@@ -52,7 +52,7 @@ public class DashboardStylesheetTest
         ("--qz-color-warning", "--qz-color-warning-bg", "a warning alert"),
         ("--qz-color-danger", "--qz-color-danger-bg", "an error alert"),
         ("--qz-color-danger-hover", "--qz-color-danger-bg", "the failing badge"),
-        ("--qz-color-info", "--qz-color-info-bg", "an info alert"),
+        ("--qz-color-info", "--qz-color-info-bg", "an info alert, and History's run badges (Manual, Backfill)"),
         ("--qz-via-api-text", "--qz-color-info-bg", "the Action Log's HTTP API badge"),
         ("--qz-via-mcp-text", "--qz-color-warning-bg", "the Action Log's MCP badge"),
         ("--qz-color-executing", "--qz-color-executing-bg", "an executing pill"),
@@ -109,6 +109,9 @@ public class DashboardStylesheetTest
         themes.Should().HaveCount(4, "light, dark by preference, and the two explicit theme choices each set the colours");
         css.Should().Contain("color: var(--qz-via-api-text);").And.Contain("color: var(--qz-via-mcp-text);",
             "the Action Log's Via badges take the text colours checked above");
+        Rules(css, ".qz-run-badge").Should().ContainSingle().Which.Should()
+            .Contain("background-color: var(--qz-color-info-bg);").And.Contain("color: var(--qz-color-info);",
+                "History's run badges are 12 px text on the info tint, the pair checked above; on the old tokens they were 4.24:1 in light and 3.13:1 in dark");
     }
 
     /// <summary>
