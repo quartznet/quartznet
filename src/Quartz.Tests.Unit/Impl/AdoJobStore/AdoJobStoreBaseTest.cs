@@ -2511,8 +2511,8 @@ public class AdoJobStoreBaseTest
             FireTimestamp = fireTimestamp,
             ScheduleTimestamp = scheduleTimestamp,
 
-            // A plain firing serves the occurrence it was due at, on its first attempt.
-            OccurrenceTimestamp = scheduleTimestamp,
+            // No occurrence: a row a 4.8 node wrote has none, so these tests also cover the recovery
+            // falling back to the time the attempt was due.
         };
     }
 
