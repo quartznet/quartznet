@@ -210,7 +210,7 @@ public sealed class SqlServerWeaselSchemaTest
         after.Columns.Except(before.Columns)
             .Where(x => x.StartsWith("FIRED_TRIGGERS|", StringComparison.Ordinal))
             .Select(x => x.Split('|')[1])
-            .Should().Equal(["INTERRUPT_REQUESTED_TIME"], "the one column 4.6 adds to a firing's row is when another node asked for it to be interrupted (#4071)");
+            .Should().Equal(["INTERRUPT_REQUESTED_TIME", "OCCURRENCE_TIME", "RETRY_ATTEMPT"], "4.6 adds to a firing's row when another node asked for it to be interrupted (#4071), and 4.9 the occurrence the firing serves and which attempt at it this is (#4272)");
         after.Columns.Except(before.Columns)
             .Where(x => x.StartsWith("TRIGGERS|", StringComparison.Ordinal))
             .Select(x => x.Split('|')[1])

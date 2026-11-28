@@ -213,8 +213,8 @@ public sealed class OracleWeaselSchemaTest
             state.Columns.Extras.Should().BeEmpty();
 
             TableDelta fired = changed.OfType<TableDelta>().Single(x => x.SchemaObject.Identifier.Name.Equals("QRTZ_FIRED_TRIGGERS", StringComparison.OrdinalIgnoreCase));
-            fired.Columns.Missing.Select(x => x.Name.ToUpperInvariant()).Should().Equal(["INTERRUPT_REQUESTED_TIME"],
-                "the one thing 4.6 adds to a firing's row is when another node asked for it to be interrupted (#4071)");
+            fired.Columns.Missing.Select(x => x.Name.ToUpperInvariant()).Should().Equal(["INTERRUPT_REQUESTED_TIME", "OCCURRENCE_TIME", "RETRY_ATTEMPT"],
+                "4.6 adds to a firing's row when another node asked for it to be interrupted (#4071), and 4.9 the occurrence the firing serves and which attempt at it this is (#4272)");
             fired.Columns.Different.Should().BeEmpty("no column a 4.3 schema has is altered");
             fired.Columns.Extras.Should().BeEmpty();
 
