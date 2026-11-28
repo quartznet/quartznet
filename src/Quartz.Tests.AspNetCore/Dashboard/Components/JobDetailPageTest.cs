@@ -118,7 +118,7 @@ public class JobDetailPageTest
         int reads = Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetJobDetail));
         int focusedSoFar = context.Focused().Count;
 
-        page.Find(".qz-pause-confirm").Click();
+        page.WaitForElement(".qz-pause-confirm").Click();
 
         page.WaitForAssertion(() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetJobDetail))
             .Should().BeGreaterThan(reads));

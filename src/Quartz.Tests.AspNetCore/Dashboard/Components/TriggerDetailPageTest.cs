@@ -481,7 +481,7 @@ public class TriggerDetailPageTest
         int reads = Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetTrigger));
         int focusedSoFar = context.Focused().Count;
 
-        page.Find(".qz-pause-confirm").Click();
+        page.WaitForElement(".qz-pause-confirm").Click();
 
         page.WaitForAssertion(() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetTrigger))
             .Should().BeGreaterThan(reads));
@@ -781,7 +781,7 @@ public class TriggerDetailPageTest
         A.CallTo(() => context.Api.UnscheduleJob(A<string>._, A<TriggerKeyDto>._, A<CancellationToken>._))
             .MustNotHaveHappened();
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         A.CallTo(() => context.Api.UnscheduleJob(
                 TestData.SchedulerName,
@@ -804,7 +804,7 @@ public class TriggerDetailPageTest
         IRenderedComponent<TriggerDetail> page = Render();
 
         page.FindAll("button").First(button => button.TextContent.Trim() == "Unschedule").Click();
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         context.Toasts.Messages.Should().ContainSingle()
             .Which.Message.Should().Be(

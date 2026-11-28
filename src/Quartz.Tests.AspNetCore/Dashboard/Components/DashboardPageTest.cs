@@ -321,7 +321,7 @@ public class DashboardPageTest
         page.Markup.Should().Contain("Running jobs may be interrupted",
             "shutting a scheduler down is not undone by clicking Start again");
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         A.CallTo(() => context.Api.Shutdown(TestData.SchedulerName, A<CancellationToken>._)).MustHaveHappened();
     }
@@ -365,7 +365,7 @@ public class DashboardPageTest
         int reads = Reads(nameof(IQuartzApiClient.GetScheduler));
         int focusedSoFar = context.Focused().Count;
 
-        page.Find(".qz-pause-confirm").Click();
+        page.WaitForElement(".qz-pause-confirm").Click();
 
         page.WaitForAssertion(() => Reads(nameof(IQuartzApiClient.GetScheduler)).Should().BeGreaterThan(reads));
         page.FindAll(".qz-pause-dialog").Should().BeEmpty("the dialog closes as the read goes out");

@@ -546,7 +546,7 @@ public class TimelinePageTest
         page.WaitForElement("[data-testid=timeline-trigger-actions]").Click();
         page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == "Unschedule").Click());
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=timeline-trigger-actions]").Should().BeEmpty());
         page.WaitForAssertion(() => context.LastFocused().Should().Be(heading));
@@ -574,7 +574,7 @@ public class TimelinePageTest
         page.WaitForElement("[data-testid=timeline-job-actions]").Click();
         page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == "Delete").Click());
 
-        page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=timeline-job-actions]").Should().BeEmpty());
         page.WaitForAssertion(() => context.LastFocused().Should().Be(heading));
