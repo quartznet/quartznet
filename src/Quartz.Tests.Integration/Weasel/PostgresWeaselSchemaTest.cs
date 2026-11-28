@@ -145,7 +145,7 @@ public sealed class PostgresWeaselSchemaTest
     }
 
     /// <summary>
-    /// 4.3 → 4.9 only adds: five columns and an index on the history table, the rollup table, the version
+    /// 4.3 → 4.9 only adds: eleven columns and an index on the history table, the rollup table, the version
     /// column on the state table, the interrupt column on the fired-trigger table, the misfire threshold and
     /// fixed-delay columns on the triggers table, and the trigger rollup table.
     /// </summary>
@@ -166,7 +166,7 @@ public sealed class PostgresWeaselSchemaTest
 
             changed.Select(x => (x.SchemaObject.Identifier.Name.ToUpperInvariant(), x.Difference)).Should().BeEquivalentTo(
                 [("QRTZ_EXECUTION_HISTORY", SchemaPatchDifference.Update), ("QRTZ_JOB_STATUS", SchemaPatchDifference.Create), ("QRTZ_SCHEDULER_STATE", SchemaPatchDifference.Update), ("QRTZ_FIRED_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGER_STATUS", SchemaPatchDifference.Create)],
-                "4.4 changes nothing a 4.3 schema has but the history table and adds the rollup, and 4.6 adds the version column to the state table, the interrupt column to the fired-trigger table and the misfire threshold to the triggers table, 4.7 the fixed-delay column to it, and 4.9 the trigger rollup: " + Describe(planned));
+                "4.4 changes nothing a 4.3 schema has but the history table and adds the rollup, and 4.6 adds the version column to the state table, the interrupt column to the fired-trigger table and the misfire threshold to the triggers table, 4.7 the fixed-delay column to it, and 4.9 the trigger rollup and the four history columns:" + Describe(planned));
 
             (await weasel.ApplyAllConfiguredChangesToDatabaseAsync()).Should().Be(SchemaPatchDifference.Update);
             (await weasel.CreateMigrationAsync()).Difference.Should().Be(SchemaPatchDifference.None,
@@ -182,7 +182,8 @@ public sealed class PostgresWeaselSchemaTest
         after.Columns.Except(before.Columns)
             .Where(x => x.StartsWith("EXECUTION_HISTORY|", StringComparison.Ordinal))
             .Select(x => x.Split('|')[1])
-            .Should().BeEquivalentTo(["RESULT", "SUMMARY", "METRICS", "MANUAL", "FIRE_INSTANCE_ID", "JOB_INPUT", "JOB_INPUT_TOO_LARGE"]);
+            .Should().BeEquivalentTo(["RESULT", "SUMMARY", "METRICS", "MANUAL", "FIRE_INSTANCE_ID", "JOB_INPUT", "JOB_INPUT_TOO_LARGE", "DUE_TIME", "START_DELAY", "ORIGIN", "EXCEPTION_TYPE"],
+                "4.4's outcome columns, and 4.9's due time, start delay, origin and exception type (#4333)");
         after.Columns.Except(before.Columns)
             .Where(x => x.StartsWith("SCHEDULER_STATE|", StringComparison.Ordinal))
             .Select(x => x.Split('|')[1])
