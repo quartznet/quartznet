@@ -87,6 +87,7 @@ internal static class HttpApiJson
         options.Converters.Add(new JsonStringEnumConverter<OverlapPolicy>());
         options.Converters.Add(new JsonStringEnumConverter<MisfireReason>());
         options.Converters.Add(new JsonStringEnumConverter<JobRunResult>());
+        options.Converters.Add(new JsonStringEnumConverter<FiringOrigin>());
 
         options.UseQuartzContract(HttpApiJsonContext.Default, registry);
 

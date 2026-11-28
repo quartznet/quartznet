@@ -264,6 +264,7 @@ an event kind or a body member, and a 4.4 client keeps working.
 | `status` (`SchedulerStatus`) | reads `Unknown` |
 | a trigger's `overlapPolicy` | reads `Default`, as a trigger body does |
 | an execution's `result` | reads `null`, as on a row before 4.4; `EffectiveResult` follows `Succeeded` |
+| an execution's `origin` | reads `null`, as on a row before 4.9 |
 | a trigger's `continuationCondition` | reads `null` |
 | `ScheduleTrigger`'s `outcome` | reads `null`, returned as `ScheduleOutcome.Created` |
 | a listed trigger's, firing's or node's `state`; a misfire's `reason`; a job status's `lastResult` | leaves that item out of the listing; `totalCount` still counts it |
@@ -379,6 +380,7 @@ From 4.4:
 |---|---|
 | `ExecutionHistoryQuery.Job`, `FiredFrom`, `FiredBefore`, `Results`; `MisfireHistoryQuery.Job`, `Reasons` | [Query parameters](http-api.md#filtering-by-job-time-and-result); `NotSupportedException` against a host before 4.4 |
 | `ExecutionHistoryQuery.Trigger`, `FireInstanceId`; `MisfireHistoryQuery.Trigger`; `ExecutionStatisticsQuery.Trigger`, `FireInstanceId` | From 4.6. The same query parameters; `NotSupportedException` against a host before 4.6 |
+| `ExecutionHistoryQuery.Origin`, `ExceptionType` | From 4.9. `origin` and `exceptionType`; `NotSupportedException` against a host before 4.9 |
 | `QueryMisfires` | Names every `MisfireReason`, so `Vetoed` rows are [listed](http-api.md#vetoes-are-listed-when-asked-for) |
 | `QueryJobRunStatuses`, `GetJobRunStatus` | The [`…/history/job-status` routes](http-api.md#job-run-status); `NotSupportedException` when the host keeps no status |
 | `QueryTriggerRunStatuses` | From 4.9. The [`…/history/trigger-status` routes](http-api.md#trigger-run-status), named triggers in fetches of 1000 paged here; `NotSupportedException` when the host is older than 4.9 or keeps no status |

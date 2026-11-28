@@ -571,6 +571,48 @@ public class HttpExecutionHistoryStoreTest
     }
 
     [Test]
+    public async Task AnOriginAndAnExceptionTypeAreSentToAHostThatReadsThem()
+    {
+        handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.9.0.0"));
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+
+        await Store().QueryExecutions(new ExecutionHistoryQuery
+        {
+            SchedulerName = "Remote",
+            Origin = FiringOrigin.Backfill,
+            ExceptionType = "System.InvalidOperationException"
+        });
+
+        handler.Requests.Should().Equal(
+        [
+            "GET http://localhost:8080/schedulers/Remote",
+            "GET http://localhost:8080/schedulers/Remote/history/executions?take=250&origin=Backfill&exceptionType=System.InvalidOperationException"
+        ], "the host's version is read before the first read naming a 4.9 filter, and the origin goes by its name");
+    }
+
+    /// <summary>
+    /// A 4.8 host ignores <c>origin</c> and <c>exceptionType</c>, so a filter sent to it would come back as
+    /// every row, which reads as every run being a backfill, or failing with the one type.
+    /// </summary>
+    [TestCase("origin")]
+    [TestCase("exceptionType")]
+    public async Task AnOriginOrExceptionTypeFilterIsRefusedBeforeItReachesAHostOlderThan49(string filter)
+    {
+        handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.8.0.0"));
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+
+        ExecutionHistoryQuery query = filter == "origin"
+            ? new ExecutionHistoryQuery { SchedulerName = "Remote", Origin = FiringOrigin.Backfill }
+            : new ExecutionHistoryQuery { SchedulerName = "Remote", ExceptionType = "System.InvalidOperationException" };
+
+        Func<Task> act = async () => await Store().QueryExecutions(query);
+
+        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Remote'*4.8.0.0*origin and exception type*4.9 or later*");
+        handler.Requests.Should().Equal(["GET http://localhost:8080/schedulers/Remote"],
+            "the history route is never asked a question the host would answer wrongly");
+    }
+
+    [Test]
     public async Task TheMisfireAndStatisticsLookupsAreSentToAHostThatReadsThem()
     {
         handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.6.0.0"));
@@ -700,6 +742,45 @@ public class HttpExecutionHistoryStoreTest
             "the object travels as an object, and is handed back as the text it was, escapes included");
         entry.Manual.Should().BeTrue();
         entry.FireInstanceId.Should().Be("node-a-17");
+    }
+
+    /// <summary>
+    /// What a 4.9 row adds travels with it: when the run was due, how late it started, its origin by name, and
+    /// the type of what it threw.
+    /// </summary>
+    [Test]
+    public async Task ARunsDueTimeDelayOriginAndExceptionTypeTravelWithIt()
+    {
+        handler.Respond(HttpStatusCode.OK, """
+            {
+              "items": [
+                {
+                  "schedulerInstanceId": "node-a",
+                  "jobGroup": "billing",
+                  "jobName": "release-stale",
+                  "triggerGroup": "DEFAULT",
+                  "triggerName": "MT_1",
+                  "firedAtUtc": "2026-09-01T12:00:02+00:00",
+                  "duration": "00:00:00.2500000",
+                  "succeeded": false,
+                  "exceptionMessage": "the upstream system is down",
+                  "dueTimeUtc": "2026-09-01T06:00:00+00:00",
+                  "startDelay": "00:00:02",
+                  "origin": "Backfill",
+                  "exceptionType": "System.InvalidOperationException"
+                }
+              ],
+              "hasMore": false
+            }
+            """);
+
+        ExecutionHistoryEntry entry = (await Store().QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote" }))
+            .Items.Should().ContainSingle().Subject;
+
+        entry.DueTimeUtc.Should().Be(new DateTimeOffset(2026, 9, 1, 6, 0, 0, TimeSpan.Zero));
+        entry.StartDelay.Should().Be(TimeSpan.FromSeconds(2));
+        entry.Origin.Should().Be(FiringOrigin.Backfill);
+        entry.ExceptionType.Should().Be("System.InvalidOperationException");
     }
 
     [Test]
