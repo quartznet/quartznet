@@ -309,13 +309,13 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
 
     /// <summary>
     /// A recovery of a retry, or of a misfire catch-up, serves that firing's occurrence and keeps its attempt
-    /// (#4272), so its history row is due at the occurrence. Its delay is measured, as the histogram's is, from
-    /// when the recovery itself was due: its trigger starts at the occurrence, so the outage is in the delay, and
-    /// so are the retry's backoff and the time the catch-up missed.
+    /// (#4272), so its history row is due at the occurrence. Its delay is measured, as every other firing's is,
+    /// from when the attempt it runs again was due: the outage, and neither the retry's backoff nor the time the
+    /// catch-up missed, although the recovery trigger starts at the occurrence.
     /// </summary>
-    [TestCase(false, 902)]
-    [TestCase(true, 1202)]
-    public async Task ARecoveredRetryOrCatchUpsRowIsDueAtItsOccurrence(bool catchUp, double expectedSeconds)
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ARecoveredRetryOrCatchUpsRowIsDueAtItsOccurrence(bool catchUp)
     {
         MisfireStoreUnderTest store = await SqliteStore(Anchor());
         using Harness harness = new(store);
@@ -351,6 +351,8 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
         store.Clock.Advance(TimeSpan.FromSeconds(2));
         TriggerFiredBundle bundle = await Fire(store, recovery.Key);
         bundle.Recovering.Should().BeTrue("the premise: this firing is the recovery");
+        bundle.ScheduledFireTimeUtc.Should().Be(occurrence, "the job still sees the occurrence the recovery serves (#4272)");
+        bundle.DueTimeUtc.Should().Be(leftBehind.DueTimeUtc, "the recovery is due when the attempt it runs again was");
         await harness.Run(bundle);
 
         double sample = harness.StartDelays()[^1].Value;
@@ -359,10 +361,10 @@ public sealed class StartDelayTest : MisfireThroughAStoreTestBase
         row.DueTimeUtc.Should().Be(occurrence,
             "the row is due at the occurrence the recovered attempt serves, not at the time that attempt was due");
         row.StartDelay!.Value.TotalSeconds.Should().Be(sample, "the row keeps the histogram's reading");
-        sample.Should().Be(expectedSeconds,
+        sample.Should().Be(602,
             catchUp
-                ? "the recovery was due at the time the catch-up missed: ten minutes missed, ten minutes down and two seconds"
-                : "the recovery was due at the occurrence: the five-minute backoff, ten minutes down and two seconds");
+                ? "ten minutes down and two seconds, as a plain recovery reads; the ten minutes the catch-up missed are the misfire's to report"
+                : "ten minutes down and two seconds, as a plain recovery reads; the retry's five-minute backoff is not lateness");
     }
 
     /// <summary>

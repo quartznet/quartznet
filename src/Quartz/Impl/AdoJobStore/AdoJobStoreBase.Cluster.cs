@@ -988,6 +988,10 @@ internal abstract partial class AdoJobStoreBase
             // As the recovery a node runs over its own rows at startup writes it, which cluster recovery
             // used to leave out.
             jobDataMap[SchedulerConstants.FailedJobOriginalTriggerScheduledFireTime] = Convert.ToString(firedTrigger.OccurrenceTimestamp ?? firedTrigger.ScheduleTimestamp, CultureInfo.InvariantCulture);
+
+            // The trigger starts at the occurrence, and the attempt was due at SCHED_TIME: a retry's after
+            // its backoff, a catch-up's when its misfire policy moved it. A late start is measured from that.
+            RecoveredDueTime.Record(jobDataMap, firedTrigger.ScheduleTimestamp);
         }
 
         recoveryTrigger.JobDataMap = jobDataMap;

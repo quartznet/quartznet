@@ -154,9 +154,11 @@ public sealed class FiringOccurrenceRecoverySqliteTest
             clock.Advance(TimeSpan.FromMinutes(5));
         }
 
-        FiringOccurrence original = OccurrenceOf(deadScheduler, await Fire(deadStore, clock));
+        TriggerFiredBundle leftBehind = await Fire(deadStore, clock);
+        FiringOccurrence original = OccurrenceOf(deadScheduler, leftBehind);
         original.Should().Be(new FiringOccurrence(due, FiringOrigin.Schedule) { RetryAttempt = catchUp ? 0 : 1 },
             "the premise: the attempt left behind serves the occurrence due at nine");
+        leftBehind.DueTimeUtc.Should().BeAfter(due, "the premise: the attempt was due after the occurrence it serves");
 
         // No completion: the node dies here, and a peer recovers the attempt.
         await using ServiceProvider survivor = BuildNode("node-b", clock);
@@ -165,9 +167,12 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         store.Clustered = true;
         (await store.CheckIn(Guid.NewGuid())).Should().BeTrue("the premise: the check-in recovers the dead node's attempt");
 
-        FiringOccurrence recovered = OccurrenceOf(scheduler, await Fire(store, clock));
+        TriggerFiredBundle replay = await Fire(store, clock);
+        FiringOccurrence recovered = OccurrenceOf(scheduler, replay);
         recovered.Should().Be(new FiringOccurrence(due, FiringOrigin.Schedule) { RetryAttempt = catchUp ? 0 : 1, Recovering = true },
             "a recovery runs that firing again: the same occurrence, for the same reason");
+        replay.DueTimeUtc.Should().Be(leftBehind.DueTimeUtc,
+            "the recovery is due when the attempt it runs again was, so its late start counts the outage and not the backoff or the time missed");
     }
 
     /// <summary>
@@ -255,9 +260,12 @@ public sealed class FiringOccurrenceRecoverySqliteTest
             HandBackForRecovery = true
         });
 
-        FiringOccurrence recovered = OccurrenceOf(scheduler, await Fire(store, clock));
+        TriggerFiredBundle replay = await Fire(store, clock);
+        FiringOccurrence recovered = OccurrenceOf(scheduler, replay);
         recovered.Should().Be(original with { Recovering = true },
             "a hand-back runs that firing again: the same occurrence, for the same reason");
+        replay.DueTimeUtc.Should().Be(retry.DueTimeUtc,
+            "the hand-back is due when the retry it runs again was, five minutes after the occurrence");
     }
 
     /// <summary>

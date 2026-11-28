@@ -345,10 +345,10 @@ public partial class StdAdoDelegate
     {
         List<IOperableTrigger> triggers = [];
 
-        // Only the firing's occurrence and fired time are carried over to the recovery trigger's
-        // job data, so there is no reason to build a whole record for them. The attempt is set on
-        // the trigger as it is built, below.
-        List<(DateTimeOffset OccurrenceTimestamp, DateTimeOffset FireTimestamp)> triggerData = [];
+        // Only the firing's occurrence, due time and fired time are carried over to the recovery
+        // trigger's job data, so there is no reason to build a whole record for them. The attempt is
+        // set on the trigger as it is built, below.
+        List<(DateTimeOffset OccurrenceTimestamp, DateTimeOffset ScheduleTimestamp, DateTimeOffset FireTimestamp)> triggerData = [];
         List<TriggerKey> keys = [];
 
         using (var cmd = PrepareCommand(conn, ReplaceTablePrefix(StdAdoConstants.SqlSelectInstancesRecoverableFiredTriggers)))
@@ -408,7 +408,7 @@ public partial class StdAdoDelegate
                         ExecutionGroup = ReadOptionalString(rs, executionGroupOrdinal)
                     };
 
-                    triggerData.Add((occurrence, firedTime));
+                    triggerData.Add((occurrence, scheduledTime, firedTime));
                     triggers.Add(rcvryTrig);
                     keys.Add(new TriggerKey(trigName, trigGroup));
                 }
@@ -420,7 +420,7 @@ public partial class StdAdoDelegate
         {
             IOperableTrigger trigger = triggers[i];
             TriggerKey key = keys[i];
-            (DateTimeOffset OccurrenceTimestamp, DateTimeOffset FireTimestamp) dataHolder = triggerData[i];
+            (DateTimeOffset OccurrenceTimestamp, DateTimeOffset ScheduleTimestamp, DateTimeOffset FireTimestamp) dataHolder = triggerData[i];
 
             // load job data map and transfer information
             JobDataMap jd = await SelectTriggerJobDataMap(conn, key, cancellationToken).ConfigureAwait(false);
@@ -435,6 +435,11 @@ public partial class StdAdoDelegate
                 jd[SchedulerConstants.FailedJobOriginalTriggerGroup] = key.Group;
                 jd[SchedulerConstants.FailedJobOriginalTriggerFireTime] = Convert.ToString(dataHolder.FireTimestamp, CultureInfo.InvariantCulture)!;
                 jd[SchedulerConstants.FailedJobOriginalTriggerScheduledFireTime] = Convert.ToString(dataHolder.OccurrenceTimestamp, CultureInfo.InvariantCulture)!;
+
+                // The trigger starts at the occurrence, and the attempt was due at SCHED_TIME: a retry's
+                // after its backoff, a catch-up's when its misfire policy moved it. A late start is
+                // measured from that.
+                RecoveredDueTime.Record(jd, dataHolder.ScheduleTimestamp);
             }
 
             trigger.JobDataMap = jd;
