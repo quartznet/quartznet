@@ -92,6 +92,7 @@
     protected override async Task OnInitializedAsync()
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
+        Scheduler.OnDisplayChanged += OnDisplayChanged;
         _refreshLoopCancellation = new CancellationTokenSource();
         _refreshTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         _ = RunRefreshLoopAsync(_refreshLoopCancellation.Token);
@@ -225,9 +226,16 @@
         return DisplayValueHelper.FormatClock(runTime);
     }
 
+    /// <summary>The time zone changed: draw the fire times again in it, and read nothing.</summary>
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     public void Dispose()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
+        Scheduler.OnDisplayChanged -= OnDisplayChanged;
         _refreshLoopCancellation?.Cancel();
         _refreshLoopCancellation?.Dispose();
         _refreshTimer?.Dispose();

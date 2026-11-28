@@ -4,6 +4,7 @@ using Bunit;
 
 using FakeItEasy;
 
+using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
@@ -211,6 +212,29 @@ public class JobsPageTest
 
         page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2"]));
         page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Choosing a time zone draws the time the listing was read again in it, and reads nothing.
+    /// </summary>
+    /// <remarks>
+    /// The zone picker raised the scheduler-changed event, so the page emptied its listing and read it again,
+    /// though only the formatting had changed. Told only that, a page that did not draw again would go on showing
+    /// the time in the zone left.
+    /// </remarks>
+    [Test]
+    public void AZoneChangeRedrawsTheTimeTheListingWasReadAndReadsNothing()
+    {
+        GivenJobs(DashboardComponentContext.JobKeys("reports", 2));
+        IRenderedComponent<DashboardLayout> layout = context.RenderInLayout<Jobs>();
+        layout.WaitForAssertion(() => layout.Find(".qz-last-updated").TextContent.Should().Contain("Last updated: 14:23:00"));
+
+        layout.Find("#qz-timezone-select").Change(DashboardComponentContext.ZoneNineHoursAhead.Id);
+
+        layout.WaitForAssertion(() => layout.Find(".qz-last-updated").TextContent.Should().Contain("Last updated: 23:23:00",
+            "the time the listing was read is drawn again in the zone chosen"));
+        layout.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2"]);
+        A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).MustHaveHappenedOnceExactly();
     }
 
     private static IElement Button(IRenderedComponent<Jobs> page, string label)

@@ -56,6 +56,12 @@ internal sealed class SchedulerState
     public event EventHandler? OnSchedulerChanged;
 
     /// <summary>
+    /// Raised when how the dashboard shows times has changed, and nothing about the scheduler has: the time
+    /// zone. A page draws again from what it read and reads nothing, so it keeps its page and its filters.
+    /// </summary>
+    public event EventHandler? OnDisplayChanged;
+
+    /// <summary>
     /// Raised when a page has read the active scheduler again, so what else shows its state reads it too:
     /// the header's status reads the scheduler's status with the page.
     /// </summary>
@@ -121,9 +127,12 @@ internal sealed class SchedulerState
         return FormatInSelectedTimeZone(value.Value, format);
     }
 
-    public void NotifyChanged()
+    /// <summary>
+    /// Raises <see cref="OnDisplayChanged" />, for a change to how times are shown.
+    /// </summary>
+    public void NotifyDisplayChanged()
     {
-        OnSchedulerChanged?.Invoke(this, EventArgs.Empty);
+        OnDisplayChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

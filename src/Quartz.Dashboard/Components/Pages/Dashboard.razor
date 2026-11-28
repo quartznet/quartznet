@@ -134,6 +134,7 @@
     protected override async Task OnInitializedAsync()
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
+        Scheduler.OnDisplayChanged += OnDisplayChanged;
         _executingRefreshCancellation = new CancellationTokenSource();
         _executingRefreshTimer = new PeriodicTimer(TimeSpan.FromSeconds(1), Clock);
         _ = RunExecutingRefreshLoopAsync(_executingRefreshCancellation.Token);
@@ -423,9 +424,16 @@
         _recentActions.AddRange(ActionLog.GetLatest(schedulerName, 10));
     }
 
+    /// <summary>The time zone changed: draw the page's times again in it, and read nothing.</summary>
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     public void Dispose()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
+        Scheduler.OnDisplayChanged -= OnDisplayChanged;
         _executingRefreshCancellation?.Cancel();
         _executingRefreshCancellation?.Dispose();
         _executingRefreshTimer?.Dispose();

@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
+using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Services;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -92,6 +93,36 @@ internal sealed class DashboardComponentContext : BunitContext
     public string CurrentUri => Services.GetRequiredService<NavigationManager>().Uri;
 
     /// <summary>
+    /// A zone nine hours ahead of the UTC the context pins, with no daylight saving to move it.
+    /// </summary>
+    public static TimeZoneInfo ZoneNineHoursAhead => TimeZoneInfo.GetSystemTimeZones()
+        .First(zone => zone.BaseUtcOffset == TimeSpan.FromHours(9) && !zone.SupportsDaylightSavingTime);
+
+    /// <summary>
+    /// Moves the browser to <paramref name="relativeUri" />, which is where a page rendered next reads its query
+    /// string from.
+    /// </summary>
+    public DashboardComponentContext Navigate(string relativeUri)
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo(relativeUri);
+        return this;
+    }
+
+    /// <summary>
+    /// Renders <typeparamref name="TPage" /> as the body of the dashboard's layout, whose header holds the time zone
+    /// picker.
+    /// </summary>
+    public IRenderedComponent<DashboardLayout> RenderInLayout<TPage>()
+        where TPage : IComponent
+    {
+        return Render<DashboardLayout>(parameters => parameters.Add(x => x.Body, builder =>
+        {
+            builder.OpenComponent<TPage>(0);
+            builder.CloseComponent();
+        }));
+    }
+
+    /// <summary>
     /// The keys of <paramref name="count" /> jobs in <paramref name="group" />, named <c>job-1</c> onwards.
     /// </summary>
     public static List<JobKeyDto> JobKeys(string group, int count)
@@ -112,8 +143,17 @@ internal sealed class DashboardComponentContext : BunitContext
     /// </summary>
     public static JobHistoryPageDto HistoryPage(IReadOnlyCollection<HistoryEntry> entries)
     {
+        return HistoryPage(entries, page: 1, totalCount: entries.Count);
+    }
+
+    /// <summary>
+    /// Page <paramref name="page" /> of execution history <paramref name="totalCount" /> rows long, holding
+    /// <paramref name="entries" />, in the shape the in-process client answers with.
+    /// </summary>
+    public static JobHistoryPageDto HistoryPage(IReadOnlyCollection<HistoryEntry> entries, int page, int totalCount)
+    {
         JsonElement payload = JsonSerializer.SerializeToElement(
-            new HistoryPagePayload(Page: 1, PageSize: 25, TotalCount: entries.Count, Entries: entries),
+            new HistoryPagePayload(Page: page, PageSize: 25, TotalCount: totalCount, Entries: entries),
             historySerializerOptions);
         return new JobHistoryPageDto(payload);
     }
