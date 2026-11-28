@@ -1178,7 +1178,7 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.TextOfAll("[data-testid=history-late]").Should().Equal(["12 s", "", "—"],
+        page.TextOfAll("[data-testid=history-late]").Should().Equal(["12 s", "", "—"],
             "a run that started twelve seconds late says so, one under a second reads as on time, and a row written before 4.9 does not say");
     }
 

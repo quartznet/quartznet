@@ -135,33 +135,43 @@ internal static class DisplayValueHelper
     }
 
     /// <summary>
-    /// How late a run started, short enough for a narrow column: seconds under a minute, as
-    /// <see cref="FormatDuration" /> writes them, then the two largest whole units, <c>4m 12s</c>, <c>2h 5m</c>,
-    /// <c>3d 4h</c>.
+    /// How late a run started, written as the dashboard's other durations are, a number, a space and its unit:
+    /// seconds under a minute, as <see cref="FormatDuration" /> writes them, then the two largest whole units,
+    /// <c>4 min 12 s</c>, <c>2 h 5 min</c>, <c>3 d 4 h</c>.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Not <see cref="FormatDuration" />'s clock for a minute or more, <c>0:04:12.0310000</c>, which runs past the
     /// column and says the fraction of a second nobody reads beside four minutes.
+    /// </para>
+    /// <para>
+    /// Each number is joined to its unit by a no-break space, so a narrow column wraps <c>10 min 2 s</c> between
+    /// its two parts and never between a number and its unit.
+    /// </para>
     /// </remarks>
     public static string FormatLateness(TimeSpan delay)
     {
         if (delay < TimeSpan.FromMinutes(1))
         {
-            return FormatDuration(delay);
+            return FormatDuration(delay).Replace(' ', NoBreakSpace);
         }
 
         if (delay < TimeSpan.FromHours(1))
         {
-            return Units(delay.Minutes, "m", delay.Seconds, "s");
+            return Units(delay.Minutes, "min", delay.Seconds, "s");
         }
 
         return delay < TimeSpan.FromDays(1)
-            ? Units(delay.Hours, "h", delay.Minutes, "m")
+            ? Units(delay.Hours, "h", delay.Minutes, "min")
             : Units((int) delay.TotalDays, "d", delay.Hours, "h");
 
         static string Units(int first, string firstUnit, int second, string secondUnit) =>
-            first.ToString(CultureInfo.InvariantCulture) + firstUnit + " " + second.ToString(CultureInfo.InvariantCulture) + secondUnit;
+            first.ToString(CultureInfo.InvariantCulture) + NoBreakSpace + firstUnit + " "
+            + second.ToString(CultureInfo.InvariantCulture) + NoBreakSpace + secondUnit;
     }
+
+    /// <summary>The space between a number and its unit, which a line never breaks at.</summary>
+    public const char NoBreakSpace = ' ';
 
     /// <summary>
     /// A duration as a clock, <c>hh:mm:ss</c>, with its days in front from a day up:

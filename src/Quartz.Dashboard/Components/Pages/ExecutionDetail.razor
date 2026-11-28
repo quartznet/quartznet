@@ -364,6 +364,8 @@
     /// </summary>
     private static readonly TimeSpan SameInstant = TimeSpan.FromSeconds(1);
 
+    private static readonly DueRow Occurrence = new("Occurrence", "the occurrence it serves; this attempt was due later");
+
     /// <summary>
     /// What the stored time, the occurrence the run serves, is to this run. The delay is measured from when the
     /// attempt was due, which is the occurrence for a scheduled, manual or plainly recovered run, and later for the
@@ -382,11 +384,16 @@
             return new DueRow("Slot", "the slot it filled; it was due when the backfill ran it");
         }
 
-        // A catch-up is not marked on the row: it shows as a fire time further from the occurrence than its delay.
-        TimeSpan beyondTheDelay = entry.FiredAtUtc - occurrence - (entry.StartDelay ?? TimeSpan.Zero);
-        if (entry.RetryAttempt > 0 || beyondTheDelay > SameInstant)
+        if (entry.RetryAttempt > 0)
         {
-            return new DueRow("Occurrence", "the occurrence it serves; this attempt was due later");
+            return Occurrence;
+        }
+
+        // A catch-up is not marked on the row: it shows as a fire time further from the occurrence than its delay.
+        // With no delay to measure that by, nothing says the attempt was due later, and a late run is not one.
+        if (entry.StartDelay is { } delay && entry.FiredAtUtc - occurrence - delay > SameInstant)
+        {
+            return Occurrence;
         }
 
         return new DueRow("Due", null);

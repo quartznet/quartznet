@@ -108,7 +108,7 @@ public class ExecutionDetailPageTest
             page.Find("[data-testid=execution-due-label]").TextContent.Should().Be("Due");
             page.Find("[data-testid=execution-due]").TextContent.Should().Be("2024-05-06 07:07:57 +00:00",
                 "the run was due twelve seconds before it fired at 07:08:09 UTC");
-            page.Find("[data-testid=execution-start-delay]").TextContent.Should().Be("12 s",
+            page.Find("[data-testid=execution-start-delay]").TextContent.Should().Be("12 s",
                 "the run started twelve seconds after it was due");
             page.Find("[data-testid=execution-origin]").TextContent.Should().StartWith("Manual",
                 "the run was asked for, not fired by its schedule");
@@ -159,6 +159,31 @@ public class ExecutionDetailPageTest
                 page.Find("[data-testid=execution-due-note]").TextContent.Should().Contain(
                     label == "Slot" ? "the slot it filled" : "this attempt was due later", run);
             }
+        });
+    }
+
+    /// <summary>
+    /// A row with a due time and no delay says nothing about when its attempt was due, so a run that fired two minutes
+    /// after it is a late run, called Due, not one served by a later attempt.
+    /// </summary>
+    [Test]
+    public void ARowWithNoDelayCallsItsTimeDue()
+    {
+        GivenExecution(Entry() with
+        {
+            DueTimeUtc = TestData.Dashboard.FiredAt.AddMinutes(-2),
+            StartDelay = null,
+            Origin = FiringOrigin.Schedule
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=execution-due-label]").TextContent.Should().Be("Due",
+                "read as no delay, the two minutes would have said a later attempt was due");
+            page.FindAll("[data-testid=execution-due-note]").Should().BeEmpty();
+            page.Find("[data-testid=execution-start-delay]").TextContent.Should().Be("—", "and the delay says it was not measured");
         });
     }
 

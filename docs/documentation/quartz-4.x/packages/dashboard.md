@@ -1453,7 +1453,7 @@ job's summary and metrics, and the error if any.
   written before 4.4 shows *Succeeded* or *Failed*. See [Job Outcomes](../how-tos/job-outcomes.md).
 - **Job and Trigger**: the name over its group. A key is never cut short: it wraps at its words. Each keeps at
   least 12rem (11.5rem below 1440px), and below that the table scrolls inside its card, never the page.
-- **Late**: how late the run started, from when the attempt was due until the job was called: `12 s`, `4m 12s`.
+- **Late**: how late the run started, from when the attempt was due until the job was called: `12 s`, `4 min 12 s`.
   Blank when under a second, and a dash on a row written before 4.9.
 - **Error**: the short name of the type of what the job threw, on one line, with the full type and the message
   in the title; it links to the listing narrowed to that type. The message alone on a row written before 4.9.
