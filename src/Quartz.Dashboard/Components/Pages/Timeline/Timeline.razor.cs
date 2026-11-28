@@ -70,6 +70,9 @@ public partial class Timeline : ComponentBase
     /// <summary>Whether the next render moves focus to <see cref="_heading" />.</summary>
     private bool _focusHeading;
 
+    /// <summary>Keeps the heading the page header draws, as it is drawn.</summary>
+    private void CaptureHeading(ElementReference heading) => _heading = heading;
+
     private string _jobsRefreshKey = TimelineService.DefaultJobsRefreshKey;
     private string _triggersRefreshKey = TimelineService.DefaultTriggersRefreshKey;
     private TimeSpan? _jobsRefreshInterval = TimeSpan.FromSeconds(30);

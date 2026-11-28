@@ -1,5 +1,6 @@
 @page "/quartz/history/{EntryId}"
 @using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Options
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
@@ -10,30 +11,22 @@
 @inject IOptions<QuartzDashboardOptions> Options
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
+@inject IServiceProvider Services
 
 <div class="qz-page">
-    <h1>Execution</h1>
-
-    <div class="qz-row">
-        <OriginBackLink FallbackToHistory="true" InRow="false" TestId="execution-back" />
-        @* Only on a final failure, as on the history page; the label says whether the run's input goes with it.
-           A job no longer stored cannot be fired, so the button is disabled and its title says why. *@
-        @if (OffersRunAgain(_entry))
-        {
-            <button type="button"
-                    class="qz-button qz-button-primary"
-                    data-testid="execution-run-again"
-                    disabled="@(_running || _jobGone)"
-                    title="@(_jobGone ? RunAgainInput.JobGone(Target(_entry)) : null)"
-                    @onclick="RunAgainAsync">Run again @RunAgainInput.Label(_entry)</button>
-        }
-        else if (WithholdsRunAgainForInput(_entry))
-        {
-            @* Never Run again without the input instead: the job would do something other than what the
-               failed run was asked to do. *@
-            <span class="qz-muted" data-testid="execution-run-again-withheld">@RunAgainInput.InputNeedsAccess</span>
-        }
-    </div>
+    @* Refresh reads the run again, for one whose log or result was still being written when the page opened. Not for a
+       target that serves no single executions: asking again will not make it serve them. *@
+    <PageHeader Title="Execution">
+        <Actions>
+            @if (!_historyUnavailable)
+            {
+                <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@(_refreshing || _isLoading)" />
+            }
+        </Actions>
+        <ChildContent>
+            <OriginBackLink FallbackToHistory="true" TestId="execution-back" />
+        </ChildContent>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -58,6 +51,35 @@
     }
     else
     {
+        @* Every detail page's summary: the key, here the run's job, on the left; its result and where to go from it
+           on the right; the actions under them. *@
+        <div class="qz-detail-summary" data-testid="detail-summary">
+            <div class="qz-detail-key"><KeyBadge GroupName="@_entry.JobGroup" ItemName="@_entry.JobName" /></div>
+            <div class="qz-detail-meta">
+                <StateIndicator State="@RunResultDisplay.Label(_entry)" />
+                <a class="qz-details-link" data-testid="execution-job-link" href="@JobPath(_entry)">View job</a>
+            </div>
+        </div>
+        @* Only on a final failure, as on the history page; the label says whether the run's input goes with it.
+           A job no longer stored cannot be fired, so the button is disabled and its title says why. *@
+        @if (OffersRunAgain(_entry))
+        {
+            <div class="qz-actions qz-detail-actions">
+                <button type="button"
+                        class="qz-button qz-button-primary"
+                        data-testid="execution-run-again"
+                        disabled="@(_running || _jobGone)"
+                        title="@(_jobGone ? RunAgainInput.JobGone(Target(_entry)) : null)"
+                        @onclick="RunAgainAsync">Run again @RunAgainInput.Label(_entry)</button>
+            </div>
+        }
+        else if (WithholdsRunAgainForInput(_entry))
+        {
+            @* Never Run again without the input instead: the job would do something other than what the
+               failed run was asked to do. *@
+            <p class="qz-muted" data-testid="execution-run-again-withheld">@RunAgainInput.InputNeedsAccess</p>
+        }
+
         <table class="qz-table">
             <tbody>
                 <tr><th>Job</th><td><KeyBadge GroupName="@_entry.JobGroup" ItemName="@_entry.JobName" /></td></tr>
@@ -163,6 +185,17 @@
     private bool _running;
     private bool _jobGone;
 
+    /// <summary>When the run on screen was read, or <see langword="null" /> before a read answered.</summary>
+    private DateTimeOffset? _lastUpdatedAt;
+
+    /// <summary>Why the last Refresh failed while there was a run to keep, or <see langword="null" />.</summary>
+    private string? _staleReason;
+
+    /// <summary>Whether a Refresh is out, so a double click reads once.</summary>
+    private bool _refreshing;
+
+    private TimeProvider Clock => Services.GetService<TimeProvider>() ?? TimeProvider.System;
+
     /// <summary>
     /// Cancelled when the reader leaves the page, which stops the read in flight: its answer would be thrown away.
     /// </summary>
@@ -194,14 +227,47 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task LoadDataAsync()
+    private Task LoadDataAsync() => ReadAsync(keepPage: false);
+
+    /// <summary>
+    /// Reads the run again with it left on screen, for a run whose log or result was still being written: a read
+    /// that fails keeps it, marked stale beside the time it was read.
+    /// </summary>
+    private async Task RefreshAsync()
     {
-        _isLoading = true;
-        _error = null;
-        _historyUnavailable = false;
-        _entry = null;
-        _metrics = [];
-        _jobGone = false;
+        if (_refreshing || _isLoading)
+        {
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            await ReadAsync(keepPage: _entry is not null);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    /// <param name="keepPage">
+    /// Whether the run on screen stays there until the new read arrives, and stays, marked stale, if it fails: a
+    /// Refresh of a run the page shows. Opening the page, or another run, starts from nothing.
+    /// </param>
+    private async Task ReadAsync(bool keepPage)
+    {
+        if (!keepPage)
+        {
+            _isLoading = true;
+            _error = null;
+            _historyUnavailable = false;
+            _entry = null;
+            _metrics = [];
+            _jobGone = false;
+            _lastUpdatedAt = null;
+            _staleReason = null;
+        }
 
         try
         {
@@ -214,25 +280,34 @@
             CancellationToken cancellationToken = _cancellation.Token;
             await Authorization.LoadOperations(schedulerName, cancellationToken);
 
-            _entry = await Api.GetExecution(schedulerName, EntryId, cancellationToken);
-            _metrics = RunResultDisplay.Metrics(_entry?.MetricsJson);
+            DashboardHistoryEntry? entry = await Api.GetExecution(schedulerName, EntryId, cancellationToken);
+            List<KeyValuePair<string, string>> metrics = RunResultDisplay.Metrics(entry?.MetricsJson);
 
             // One question, and only when the button is offered: a page shows one run, so asking whether
             // its job is still stored costs a single read.
-            if (OffersRunAgain(_entry))
-            {
-                _jobGone = await RunAgainInput.IsJobGone(Api, schedulerName, new JobKeyDto(_entry.JobGroup, _entry.JobName), cancellationToken);
-            }
+            bool jobGone = OffersRunAgain(entry)
+                && await RunAgainInput.IsJobGone(Api, schedulerName, new JobKeyDto(entry.JobGroup, entry.JobName), cancellationToken);
+
+            _entry = entry;
+            _metrics = metrics;
+            _jobGone = jobGone;
+            _error = null;
+            _lastUpdatedAt = Clock.GetUtcNow();
+            _staleReason = null;
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
             // The reader left. A read nobody is waiting for is not a failure.
         }
-        catch (NotSupportedException)
+        catch (NotSupportedException) when (!keepPage)
         {
             // A fact about the target, as on the history page: it serves no single executions, and a
             // retry button would invite a reader to ask again for something that will not arrive.
             _historyUnavailable = true;
+        }
+        catch (Exception ex) when (keepPage)
+        {
+            _staleReason = ex.Message;
         }
         catch (Exception ex)
         {
@@ -242,6 +317,11 @@
         {
             _isLoading = false;
         }
+    }
+
+    private string JobPath(DashboardHistoryEntry entry)
+    {
+        return DashboardLink.To(Options.Value, "jobs/" + Uri.EscapeDataString(entry.JobGroup) + "/" + Uri.EscapeDataString(entry.JobName));
     }
 
     /// <summary>

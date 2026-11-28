@@ -15,11 +15,14 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <div class="qz-page-header">
-        <h1 tabindex="-1" @ref="_heading">Job Detail</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
-    </div>
-    <OriginBackLink />
+    <PageHeader Title="Job Detail" HeadingCaptured="heading => _heading = heading">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+        </Actions>
+        <ChildContent>
+            <OriginBackLink />
+        </ChildContent>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -27,7 +30,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
     }
     else if (_job is null)
     {
@@ -35,32 +38,36 @@
     }
     else
     {
-        <div class="qz-row">
-            <KeyBadge GroupName="@Group" ItemName="@Name" />
-            <PauseNote Pause="@_groupPause" />
-            <a class="qz-details-link" href="@GetHistoryPathForJob(Group, Name)">View execution history</a>
-            @if (CanPause || CanResume || CanTrigger || CanDelete)
-            {
-                <div class="qz-actions">
-                    @if (CanPause)
-                    {
-                        <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
-                    }
-                    @if (CanResume)
-                    {
-                        <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
-                    }
-                    @if (CanTrigger)
-                    {
-                        <button type="button" class="qz-button qz-button-primary" disabled="@_triggering" @onclick="TriggerAsync">Trigger now</button>
-                    }
-                    @if (CanDelete)
-                    {
-                        <button type="button" class="qz-button qz-button-danger" @ref="_deleteButton" @onclick="PromptDelete">Delete</button>
-                    }
-                </div>
-            }
+        @* Every detail page's summary: the key on the left; its state and where to go from it on the right; the
+           actions under them. *@
+        <div class="qz-detail-summary" data-testid="detail-summary">
+            <div class="qz-detail-key"><KeyBadge GroupName="@Group" ItemName="@Name" /></div>
+            <div class="qz-detail-meta">
+                <PauseNote Pause="@_groupPause" />
+                <a class="qz-details-link" href="@GetHistoryPathForJob(Group, Name)">View execution history</a>
+            </div>
         </div>
+        @if (CanPause || CanResume || CanTrigger || CanDelete)
+        {
+            <div class="qz-actions qz-detail-actions">
+                @if (CanPause)
+                {
+                    <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
+                }
+                @if (CanResume)
+                {
+                    <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
+                }
+                @if (CanTrigger)
+                {
+                    <button type="button" class="qz-button qz-button-primary" disabled="@_triggering" @onclick="TriggerAsync">Trigger now</button>
+                }
+                @if (CanDelete)
+                {
+                    <button type="button" class="qz-button qz-button-danger" @ref="_deleteButton" @onclick="PromptDelete">Delete</button>
+                }
+            </div>
+        }
 
         <div class="qz-table-scroll">
             <table class="qz-table">
@@ -273,6 +280,9 @@
     /// </summary>
     private int _reads;
     private string? _error;
+
+    /// <summary>Whether <see cref="_error" /> says the thing is not there, which a retry cannot change.</summary>
+    private bool _notFound;
     private JobDetailDto? _job;
     private readonly List<TriggerHeaderDto> _triggers = [];
     private bool _showDeleteConfirm;
@@ -437,6 +447,7 @@
         // while the same job is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
+        _notFound = false;
         int read = ++_reads;
 
         try
@@ -500,6 +511,7 @@
         {
             ClearJob();
             _error = ex.Message;
+            _notFound = ex is KeyNotFoundException;
         }
         finally
         {

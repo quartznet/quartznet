@@ -17,15 +17,25 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <div class="qz-page-header">
-        <h1>Jobs</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
-    </div>
+    <PageHeader Title="Jobs">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+        </Actions>
+    </PageHeader>
 
-    <div class="qz-actions qz-group-actions qz-job-filters">
-        <SearchFilter Id="job-filter-group" Placeholder="Filter by group" Value="@_filter" OnFilterChanged="OnFilterChangedAsync" />
-        <SearchFilter Id="job-filter-name" Placeholder="Filter by name" Value="@_nameFilter" OnFilterChanged="OnNameFilterChangedAsync" />
-    </div>
+    @* The listing's filters in the card every listing has; each applies as it is typed. *@
+    <FilterCard Label="Filter jobs" Id="job-filters" TestId="job-filters">
+        <ChildContent>
+            <div class="qz-form-group">
+                <label class="qz-form-label" for="job-filter-group">Group</label>
+                <SearchFilter Id="job-filter-group" Placeholder="contains" Value="@_filter" OnFilterChanged="OnFilterChangedAsync" />
+            </div>
+            <div class="qz-form-group">
+                <label class="qz-form-label" for="job-filter-name">Name</label>
+                <SearchFilter Id="job-filter-name" Placeholder="contains" Value="@_nameFilter" OnFilterChanged="OnNameFilterChangedAsync" />
+            </div>
+        </ChildContent>
+    </FilterCard>
 
     @* Where focus goes when the control that had it is gone: a row's Delete takes its row away, and focus must not
        fall to the page's body. *@
@@ -40,7 +50,14 @@
     }
     else if (_jobs.Count == 0)
     {
-        <p class="qz-muted">@(HasFilters ? "No jobs matched the current filters." : "No jobs found.")</p>
+        @if (HasFilters)
+        {
+            <EmptyState Icon="search-x" Title="No matching jobs" Text="No jobs matched the current filters." />
+        }
+        else
+        {
+            <EmptyState Icon="package" Title="No jobs" Text="No jobs found. A job appears here once it is added to the scheduler." />
+        }
     }
     else
     {

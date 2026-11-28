@@ -48,7 +48,7 @@ public class LiveLogsPageTest
         page.WaitForAssertion(() => context.Events.Subscribed.Should().Equal([TestData.SchedulerName],
             "a page that subscribed to nothing receives nothing"));
 
-        page.Markup.Should().Contain("● Streaming");
+        LiveStatus(page).Should().Be("Streaming");
         page.Markup.Should().Contain("Listening to: " + TestData.SchedulerName);
         page.Markup.Should().Contain("this node is " + TestData.SchedulerInstanceId,
             "the stream is fed by every node running that scheduler, so the page has to say which of them "
@@ -271,7 +271,7 @@ public class LiveLogsPageTest
         page.WaitForAssertion(() =>
         {
             page.Markup.Should().Contain("does not serve an event stream");
-            page.Markup.Should().Contain("● Not streaming",
+            LiveStatus(page).Should().Be("Not streaming",
                 "a page that says nothing about its stream looks like a scheduler doing nothing");
         });
     }
@@ -326,11 +326,11 @@ public class LiveLogsPageTest
     public void AStreamThatEndsIsNoLongerReportedAsStreaming()
     {
         IRenderedComponent<LiveLogs> page = context.Render<LiveLogs>();
-        page.WaitForAssertion(() => page.Markup.Should().Contain("● Streaming"));
+        page.WaitForAssertion(() => LiveStatus(page).Should().Be("Streaming"));
 
         context.Events.End(TestData.SchedulerName);
 
-        page.WaitForAssertion(() => page.Markup.Should().Contain("● Not streaming"));
+        page.WaitForAssertion(() => LiveStatus(page).Should().Be("Not streaming"));
     }
 
     /// <summary>
@@ -356,4 +356,10 @@ public class LiveLogsPageTest
         SchedulerInstanceId = node,
         OccurredAtUtc = DateTimeOffset.UtcNow
     };
+
+    /// <summary>Whether the page says it is streaming: the word beside the status dot, as a state is said everywhere.</summary>
+    private static string LiveStatus(IRenderedComponent<LiveLogs> page)
+    {
+        return page.Find("[data-testid=live-status]").TextContent.Trim();
+    }
 }

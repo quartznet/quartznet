@@ -135,7 +135,9 @@ public sealed class AgendaPageTest
 
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
 
-        page.WaitForAssertion(() => Normalized(page.Find("[data-testid=agenda-empty]")).Should().Be("Nothing fires between Mon 5 Oct 14:23 and Tue 6 Oct 14:23."));
+        page.WaitForAssertion(() => Normalized(page.Find("[data-testid=agenda-empty] .qz-empty-state-text")).Should().Be("Nothing fires between Mon 5 Oct 14:23 and Tue 6 Oct 14:23."));
+        page.Find("[data-testid=agenda-empty] .qz-empty-state-title").TextContent.Should().Be("Nothing fires in this window",
+            "an empty window is an empty state of its own, its title over the sentence");
         page.FindAll("table").Should().BeEmpty("an empty window is a sentence, not an empty table");
         page.FindAll("[data-testid=agenda-window]").Should().BeEmpty("the sentence is said once, not as a count of none first");
         page.FindAll(".qz-agenda-clear-group").Should().BeEmpty("there is no group filter to clear");
@@ -149,7 +151,7 @@ public sealed class AgendaPageTest
         context.Navigate("/quartz/agenda?preset=next-hour&group=zzzz");
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
 
-        page.WaitForAssertion(() => Normalized(page.Find("[data-testid=agenda-empty]")).Should().Be(
+        page.WaitForAssertion(() => Normalized(page.Find("[data-testid=agenda-empty] .qz-empty-state-text")).Should().Be(
             "Nothing fires between Mon 5 Oct 14:23 and Mon 5 Oct 15:23 in trigger groups containing 'zzzz'."));
         page.Find(".qz-agenda-clear-group").Click();
 

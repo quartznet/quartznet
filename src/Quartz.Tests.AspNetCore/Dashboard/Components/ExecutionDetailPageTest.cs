@@ -536,8 +536,8 @@ public class ExecutionDetailPageTest
         {
             page.Find("[data-testid=execution-log]").TextContent.Should().Be("a captured line",
                 "the page only reads, so read-only mode takes nothing from it");
-            page.FindAll("button:not(.qz-key-badge-copy)").Should().BeEmpty(
-                "nothing on the page changes a scheduler; the key badges' copy buttons only touch the clipboard");
+            page.FindAll("button:not(.qz-key-badge-copy):not([data-testid=refresh])").Should().BeEmpty(
+                "nothing on the page changes a scheduler; the key badges' copy buttons only touch the clipboard, and Refresh only reads");
         });
     }
 
@@ -673,5 +673,59 @@ public class ExecutionDetailPageTest
             ConcurrentExecutionDisallowed: false,
             PersistJobDataAfterExecution: false,
             JobDataMap: new JobDataMap());
+    }
+
+    /// <summary>
+    /// Refresh reads the run again with it left on screen: a run whose log was still being written shows the rest.
+    /// </summary>
+    [Test]
+    public void RefreshReadsTheRunAgainAndKeepsItOnScreen()
+    {
+        GivenExecution(Entry() with { Log = "a captured line" });
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-log]").TextContent.Should().Be("a captured line"));
+
+        GivenExecution(Entry() with { Log = "two captured lines" });
+        page.Find("[data-testid=page-header] [data-testid=refresh]").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-log]").TextContent.Should().Be("two captured lines"));
+        A.CallTo(() => context.Api.GetExecution(A<string>._, "entry-1", A<CancellationToken>._)).MustHaveHappenedTwiceExactly();
+    }
+
+    /// <summary>
+    /// A Refresh that fails keeps the run on screen, marked stale beside the time it was read, rather than putting the
+    /// error in its place.
+    /// </summary>
+    [Test]
+    public void ARefreshThatFailsKeepsTheRunMarkedStale()
+    {
+        GivenExecution(Entry() with { Log = "a captured line" });
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-log]").TextContent.Should().Be("a captured line"));
+
+        A.CallTo(() => context.Api.GetExecution(A<string>._, A<string>._, A<CancellationToken>._))
+            .Throws(new InvalidOperationException("the database went away"));
+        page.Find("[data-testid=refresh]").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=stale-marker]").GetAttribute("title").Should().Contain("the database went away"));
+        page.Find("[data-testid=execution-log]").TextContent.Should().Be("a captured line");
+        page.FindAll(".qz-error-alert").Should().BeEmpty("the run read before is still the run");
+    }
+
+    /// <summary>
+    /// The run's page has the detail pages' header: the job's key on the left, the result and the link to the job on the
+    /// right, and the way back under the title.
+    /// </summary>
+    [Test]
+    public void TheRunsJobIsOnTheLeftAndItsResultOnTheRight()
+    {
+        GivenExecution(Entry());
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() => page.Find("[data-testid=detail-summary] .qz-detail-key .qz-key-badge").Should().NotBeNull());
+        page.Find("[data-testid=detail-summary] .qz-detail-meta .qz-state-indicator").Should().NotBeNull();
+        page.Find("[data-testid=execution-job-link]").GetAttribute("href").Should().Contain("jobs/");
+        page.Find("[data-testid=page-header] .qz-page-header-below [data-testid=execution-back]").Should().NotBeNull();
     }
 }

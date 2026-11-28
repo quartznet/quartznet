@@ -6,9 +6,12 @@
 @using Quartz.Dashboard.Services.Timeline
 @inject SchedulerState Scheduler
 
-@* The controls above the chart. The page owns the values and writes them into the address; this only draws them. *@
-<div class="qz-live-filters" data-testid="timeline-controls">
-    <div class="qz-live-filter-grid">
+@* The controls above the chart, in the filter card every listing has: the window, the group, the name and the rows on
+   a page, each applied as it changes, with Older and Newer at their right; how often each half reads again is behind
+   More filters, which opens when either is not its default. The page owns the values and writes them into the address;
+   this only draws them. *@
+<FilterCard Label="Timeline controls" Id="timeline-controls" TestId="timeline-controls" MoreActive="@MoreActive">
+    <ChildContent>
         <div class="qz-form-group">
             <label class="qz-form-label" for="timeline-window">Window</label>
             <select id="timeline-window"
@@ -37,6 +40,13 @@
             </select>
         </div>
         <div class="qz-form-group">
+            <label class="qz-form-label" for="timeline-name">Name</label>
+            <SearchFilter Id="timeline-name"
+                          Placeholder="contains"
+                          Value="@State.NameFilter"
+                          OnFilterChanged="OnNameFilterChangedAsync" />
+        </div>
+        <div class="qz-form-group">
             <label class="qz-form-label" for="timeline-page-size">Rows</label>
             <select id="timeline-page-size"
                     class="qz-select"
@@ -49,13 +59,21 @@
                 }
             </select>
         </div>
-        <div class="qz-form-group">
-            <label class="qz-form-label" for="timeline-name">Name</label>
-            <SearchFilter Id="timeline-name"
-                          Placeholder="contains"
-                          Value="@State.NameFilter"
-                          OnFilterChanged="OnNameFilterChangedAsync" />
+    </ChildContent>
+    <Actions>
+        <div class="qz-actions qz-timeline-pan" role="group" aria-label="Move the window">
+            <button type="button"
+                    class="qz-button"
+                    data-testid="timeline-pan-older"
+                    @onclick="OnPanOlderClickedAsync">Older</button>
+            <button type="button"
+                    class="qz-button"
+                    data-testid="timeline-pan-newer"
+                    disabled="@(!State.CanPanNewer)"
+                    @onclick="OnPanNewerClickedAsync">Newer</button>
         </div>
+    </Actions>
+    <MoreFields>
         <div class="qz-form-group">
             <label class="qz-form-label" for="timeline-jobs-refresh">Jobs refresh</label>
             <select id="timeline-jobs-refresh"
@@ -82,30 +100,19 @@
                 }
             </select>
         </div>
-        <div class="qz-form-group qz-timeline-pan">
-            <div class="qz-actions">
-                <button type="button"
-                        class="qz-button"
-                        data-testid="timeline-pan-older"
-                        @onclick="OnPanOlderClickedAsync">Older</button>
-                <button type="button"
-                        class="qz-button"
-                        data-testid="timeline-pan-newer"
-                        disabled="@(!State.CanPanNewer)"
-                        @onclick="OnPanNewerClickedAsync">Newer</button>
-            </div>
-        </div>
-    </div>
-    <p class="qz-muted">
-        @State.ShownCount/@State.FilteredRowCount · @State.BarCount runs
-        · @FormatBound(State.Bounds.Start)–@FormatBound(State.Bounds.AxisEnd)
-        @if (State.PanOffset > TimeSpan.Zero)
-        {
-            <text> · −@FormatPanOffset(State.PanOffset)</text>
-        }
-        @if (State.HistoryHasMore)
-        {
-            <text> · latest @TimelineService.DefaultHistoryTake runs</text>
-        }
-    </p>
-</div>
+    </MoreFields>
+    <Footer>
+        <p class="qz-muted qz-timeline-summary">
+            @State.ShownCount/@State.FilteredRowCount · @State.BarCount runs
+            · @FormatBound(State.Bounds.Start)–@FormatBound(State.Bounds.AxisEnd)
+            @if (State.PanOffset > TimeSpan.Zero)
+            {
+                <text> · −@FormatPanOffset(State.PanOffset)</text>
+            }
+            @if (State.HistoryHasMore)
+            {
+                <text> · latest @TimelineService.DefaultHistoryTake runs</text>
+            }
+        </p>
+    </Footer>
+</FilterCard>

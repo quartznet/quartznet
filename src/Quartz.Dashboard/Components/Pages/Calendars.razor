@@ -14,10 +14,11 @@
 @inject IJSRuntime JS
 
 <div class="qz-page qz-calendars-page">
-    <div class="qz-page-header">
-        <h1>Calendars</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
-    </div>
+    <PageHeader Title="Calendars">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+        </Actions>
+    </PageHeader>
 
     @* The listing comes first; the form to create a calendar opens on asking, above it, and closes once it has
        saved, with the new calendar's row picked out. *@
@@ -49,7 +50,7 @@
     }
     else if (_calendarNames.Count == 0)
     {
-        <p class="qz-muted">No calendars found.</p>
+        <EmptyState Icon="calendar-days" Title="No calendars" Text="No calendars found. A trigger that names a calendar skips the times it excludes." />
     }
     else
     {

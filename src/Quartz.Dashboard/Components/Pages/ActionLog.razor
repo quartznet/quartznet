@@ -7,10 +7,10 @@
 @inject SchedulerState Scheduler
 
 <div class="qz-page">
-    <h1>Action Log</h1>
+    <PageHeader Title="Action Log" />
 
-    <div class="qz-live-filters qz-action-log-filters">
-        <div class="qz-live-filter-grid">
+    <FilterCard Label="Filter the action log" Id="action-log-filters" TestId="action-log-filters">
+        <ChildContent>
             <div class="qz-form-group">
                 <label class="qz-form-label" for="action-log-via-filter">Via</label>
                 @* Applies on its own, as the History page's dropdowns do. What a script did through this
@@ -28,12 +28,18 @@
                     }
                 </select>
             </div>
-        </div>
-    </div>
+        </ChildContent>
+    </FilterCard>
 
-    @if (_entries.Count == 0)
+    @if (_entries.Count == 0 && _via is null)
     {
-        <p class="qz-muted">@(_via is null ? "No recorded admin actions yet." : $"No recorded actions through {ViaLabel(_via.Value)} yet.")</p>
+        <EmptyState Icon="scroll-text"
+                    Title="No actions yet"
+                    Text="No recorded admin actions yet. What is paused, triggered or deleted here, through the HTTP API or over MCP is listed here." />
+    }
+    else if (_entries.Count == 0)
+    {
+        <EmptyState Icon="search-x" Title="No matching actions" Text="@($"No recorded actions through {ViaLabel(_via!.Value)} yet.")" />
     }
     else
     {

@@ -149,4 +149,60 @@ public class JobDetailPageTest
     {
         return page.FindAll("button").Single(button => button.TextContent.Trim() == label);
     }
+
+    /// <summary>
+    /// A job that is not there is said so with no Retry: asking again cannot bring it back, and Refresh is in the header
+    /// for a reader who thinks otherwise. A read that failed for any other reason offers Retry, outlined, not in red.
+    /// </summary>
+    [Test]
+    public void AJobThatIsNotThereOffersNoRetry()
+    {
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Throws(new KeyNotFoundException("Job 'billing.gone' was not found."));
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "gone"));
+
+        page.WaitForAssertion(() => page.Find(".qz-error-alert").TextContent.Should().Contain("was not found"));
+        page.Find(".qz-error-alert").QuerySelectorAll("button").Should().BeEmpty("a retry cannot change a not found");
+    }
+
+    [Test]
+    public void AReadThatFailsOffersAnOutlinedRetry()
+    {
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Throws(new InvalidOperationException("the database went away"));
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.Find(".qz-error-alert button").TextContent.Trim().Should().Be("Retry"));
+        page.Find(".qz-error-alert button").ClassList.Should().Contain("qz-button")
+            .And.NotContain("qz-button-danger", "Retry is a way on, not a danger");
+    }
+
+    /// <summary>
+    /// The detail pages share one header: the title with Refresh, the way back under it, then the key on the left with
+    /// the state and the links grouped on the right, and the actions under them.
+    /// </summary>
+    [Test]
+    public void TheKeyIsOnTheLeftAndTheStateAndTheLinksOnTheRight()
+    {
+        context.Navigate("/quartz/jobs/billing/release-stale?from=timeline&window=1h");
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.Find("[data-testid=detail-summary] .qz-detail-key .qz-key-badge").TextContent.Should().Contain("release-stale"));
+        page.Find("[data-testid=page-header] h1").TextContent.Should().Be("Job Detail");
+        page.Find("[data-testid=page-header] [data-testid=refresh]").Should().NotBeNull("Refresh is the header's");
+        page.Find("[data-testid=page-header] .qz-page-header-below [data-testid=detail-back]").TextContent.Should().Be("Back to timeline",
+            "the way back is under the title on every detail page");
+        page.Find("[data-testid=detail-summary] .qz-detail-meta a").TextContent.Should().Be("View execution history");
+        page.FindAll(".qz-detail-actions button").Select(static button => button.TextContent.Trim())
+            .Should().Contain(["Pause", "Trigger now", "Delete"], "the actions have a row of their own under the summary");
+    }
 }

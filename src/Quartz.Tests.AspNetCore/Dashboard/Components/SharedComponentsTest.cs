@@ -7,6 +7,7 @@ using Bunit;
 using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Shared;
@@ -105,8 +106,15 @@ public class SharedComponentsTest
             .Add(x => x.Message, "it failed")
             .Add(x => x.OnRetry, EventCallback.Factory.Create(this, () => retries++)));
 
+        withRetry.Find("button").ClassList.Should().NotContain("qz-button-danger", "Retry is a way on, not a danger: it is outlined");
         withRetry.Find("button").Click();
         retries.Should().Be(1);
+
+        IRenderedComponent<ErrorAlert> notFound = context.Render<ErrorAlert>(parameters => parameters
+            .Add(x => x.Message, "Job 'billing.gone' was not found.")
+            .Add(x => x.NotFound, true)
+            .Add(x => x.OnRetry, EventCallback.Factory.Create(this, () => retries++)));
+        notFound.FindAll("button").Should().BeEmpty("a retry cannot bring back what is not there");
     }
 
     [Test]
@@ -255,12 +263,14 @@ public class SharedComponentsTest
     }
 
     /// <summary>
-    /// The copy button is an icon, so it says what it does in its name and title, and says it copied the same way: by its
-    /// name and title, and by a check mark in place of the copy icon. A copy the browser refused leaves it as it was.
+    /// The copy button is an icon, so it says what it does in its name and title, the same words in both, and says it
+    /// copied the same way: by its name and title, by a check mark in place of the copy icon, and in a polite live
+    /// region beside it, since a name that changes under the focus is not read out. A copy the browser refused leaves it
+    /// as it was, and announces nothing.
     /// </summary>
-    [TestCase(true, "Key copied", "Copied", "check", TestName = "TheKeyBadgeSaysWhenItHasCopiedTheKey")]
-    [TestCase(false, "Copy key", "Copy key", "copy", TestName = "TheKeyBadgeStaysACopyButtonWhenTheCopyIsRefused")]
-    public void TheKeyBadgesCopyButtonSaysWhatItDid(bool copied, string name, string title, string icon)
+    [TestCase(true, "Key copied", "check", TestName = "TheKeyBadgeSaysWhenItHasCopiedTheKey")]
+    [TestCase(false, "Copy key", "copy", TestName = "TheKeyBadgeStaysACopyButtonWhenTheCopyIsRefused")]
+    public void TheKeyBadgesCopyButtonSaysWhatItDid(bool copied, string name, string icon)
     {
         context.JSInterop.Setup<bool>("quartzDashboardClipboard.copyText", "reports.nightly").SetResult(copied);
         IRenderedComponent<KeyBadge> badge = context.Render<KeyBadge>(parameters => parameters
@@ -274,9 +284,13 @@ public class SharedComponentsTest
         {
             IElement button = badge.Find(".qz-key-badge-copy");
             button.GetAttribute("aria-label").Should().Be(name);
-            button.GetAttribute("title").Should().Be(title);
+            button.GetAttribute("title").Should().Be(name, "the tooltip and the name say the same thing");
             button.QuerySelector("svg.qz-icon")!.GetAttribute("data-icon").Should().Be(icon);
             button.ClassList.Contains("qz-key-badge-copied").Should().Be(copied, "the check is drawn in the success colour");
+            IElement status = badge.Find("[data-testid=key-copied-status]");
+            status.GetAttribute("aria-live").Should().Be("polite");
+            status.TextContent.Trim().Should().Be(copied ? "Key copied" : string.Empty,
+                "the region was there, empty, before the copy, so the words put in it are announced");
         });
         context.JSInterop.VerifyInvoke("quartzDashboardClipboard.copyText");
     }
@@ -401,14 +415,16 @@ public class SharedComponentsTest
         css.Should().MatchRegex(@"@media \(max-width: 1439px\) \{\s*\.qz-jobs-table \.qz-col-last-success \{\s*display: none;",
             "below 1440px Last success does, so the key keeps about 18rem");
         css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{\s*\.qz-jobs-table \{\s*min-width: 0;",
-            "from a 768px window the table fits its card, its action buttons stacked, rather than scrolling in it");
+            "from a 768px window the table fits its card rather than scrolling in it");
+        css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{[^@]*\.qz-jobs-table td\.qz-col-actions \.qz-actions \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);",
+            "there its four action buttons sit two by two: stacked one under another, they made each row about 170px tall");
         NarrowMinWidth(css, 1439, ".qz-history-table").Should().BeGreaterThanOrEqualTo(604 + 2 * 184,
             "the job's and the trigger's keys keep 11.5rem each and the table scrolls instead; HistoryPageTest holds every step");
 
-        css.Should().MatchRegex(@"@media \(max-width: 640px\) \{\s*\.qz-page-header \{[^}]*flex-wrap: wrap;",
-            "on a phone a page's title, description and refresh wrap rather than pushing Refresh off the screen");
-        Rule(css, ".qz-page-header").Should().NotContain("flex-wrap",
-            "on a wide screen a long description's own width would wrap a row that fits");
+        css.Should().MatchRegex(@"@media \(max-width: 640px\) \{\s*\.qz-page-header \{[^}]*grid-template-columns: minmax\(0, 1fr\);[^@]*\.qz-page-header-actions \{[^}]*grid-row: 2;",
+            "on a phone a page's actions go under its title rather than pushing Refresh off the screen");
+        Rule(css, ".qz-page-header-below").Should().Contain("grid-row: 2;",
+            "on a wide screen a description sits under the title, so a long one never pushes the title and the actions apart");
     }
 
     /// <summary>
@@ -619,5 +635,71 @@ public class SharedComponentsTest
 
         filter.WaitForAssertion(() => filters.Should().Equal(["rep"],
             "one query per word typed, not one per keystroke"));
+    }
+
+    /// <summary>
+    /// Every page's title is PageHeader's: the title in an h1 focusable from code alone, which the page is handed, the
+    /// page's actions beside it, and a description under it.
+    /// </summary>
+    [Test]
+    public void ThePageHeaderHandsThePageItsHeading()
+    {
+        ElementReference captured = default;
+        IRenderedComponent<PageHeader> header = context.Render<PageHeader>(parameters => parameters
+            .Add(x => x.Title, "Schedulers")
+            .Add(x => x.Description, "The fleet.")
+            .Add(x => x.HeadingCaptured, heading => captured = heading)
+            .Add(x => x.Actions, builder => builder.AddMarkupContent(0, "<button type=\"button\">Refresh</button>")));
+
+        IElement h1 = header.Find(".qz-page-header-title > h1");
+        h1.TextContent.Should().Be("Schedulers");
+        h1.GetAttribute("tabindex").Should().Be("-1", "focusable from code, and not in the Tab order");
+        captured.Id.Should().Be(h1.ReferenceOf(), "a dialog gives focus back to the heading when its opener has gone");
+        header.Find(".qz-page-header-actions button").TextContent.Should().Be("Refresh");
+        header.Find(".qz-page-header-below .qz-page-description").TextContent.Should().Be("The fleet.");
+    }
+
+    /// <summary>
+    /// The time zone and the theme sit behind a settings button where the header is too narrow for them: a disclosure,
+    /// with a name, that Escape and a click beside it close, giving focus back to the button. It is one set of controls
+    /// either way, so the stylesheet alone decides whether they are a row or a popover.
+    /// </summary>
+    [Test]
+    public void TheDisplaySettingsAreADisclosureThatEscapeCloses()
+    {
+        IRenderedComponent<DashboardLayout> layout = context.Render<DashboardLayout>(parameters => parameters
+            .Add(x => x.Body, builder => builder.AddMarkupContent(0, "<p>the page</p>")));
+        IElement toggle = layout.Find("[data-testid=header-settings-toggle]");
+        string reference = toggle.ReferenceOf();
+
+        toggle.GetAttribute("aria-expanded").Should().Be("false");
+        toggle.GetAttribute("aria-controls").Should().Be("qz-header-settings-panel");
+        toggle.GetAttribute("aria-label").Should().NotBeNullOrEmpty("a button that shows only an icon has a name");
+        layout.FindAll("#qz-header-settings-panel select").Select(static select => select.Id).Should().Equal(["qz-timezone-select", "qz-theme-select"]);
+
+        toggle.Click();
+
+        layout.WaitForAssertion(() =>
+        {
+            layout.Find("[data-testid=header-settings-toggle]").GetAttribute("aria-expanded").Should().Be("true");
+            layout.Find("[data-testid=header-settings]").ClassList.Should().Contain("qz-header-settings-open");
+        });
+
+        layout.Find("[data-testid=header-settings]").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+
+        layout.WaitForAssertion(() =>
+        {
+            layout.Find("[data-testid=header-settings-toggle]").GetAttribute("aria-expanded").Should().Be("false");
+            context.LastFocused().Should().Be(reference, "focus goes back to the button, never to the page's body");
+        });
+
+        layout.Find("[data-testid=header-settings-toggle]").Click();
+        layout.WaitForElement("[data-testid=header-settings-backdrop]").Click();
+
+        layout.WaitForAssertion(() =>
+        {
+            layout.FindAll("[data-testid=header-settings-backdrop]").Should().BeEmpty("a click beside the panel closes it");
+            layout.Find("[data-testid=header-settings-toggle]").GetAttribute("aria-expanded").Should().Be("false");
+        });
     }
 }

@@ -164,8 +164,9 @@ public class TriggersPageTest
         GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1, TriggerState.Error));
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
 
-        IElement errorOnly = page.FindAll("button").First(button => button.TextContent.Trim() == "Error only");
-        errorOnly.ClassList.Should().NotContain("qz-button-primary", "no state filter is applied yet");
+        IElement errorOnly = QuickFilter(page, "Error");
+        errorOnly.GetAttribute("aria-pressed").Should().Be("false", "no state filter is applied yet");
+        QuickFilter(page, "All states").GetAttribute("aria-pressed").Should().Be("true");
 
         errorOnly.Click();
 
@@ -174,9 +175,9 @@ public class TriggersPageTest
                 A<DashboardTriggerQuery>.That.Matches(query => query.State == TriggerState.Error && query.Skip == 0),
                 A<CancellationToken>._))
             .MustHaveHappened();
-        page.FindAll("button").First(button => button.TextContent.Trim() == "Error only")
-            .ClassList.Should().Contain("qz-button-primary",
-                "which filter is applied has to be visible, or the listing looks like the whole truth");
+        page.WaitForAssertion(() => QuickFilter(page, "Error").GetAttribute("aria-pressed").Should().Be("true",
+            "which filter is applied has to be visible, and said to a screen reader, or the listing looks like the whole truth"));
+        QuickFilter(page, "All states").GetAttribute("aria-pressed").Should().Be("false", "one quick filter is pressed at a time");
     }
 
     /// <summary>
@@ -246,7 +247,7 @@ public class TriggersPageTest
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
         page.FindAll(".qz-pagination button").First(button => button.TextContent.Trim() == "2").Click();
 
-        page.FindAll("button").First(button => button.TextContent.Trim() == "Executing only").Click();
+        QuickFilter(page, "Executing").Click();
 
         // A narrowed listing has fewer pages, so the page number the reader was on means nothing.
         A.CallTo(() => context.Api.QueryTriggers(
@@ -267,7 +268,7 @@ public class TriggersPageTest
         page.HasButton("Pause").Should().BeFalse();
         page.HasButton("Unschedule").Should().BeFalse();
         page.HasButton("Pause group").Should().BeFalse();
-        page.HasButton("Error only").Should().BeTrue("filtering is reading, not writing");
+        page.HasButton("Error").Should().BeTrue("filtering is reading, not writing");
     }
 
     /// <summary>
@@ -339,15 +340,14 @@ public class TriggersPageTest
         GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1, TriggerState.Awaiting));
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
 
-        page.FindAll("button").First(button => button.TextContent.Trim() == "Awaiting only").Click();
+        QuickFilter(page, "Awaiting").Click();
 
         A.CallTo(() => context.Api.QueryTriggers(
                 TestData.SchedulerName,
                 A<DashboardTriggerQuery>.That.Matches(query => query.State == TriggerState.Awaiting && query.Skip == 0),
                 A<CancellationToken>._))
             .MustHaveHappened();
-        page.FindAll("button").First(button => button.TextContent.Trim() == "Awaiting only")
-            .ClassList.Should().Contain("qz-button-primary");
+        page.WaitForAssertion(() => QuickFilter(page, "Awaiting").GetAttribute("aria-pressed").Should().Be("true"));
         page.Markup.Should().NotContain("Showing Awaiting triggers only",
             "the filter has a button of its own now, and the spelled-out line is for the states that "
             + "have none");
@@ -1322,5 +1322,80 @@ public class TriggersPageTest
                     matched.Skip(query.Skip).Take(query.Take).ToList(),
                     matched.Count);
             });
+    }
+
+    /// <summary>The quick filter of the Triggers' filter card with the given label: a segment of its segmented control.</summary>
+    private static IElement QuickFilter(IRenderedComponent<Triggers> page, string label)
+    {
+        return page.FindAll(".qz-filter-card-quick .qz-segment").Single(segment => segment.TextContent.Trim() == label);
+    }
+
+    /// <summary>
+    /// The filters are one card: the quick filters on top, the fields used most with Apply and Clear at their right, and
+    /// the rest behind More filters, a disclosure that hides them until it is opened.
+    /// </summary>
+    [Test]
+    public void TheRarelyUsedFiltersAreBehindMoreFilters()
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1));
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.Find("[data-testid=trigger-filters]").GetAttribute("role").Should().Be("search");
+        page.Find(".qz-filter-card-quick [role=group]").GetAttribute("aria-label").Should().NotBeNullOrEmpty();
+        page.FindAll(".qz-filter-card-row > .qz-filter-card-fields input, .qz-filter-card-row > .qz-filter-card-fields select")
+            .Select(static field => field.Id).Should().Equal(["trigger-filter-group", "trigger-filter-name", "trigger-filter-state"]);
+        page.FindAll(".qz-filter-card-actions button").Select(static button => button.TextContent.Trim()).Should().Equal(["Apply", "Clear"]);
+        page.Find("#trigger-filters-more #trigger-filter-calendar").Should().NotBeNull();
+
+        IElement toggle = page.Find("[data-testid=filter-more-toggle]");
+        toggle.GetAttribute("aria-expanded").Should().Be("false");
+        toggle.GetAttribute("aria-controls").Should().Be("trigger-filters-more");
+        page.Find("#trigger-filters-more").HasAttribute("hidden").Should().BeTrue("nothing in it is reached until it is opened");
+
+        toggle.Click();
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=filter-more-toggle]").GetAttribute("aria-expanded").Should().Be("true");
+            page.Find("#trigger-filters-more").HasAttribute("hidden").Should().BeFalse();
+        });
+    }
+
+    /// <summary>
+    /// A filter behind More filters that a link applied, here a calendar's "Used by", is never out of sight: the
+    /// disclosure opens by itself and says how many of them narrow the listing.
+    /// </summary>
+    [Test]
+    public void AFilterBehindMoreFiltersThatALinkAppliedIsShown()
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1));
+        context.Navigate("/quartz/triggers?calendar=office%20days");
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=filter-more-toggle]").GetAttribute("aria-expanded").Should().Be("true"));
+        page.Find("#trigger-filters-more").HasAttribute("hidden").Should().BeFalse();
+        page.Find(".qz-filter-more-count").TextContent.Should().EndWith("1");
+    }
+
+    /// <summary>
+    /// A filter that matches nothing says so in an empty state, with a way to clear it, rather than a bare sentence.
+    /// </summary>
+    [Test]
+    public void AFilterThatMatchesNothingSaysSoAndOffersToClearIt()
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1));
+        context.Navigate("/quartz/triggers?group=zzzz");
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.WaitForAssertion(() => page.Find(".qz-empty-state-title").TextContent.Should().Be("No matching triggers"));
+        page.Find(".qz-empty-state-text").TextContent.Should().Be("No triggers matched the current filters.");
+        page.Find(".qz-empty-state svg").GetAttribute("data-icon").Should().Be("search-x");
+
+        page.Find(".qz-empty-state button").Click();
+
+        page.WaitForAssertion(() => page.TextOfAll("h2").Should().Equal(["nightly"], "the filter is cleared, and every trigger listed"));
     }
 }

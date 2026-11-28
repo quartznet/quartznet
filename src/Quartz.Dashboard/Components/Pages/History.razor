@@ -17,13 +17,33 @@
 
 <div class="qz-page">
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="RefreshAsync" />
-    <div class="qz-page-header">
-        <h1>Execution History</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" />
-    </div>
+    <PageHeader Title="Execution History">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" />
+        </Actions>
+    </PageHeader>
 
-    <div class="qz-live-filters">
-        <div class="qz-live-filter-grid">
+    @* The results are one press each; the window, the keys and the node are the fields used most; the exception type,
+       the outcome and the origin, which an Error cell or another page's link applies, are behind More filters, which
+       opens when one of them is applied. *@
+    <FilterCard Label="Filter execution history" Id="history-filters" TestId="history-filters" MoreActive="@MoreFiltersApplied">
+        <QuickFilters>
+            @* Each box applies on its own, as the dropdowns do. None ticked is every result. *@
+            <div class="qz-segmented qz-segmented-checks qz-result-filter" role="group" aria-label="Results">
+                @foreach (JobRunResult offered in RunResultDisplay.Offered)
+                {
+                    JobRunResult result = offered;
+                    <label class="qz-segment qz-result-filter-option">
+                        <input type="checkbox"
+                               id="@ResultFilterId(result)"
+                               checked="@_appliedResults.Contains(result)"
+                               @onchange="args => OnResultFilterChangedAsync(result, args)" />
+                        @RunResultDisplay.Label(result)
+                    </label>
+                }
+            </div>
+        </QuickFilters>
+        <ChildContent>
             <div class="qz-form-group">
                 <label class="qz-form-label" for="history-window-filter">Window</label>
                 @* Applies on its own, as the node dropdown does, to the chart, the stat cards and the listing. *@
@@ -53,14 +73,6 @@
                        @bind="_triggerFilter" />
             </div>
             <div class="qz-form-group">
-                @* Matched exactly, so the label asks for the full name; an Error cell's type links here with it. *@
-                <label class="qz-form-label" for="history-exception-type-filter">Exception type, full name</label>
-                <input id="history-exception-type-filter"
-                       class="qz-input qz-input-mono"
-                       placeholder="System.TimeoutException"
-                       @bind="_exceptionTypeFilter" />
-            </div>
-            <div class="qz-form-group">
                 <label class="qz-form-label" for="history-node-filter">Node</label>
                 @* Applies on its own rather than waiting for the button beside the text filters: a
                    dropdown that does nothing when it is changed reads as a broken control. *@
@@ -74,6 +86,20 @@
                         <option value="@node">@node</option>
                     }
                 </select>
+            </div>
+        </ChildContent>
+        <Actions>
+            <button type="button" class="qz-button qz-button-primary qz-filter-apply" @onclick="ApplyFiltersAsync">Apply</button>
+            <button type="button" class="qz-button qz-filter-clear" @onclick="ClearFiltersAsync" disabled="@(!HasFilters && string.IsNullOrWhiteSpace(_jobFilter) && string.IsNullOrWhiteSpace(_triggerFilter) && string.IsNullOrWhiteSpace(_exceptionTypeFilter))">Clear</button>
+        </Actions>
+        <MoreFields>
+            <div class="qz-form-group">
+                @* Matched exactly, so the label asks for the full name; an Error cell's type links here with it. *@
+                <label class="qz-form-label" for="history-exception-type-filter">Exception type, full name</label>
+                <input id="history-exception-type-filter"
+                       class="qz-input qz-input-mono"
+                       placeholder="System.TimeoutException"
+                       @bind="_exceptionTypeFilter" />
             </div>
             <div class="qz-form-group">
                 <label class="qz-form-label" for="history-outcome-filter">Outcome</label>
@@ -100,49 +126,32 @@
                     <option value="backfill">Backfill</option>
                 </select>
             </div>
-            <div class="qz-form-group">
-                <span class="qz-form-label" id="history-result-filter-label">Results</span>
-                @* Each box applies on its own, as the dropdowns do. None ticked is every result. *@
-                <div class="qz-result-filter" role="group" aria-labelledby="history-result-filter-label">
-                    @foreach (JobRunResult offered in RunResultDisplay.Offered)
+        </MoreFields>
+        <Footer>
+            @* A job's or a trigger's own page links here narrowed to exactly it: said under the fields, with the way out. *@
+            @if (_appliedExactJob is not null || _appliedExactTrigger is not null)
+            {
+                <div class="qz-filter-card-applied">
+                    @if (_appliedExactJob is { } exactJob)
                     {
-                        JobRunResult result = offered;
-                        <label class="qz-result-filter-option">
-                            <input type="checkbox"
-                                   id="@ResultFilterId(result)"
-                                   checked="@_appliedResults.Contains(result)"
-                                   @onchange="args => OnResultFilterChangedAsync(result, args)" />
-                            @RunResultDisplay.Label(result)
-                        </label>
+                        <div class="qz-filter-applied" data-testid="history-exact-job">
+                            <span class="qz-form-label">This job only</span>
+                            <KeyBadge GroupName="@exactJob.Group" ItemName="@exactJob.Name" />
+                            <button type="button" class="qz-button qz-button-ghost" data-testid="history-exact-job-clear" @onclick="ClearExactJobAsync">Every job</button>
+                        </div>
+                    }
+                    @if (_appliedExactTrigger is { } exactTrigger)
+                    {
+                        <div class="qz-filter-applied" data-testid="history-exact-trigger">
+                            <span class="qz-form-label">This trigger only</span>
+                            <KeyBadge GroupName="@exactTrigger.Group" ItemName="@exactTrigger.Name" />
+                            <button type="button" class="qz-button qz-button-ghost" data-testid="history-exact-trigger-clear" @onclick="ClearExactTriggerAsync">Every trigger</button>
+                        </div>
                     }
                 </div>
-            </div>
-            @if (_appliedExactJob is { } exactJob)
-            {
-                <div class="qz-form-group" data-testid="history-exact-job">
-                    <span class="qz-form-label">This job only</span>
-                    <div class="qz-row">
-                        <KeyBadge GroupName="@exactJob.Group" ItemName="@exactJob.Name" />
-                        <button type="button" class="qz-button" data-testid="history-exact-job-clear" @onclick="ClearExactJobAsync">Every job</button>
-                    </div>
-                </div>
             }
-            @if (_appliedExactTrigger is { } exactTrigger)
-            {
-                <div class="qz-form-group" data-testid="history-exact-trigger">
-                    <span class="qz-form-label">This trigger only</span>
-                    <div class="qz-row">
-                        <KeyBadge GroupName="@exactTrigger.Group" ItemName="@exactTrigger.Name" />
-                        <button type="button" class="qz-button" data-testid="history-exact-trigger-clear" @onclick="ClearExactTriggerAsync">Every trigger</button>
-                    </div>
-                </div>
-            }
-        </div>
-        <div class="qz-actions qz-group-actions">
-            <button type="button" class="qz-button qz-button-primary" @onclick="ApplyFiltersAsync">Apply filters</button>
-            <button type="button" class="qz-button" @onclick="ClearFiltersAsync" disabled="@(!HasFilters && string.IsNullOrWhiteSpace(_jobFilter) && string.IsNullOrWhiteSpace(_triggerFilter) && string.IsNullOrWhiteSpace(_exceptionTypeFilter))">Clear</button>
-        </div>
-    </div>
+        </Footer>
+    </FilterCard>
 
     @if (!_isLoading && string.IsNullOrWhiteSpace(_error) && !_historyUnavailable && _filterUnsupported is null)
     {
@@ -177,9 +186,15 @@
     {
         <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
     }
+    else if (_totalCount == 0 && HasFilters)
+    {
+        <EmptyState Icon="search-x" Title="No matching runs" Text="No execution history matched the current filters.">
+            <button type="button" class="qz-button" @onclick="ClearFiltersAsync">Clear filters</button>
+        </EmptyState>
+    }
     else if (_totalCount == 0)
     {
-        <p class="qz-muted">@(HasFilters ? "No execution history matched the current filters." : "No execution history yet. Run a job to populate history.")</p>
+        <EmptyState Icon="history" Title="No runs yet" Text="No execution history yet. Run a job to populate history." />
     }
     else
     {
@@ -580,6 +595,12 @@
     [Parameter]
     [SupplyParameterFromQuery(Name = "window")]
     public string? WindowQuery { get; set; }
+
+    /// <summary>How many of the filters behind More filters narrow the listing: the exception type, the outcome and the origin.</summary>
+    private int MoreFiltersApplied =>
+        (string.IsNullOrWhiteSpace(_appliedExceptionTypeFilter) ? 0 : 1)
+        + (HasOutcomeFilter ? 1 : 0)
+        + (HasOriginFilter ? 1 : 0);
 
     private bool HasFilters =>
         !string.IsNullOrWhiteSpace(_appliedJobFilter) ||

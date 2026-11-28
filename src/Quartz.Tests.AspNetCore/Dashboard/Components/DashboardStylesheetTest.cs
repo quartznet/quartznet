@@ -108,6 +108,14 @@ public class DashboardStylesheetTest
                 Contrast(Token(body, "--qz-color-focus"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
                     $"the focus ring shows where focus is, on {background} in {theme}: a surface, or a selected item's tint");
             }
+
+            // The checkbox's fill and a filled button's are the primary blue, which has to stand out from whatever it
+            // fills on, at 3:1 for a control's part (1.4.11): every surface a page or a dialog has.
+            foreach (string background in Backgrounds)
+            {
+                Contrast(Token(body, "--qz-color-primary"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
+                    $"a checked box and a filled button are --qz-color-primary on {background} in {theme}");
+            }
         }
 
         themes.Should().HaveCount(4, "light, dark by preference, and the two explicit theme choices each set the colours");
@@ -219,6 +227,131 @@ public class DashboardStylesheetTest
         }
 
         offenders.Should().BeEmpty("only the head rule sizes a column heading");
+    }
+
+    /// <summary>
+    /// A danger button's focus ring is the focus colour, as every control's is. Only a filled blue button's is the text
+    /// colour, where a blue ring off a blue button would read as its halo; on a red button the text colour of the dark
+    /// theme drew a near-white ring that read as part of the button.
+    /// </summary>
+    [Test]
+    public void ADangerButtonsFocusRingIsTheFocusColour()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        List<string> textRings = Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}")
+            .Where(static rule => rule.Groups[2].Value.Contains("outline-color: var(--qz-color-text);", StringComparison.Ordinal))
+            .SelectMany(static rule => rule.Groups[1].Value.Split(',').Select(static selector => selector.Trim()))
+            .ToList();
+
+        textRings.Should().BeEquivalentTo([".qz-btn-primary:focus-visible", ".qz-button-primary:focus-visible"],
+            "only a filled blue button draws its ring in the text colour");
+        css.Should().MatchRegex(@"\.qz-btn:focus-visible,\s*\.qz-button:focus-visible \{\s*outline: 2px solid var\(--qz-color-focus\);",
+            "a danger button keeps the ring every button has");
+    }
+
+    /// <summary>
+    /// The page header keeps every title at one height: a first row of a fixed height that the title and the actions are
+    /// centred in, and a description under the title rather than beside it. The Timeline's page, whose content panel has no
+    /// top inset so its axis can pin under the header, insets itself as deep, so its title is where every other one is.
+    /// </summary>
+    [Test]
+    public void EveryTitleSitsAtOneHeight()
+    {
+        string css = Stylesheet();
+
+        Rules(css, ".qz-page-header").Should().ContainSingle().Which.Should()
+            .Contain("display: grid;").And.Contain("grid-template-rows: minmax(36px, auto);").And.Contain("align-items: center;");
+        Rules(css, ".qz-page-header-title").Should().ContainSingle().Which.Should().Contain("grid-row: 1;");
+        Rules(css, ".qz-page-header-actions").Should().ContainSingle().Which.Should().Contain("grid-row: 1;",
+            "Last updated and Refresh share the title's row");
+        Rules(css, ".qz-page-header-below").Should().ContainSingle().Which.Should().Contain("grid-row: 2;",
+            "a description or a way back goes under the title");
+        Rules(css, ".qz-content").Should().Contain(body => body.Contains("padding: var(--qz-space-lg);", StringComparison.Ordinal));
+        Rules(css, ".qz-page-timeline").Should().ContainSingle().Which.Should().Contain("padding-top: var(--qz-space-lg);",
+            "the Timeline's title is at the height of every other page's, 16 px lower than it was");
+    }
+
+    /// <summary>
+    /// Every page of the dashboard draws its title with PageHeader, so the title, the description and the actions are in
+    /// the same places on all of them.
+    /// </summary>
+    [Test]
+    public void EveryPageDrawsItsTitleWithThePageHeader()
+    {
+        string pages = Path.Combine(Path.GetDirectoryName(HistoryPageTest.DashboardStylesheet())!, "..", "..", "Components", "Pages");
+        List<string> files = Directory.EnumerateFiles(pages, "*.razor", SearchOption.AllDirectories)
+            .Where(static file => File.ReadAllText(file).StartsWith("@page", StringComparison.Ordinal))
+            .ToList();
+
+        files.Should().HaveCount(16, "the sixteen pages the sidebar and the listings link to");
+        files.Where(static file => !File.ReadAllText(file).Contains("<PageHeader ", StringComparison.Ordinal))
+            .Select(Path.GetFileName).Should().BeEmpty("each page's title is the PageHeader's");
+        files.Where(static file => Regex.IsMatch(File.ReadAllText(file), @"<h1[\s>]"))
+            .Select(Path.GetFileName).Should().BeEmpty("no page draws a title of its own");
+    }
+
+    /// <summary>
+    /// Below 1400 px, where the sidebar left the header too narrow for the scheduler, the search, the time zone and the
+    /// theme in one row, the time zone and the theme go behind a settings button whose panel is drawn only while it is
+    /// open, so the header is one row, as tall as the brand row, at 1280 and at 1024.
+    /// </summary>
+    [Test]
+    public void TheHeaderKeepsToOneRowAtEveryDesktopWidth()
+    {
+        string css = Stylesheet();
+
+        css.Should().MatchRegex(@"(?m)^\.qz-header-settings > \.qz-header-settings-toggle,\s*\.qz-header-settings > \.qz-header-settings-backdrop \{\s*display: none;",
+            "from 1400 px the controls sit in the header and the button is not drawn");
+
+        Match compact = Regex.Match(css, @"@media \(max-width: 1399px\) \{(.*?)\n\}", RegexOptions.Singleline);
+        compact.Success.Should().BeTrue("below 1400 px the header is compact");
+        string body = compact.Groups[1].Value;
+        body.Should().MatchRegex(@"\.qz-header-settings > \.qz-header-settings-toggle \{\s*display: inline-flex;", "the settings button is drawn");
+        body.Should().MatchRegex(@"\.qz-header-settings > \.qz-header-right \{[^}]*display: none;[^}]*position: absolute;",
+            "the time zone and the theme leave the header's row, as a panel");
+        body.Should().MatchRegex(@"\.qz-header-settings-open > \.qz-header-right \{\s*display: flex;", "the panel shows while it is open");
+        body.Should().MatchRegex(@"\.qz-header-settings-open > \.qz-header-settings-backdrop \{[^}]*position: fixed;[^}]*inset: 0;",
+            "a click beside the open panel lands on its backdrop, which closes it");
+    }
+
+    /// <summary>
+    /// The Overview's seven cards fill two rows, four over three, where a grid of four columns left an empty slot under
+    /// the fourth card; and with no failing job, the day's runs start at the top of their column, level with
+    /// "No job is failing.", rather than a row below it.
+    /// </summary>
+    [Test]
+    public void TheOverviewLeavesNoHoles()
+    {
+        string css = Stylesheet();
+
+        Rules(css, ".qz-grid.qz-stat-grid-overview").Should().ContainSingle().Which.Should()
+            .Contain("grid-template-columns: repeat(12, minmax(0, 1fr));");
+        Rules(css, ".qz-stat-grid-overview > *").Should().Contain(body => body.Contains("grid-column: span 3;", StringComparison.Ordinal),
+            "the first four take a quarter each");
+        Rules(css, ".qz-stat-grid-overview > :nth-child(n+5)").Should().Contain(body => body.Contains("grid-column: span 4;", StringComparison.Ordinal),
+            "the last three take a third each, so their row is full too");
+
+        Regex.Matches(css, @"\.qz-needs-attention-columns:has\(([^)]*)\)").Select(static match => match.Groups[1].Value).Distinct()
+            .Should().Equal(["> .qz-needs-attention-failing > .qz-table-scroll"],
+                "the failing line takes a row of its own only above a table of failing jobs");
+    }
+
+    /// <summary>
+    /// A key-value table's label sits on its value's first line, a key badge's included, where a label at the top of a
+    /// row a badge made taller sat above the badge's text. A key badge that is a link, as the Agenda's are, is underlined
+    /// on hover only.
+    /// </summary>
+    [Test]
+    public void KeysLineUpAndUnderlineOnlyOnHover()
+    {
+        string css = Stylesheet();
+
+        css.Should().MatchRegex(@"\.qz-table:not\(:has\(> thead\)\) > tbody > tr > th,\s*\.qz-table:not\(:has\(> thead\)\) > tbody > tr > td \{\s*vertical-align: baseline;",
+            "a label and its value share a baseline in every table that has no head");
+        Rules(css, ".qz-table td a:has(> .qz-key-badge)").Should().ContainSingle().Which.Should().Contain("text-decoration: none;");
+        Rules(css, ".qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value").Should().ContainSingle().Which.Should()
+            .Contain("text-decoration: underline;");
     }
 
     private static string Stylesheet() => File.ReadAllText(HistoryPageTest.DashboardStylesheet());

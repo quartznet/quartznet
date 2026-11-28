@@ -1,0 +1,135 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@* A listing's filters, in one card on every page that has them. The quick filters on top, as a segmented control,
+   with More filters at their right; under them the fields most often used, with the page's Apply and Clear at their
+   right; and the fields rarely used behind More filters, a disclosure that opens by itself when one of them is
+   applied, so what narrows the listing is never out of sight. Collapsed, the card is two rows at 1440 px. *@
+<div class="qz-filter-card" role="search" aria-label="@Label" data-testid="@TestId">
+    @* More filters sits at the right of the quick filters, or, on a card that has none, with the actions, so the card
+       takes no row for it alone. *@
+    @if (QuickFilters is not null)
+    {
+        <div class="qz-filter-card-top">
+            <div class="qz-filter-card-quick">@QuickFilters</div>
+            @MoreToggle
+        </div>
+    }
+    <div class="qz-filter-card-row">
+        <div class="qz-filter-card-fields">@ChildContent</div>
+        @if (Actions is not null || (QuickFilters is null && MoreFields is not null))
+        {
+            <div class="qz-filter-card-actions">
+                @Actions
+                @if (QuickFilters is null)
+                {
+                    @MoreToggle
+                }
+            </div>
+        }
+    </div>
+    @if (MoreFields is not null)
+    {
+        @* Kept in the page while collapsed, so what was typed in it stays, and hidden, so nothing in it is reached. *@
+        <div class="qz-filter-card-fields qz-filter-card-more" id="@MoreId" hidden="@(!_moreOpen)">@MoreFields</div>
+    }
+    @Footer
+</div>
+
+@code {
+    private bool _moreOpen;
+    private bool _initialized;
+    private int _moreActiveSeen;
+
+    /// <summary>The name a screen reader gives the card: what it filters.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>An id of the page's, which the More filters panel's id is made from.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>The test id the page has always given its filters.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
+    /// <summary>The quick filters, a segmented control.</summary>
+    [Parameter]
+    public RenderFragment? QuickFilters { get; set; }
+
+    /// <summary>The fields most often used.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The page's Apply and Clear, at the right of the fields.</summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+
+    /// <summary>The fields rarely used, behind More filters.</summary>
+    [Parameter]
+    public RenderFragment? MoreFields { get; set; }
+
+    /// <summary>How many of the fields behind More filters narrow the listing now.</summary>
+    [Parameter]
+    public int MoreActive { get; set; }
+
+    /// <summary>What goes under the fields: a message about them, or what the listing is filtered by.</summary>
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
+
+    private string MoreId => Id + "-more";
+
+    /// <summary>The More filters disclosure, where the card has rarely used fields.</summary>
+    private RenderFragment MoreToggle => __builder =>
+    {
+        if (MoreFields is null)
+        {
+            return;
+        }
+
+        <button type="button"
+                class="qz-button qz-button-ghost qz-filter-more-toggle"
+                data-testid="filter-more-toggle"
+                aria-expanded="@(_moreOpen ? "true" : "false")"
+                aria-controls="@MoreId"
+                @onclick="ToggleMore">
+            <DashboardIcon Name="sliders-horizontal" />
+            <span>More filters</span>
+            @if (MoreActive > 0)
+            {
+                <span class="qz-filter-more-count"><span class="qz-sr-only">, applied: </span>@MoreActive</span>
+            }
+            <DashboardIcon Name="chevron-down" Class="qz-filter-more-chevron" />
+        </button>
+    };
+
+    protected override void OnParametersSet()
+    {
+        // Open at first when a rarely used filter is already applied, as by a link from another page, and again when
+        // one more of them is: an applied filter is never hidden behind the disclosure.
+        if (!_initialized || MoreActive > _moreActiveSeen)
+        {
+            _moreOpen |= MoreActive > 0;
+            _initialized = true;
+        }
+
+        _moreActiveSeen = MoreActive;
+    }
+
+    private void ToggleMore()
+    {
+        _moreOpen = !_moreOpen;
+    }
+}

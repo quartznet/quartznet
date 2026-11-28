@@ -600,4 +600,22 @@ public class RemainingPagesTest
             .Add(x => x.Group, "reports")
             .Add(x => x.Name, "job-1"));
     }
+
+    /// <summary>
+    /// A page with nothing to list says so in an empty state, an icon, a title and one line, never a bare sentence: the
+    /// Action Log when it is fresh, and Currently Executing while nothing runs, which shows no empty table either.
+    /// </summary>
+    [Test]
+    public void APageWithNothingToListSaysSoInAnEmptyState()
+    {
+        IRenderedComponent<ActionLog> actions = context.Render<ActionLog>();
+        actions.Find(".qz-empty-state-title").TextContent.Should().Be("No actions yet");
+        actions.Find(".qz-empty-state svg").GetAttribute("data-icon").Should().Be("scroll-text");
+
+        A.CallTo(() => context.Api.QueryFireInstances(A<string>._, A<DashboardFireInstanceQuery>._, A<CancellationToken>._))
+            .Returns(TestData.Dashboard.Page<FireInstanceDto>([]));
+        IRenderedComponent<CurrentlyExecuting> executing = context.Render<CurrentlyExecuting>();
+        executing.WaitForAssertion(() => executing.Find(".qz-empty-state-title").TextContent.Should().Be("Nothing is running"));
+        executing.FindAll("[data-testid=executing-table]").Should().BeEmpty("an empty table reads as a rendering fault");
+    }
 }

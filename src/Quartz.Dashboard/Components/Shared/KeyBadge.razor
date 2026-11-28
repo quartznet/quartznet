@@ -11,17 +11,19 @@
             }
             @_segments[i]
         }</span>
-    @* An icon, with its words in its name and title: the key column is the narrowest place a listing has, and the
-       button says it copied by its name as well as by its check mark. *@
+    @* An icon, with its words in its name and title, the same words in both: the key column is the narrowest place a
+       listing has, and the button says it copied by its name as well as by its check mark. A changed name is not
+       announced while focus stays on the button, so a polite status beside it says it too. *@
     <button type="button"
             class="qz-key-badge-copy @(_copied ? "qz-key-badge-copied" : null)"
-            aria-label="@(_copied ? "Key copied" : "Copy key")"
-            title="@(_copied ? "Copied" : "Copy key")"
+            aria-label="@CopyLabel"
+            title="@CopyLabel"
             @onclick="CopyAsync"
             @onclick:stopPropagation="true"
             @onclick:preventDefault="true">
         <DashboardIcon Name="@(_copied ? "check" : "copy")" />
     </button>
+    <span class="qz-sr-only" aria-live="polite" data-testid="key-copied-status">@(_copied ? "Key copied" : null)</span>
 </span>
 
 @code {
@@ -35,6 +37,8 @@
     public string ItemName { get; set; } = string.Empty;
 
     private string FullKey => DisplayValueHelper.FormatKey(GroupName, ItemName);
+
+    private string CopyLabel => _copied ? "Key copied" : "Copy key";
 
     protected override void OnParametersSet()
     {

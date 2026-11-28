@@ -36,6 +36,11 @@ public partial class TimelineFilters
 
     private TimelineState State => Page.State;
 
+    /// <summary>How many of the refresh choices behind More filters are not their default.</summary>
+    private int MoreActive =>
+        (Page.JobsRefreshKey == TimelineService.DefaultJobsRefreshKey ? 0 : 1)
+        + (Page.TriggersRefreshKey == TimelineService.DefaultTriggersRefreshKey ? 0 : 1);
+
     private string FormatBound(DateTimeOffset instant)
     {
         string format = State.Window.TickFormat.Contains("dd", StringComparison.Ordinal)

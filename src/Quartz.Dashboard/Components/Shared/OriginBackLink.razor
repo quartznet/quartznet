@@ -7,18 +7,10 @@
 @inject NavigationManager Navigation
 @inject IOptions<QuartzDashboardOptions> Options
 
+@* The way back, under a detail page's title on every detail page that has one, with an arrow before its words. *@
 @if (Href is not null)
 {
-    @if (InRow)
-    {
-        <div class="qz-row">
-            <a class="qz-details-link" data-testid="@TestId" href="@Href">@Label</a>
-        </div>
-    }
-    else
-    {
-        <a class="qz-details-link" data-testid="@TestId" href="@Href">@Label</a>
-    }
+    <a class="qz-back-link" data-testid="@TestId" href="@Href"><DashboardIcon Name="arrow-left" />@Label</a>
 }
 
 @code {
@@ -28,10 +20,6 @@
     /// </summary>
     [Parameter]
     public bool FallbackToHistory { get; set; }
-
-    /// <summary>Wrap the link in the detail-page row. The execution page already has that row.</summary>
-    [Parameter]
-    public bool InRow { get; set; } = true;
 
     [Parameter]
     public string TestId { get; set; } = "detail-back";

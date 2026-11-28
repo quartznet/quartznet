@@ -19,11 +19,12 @@
        one-second cadence of the executing-jobs page: a cluster's membership changes on the scale of
        its check-in interval, not of a job's duration. *@
     <AutoRefresh Every="TimeSpan.FromSeconds(5)" Refresh="RefreshAsync" />
-    <div class="qz-page-header">
-        <h1>Cluster</h1>
-        <span class="qz-muted" style="font-size: var(--qz-font-size-xs);">Auto-refreshes every 5s</span>
-        <LastUpdated At="@_lastUpdatedAt" />
-    </div>
+    <PageHeader Title="Cluster">
+        <Actions>
+            <span class="qz-muted qz-page-header-note">Auto-refreshes every 5s</span>
+            <LastUpdated At="@_lastUpdatedAt" />
+        </Actions>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -60,9 +61,11 @@
     }
     else if (_isClustered == false)
     {
-        <p class="qz-muted">
-            This scheduler is not clustered: its job store keeps no check-in state, so the only node is this one.
-        </p>
+        @* A cluster of one, said as what it is rather than as a bare sentence over a one-row table. *@
+        <EmptyState Icon="network"
+                    Title="Not clustered"
+                    Text="This scheduler is not clustered: its job store keeps no check-in state, so the only node is this one."
+                    TestId="cluster-not-clustered" />
     }
 
     @if (_mixedVersions is { } mixed)

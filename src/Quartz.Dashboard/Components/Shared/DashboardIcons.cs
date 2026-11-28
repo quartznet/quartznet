@@ -102,6 +102,16 @@ internal static class DashboardIcons
         ["chevron-down"] = new("""<path d="m6 9 6 6 6-6"/>"""),
         // Timeline: a closed section
         ["chevron-right"] = new("""<path d="m9 18 6-6-6-6"/>"""),
+        // Header: the display settings (time zone and theme) where the header is too narrow for them
+        ["settings"] = new("""<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>"""),
+        // Filter card: More filters
+        ["sliders-horizontal"] = new("""<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>"""),
+        // Empty state: nothing recorded or running yet
+        ["inbox"] = new("""<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>"""),
+        // Empty state: a filter that matched nothing
+        ["search-x"] = new("""<path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"""),
+        // A detail page's way back
+        ["arrow-left"] = new("""<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"""),
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>The names of the icons there are.</summary>
