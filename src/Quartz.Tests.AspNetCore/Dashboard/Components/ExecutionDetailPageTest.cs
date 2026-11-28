@@ -88,7 +88,7 @@ public class ExecutionDetailPageTest
             MetricsJson = """{"scanned":1200,"released":0,"window":"00:05:00"}""",
             Manual = true,
             FireInstanceId = "node-a-17",
-            DueTimeUtc = TestData.Dashboard.FiredAt.AddMinutes(-2),
+            DueTimeUtc = TestData.Dashboard.FiredAt.AddSeconds(-12),
             StartDelay = TimeSpan.FromSeconds(12),
             Origin = FiringOrigin.Manual,
             ExceptionType = "System.InvalidOperationException",
@@ -101,11 +101,13 @@ public class ExecutionDetailPageTest
         {
             page.Find(".qz-state-label").TextContent.Should().Be("Skipped");
             page.Find("[data-testid=execution-summary]").TextContent.Should().Be("no stale reservations");
-            page.Find("[data-testid=execution-manual]").TextContent.Should().StartWith("Yes");
+            page.FindAll("[data-testid=execution-manual]").Should().BeEmpty(
+                "a row that knows its origin says Manual there, and once");
             page.Find("[data-testid=execution-fire-instance]").TextContent.Should().Be("node-a-17",
                 "the fire instance id is what finds the run's span and log lines elsewhere");
-            page.Find("[data-testid=execution-due]").TextContent.Should().Be("2024-05-06 07:06:09 +00:00",
-                "the run was due two minutes before it fired at 07:08:09 UTC");
+            page.Find("[data-testid=execution-due-label]").TextContent.Should().Be("Due");
+            page.Find("[data-testid=execution-due]").TextContent.Should().Be("2024-05-06 07:07:57 +00:00",
+                "the run was due twelve seconds before it fired at 07:08:09 UTC");
             page.Find("[data-testid=execution-start-delay]").TextContent.Should().Be("12 s",
                 "the run started twelve seconds after it was due");
             page.Find("[data-testid=execution-origin]").TextContent.Should().StartWith("Manual",
@@ -113,9 +115,50 @@ public class ExecutionDetailPageTest
             page.Find("[data-testid=execution-exception]").TextContent.Should().Be(
                 "System.InvalidOperationException: the upstream system is down",
                 "the exception is its type first, then what it said");
+            page.Find("[data-testid=execution-exception-type]").GetAttribute("href").Should().Be(
+                "quartz/history?exceptionType=System.InvalidOperationException",
+                "the type links to every failure of it, by the full name the filter matches exactly");
             page.FindAll("[data-testid=execution-metrics] tbody tr").Select(row => row.TextContent.Trim()).Should().Equal(
                 ["scanned1200", "released0", "window00:05:00"],
                 "one row per metric, in the order the job reported them");
+        });
+    }
+
+    /// <summary>
+    /// The stored time is the occurrence the run serves; it is called Due only where the run's lateness is measured
+    /// from it too, so Fired minus Due is about Started late by wherever the page says Due.
+    /// </summary>
+    [TestCase("scheduled", FiringOrigin.Schedule, 0, 3, 3, "Due")]
+    [TestCase("backfill", FiringOrigin.Backfill, 0, 7200, 4, "Slot")]
+    [TestCase("retry", FiringOrigin.Schedule, 1, 302, 2, "Occurrence")]
+    [TestCase("catch-up", FiringOrigin.Schedule, 0, 602, 2, "Occurrence")]
+    [TestCase("plain recovery", FiringOrigin.Schedule, 0, 602, 602, "Due")]
+    public void TheStoredTimeIsCalledDueOnlyWhereLatenessIsMeasuredFromIt(
+        string run, FiringOrigin origin, int retryAttempt, int firedSecondsAfter, int lateSeconds, string label)
+    {
+        GivenExecution(Entry() with
+        {
+            DueTimeUtc = TestData.Dashboard.FiredAt.AddSeconds(-firedSecondsAfter),
+            StartDelay = TimeSpan.FromSeconds(lateSeconds),
+            Origin = origin,
+            RetryAttempt = retryAttempt
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=execution-due-label]").TextContent.Should().Be(label, run);
+            if (label == "Due")
+            {
+                page.FindAll("[data-testid=execution-due-note]").Should().BeEmpty("{0}: Due needs no note", run);
+                Math.Abs(firedSecondsAfter - lateSeconds).Should().BeLessThanOrEqualTo(1, "the premise: fired minus due is about late");
+            }
+            else
+            {
+                page.Find("[data-testid=execution-due-note]").TextContent.Should().Contain(
+                    label == "Slot" ? "the slot it filled" : "this attempt was due later", run);
+            }
         });
     }
 

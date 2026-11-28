@@ -739,8 +739,8 @@ window, four stat cards whose titles name their scope, a chart of runs over time
 Details under [Execution history and misfires](#execution-history-and-misfires).
 
 Each row's fire time links to `/quartz/history/{EntryId}`, the execution's own page: job, trigger, node, fire
-time, when it was due, duration, how late it started, result, summary, whether it was run by hand, why it
-ran, attempt, its exception — the type, then what it said — the fire instance id, a
+time, the occurrence it serves, duration, how late it started, result, summary, why it ran, attempt, its
+exception — the type, which links to every failure of it, then what it said — the fire instance id, a
 table of its metrics, and the lines it logged when the scheduler
 [captures them](../how-tos/progress-and-execution-logs.md#keep-a-job-s-log-lines). It only reads, so read-only
 mode leaves it unchanged.
@@ -1451,10 +1451,12 @@ job's summary and metrics, and the error if any.
 - **Result**: *Succeeded*, *Skipped*, *Failed*, *Failed (retrying)* or *Cancelled*; a *Manual* badge on a run
   asked for with *Trigger now*, and a *Backfill* badge on a run that filled a slot the schedule had. A row
   written before 4.4 shows *Succeeded* or *Failed*. See [Job Outcomes](../how-tos/job-outcomes.md).
-- **Late**: how late the run started, from when the attempt was due until the job was called. Blank when under
-  a second, and a dash on a row written before 4.9.
-- **Error**: the short name of the type of what the job threw, with the full type and the message in the title;
-  the message alone on a row written before 4.9.
+- **Job and Trigger**: the name over its group. A key is never cut short: it wraps at its words. Each keeps at
+  least 12rem (11.5rem below 1440px), and below that the table scrolls inside its card, never the page.
+- **Late**: how late the run started, from when the attempt was due until the job was called: `12 s`, `4m 12s`.
+  Blank when under a second, and a dash on a row written before 4.9.
+- **Error**: the short name of the type of what the job threw, on one line, with the full type and the message
+  in the title; it links to the listing narrowed to that type. The message alone on a row written before 4.9.
 - **Stat cards** over every run the filters and the window match: runs, success rate, failed, longest run. A
   source that cannot count runs over time shows the page's success rate, failures, average and P95 duration,
   titled *(page)*.
@@ -1471,10 +1473,20 @@ job's summary and metrics, and the error if any.
 - **The results filter** lists the ticked results; none ticked lists every result. A scheduler in another
   process whose host is older than 4.4 cannot filter by result or by one job, and the page says so.
 - **The origin filter**, from 4.9, lists the runs of one origin: scheduled, manual or backfill. **The
-  exception-type filter** lists the failures of one exception type, matched exactly by its full name. With
-  either applied the stat cards count the rows on the page, as they do for a source that cannot count at all,
-  because the run statistics know no origin or exception type. A scheduler in another process whose host is
-  older than 4.9 cannot filter by either, and the page says so.
+  exception-type filter** lists the failures of one exception type, matched exactly by its full name, which an
+  Error cell's link fills in. With either applied the stat cards count the rows on the page, as they do for a
+  source that cannot count at all, because the run statistics know no origin or exception type. A scheduler in
+  another process whose host is older than 4.9 cannot filter by either, and the page says so.
+- **The execution page** names the occurrence the run serves by what it is, so that wherever it says *Due*,
+  Fired minus Due is about *Started late by*. *Manual* is shown only on a row from before 4.9; *Origin* says it
+  on every later one.
+
+  | The run | The row | *Started late by* is measured from |
+  |---|---|---|
+  | Scheduled, manual, or a plain recovery | *Due* | that time |
+  | A backfill | *Slot*, the slot it filled | when the backfill ran it |
+  | A retry, a misfire catch-up, or a recovery of either | *Occurrence* | when that attempt was due: after the backoff, when the misfire policy moved it |
+
 - **Run again**, on those failed rows, fires the job through `IScheduler.TriggerJob`. It is logged in the
   [action log](#action-log) and hidden in [read-only](#read-only-mode) mode. A row that will be retried has no
   button. The toast says which input it used:
