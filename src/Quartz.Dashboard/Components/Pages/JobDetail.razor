@@ -265,6 +265,13 @@
 
 @code {
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: one that answers
+    /// after the page has moved to another job, or after a newer read of this one, is dropped, as the newer read
+    /// writes the page.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private JobDetailDto? _job;
     private readonly List<TriggerHeaderDto> _triggers = [];
@@ -380,11 +387,14 @@
 
     private JobDataMap? JobDataMap => _job?.JobDataMap;
 
-    protected override async Task OnInitializedAsync()
+    /// <remarks>
+    /// Subscribes only: <see cref="OnParametersSetAsync" /> reads, and it runs on the first render too. Reading here as
+    /// well read the job, its triggers, its run status and its statistics twice on every visit.
+    /// </remarks>
+    protected override void OnInitialized()
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
-        await LoadDataAsync();
     }
 
     /// <summary>The time zone changed: draw the page's times again in it, and read nothing.</summary>
@@ -423,6 +433,7 @@
         // while the same job is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -442,6 +453,14 @@
             // A job is paused through its triggers, each of which says why; its group's pause says it for
             // the triggers the group paused and for the ones added to it later.
             PauseInfo? groupPause = await Api.GetJobGroupPause(schedulerName, Group, cancellationToken);
+            (JobRunStatus? status, bool statusKept) = await ReadStatusAsync(schedulerName, cancellationToken);
+            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, cancellationToken);
+
+            // The reader moved to another job, or the page was read again, while this read was out.
+            if (read != _reads)
+            {
+                return;
+            }
 
             _job = job;
             _triggers.Clear();
@@ -455,10 +474,15 @@
                 _triggerDataMap = CloneJobDataMap(JobDataMap);
             }
 
-            await LoadStatusAsync(schedulerName, cancellationToken);
-            await LoadStatisticsAsync(schedulerName, cancellationToken);
+            _status = status;
+            _statusKept = statusKept;
+            _statistics = statistics;
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -475,7 +499,10 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 
@@ -527,22 +554,21 @@
     }
 
     /// <summary>
-    /// Reads the job's run status for the panel.
+    /// Reads the job's run status for the panel, and whether the data source keeps one at all.
     /// </summary>
     /// <remarks>
     /// A data source that keeps no per-job status raises <see cref="NotSupportedException" />, and the panel
     /// is left out; the rest of the page does not depend on it.
     /// </remarks>
-    private async Task LoadStatusAsync(string schedulerName, CancellationToken cancellationToken)
+    private async Task<(JobRunStatus? Status, bool Kept)> ReadStatusAsync(string schedulerName, CancellationToken cancellationToken)
     {
         try
         {
-            _status = await Api.GetJobRunStatus(schedulerName, JobKey, cancellationToken);
-            _statusKept = true;
+            return (await Api.GetJobRunStatus(schedulerName, JobKey, cancellationToken), true);
         }
         catch (NotSupportedException)
         {
-            _status = null;
+            return (null, false);
         }
     }
 
@@ -559,11 +585,11 @@
     /// The page's token, taken before the read that asks for this began: the source behind it is disposed with
     /// the page, so reading it again after an await could throw.
     /// </param>
-    private async Task LoadStatisticsAsync(string schedulerName, CancellationToken cancellationToken)
+    private async Task<RunStatisticsView?> ReadStatisticsAsync(string schedulerName, CancellationToken cancellationToken)
     {
         try
         {
-            _statistics = await _window.Read(
+            return await _window.Read(
                 Api,
                 new ExecutionStatisticsQuery { SchedulerName = schedulerName, Job = new Quartz.JobKey(Name, Group) },
                 Clock.GetUtcNow(),
@@ -571,7 +597,7 @@
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            _statistics = null;
+            return null;
         }
     }
 
@@ -581,7 +607,7 @@
 
         if (Scheduler.ActiveSchedulerName is { Length: > 0 } schedulerName)
         {
-            await LoadStatisticsAsync(schedulerName, _cancellation.Token);
+            _statistics = await ReadStatisticsAsync(schedulerName, _cancellation.Token);
         }
     }
 

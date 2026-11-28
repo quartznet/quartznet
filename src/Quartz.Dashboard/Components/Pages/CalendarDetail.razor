@@ -113,6 +113,13 @@
 
 @code {
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: one that answers
+    /// after the page has moved to another calendar, or after a newer read of this one, is dropped, as the newer read
+    /// writes the page.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private ICalendar? _calendar;
 
@@ -229,6 +236,7 @@
         // while the same calendar is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -243,6 +251,13 @@
             await Authorization.LoadOperations(schedulerName, cancellationToken);
             ICalendar calendar = await Api.GetCalendar(schedulerName, CalendarName, cancellationToken);
             (int? usedBy, string? usedByUnreadable) = await CountUsersAsync(schedulerName, cancellationToken);
+
+            // The reader moved to another calendar, or the page was read again, while this read was out.
+            if (read != _reads)
+            {
+                return;
+            }
+
             _calendar = calendar;
             _baseChain = CalendarReading.BaseChainOf(calendar);
             _usedBy = usedBy;
@@ -250,6 +265,10 @@
             _readAt = Clock.GetUtcNow();
             _lastUpdatedAt = _readAt;
             _staleReason = null;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -266,7 +285,10 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 

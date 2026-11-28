@@ -498,6 +498,62 @@ public class TriggerDetailPageTest
     }
 
     /// <summary>
+    /// The page opened on another trigger, as its continuation link or a copy opens it, clears what it read, so the
+    /// spinner stands in until that trigger is read: the trigger on screen is not the one the page is now on.
+    /// </summary>
+    [Test]
+    public void AnotherTriggersPageShowsTheSpinnerUntilThatTriggerArrives()
+    {
+        ITrigger trigger = TriggerOfKind("Simple");
+        GivenTrigger(trigger);
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.WaitForAssertion(() => page.HasButton("Pause").Should().BeTrue());
+        TaskCompletionSource<ITrigger> other = new();
+        A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
+            .Returns(new ValueTask<ITrigger>(other.Task));
+
+        page.Render(parameters => parameters
+            .Add(x => x.Group, TriggerGroup)
+            .Add(x => x.Name, TriggerName + "-copy"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-loading-spinner").Should().ContainSingle("the trigger on screen is not the one the page is now on"));
+        other.SetResult(trigger);
+        page.WaitForAssertion(() => page.FindAll(".qz-loading-spinner").Should().BeEmpty());
+    }
+
+    /// <summary>
+    /// A read still out as the page moves to another trigger is dropped when it answers: it would otherwise go on with
+    /// the new trigger's key and write the first trigger over the second. The page's links stay on screen while a
+    /// refresh or an action's read is out, so a reader can move on before it answers.
+    /// </summary>
+    [Test]
+    public void AReadThatAnswersAfterThePageMovedToAnotherTriggerIsDropped()
+    {
+        TaskCompletionSource<ITrigger> firstRead = new();
+        A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, new TriggerKeyDto(TriggerGroup, TriggerName), A<CancellationToken>._))
+            .Returns(new ValueTask<ITrigger>(firstRead.Task));
+        ITrigger second = TriggerBuilder.Create()
+            .WithIdentity(TriggerName + "-copy", TriggerGroup)
+            .ForJob("CronJobKey", "CronJobGroup")
+            .WithCronSchedule("0 0 12 * * ?")
+            .Build();
+        A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, new TriggerKeyDto(TriggerGroup, TriggerName + "-copy"), A<CancellationToken>._))
+            .Returns(second);
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.Render(parameters => parameters
+            .Add(x => x.Group, TriggerGroup)
+            .Add(x => x.Name, TriggerName + "-copy"));
+        page.WaitForAssertion(() => page.Find("#trigger-cron-expression").GetAttribute("value").Should().Be("0 0 12 * * ?"));
+        int rendersSoFar = page.RenderCount;
+
+        firstRead.SetResult(TriggerOfKind("Simple"));
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the first read has answered"));
+        page.Find("#trigger-cron-expression").GetAttribute("value").Should().Be("0 0 12 * * ?", "the page shows the trigger it is on");
+        page.FindAll("#trigger-simple-interval").Should().BeEmpty("the first trigger's answer is dropped");
+    }
+
+    /// <summary>
     /// The reschedule dialog gives focus back to Save schedule, which opened it, whatever had focus as it opened.
     /// </summary>
     [Test]

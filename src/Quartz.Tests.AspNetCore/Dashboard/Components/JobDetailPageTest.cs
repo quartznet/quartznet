@@ -4,6 +4,7 @@ using FakeItEasy;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
@@ -51,6 +52,50 @@ public class JobDetailPageTest
 
         page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    /// <summary>
+    /// A read still out as the page moves to another job is dropped when it answers: it would otherwise go on with the
+    /// new job's key and write the first job over the second.
+    /// </summary>
+    [Test]
+    public void AReadThatAnswersAfterThePageMovedToAnotherJobIsDropped()
+    {
+        TaskCompletionSource<JobDetailDto> firstRead = new();
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, new JobKeyDto("billing", "release-stale"), A<CancellationToken>._))
+            .Returns(new ValueTask<JobDetailDto>(firstRead.Task));
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, new JobKeyDto("billing", "close-books"), A<CancellationToken>._))
+            .Returns(Job() with { Name = "close-books", JobType = "Billing.CloseBooksJob" });
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+        page.Render(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "close-books"));
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Billing.CloseBooksJob"));
+        int rendersSoFar = page.RenderCount;
+
+        firstRead.SetResult(Job());
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the first read has answered"));
+        page.Markup.Should().Contain("Billing.CloseBooksJob", "the page shows the job it is on");
+        page.Markup.Should().NotContain("Quartz.Tests.AspNetCore.Support.DummyJob", "the first job's answer is dropped");
+    }
+
+    /// <summary>
+    /// The first render reads the job once, and its triggers with it: the page read everything twice, once as it was
+    /// initialized and once as its parameters were set, as Trigger Detail did before it.
+    /// </summary>
+    [Test]
+    public void TheFirstRenderReadsTheJobOnce()
+    {
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.HasButton("Pause").Should().BeTrue());
+        A.CallTo(() => context.Api.GetJobDetail(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     /// <summary>

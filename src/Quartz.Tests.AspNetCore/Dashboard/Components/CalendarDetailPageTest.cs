@@ -213,6 +213,32 @@ public sealed class CalendarDetailPageTest
         return page.FindAll("button").Single(button => button.TextContent.Trim() == "Delete calendar");
     }
 
+    /// <summary>
+    /// A read still out as the page moves to another calendar is dropped when it answers: it would otherwise go on
+    /// with the new calendar's name and write the first calendar over the second.
+    /// </summary>
+    [Test]
+    public void AReadThatAnswersAfterThePageMovedToAnotherCalendarIsDropped()
+    {
+        TaskCompletionSource<ICalendar> firstRead = new();
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, Name, A<CancellationToken>._))
+            .Returns(new ValueTask<ICalendar>(firstRead.Task));
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "weekends", A<CancellationToken>._))
+            .Returns(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+        IRenderedComponent<CalendarDetail> page = context.Render<CalendarDetail>(parameters => parameters.Add(x => x.CalendarName, Name));
+        page.Render(parameters => parameters.Add(x => x.CalendarName, "weekends"));
+        page.WaitForElement("[data-testid=calendar-weekly-summary]");
+        int rendersSoFar = page.RenderCount;
+
+        HolidayCalendar first = new() { TimeZone = TimeZoneInfo.Utc };
+        first.AddExcludedDay(new DateOnly(2026, 12, 25));
+        firstRead.SetResult(first);
+
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(rendersSoFar, "the first read has answered"));
+        page.FindAll("[data-testid=calendar-weekly-summary]").Should().ContainSingle("the page shows the calendar it is on");
+        page.Find("h2.qz-calendar-name").TextContent.Should().Be("weekends");
+    }
+
     private IRenderedComponent<CalendarDetail> Render(ICalendar calendar)
     {
         A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, Name, A<CancellationToken>._)).Returns(calendar);
