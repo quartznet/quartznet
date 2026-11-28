@@ -696,6 +696,42 @@ public sealed class UnmigratedSchemaRefusalSqliteTest
     }
 
     /// <summary>
+    /// A history 4.8 left behind, given the trigger rollup, still lacks the four columns 4.9 added beside it, and
+    /// only a store that keeps its history there notices.
+    /// </summary>
+    [Test]
+    public async Task A48HistoryIsRefusedForTheDueTimeDelayOriginAndExceptionTypeOnlyWhenTheHistoryIsOn()
+    {
+        Install43Schema(withHistory: true);
+        ApplyMigration(AdoConstants.Migration44ExecutionOutcome);
+        ApplyMigration("4.6", "add_execution_history_lookup_indexes_sqlite.sql");
+        ApplyMigration(AdoConstants.Migration49TriggerStatus);
+
+        Func<Task> withoutHistory = async () => await (await GetScheduler(
+            nameof(A48HistoryIsRefusedForTheDueTimeDelayOriginAndExceptionTypeOnlyWhenTheHistoryIsOn) + "-off", provision: false)).Shutdown();
+
+        await withoutHistory.Should().NotThrowAsync(
+            "a scheduler that keeps no history never writes the history's columns, so 4.9's history migration is as "
+            + "optional as 4.4's");
+
+        await container!.DisposeAsync();
+        container = null;
+
+        SchedulerException failure = await StartAndCatch(
+            nameof(A48HistoryIsRefusedForTheDueTimeDelayOriginAndExceptionTypeOnlyWhenTheHistoryIsOn) + "-on",
+            configure: store => store.UseExecutionHistory());
+
+        MessagesOf(failure).Should().ContainMatch($"*{AdoConstants.ColumnDueTime} of table QRTZ_{AdoConstants.TableExecutionHistory}*",
+            "every history row a 4.9 store writes names the four columns, so a database without them is refused at startup "
+            + "rather than dropping every row at the first firing; the probe names the first it finds missing");
+
+        MessagesOf(failure).Should().ContainMatch("*database/migrations/4.9/add_execution_due_delay_origin_sqlite.sql*",
+            "and the one script that adds the four is the whole remedy");
+
+        ShouldNameEveryPathOnce(failure);
+    }
+
+    /// <summary>
     /// The columns 4.4 added are probed on their own, not only through the table the same script creates.
     /// </summary>
     [Test]

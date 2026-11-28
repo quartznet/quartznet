@@ -1182,6 +1182,65 @@ public class HistoryPageTest
     }
 
     [Test]
+    public void ChangingTheOriginFilterNarrowsTheListingAndTheLink()
+    {
+        GivenHistory(Run(JobRunResult.Succeeded));
+
+        IRenderedComponent<History> page = context.Render<History>();
+        page.Find("#history-origin-filter").Change("manual");
+
+        context.CurrentUri.Should().EndWith("/quartz/history?origin=manual",
+            "the origin applies on change, as the node and outcome filters do, and is a query parameter so a narrowed listing is a link");
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.Origin == FiringOrigin.Manual),
+                A<CancellationToken>._))
+            .MustHaveHappened());
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Origin: Manual", "the summary names the origin it narrowed to"));
+    }
+
+    [Test]
+    public void TheExceptionTypeFilterAsksForTheTypeTheUrlNames()
+    {
+        GivenHistory(Entry(100, succeeded: false, exceptionMessage: "the upstream system is down") with
+        {
+            ExceptionType = "System.InvalidOperationException"
+        });
+
+        context.Navigate("/quartz/history?exceptionType=System.InvalidOperationException");
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.ExceptionType == "System.InvalidOperationException"),
+                A<CancellationToken>._))
+            .MustHaveHappened();
+
+        page.Find("#history-exception-type-filter").GetAttribute("value").Should().Be("System.InvalidOperationException",
+            "the input shows the filter the link applied, so it can be edited or cleared");
+        page.Markup.Should().Contain("Exception type: System.InvalidOperationException",
+            "the summary names the exception type the listing is narrowed to");
+    }
+
+    [Test]
+    public void ATypedExceptionTypeIsAppliedWithApplyFilters()
+    {
+        GivenHistory(Run(JobRunResult.Succeeded));
+
+        IRenderedComponent<History> page = context.Render<History>();
+        page.Find("#history-exception-type-filter").Change("System.TimeoutException");
+
+        context.CurrentUri.Should().NotContain("exceptionType", "a typed filter waits for Apply filters, as the job and trigger filters do");
+
+        page.FindAll("button").Single(button => button.TextContent.Trim() == "Apply filters").Click();
+
+        context.CurrentUri.Should().EndWith("/quartz/history?exceptionType=System.TimeoutException");
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.ExceptionType == "System.TimeoutException"),
+                A<CancellationToken>._))
+            .MustHaveHappened());
+    }
+
+    [Test]
     public void TheResultFilterAsksForTheResultsTheUrlNames()
     {
         GivenHistory(Run(JobRunResult.Failed));
