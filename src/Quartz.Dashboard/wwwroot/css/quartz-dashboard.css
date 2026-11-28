@@ -14,6 +14,10 @@
     --qz-color-primary: #2563eb;
     --qz-color-primary-hover: #1d4ed8;
     --qz-color-primary-light: #dbeafe;
+    /* Blue as text: 4.5:1 on every surface and on the tint above. */
+    --qz-color-primary-text: #1d4ed8;
+    /* The focus ring: 3:1 on every surface and on the tint above. */
+    --qz-color-focus: #2563eb;
     --qz-color-secondary: #64748b;
     --qz-color-secondary-hover: #475569;
 
@@ -23,20 +27,22 @@
     --qz-color-surface-alt: #f1f5f9;
     --qz-color-border: #e2e8f0;
     --qz-color-border-strong: #cbd5e1;
+    /* A field's edge: 3:1 on the surfaces a field sits on. */
+    --qz-color-border-control: #7d8696;
 
     --qz-color-text: #0f172a;
     --qz-color-text-secondary: #475569;
-    --qz-color-text-muted: #94a3b8;
+    --qz-color-text-muted: #5f6b7c;
     --qz-color-text-inverse: #ffffff;
 
-    --qz-color-success: #16a34a;
+    --qz-color-success: #15803d;
     --qz-color-success-bg: #dcfce7;
-    --qz-color-warning: #ca8a04;
+    --qz-color-warning: #a65c00;
     --qz-color-warning-bg: #fef9c3;
-    --qz-color-danger: #dc2626;
-    --qz-color-danger-bg: #fee2e2;
+    --qz-color-danger: #d02b20;
+    --qz-color-danger-bg: #fdeeec;
     --qz-color-danger-hover: #b91c1c;
-    --qz-color-info: #2563eb;
+    --qz-color-info: #0b68b5;
     --qz-color-info-bg: #dbeafe;
 
     /* --- Spacing (4px increments) --- */
@@ -94,6 +100,10 @@
         --qz-color-primary: #3b82f6;
         --qz-color-primary-hover: #60a5fa;
         --qz-color-primary-light: #1e3a5f;
+        /* Blue as text: 4.5:1 on every surface and on the tint above. */
+        --qz-color-primary-text: #86aefc;
+        /* The focus ring: 3:1 on every surface and on the tint above. */
+        --qz-color-focus: #86aefc;
         --qz-color-secondary: #94a3b8;
         --qz-color-secondary-hover: #cbd5e1;
 
@@ -103,20 +113,22 @@
         --qz-color-surface-alt: #1e293b;
         --qz-color-border: #334155;
         --qz-color-border-strong: #475569;
+        /* A field's edge: 3:1 on the surfaces a field sits on. */
+        --qz-color-border-control: #6e7d93;
 
         --qz-color-text: #f1f5f9;
-        --qz-color-text-secondary: #94a3b8;
-        --qz-color-text-muted: #64748b;
+        --qz-color-text-secondary: #b1b9c5;
+        --qz-color-text-muted: #a3adbb;
         --qz-color-text-inverse: #0f172a;
 
         --qz-color-success: #22c55e;
-        --qz-color-success-bg: #14532d;
+        --qz-color-success-bg: #11281b;
         --qz-color-warning: #eab308;
         --qz-color-warning-bg: #422006;
-        --qz-color-danger: #ef4444;
+        --qz-color-danger: #f9968d;
         --qz-color-danger-bg: #450a0a;
         --qz-color-danger-hover: #f87171;
-        --qz-color-info: #3b82f6;
+        --qz-color-info: #62b3ef;
         --qz-color-info-bg: #1e3a5f;
 
         --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -132,6 +144,10 @@
     --qz-color-primary: #2563eb;
     --qz-color-primary-hover: #1d4ed8;
     --qz-color-primary-light: #dbeafe;
+    /* Blue as text: 4.5:1 on every surface and on the tint above. */
+    --qz-color-primary-text: #1d4ed8;
+    /* The focus ring: 3:1 on every surface and on the tint above. */
+    --qz-color-focus: #2563eb;
     --qz-color-secondary: #64748b;
     --qz-color-secondary-hover: #475569;
 
@@ -141,20 +157,22 @@
     --qz-color-surface-alt: #f1f5f9;
     --qz-color-border: #e2e8f0;
     --qz-color-border-strong: #cbd5e1;
+    /* A field's edge: 3:1 on the surfaces a field sits on. */
+    --qz-color-border-control: #7d8696;
 
     --qz-color-text: #0f172a;
     --qz-color-text-secondary: #475569;
-    --qz-color-text-muted: #94a3b8;
+    --qz-color-text-muted: #5f6b7c;
     --qz-color-text-inverse: #ffffff;
 
-    --qz-color-success: #16a34a;
+    --qz-color-success: #15803d;
     --qz-color-success-bg: #dcfce7;
-    --qz-color-warning: #ca8a04;
+    --qz-color-warning: #a65c00;
     --qz-color-warning-bg: #fef9c3;
-    --qz-color-danger: #dc2626;
-    --qz-color-danger-bg: #fee2e2;
+    --qz-color-danger: #d02b20;
+    --qz-color-danger-bg: #fdeeec;
     --qz-color-danger-hover: #b91c1c;
-    --qz-color-info: #2563eb;
+    --qz-color-info: #0b68b5;
     --qz-color-info-bg: #dbeafe;
 
     --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
@@ -168,6 +186,10 @@
     --qz-color-primary: #3b82f6;
     --qz-color-primary-hover: #60a5fa;
     --qz-color-primary-light: #1e3a5f;
+    /* Blue as text: 4.5:1 on every surface and on the tint above. */
+    --qz-color-primary-text: #86aefc;
+    /* The focus ring: 3:1 on every surface and on the tint above. */
+    --qz-color-focus: #86aefc;
     --qz-color-secondary: #94a3b8;
     --qz-color-secondary-hover: #cbd5e1;
 
@@ -177,20 +199,22 @@
     --qz-color-surface-alt: #1e293b;
     --qz-color-border: #334155;
     --qz-color-border-strong: #475569;
+    /* A field's edge: 3:1 on the surfaces a field sits on. */
+    --qz-color-border-control: #6e7d93;
 
     --qz-color-text: #f1f5f9;
-    --qz-color-text-secondary: #94a3b8;
-    --qz-color-text-muted: #64748b;
+    --qz-color-text-secondary: #b1b9c5;
+    --qz-color-text-muted: #a3adbb;
     --qz-color-text-inverse: #0f172a;
 
     --qz-color-success: #22c55e;
-    --qz-color-success-bg: #14532d;
+    --qz-color-success-bg: #11281b;
     --qz-color-warning: #eab308;
     --qz-color-warning-bg: #422006;
-    --qz-color-danger: #ef4444;
+    --qz-color-danger: #f9968d;
     --qz-color-danger-bg: #450a0a;
     --qz-color-danger-hover: #f87171;
-    --qz-color-info: #3b82f6;
+    --qz-color-info: #62b3ef;
     --qz-color-info-bg: #1e3a5f;
 
     --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -317,14 +341,14 @@
 }
 
 .qz-nav-link:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: -2px;
 }
 
 .qz-nav-active .qz-nav-link,
 .qz-nav-link.qz-nav-active {
     background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     font-weight: var(--qz-font-weight-semibold);
 }
 
@@ -640,7 +664,7 @@
 
 .qz-badge-name {
     background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     padding: 3px 6px;
     border-radius: 0 var(--qz-radius-sm) var(--qz-radius-sm) 0;
     border: 1px solid var(--qz-color-border);
@@ -693,11 +717,11 @@
 
 .qz-key-badge-copy:hover {
     background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
 }
 
 .qz-key-badge-copy:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: -2px;
 }
 
@@ -866,7 +890,7 @@
 }
 
 .qz-table tbody tr.qz-row-link:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: -2px;
     background-color: var(--qz-color-primary-soft);
 }
@@ -903,7 +927,7 @@
 }
 
 .qz-table td > a {
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     text-decoration: none;
 }
 
@@ -936,7 +960,7 @@
 
 /* A browser makes a scroller a Tab stop; it gets the ring the dashboard's buttons and links have, not the browser's. */
 .qz-table-scroll:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
 }
 
@@ -1126,7 +1150,7 @@
 }
 
 .qz-focus-region:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 4px;
 }
 
@@ -1175,7 +1199,7 @@
 
 .qz-btn:focus-visible,
 .qz-button:focus-visible {
-    outline: 2px solid var(--qz-color-primary);
+    outline: 2px solid var(--qz-color-focus);
     outline-offset: 2px;
 }
 
@@ -1280,7 +1304,7 @@
 }
 
 .qz-details-link {
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     font-size: var(--qz-font-size-sm);
     font-weight: 600;
     text-decoration: none;
@@ -1605,7 +1629,7 @@
 .qz-tag-calendar {
     background-color: var(--qz-color-primary-light);
     border-color: var(--qz-color-primary);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
 }
 
 /* ==========================================================================
@@ -1793,7 +1817,7 @@
 
 .qz-input {
     padding: var(--qz-space-sm) var(--qz-space-sm);
-    border: 1px solid var(--qz-color-border);
+    border: 1px solid var(--qz-color-border-control);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
@@ -1807,12 +1831,15 @@
 }
 
 .qz-input:hover {
-    border-color: var(--qz-color-border-strong);
+    border-color: var(--qz-color-text-muted);
 }
 
 .qz-input:focus {
+    /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 1px;
     border-color: var(--qz-color-primary);
-    box-shadow: 0 0 0 3px var(--qz-color-primary-light);
+    box-shadow: none;
 }
 
 .qz-input::placeholder {
@@ -1825,7 +1852,7 @@
 
 .qz-select {
     padding: var(--qz-space-sm) var(--qz-space-lg) var(--qz-space-sm) var(--qz-space-sm);
-    border: 1px solid var(--qz-color-border);
+    border: 1px solid var(--qz-color-border-control);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
@@ -1843,12 +1870,15 @@
 }
 
 .qz-select:hover {
-    border-color: var(--qz-color-border-strong);
+    border-color: var(--qz-color-text-muted);
 }
 
 .qz-select:focus {
+    /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 1px;
     border-color: var(--qz-color-primary);
-    box-shadow: 0 0 0 3px var(--qz-color-primary-light);
+    box-shadow: none;
 }
 
 .qz-list {
@@ -1889,7 +1919,7 @@
 }
 
 .qz-list a {
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     text-decoration: none;
 }
 
@@ -1964,7 +1994,7 @@
 
 .qz-scheduler-select {
     padding: var(--qz-space-xs) var(--qz-space-lg) var(--qz-space-xs) var(--qz-space-sm);
-    border: 1px solid var(--qz-color-border);
+    border: 1px solid var(--qz-color-border-control);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
@@ -1982,12 +2012,15 @@
 }
 
 .qz-scheduler-select:hover {
-    border-color: var(--qz-color-border-strong);
+    border-color: var(--qz-color-text-muted);
 }
 
 .qz-scheduler-select:focus {
+    /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 1px;
     border-color: var(--qz-color-primary);
-    box-shadow: 0 0 0 3px var(--qz-color-primary-light);
+    box-shadow: none;
 }
 
 .qz-scheduler-status {
@@ -2108,6 +2141,24 @@
     to {
         opacity: 1;
         transform: translateX(0);
+    }
+}
+
+/* Nothing moves for a reader who asked for less motion: the spinner turns at a crawl rather than not at all, so a
+   wait still reads as one. */
+@media (prefers-reduced-motion: reduce) {
+    .qz-dashboard *,
+    .qz-dashboard *::before,
+    .qz-dashboard *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    .qz-dashboard .qz-spinner {
+        animation-duration: 2.4s !important;
+        animation-iteration-count: infinite !important;
     }
 }
 
