@@ -143,22 +143,15 @@
                     @if (_appliedExactTrigger is { } exactTrigger)
                     {
                         @* The slots a backfill ran for the trigger are triggers of their own, so they are listed with it
-                           here; Origin narrows back to its scheduled runs, or to the backfills alone. A source that
-                           cannot list them is read for the trigger alone, and the chip says so. *@
+                           here, and the label says what the Origin filter leaves of the two. A host too old to list them
+                           is read for the trigger alone, and the chip says so. *@
                         <div class="qz-filter-applied" data-testid="history-exact-trigger">
-                            @if (IncludesBackfills)
-                            {
-                                <span class="qz-form-label" data-testid="history-exact-trigger-label" title="A backfill runs each slot under a trigger of its own. Choose Origin: Scheduled to leave them out, or Backfill to list them alone.">This trigger and its backfills</span>
-                            }
-                            else
-                            {
-                                <span class="qz-form-label" data-testid="history-exact-trigger-label" title="@_backfillsRefused">This trigger only</span>
-                            }
+                            <span class="qz-form-label" data-testid="history-exact-trigger-label" title="@(IncludesBackfills ? BackfillsHint : _backfillsRefused)">@ExactTriggerScope.Label</span>
                             <KeyBadge GroupName="@exactTrigger.Group" ItemName="@exactTrigger.Name" />
                             <button type="button" class="qz-button qz-button-ghost" data-testid="history-exact-trigger-clear" @onclick="ClearExactTriggerAsync">Every trigger</button>
                             @if (!IncludesBackfills)
                             {
-                                <span class="qz-muted" data-testid="history-backfills-refused" title="@_backfillsRefused">Without its backfills: this scheduler's source cannot list them, as a host older than 4.9 cannot.</span>
+                                <span class="qz-muted" data-testid="history-backfills-refused" title="@_backfillsRefused">Without its backfills: its host is older than 4.9, which cannot list them.</span>
                             }
                         </div>
                     }
@@ -514,9 +507,30 @@
     /// <summary>What the source said when it refused the backfills, for the chip's title.</summary>
     private string? _backfillsRefused;
 
+    /// <summary>The first version whose history routes list a trigger's backfills.</summary>
+    private static readonly Version FirstBackfillsHost = new(4, 9);
+
+    /// <summary>The exact-trigger label's tooltip while the backfills are listed.</summary>
+    private const string BackfillsHint = "A backfill runs each slot under a trigger of its own. Choose Origin: Scheduled to leave them out, or Backfill to list them alone. "
+                                         + "A row written before 4.9 carries no origin, so either choice hides it.";
+
+    /// <summary>
+    /// What the exact-trigger view lists, as its label and the summary line say it: the trigger and its backfills,
+    /// narrowed by the Origin filter to the backfills or to the trigger's own runs, or the trigger alone when its host
+    /// cannot list them.
+    /// </summary>
+    private (string Label, string Summary) ExactTriggerScope => !IncludesBackfills
+        ? ("This trigger only", " only")
+        : OriginFilterValue() switch
+        {
+            null => ("This trigger and its backfills", " and its backfills"),
+            FiringOrigin.Backfill => ("Its backfills", ", its backfills only"),
+            _ => ("This trigger only", " only")
+        };
+
     /// <summary>
     /// Whether the exact trigger's reads ask for the slots backfilled for it: a trigger is applied, and the
-    /// scheduler's source has not refused them.
+    /// scheduler's host has not refused them.
     /// </summary>
     private bool IncludesBackfills => _appliedExactTrigger is not null
                                       && !string.Equals(_backfillsRefusedFor, Scheduler.ActiveSchedulerName, StringComparison.Ordinal);
@@ -860,8 +874,9 @@
     /// Reads the page; a source that refuses an exact trigger's backfills is read again for the trigger alone.
     /// </summary>
     /// <remarks>
-    /// A second refusal is the source's answer to the read itself — no history, or another filter it cannot
-    /// apply — and <see cref="LoadDataAsync" /> says which.
+    /// Only the HTTP client's refusal of a host older than 4.9 is read as that. Any other refusal is the source's
+    /// answer to the read itself — no history, or another filter it cannot apply — and <see cref="LoadDataAsync" />
+    /// says which, in the source's words.
     /// </remarks>
     private async Task<PagedResult<DashboardHistoryEntry>> ReadPageAsync(string schedulerName, CancellationToken cancellationToken)
     {
@@ -871,7 +886,7 @@
             {
                 return await Api.QueryExecutions(HistoryQuery(schedulerName, _page), cancellationToken);
             }
-            catch (NotSupportedException ex)
+            catch (Quartz.HttpApiContract.OlderHostException ex) when (ex.HostVersion is null || ex.HostVersion < FirstBackfillsHost)
             {
                 _backfillsRefusedFor = schedulerName;
                 _backfillsRefused = ex.Message;
@@ -1362,7 +1377,7 @@
     private string BuildFilterSummary()
     {
         string jobPart = KeyFilterSummary("job", _appliedJobFilter, _appliedExactJob?.Group, _appliedExactJob?.Name);
-        string triggerPart = KeyFilterSummary("trigger", _appliedTriggerFilter, _appliedExactTrigger?.Group, _appliedExactTrigger?.Name, IncludesBackfills ? " and its backfills" : " only");
+        string triggerPart = KeyFilterSummary("trigger", _appliedTriggerFilter, _appliedExactTrigger?.Group, _appliedExactTrigger?.Name, ExactTriggerScope.Summary);
         string outcomePart = HasOutcomeFilter ? "Failed after retries" : "Any outcome";
         string originPart = HasOriginFilter ? "Origin: " + OriginLabel(_appliedOriginFilter) : "Any origin";
         string exceptionPart = HasExceptionTypeFilter ? "Exception type: " + _appliedExceptionTypeFilter : "Any exception type";

@@ -741,7 +741,7 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     /// <param name="why">What the old host would do with the read, as the refusal says it.</param>
     /// <param name="upgradeTo">What upgrading the host would let the caller do.</param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
-    /// <exception cref="NotSupportedException">The host is older than <paramref name="minimum" />.</exception>
+    /// <exception cref="OlderHostException">The host is older than <paramref name="minimum" />.</exception>
     private async ValueTask RequireHost(Version minimum, string why, string upgradeTo, CancellationToken cancellationToken)
     {
         if (hostVersion is { } known && known >= minimum)
@@ -766,9 +766,11 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             }
         }
 
-        throw new NotSupportedException(
+        throw new OlderHostException(
             $"The scheduler '{schedulerName}' is reached over HTTP and its host runs Quartz {reported ?? "(unknown)"}, "
-            + $"{why}. Upgrade the scheduler's host to {minimum.ToString(2)} or later {upgradeTo}.");
+            + $"{why}. Upgrade the scheduler's host to {minimum.ToString(2)} or later {upgradeTo}.",
+            version,
+            minimum);
     }
 
     /// <summary>The words a refusal of a read a release added uses, so each read says what it was.</summary>
