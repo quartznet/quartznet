@@ -191,6 +191,28 @@ public class DashboardStylesheetTest
             "the spinner keeps turning, slowly");
     }
 
+    /// <summary>
+    /// The stylesheet styles nothing outside the dashboard but one rule: the host's body loses the browser's 8 px margin
+    /// while a dashboard page is its child, else the dashboard sits in an 8 px frame and a page no taller than the window
+    /// still scrolls 16 px. At no specificity, so a host's own rule for its body wins. The theme blocks on
+    /// <c>:root</c> declare the dashboard's own custom properties only, and style nothing.
+    /// </summary>
+    [Test]
+    public void TheOnlyRuleOutsideTheDashboardZeroesTheBodyMarginUnderIt()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        List<string> outside = Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}")
+            .Select(static rule => (Selector: Regex.Replace(rule.Groups[1].Value.Trim(), @"\s+", " "), Body: rule.Groups[2].Value))
+            .Where(static rule => Regex.IsMatch(rule.Selector, @"(^|[\s,>(])(html|body|:root)\b"))
+            .Where(static rule => !string.IsNullOrWhiteSpace(Regex.Replace(rule.Body, @"--qz-[\w-]+\s*:[^;]*;", string.Empty)))
+            .Select(static rule => rule.Selector + " {" + Regex.Replace(rule.Body.Trim(), @"\s+", " ") + "}")
+            .ToList();
+
+        outside.Should().Equal([":where(body:has(> .qz-dashboard)) {margin: 0;}"],
+            "the host's document is the host's, but for the margin around a dashboard that fills the window");
+    }
+
     private static string Stylesheet() => File.ReadAllText(StylesheetPath());
 
     private static string StylesheetPath()

@@ -247,6 +247,14 @@
     min-height: 100vh;
 }
 
+/* The one rule outside .qz-dashboard. The dashboard is at least the window's height, so a browser's own 8 px body
+   margin framed it and made the window scroll 16 px even on a page that fits: in the dashboard's own document, and in
+   a host that maps the dashboard into a Blazor app of its own without a CSS reset. It applies only while a dashboard
+   page is the body's child, and :where() keeps it at no specificity, so any rule of the host's wins. */
+:where(body:has(> .qz-dashboard)) {
+    margin: 0;
+}
+
 .qz-dashboard *,
 .qz-dashboard *::before,
 .qz-dashboard *::after {
