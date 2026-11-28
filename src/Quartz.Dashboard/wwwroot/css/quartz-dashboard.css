@@ -117,12 +117,13 @@
     --qz-color-awaiting: #0f766e;
     --qz-color-awaiting-bg: #e3f4f1;
 
-    /* The run chart's fills: steps of their own, checked as a set for colour-blind separation in stack order
-       (failed, cancelled, skipped, succeeded); the darker text steps above are not separable there. */
-    --qz-chart-succeeded: #16a34a;
+    /* The chart fills, of the run chart and the Timeline's runs: steps of their own, checked for colour-blind separation
+       pair by pair, since any two results touch in a column when the ones between them have no run. The status text
+       steps above are not separable there. */
+    --qz-chart-succeeded: #047857;
     --qz-chart-skipped: #2f6fdb;
-    --qz-chart-cancelled: #ca8a04;
-    --qz-chart-failed: #dc2626;
+    --qz-chart-cancelled: #ae8e18;
+    --qz-chart-failed: #b91c1c;
     --qz-chart-p50: #0d9488;
     --qz-chart-p95: #7c3aed;
 
@@ -135,14 +136,6 @@
     --qz-shadow-lg: 0 12px 16px -4px rgba(16, 24, 40, 0.08), 0 4px 6px -2px rgba(16, 24, 40, 0.03);
     --qz-shadow-xl: 0 24px 48px -12px rgba(16, 24, 40, 0.18);
     --qz-backdrop: rgba(16, 24, 40, 0.45);
-
-    --qz-timeline-time-bg: color-mix(in srgb, #bae6fd 22%, var(--qz-color-surface));
-    --qz-timeline-time-edge: color-mix(in srgb, #7dd3fc 18%, var(--qz-color-border));
-    --qz-timeline-time-tick: color-mix(in srgb, #0284c7 32%, var(--qz-color-text-secondary));
-    --qz-timeline-badge-group: color-mix(in srgb, #c2410c 80%, var(--qz-color-text));
-    --qz-timeline-badge-job: color-mix(in srgb, #0e7490 82%, var(--qz-color-text));
-    --qz-timeline-badge-job-hover: color-mix(in srgb, #155e75 85%, var(--qz-color-text));
-    --qz-timeline-badge-trigger: var(--qz-color-text-secondary);
 }
 
 /* --- Dark mode --- */
@@ -197,9 +190,9 @@
         --qz-color-awaiting: #46c2b2;
         --qz-color-awaiting-bg: #0e2a27;
 
-        --qz-chart-succeeded: #30a05b;
+        --qz-chart-succeeded: #05ab75;
         --qz-chart-skipped: #3d84d8;
-        --qz-chart-cancelled: #ae8e18;
+        --qz-chart-cancelled: #b8881a;
         --qz-chart-failed: #c4383a;
         --qz-chart-p50: #2bb3a3;
         --qz-chart-p95: #9b7cf4;
@@ -213,14 +206,6 @@
         --qz-shadow-lg: 0 14px 24px -6px rgba(0, 0, 0, 0.55), 0 4px 8px -2px rgba(0, 0, 0, 0.35);
         --qz-shadow-xl: 0 28px 56px -12px rgba(0, 0, 0, 0.7);
         --qz-backdrop: rgba(3, 5, 9, 0.66);
-
-        --qz-timeline-time-bg: color-mix(in srgb, #38bdf8 10%, var(--qz-color-surface));
-        --qz-timeline-time-edge: color-mix(in srgb, #38bdf8 16%, var(--qz-color-border));
-        --qz-timeline-time-tick: color-mix(in srgb, #7dd3fc 55%, var(--qz-color-text-secondary));
-        --qz-timeline-badge-group: #fdba74;
-        --qz-timeline-badge-job: #67e8f9;
-        --qz-timeline-badge-job-hover: #a5f3fc;
-        --qz-timeline-badge-trigger: #e2e8f0;
     }
 }
 
@@ -278,12 +263,13 @@
     --qz-color-awaiting: #0f766e;
     --qz-color-awaiting-bg: #e3f4f1;
 
-    /* The run chart's fills: steps of their own, checked as a set for colour-blind separation in stack order
-       (failed, cancelled, skipped, succeeded); the darker text steps above are not separable there. */
-    --qz-chart-succeeded: #16a34a;
+    /* The chart fills, of the run chart and the Timeline's runs: steps of their own, checked for colour-blind separation
+       pair by pair, since any two results touch in a column when the ones between them have no run. The status text
+       steps above are not separable there. */
+    --qz-chart-succeeded: #047857;
     --qz-chart-skipped: #2f6fdb;
-    --qz-chart-cancelled: #ca8a04;
-    --qz-chart-failed: #dc2626;
+    --qz-chart-cancelled: #ae8e18;
+    --qz-chart-failed: #b91c1c;
     --qz-chart-p50: #0d9488;
     --qz-chart-p95: #7c3aed;
 
@@ -296,14 +282,6 @@
     --qz-shadow-lg: 0 12px 16px -4px rgba(16, 24, 40, 0.08), 0 4px 6px -2px rgba(16, 24, 40, 0.03);
     --qz-shadow-xl: 0 24px 48px -12px rgba(16, 24, 40, 0.18);
     --qz-backdrop: rgba(16, 24, 40, 0.45);
-
-    --qz-timeline-time-bg: color-mix(in srgb, #bae6fd 22%, var(--qz-color-surface));
-    --qz-timeline-time-edge: color-mix(in srgb, #7dd3fc 18%, var(--qz-color-border));
-    --qz-timeline-time-tick: color-mix(in srgb, #0284c7 32%, var(--qz-color-text-secondary));
-    --qz-timeline-badge-group: color-mix(in srgb, #c2410c 80%, var(--qz-color-text));
-    --qz-timeline-badge-job: color-mix(in srgb, #0e7490 82%, var(--qz-color-text));
-    --qz-timeline-badge-job-hover: color-mix(in srgb, #155e75 85%, var(--qz-color-text));
-    --qz-timeline-badge-trigger: var(--qz-color-text-secondary);
 }
 
 .qz-dashboard[data-theme="dark"] {
@@ -356,9 +334,9 @@
     --qz-color-awaiting: #46c2b2;
     --qz-color-awaiting-bg: #0e2a27;
 
-    --qz-chart-succeeded: #30a05b;
+    --qz-chart-succeeded: #05ab75;
     --qz-chart-skipped: #3d84d8;
-    --qz-chart-cancelled: #ae8e18;
+    --qz-chart-cancelled: #b8881a;
     --qz-chart-failed: #c4383a;
     --qz-chart-p50: #2bb3a3;
     --qz-chart-p95: #9b7cf4;
@@ -372,14 +350,6 @@
     --qz-shadow-lg: 0 14px 24px -6px rgba(0, 0, 0, 0.55), 0 4px 8px -2px rgba(0, 0, 0, 0.35);
     --qz-shadow-xl: 0 28px 56px -12px rgba(0, 0, 0, 0.7);
     --qz-backdrop: rgba(3, 5, 9, 0.66);
-
-    --qz-timeline-time-bg: color-mix(in srgb, #38bdf8 10%, var(--qz-color-surface));
-    --qz-timeline-time-edge: color-mix(in srgb, #38bdf8 16%, var(--qz-color-border));
-    --qz-timeline-time-tick: color-mix(in srgb, #7dd3fc 55%, var(--qz-color-text-secondary));
-    --qz-timeline-badge-group: #fdba74;
-    --qz-timeline-badge-job: #67e8f9;
-    --qz-timeline-badge-job-hover: #a5f3fc;
-    --qz-timeline-badge-trigger: #e2e8f0;
 }
 
 /* ==========================================================================
@@ -1057,6 +1027,7 @@
     min-width: 0;
 }
 
+/* The state and the links of a detail page's summary, at its right and one size, whatever each is. */
 .qz-detail-meta {
     display: flex;
     align-items: center;
@@ -1064,15 +1035,11 @@
     flex-wrap: wrap;
     gap: var(--qz-space-xs) var(--qz-space-md);
     margin-left: auto;
+    font-size: var(--qz-font-size-sm);
 }
 
 .qz-detail-meta > p {
     margin: 0;
-}
-
-/* The state and the links of a detail page's summary are one size, whatever each is. */
-.qz-detail-meta {
-    font-size: var(--qz-font-size-sm);
 }
 
 /* A note of one line about what follows, such as the Cluster page's "not clustered": an icon and the words, muted. */
@@ -1112,7 +1079,6 @@
 .qz-content:has(.qz-page-timeline) {
     padding-top: 0;
 }
-
 
 .qz-page-title {
     font-size: var(--qz-font-size-xl);
@@ -2920,8 +2886,10 @@
 }
 
 /* The run chart: runs per bucket stacked by result, and the two duration lines beneath on an axis of their
-   own. Every colour is a token, so it follows the theme; the results wear the colours their state dots do. */
+   own. Every colour is a token, so it follows the theme; the results wear the chart's fills, which stay apart for a
+   colour-blind reader where the status text colours do not. The gap between two results is the colour behind them. */
 .qz-run-chart {
+    --qz-run-chart-gap: var(--qz-color-surface);
     container-type: inline-size;
     margin: var(--qz-space-md) 0;
     padding: var(--qz-space-md);
@@ -3069,15 +3037,41 @@
     border-top: 1px solid var(--qz-color-border);
 }
 
-/* A bucket's slot: the whole height of the plot, so hovering anywhere over it shows its figures. */
+/* A column's hit area: the whole height of the plot, and across to halfway to each neighbour, so a pointer anywhere
+   over the plot reaches the nearest column. Its slot is the band that lights up; the figures show on hover and on a
+   keyboard's focus alike. */
 .qz-run-chart-bucket {
     position: absolute;
     top: 0;
     bottom: 0;
 }
 
-.qz-run-chart-bucket:hover {
+.qz-run-chart-bucket:focus {
+    outline: none;
+}
+
+.qz-run-chart-bucket:hover,
+.qz-run-chart-bucket:focus-visible {
+    --qz-run-chart-gap: var(--qz-color-surface-hover);
+    z-index: 3;
+}
+
+.qz-run-chart-slot {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+}
+
+.qz-run-chart-bucket:hover > .qz-run-chart-slot,
+.qz-run-chart-bucket:focus-visible > .qz-run-chart-slot {
     background-color: var(--qz-color-surface-hover);
+}
+
+/* The ring is on the slot, the column a keyboard is on, not on the hit area, which can reach far past it. */
+.qz-run-chart-bucket:focus-visible > .qz-run-chart-slot {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 0;
+    border-radius: 2px;
 }
 
 /* A column is most of its slot, but never thinner than a pixel or wider than 24, however few slots a wide
@@ -3097,9 +3091,101 @@
     right: 0;
 }
 
+/* Two pixels part a result from the one under it. The layout leaves the room; this paints it the colour behind the
+   column, so a grid line does not show through, and the hover band's colour while the column is hovered. */
+.qz-run-chart-segment + .qz-run-chart-segment {
+    box-shadow: 0 2px 0 var(--qz-run-chart-gap);
+}
+
 /* The segments stack from the baseline up, so the last is the column's data end. */
 .qz-run-chart-segment:last-child {
     border-radius: 4px 4px 0 0;
+}
+
+/* A column's figures: beside its slot at the plot's top (at its bottom under the lines), on the side with room, so they
+   never cover the column they describe or leave the chart. Values lead, in the text colour; each result is keyed by a
+   short stroke of its fill. */
+.qz-run-chart-tip {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: calc(100% + 6px);
+    z-index: 1;
+    width: max-content;
+    max-width: min(15rem, 45cqw);
+    padding: var(--qz-space-sm) var(--qz-space-md);
+    background-color: var(--qz-color-surface-raised);
+    border: 1px solid var(--qz-color-border);
+    border-radius: var(--qz-radius-md);
+    box-shadow: var(--qz-shadow-md);
+    color: var(--qz-color-text-secondary);
+    font-size: var(--qz-font-size-xs);
+    line-height: 1.35;
+    pointer-events: none;
+}
+
+.qz-run-chart-bucket-late .qz-run-chart-tip {
+    left: auto;
+    right: calc(100% + 6px);
+}
+
+.qz-run-chart-panel-durations .qz-run-chart-tip {
+    top: auto;
+    bottom: 0;
+}
+
+.qz-run-chart-bucket:hover .qz-run-chart-tip,
+.qz-run-chart-bucket:focus-visible .qz-run-chart-tip {
+    display: block;
+}
+
+.qz-run-chart-tip-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--qz-space-sm);
+    margin: 0 0 var(--qz-space-xs);
+    white-space: nowrap;
+}
+
+.qz-run-chart-tip-head strong {
+    color: var(--qz-color-text);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.qz-run-chart-tip-rows {
+    display: grid;
+    grid-template-columns: auto 10px auto;
+    align-items: center;
+    gap: 2px var(--qz-space-sm);
+}
+
+.qz-run-chart-tip-value {
+    justify-self: end;
+    color: var(--qz-color-text);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.qz-run-chart-tip-zero {
+    color: var(--qz-color-text-muted);
+    font-weight: var(--qz-font-weight-normal);
+}
+
+.qz-run-chart-tip-key {
+    width: 10px;
+    height: 2px;
+    border-radius: 1px;
+}
+
+.qz-run-chart-tip-line {
+    height: 0;
+    border-top: 2px solid;
+}
+
+.qz-run-chart-tip-label {
+    white-space: nowrap;
 }
 
 .qz-run-succeeded {
@@ -4044,6 +4130,14 @@
 
 .qz-empty-state-actions:empty {
     display: none;
+}
+
+/* Inside a card of the page's, such as the Dashboard's Recent admin actions: the card is its card. */
+.qz-empty-state.qz-empty-state-compact {
+    padding: var(--qz-space-md) 0 var(--qz-space-sm);
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
 }
 
 /* ==========================================================================
@@ -5327,22 +5421,15 @@
    ============================================================ */
 
 /* Top inset here (not on .qz-content) so sticky pins flush under .qz-header, and as deep as .qz-content's, so the title
-   sits at the height every page's does. */
+   sits at the height every page's does. The page keeps every page's spacing below it, so its filter card starts where
+   Triggers' and History's do. */
 .qz-page-timeline {
-    gap: var(--qz-space-sm);
     padding-top: var(--qz-space-lg);
 }
 
-.qz-page-timeline > .qz-page-header {
-    margin-bottom: 0;
-}
-
-.qz-page-timeline > .qz-page-header h1 {
-    margin: 0;
-}
-
+/* How often the triggers read again, a tag beside the title; its figures tick, so they keep their width. */
 .qz-timeline-live {
-    font-size: var(--qz-font-size-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 .qz-timeline-menu-backdrop {
@@ -5402,12 +5489,13 @@
 
 /*
  * Name + Schedule/Start/Previous/Next/End. Floors fit the full uppercase heads without summing to
- * ~500 px (8+6.5+…), which spilled End with the sidebar open around 721–1000 px.
+ * ~500 px (8+6.5+…), which spilled End with the sidebar open around 721–1000 px. The name takes the most of the
+ * rest, since a trigger's key wraps rather than being cut.
  */
 .qz-timeline-columns {
     display: grid;
     grid-template-columns:
-        minmax(6rem, 1.1fr)
+        minmax(8rem, 1.75fr)
         minmax(5.25rem, 1fr)
         minmax(3.25rem, 1fr)
         minmax(5.25rem, 1fr)
@@ -5477,7 +5565,7 @@
     gap: var(--qz-space-xs);
     width: 100%;
     margin: 0;
-    padding: 0.35rem var(--qz-space-sm);
+    padding: var(--qz-space-sm);
     border: none;
     border-bottom: 1px solid var(--qz-color-border);
     background: var(--qz-color-surface);
@@ -5501,27 +5589,36 @@
     color: var(--qz-color-text-muted);
 }
 
-.qz-timeline-section-name {
-    display: inline-flex;
-    align-items: center;
-    max-width: min(18rem, 70%);
-    padding: 0.08rem 0.45rem;
-    border: 1px solid color-mix(in srgb, #ea580c 50%, var(--qz-color-border));
-    border-radius: 999px;
-    background: color-mix(in srgb, #ea580c 28%, var(--qz-color-surface));
-    color: var(--qz-timeline-badge-group);
+/* The group's, the job's and the trigger's names, drawn as a key badge is: mono in the text colour on surface-alt, a
+   hairline edge and the badge's radius, in place of three pills of three colours. A name longer than its column wraps,
+   between words where it can, as a key does in a listing; it is never cut short. */
+.qz-timeline-chip {
+    display: inline-block;
+    min-width: 0;
+    max-width: 100%;
+    padding: 4px var(--qz-space-sm);
+    border: 1px solid var(--qz-color-border);
+    border-radius: var(--qz-radius-sm);
+    background-color: var(--qz-color-surface-alt);
+    color: var(--qz-color-text);
     font-family: var(--qz-font-mono);
     font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-semibold);
-    line-height: 1.45;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-weight: var(--qz-font-weight-normal);
+    line-height: 1.35;
+    text-decoration: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* A job's and a trigger's names are links: on hover they take the link colour and an underline, as every link does. */
+a.qz-timeline-chip:hover {
+    color: var(--qz-color-link-hover);
+    text-decoration: underline;
 }
 
 .qz-timeline-axis {
-    border-bottom: 1px solid var(--qz-timeline-time-edge);
-    background: var(--qz-timeline-time-bg);
+    border-bottom: 1px solid var(--qz-color-border);
+    background: var(--qz-color-surface-alt);
     border-radius: inherit;
     overflow: hidden;
 }
@@ -5606,46 +5703,6 @@
     opacity: 0.85;
 }
 
-.qz-timeline-job .qz-timeline-row-name {
-    display: inline-flex;
-    align-items: center;
-    width: fit-content;
-    max-width: min(24rem, 100%);
-    padding: 0.1rem 0.5rem;
-    border: 1px solid color-mix(in srgb, #0891b2 50%, var(--qz-color-border));
-    border-radius: 999px;
-    background: color-mix(in srgb, #0891b2 26%, var(--qz-color-surface));
-    color: var(--qz-timeline-badge-job);
-    font-size: var(--qz-font-size-sm);
-    font-weight: var(--qz-font-weight-semibold);
-    line-height: 1.4;
-}
-
-.qz-timeline-job .qz-timeline-row-name:hover {
-    background: color-mix(in srgb, #0891b2 38%, var(--qz-color-surface));
-    color: var(--qz-timeline-badge-job-hover);
-    text-decoration: none;
-}
-
-.qz-timeline-row-name {
-    font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-medium);
-    color: var(--qz-color-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.qz-timeline-entity-link {
-    color: inherit;
-    text-decoration: none;
-}
-
-.qz-timeline-entity-link:hover {
-    color: var(--qz-color-primary-text);
-    text-decoration: underline;
-}
-
 .qz-timeline-axis-track {
     position: relative;
     min-height: 1.85rem;
@@ -5658,24 +5715,27 @@
     cursor: grabbing;
 }
 
+/* The axis's labels, as the run chart's: 12 px, tabular, in the secondary text colour. The service leaves out a label
+   that would sit on the "now" line. */
 .qz-timeline-tick {
     position: absolute;
     top: 0.4rem;
     transform: translateX(-50%);
     font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-semibold);
-    letter-spacing: 0.03em;
-    color: var(--qz-timeline-time-tick);
+    font-weight: var(--qz-font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    color: var(--qz-color-text-secondary);
     white-space: nowrap;
     pointer-events: none;
 }
 
+/* The first and the last label stand inside the card's edges by the inset of its cells. */
 .qz-timeline-tick-start {
-    transform: translateX(0);
+    transform: translateX(var(--qz-space-sm));
 }
 
 .qz-timeline-tick-end {
-    transform: translateX(-100%);
+    transform: translateX(calc(-100% - var(--qz-space-sm)));
 }
 
 .qz-timeline-now {
@@ -5704,12 +5764,16 @@
     background: var(--qz-color-surface);
 }
 
+/* A trigger's lane: the surface the run fills were checked on, with a minute grid. A lane whose trigger is in a state of
+   note takes that state's colour at 8 % over it, a wash that never becomes a band of colour; the state dot and its title
+   say the state in words. */
 .qz-timeline-trigger-track {
+    --qz-timeline-lane-tint: var(--qz-color-surface);
     position: relative;
     height: 1.85rem;
     border-top: 1px solid var(--qz-color-border);
     border-bottom: 1px solid var(--qz-color-border);
-    background-color: var(--qz-timeline-time-bg);
+    background-color: color-mix(in srgb, var(--qz-timeline-lane-tint) 8%, var(--qz-color-surface));
     background-image: linear-gradient(
         to right,
         var(--qz-color-border) 0,
@@ -5826,82 +5890,40 @@
     height: 9px;
 }
 
+/* A trigger's schedule and times: 12 px, the dashboard's smallest text, on one line each. */
 .qz-timeline-meta-value {
     margin: 0;
-    font-size: 0.65rem;
-    line-height: 1.3;
+    font-size: var(--qz-font-size-xs);
+    line-height: 1.35;
     color: var(--qz-color-text-secondary);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.qz-timeline-row-trigger-name {
-    font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-medium);
-    color: var(--qz-color-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.qz-timeline-entity-link {
-    color: inherit;
-    text-decoration: none;
-}
-
-.qz-timeline-entity-link:hover {
-    color: var(--qz-color-primary-text);
-    text-decoration: underline;
-}
-
-.qz-timeline-row-trigger-name {
-    display: inline-flex;
-    align-items: center;
-    width: fit-content;
-    max-width: 100%;
-    min-width: 0;
-    padding: 0.06rem 0.42rem;
-    border: 1px solid color-mix(in srgb, var(--qz-color-secondary) 42%, var(--qz-color-border));
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--qz-color-secondary) 16%, var(--qz-color-surface));
-    color: var(--qz-timeline-badge-trigger);
-    font-family: var(--qz-font-mono);
-    font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-medium);
-    line-height: 1.4;
-}
-
-.qz-timeline-field-name .qz-timeline-row-trigger-name:hover {
-    background: color-mix(in srgb, var(--qz-color-secondary) 26%, var(--qz-color-surface));
-    color: var(--qz-color-text);
-    text-decoration: none;
-}
-
-.qz-timeline-row-state-paused.qz-timeline-trigger-track {
-    background-color: var(--qz-color-warning-bg);
+.qz-timeline-row-state-paused.qz-timeline-trigger-track,
+.qz-timeline-row-state-blocked.qz-timeline-trigger-track {
+    --qz-timeline-lane-tint: var(--qz-color-warning);
 }
 
 .qz-timeline-row-state-error.qz-timeline-trigger-track {
-    background-color: var(--qz-color-danger-bg);
-}
-
-.qz-timeline-row-state-blocked.qz-timeline-trigger-track {
-    background-color: var(--qz-color-warning-bg);
+    --qz-timeline-lane-tint: var(--qz-color-danger);
 }
 
 .qz-timeline-row-state-complete.qz-timeline-trigger-track {
-    background-color: var(--qz-color-surface-alt);
+    --qz-timeline-lane-tint: var(--qz-color-text-muted);
 }
 
 .qz-timeline-row-state-awaiting.qz-timeline-trigger-track {
-    background-color: var(--qz-color-awaiting-bg);
+    --qz-timeline-lane-tint: var(--qz-color-awaiting);
 }
 
 .qz-timeline-row-state-executing.qz-timeline-trigger-track {
-    background-color: var(--qz-color-executing-bg);
+    --qz-timeline-lane-tint: var(--qz-color-executing);
 }
 
+/* An upcoming fire: a small triangle in the muted text colour, which no result uses. */
 .qz-timeline-upcoming {
     position: absolute;
     top: 0.2rem;
@@ -5909,7 +5931,7 @@
     height: 0;
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
-    border-bottom: 7px solid var(--qz-color-secondary);
+    border-bottom: 7px solid var(--qz-color-text-muted);
     transform: translateX(-50%);
     pointer-events: auto;
 }
@@ -5959,20 +5981,22 @@
     outline-offset: 1px;
 }
 
+/* A finished run wears the run chart's fill for its result, which the legend there names; a running one is the executing
+   violet, striped. */
 .qz-timeline-bar-succeeded {
-    background: var(--qz-color-success);
+    background: var(--qz-chart-succeeded);
 }
 
 .qz-timeline-bar-skipped {
-    background: var(--qz-color-info);
+    background: var(--qz-chart-skipped);
 }
 
 .qz-timeline-bar-failed {
-    background: var(--qz-color-danger);
+    background: var(--qz-chart-failed);
 }
 
 .qz-timeline-bar-cancelled {
-    background: var(--qz-color-warning);
+    background: var(--qz-chart-cancelled);
 }
 
 .qz-timeline-bar-executing {
@@ -6082,7 +6106,6 @@
 .qz-calendar-chain {
     margin-top: var(--qz-space-md);
 }
-
 
 /* The Replace question's three actions fit on one row from 480 px up; below that they stack. */
 .qz-confirm-dialog.qz-calendar-replace-dialog {

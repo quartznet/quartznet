@@ -14,8 +14,9 @@
  * under the License.
 *@
 @* What a card or listing shows when it has nothing to show: an icon, a title that says so and one line that says why
-   or what to do, in place of a bare sentence. A control that helps, such as Clear filters, comes as the child content. *@
-<div class="qz-empty-state" data-testid="@TestId">
+   or what to do, in place of a bare sentence. A control that helps, such as Clear filters, comes as the child content.
+   Compact, it sits inside a card of the page's, as the Dashboard's sections, without a card of its own. *@
+<div class="@(Compact ? "qz-empty-state qz-empty-state-compact" : "qz-empty-state")" data-testid="@TestId">
     <span class="qz-empty-state-icon"><DashboardIcon Name="@Icon" /></span>
     <p class="qz-empty-state-title">@Title</p>
     @if (!string.IsNullOrWhiteSpace(Text))
@@ -48,4 +49,8 @@
     /// <summary>The test id the page has always given the sentence this replaces, if any.</summary>
     [Parameter]
     public string? TestId { get; set; }
+
+    /// <summary>Drawn inside a card of the page's: no card of its own, and less room around it.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
 }

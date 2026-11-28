@@ -30,8 +30,8 @@ public class DashboardStylesheetTest
     /// <summary>Every colour a page sets text in, which each background it sits on has to carry at 4.5:1.</summary>
     private static readonly string[] TextTokens =
     [
-        "--qz-color-text", "--qz-color-text-secondary", "--qz-color-text-muted", "--qz-color-link", "--qz-color-primary-text",
-        "--qz-color-success", "--qz-color-warning", "--qz-color-danger", "--qz-color-info", "--qz-color-executing",
+        "--qz-color-text", "--qz-color-text-secondary", "--qz-color-text-muted", "--qz-color-link", "--qz-color-link-hover",
+        "--qz-color-primary-text", "--qz-color-success", "--qz-color-warning", "--qz-color-danger", "--qz-color-info", "--qz-color-executing",
         "--qz-color-awaiting"
     ];
 
@@ -358,6 +358,144 @@ public class DashboardStylesheetTest
             .NotContain("text-decoration", "the Agenda's keys were underlined all the time");
     }
 
+    /// <summary>
+    /// The four result fills of the run chart and the Timeline stay apart for every reader, in every theme, pair by pair:
+    /// any two results touch in a column when the ones between them have no run. Measured as the dataviz validator does:
+    /// OKLab distance ×100 under Machado et al.'s protanopia and deuteranopia at full severity (8 or more), under normal
+    /// vision (15 or more), and 3:1 against the surface. Succeeded on cancelled was 3.6 for protanopia in light.
+    /// </summary>
+    [Test]
+    public void TheResultFillsStayApartForColourBlindReaders()
+    {
+        string css = Stylesheet();
+        string[] results = ["failed", "cancelled", "skipped", "succeeded"];
+
+        int themes = 0;
+        foreach (Match block in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
+        {
+            string body = block.Groups[2].Value;
+            if (!body.Contains("--qz-color-text:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            themes++;
+            string theme = block.Groups[1].Value.Trim();
+            string surface = Token(body, "--qz-color-surface");
+            string[] fills = [.. results.Select(result => Token(body, "--qz-chart-" + result))];
+
+            for (int i = 0; i < fills.Length; i++)
+            {
+                Contrast(fills[i], surface).Should().BeGreaterThanOrEqualTo(3, $"{results[i]} is a mark on the surface in {theme}");
+                for (int j = i + 1; j < fills.Length; j++)
+                {
+                    string pair = $"{results[i]} and {results[j]} in {theme}";
+                    ColourVision.DeltaE(fills[i], fills[j], null).Should().BeGreaterThanOrEqualTo(15, pair + ", with full colour vision");
+                    ColourVision.DeltaE(fills[i], fills[j], ColourVision.Protan).Should().BeGreaterThanOrEqualTo(8, pair + ", for protanopia");
+                    ColourVision.DeltaE(fills[i], fills[j], ColourVision.Deutan).Should().BeGreaterThanOrEqualTo(8, pair + ", for deuteranopia");
+                }
+            }
+        }
+
+        themes.Should().Be(4);
+        foreach (string result in results)
+        {
+            Rules(css, ".qz-run-" + result).Should().ContainSingle().Which.Should().Contain($"background-color: var(--qz-chart-{result});",
+                "a segment and its legend swatch share the rule, so the swatch is the fill");
+            Rules(css, ".qz-timeline-bar-" + result).Should().ContainSingle().Which.Should().Contain($"background: var(--qz-chart-{result});",
+                "the Timeline's runs wear the same fills, not the status text colours");
+        }
+    }
+
+    /// <summary>
+    /// The Timeline's group, job and trigger names are drawn as a key badge is, where they were three pills of three
+    /// colours of the Timeline's own; a name too long for its column wraps rather than being cut, and a link takes the
+    /// link colour on hover, where it was cyan and grey-white.
+    /// </summary>
+    [Test]
+    public void TheTimelinesNamesAreKeyBadges()
+    {
+        string css = Stylesheet();
+
+        string chip = Rules(css, ".qz-timeline-chip").Should().ContainSingle().Subject;
+        string badge = Rules(css, ".qz-key-badge").Single() + Rules(css, ".qz-key-badge-value").Single();
+        foreach (string declaration in new[]
+                 {
+                     "border: 1px solid var(--qz-color-border);", "border-radius: var(--qz-radius-sm);",
+                     "background-color: var(--qz-color-surface-alt);", "color: var(--qz-color-text);",
+                     "font-family: var(--qz-font-mono);", "font-size: var(--qz-font-size-xs);"
+                 })
+        {
+            badge.Should().Contain(declaration);
+            chip.Should().Contain(declaration, "the Timeline's names are the key badge's");
+        }
+
+        chip.Should().Contain("white-space: normal;").And.Contain("overflow-wrap: anywhere;").And.NotContain("ellipsis",
+            "a key is never cut short");
+        Rules(css, "a.qz-timeline-chip:hover").Should().ContainSingle().Which.Should().Contain("color: var(--qz-color-link-hover);");
+        Rules(css, ".qz-timeline-meta-value").Should().ContainSingle().Which.Should().Contain("font-size: var(--qz-font-size-xs);",
+            "the schedule and the times were 10.4 px");
+
+        css.Should().NotContain("--qz-timeline-badge").And.NotContain("--qz-timeline-time",
+            "the Timeline has no colours of its own");
+        TimelineSection(css).Should().NotMatchRegex("#[0-9a-fA-F]{3,6}\\b", "every colour on the Timeline is a theme token");
+    }
+
+    /// <summary>
+    /// A lane is the surface the fills were checked on; a lane whose trigger is in a state of note takes the state's colour
+    /// at 8 % over it, where the dark theme drew the executing tint as a violet band at 10–14 %. An upcoming fire is the
+    /// muted text colour, and the axis's first and last labels stand inside the card's edges.
+    /// </summary>
+    [Test]
+    public void TheTimelinesLanesAreQuietAndItsLabelsClearTheEdges()
+    {
+        string css = Stylesheet();
+
+        string lane = Rules(css, ".qz-timeline-trigger-track").Should().ContainSingle().Subject;
+        lane.Should().Contain("--qz-timeline-lane-tint: var(--qz-color-surface);")
+            .And.Contain("background-color: color-mix(in srgb, var(--qz-timeline-lane-tint) 8%, var(--qz-color-surface));");
+
+        List<string> states = Regex.Matches(css, @"(?m)^[^{}]*\.qz-timeline-row-state-[^{}]*\{([^}]*)\}").Select(static rule => rule.Groups[1].Value).ToList();
+        states.Should().HaveCount(5).And.OnlyContain(body => Regex.IsMatch(body.Trim(), @"^--qz-timeline-lane-tint: var\(--qz-color-[a-z-]+\);$"),
+            "a state picks the tint and nothing else, so no state paints a band of its own");
+
+        Rules(css, ".qz-timeline-upcoming").Should().ContainSingle().Which.Should().Contain("border-bottom: 7px solid var(--qz-color-text-muted);");
+        Rules(css, ".qz-timeline-tick-start").Should().ContainSingle().Which.Should().Contain("transform: translateX(var(--qz-space-sm));");
+        Rules(css, ".qz-timeline-tick-end").Should().ContainSingle().Which.Should().Contain("transform: translateX(calc(-100% - var(--qz-space-sm)));");
+    }
+
+    /// <summary>
+    /// The Timeline's filter card starts where Triggers' and History's do: the page kept a gap of its own, 8 px where
+    /// every page has 16, and took the 4 px from under the title, so its card sat 12 px higher.
+    /// </summary>
+    [Test]
+    public void TheTimelinesCardStartsWhereEveryPagesDoes()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        Rules(css, ".qz-page-timeline").Should().ContainSingle().Which.Should().NotContain("gap:");
+        Regex.Matches(css, @"(?m)^\.qz-page-timeline > \.qz-page-header").Should().BeEmpty("the title row keeps the margin every page's has");
+    }
+
+    /// <summary>One rule for each selector the detail pages' summary uses, and never two blank lines in a row.</summary>
+    [Test]
+    public void TheStylesheetSaysEachThingOnce()
+    {
+        string css = Stylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        Rules(css, ".qz-detail-meta").Should().ContainSingle();
+        css.Should().NotContain("\n\n\n");
+    }
+
+    private static string TimelineSection(string css)
+    {
+        int start = css.IndexOf("27. Timeline", StringComparison.Ordinal);
+        int end = css.IndexOf("28. Calendars", StringComparison.Ordinal);
+        start.Should().BePositive();
+        end.Should().BeGreaterThan(start);
+        return css[start..end];
+    }
+
     private static string Stylesheet() => File.ReadAllText(HistoryPageTest.DashboardStylesheet());
 
     private static List<string> Rules(string css, string selector)
@@ -372,6 +510,69 @@ public class DashboardStylesheetTest
         Match token = Regex.Match(body, Regex.Escape(name) + @":\s*(#[0-9a-fA-F]{6})\s*;");
         token.Success.Should().BeTrue($"the theme sets {name} as a six-digit colour");
         return token.Groups[1].Value;
+    }
+
+    /// <summary>
+    /// Colour distance as the dataviz skill's validator measures it: OKLab ×100, optionally after simulating a colour-vision
+    /// deficiency with Machado, Oliveira and Fernandes (2009) at severity 1.0 in linear RGB, the model its thresholds are
+    /// calibrated to.
+    /// </summary>
+    private static class ColourVision
+    {
+        public static readonly double[][] Protan =
+        [
+            [0.152286, 1.052583, -0.204868],
+            [0.114503, 0.786281, 0.099216],
+            [-0.003882, -0.048116, 1.051998]
+        ];
+
+        public static readonly double[][] Deutan =
+        [
+            [0.367322, 0.860646, -0.227968],
+            [0.280085, 0.672501, 0.047413],
+            [-0.011820, 0.042940, 0.968881]
+        ];
+
+        public static double DeltaE(string first, string second, double[][]? deficiency)
+        {
+            double[] a = OkLab(Simulate(Linear(first), deficiency));
+            double[] b = OkLab(Simulate(Linear(second), deficiency));
+            return 100 * Math.Sqrt(Math.Pow(a[0] - b[0], 2) + Math.Pow(a[1] - b[1], 2) + Math.Pow(a[2] - b[2], 2));
+        }
+
+        private static double[] Linear(string hex)
+        {
+            return [Channel(1), Channel(3), Channel(5)];
+
+            double Channel(int offset)
+            {
+                double value = Convert.ToInt32(hex.Substring(offset, 2), 16) / 255.0;
+                return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+            }
+        }
+
+        private static double[] Simulate(double[] rgb, double[][]? deficiency)
+        {
+            if (deficiency is null)
+            {
+                return rgb;
+            }
+
+            return [.. deficiency.Select(row => Math.Clamp(row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2], 0, 1))];
+        }
+
+        private static double[] OkLab(double[] rgb)
+        {
+            double l = Math.Cbrt(0.4122214708 * rgb[0] + 0.5363325363 * rgb[1] + 0.0514459929 * rgb[2]);
+            double m = Math.Cbrt(0.2119034982 * rgb[0] + 0.6806995451 * rgb[1] + 0.1073969566 * rgb[2]);
+            double s = Math.Cbrt(0.0883024619 * rgb[0] + 0.2817188376 * rgb[1] + 0.6299787005 * rgb[2]);
+            return
+            [
+                0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+            ];
+        }
     }
 
     private static double Contrast(string foreground, string background)

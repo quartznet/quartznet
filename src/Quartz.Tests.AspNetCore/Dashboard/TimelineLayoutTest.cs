@@ -171,6 +171,30 @@ public class TimelineLayoutTest
         TimelineService.NormalizePanOffset(0).Should().Be(TimeSpan.Zero);
     }
 
+    /// <summary>
+    /// A live axis leaves out a label the "now" line would cross: the 10-minute window's fifth label sat on it exactly,
+    /// and the 24-hour window's last label, which stands left of its tick at the axis's end, covered it an hour before.
+    /// A panned axis draws no "now" line and keeps every label.
+    /// </summary>
+    [Test]
+    public void ALiveAxisLeavesNoLabelOnTheNowLine()
+    {
+        List<TimelineTick> ticks = [];
+
+        TimelineService.FillAxisTicks(ticks, TimelineService.CreateBounds(TimelineWindow.Last10Minutes, TimeSpan.Zero, Noon), TimelineWindow.Last10Minutes, Format);
+        ticks.Select(tick => tick.Label).Should().Equal(["11:50:00", "11:52:30", "11:55:00", "11:57:30", "12:02:30"],
+            "now, 12:00, is four fifths along the 12.5 minutes the axis shows, where the fifth label was");
+
+        TimelineService.FillAxisTicks(ticks, TimelineService.CreateBounds(TimelineWindow.LastDay, TimeSpan.Zero, Noon), TimelineWindow.LastDay, Format);
+        ticks.Should().HaveCount(8, "of the nine labels the last, at 13:00, is gone");
+        ticks[^1].Label.Should().Be("09:52:30", "the eighth label is seven eighths along 25 hours, well clear of now at 24 of them");
+
+        TimelineService.FillAxisTicks(ticks, TimelineService.CreateBounds(TimelineWindow.LastHour, TimeSpan.FromMinutes(30), Noon), TimelineWindow.LastHour, Format);
+        ticks.Should().HaveCount(7, "a panned axis has no now line to keep clear of");
+
+        static string Format(DateTimeOffset instant, string _) => instant.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     [Test]
     public void TheMinuteGridNamesBothOffsets()
     {

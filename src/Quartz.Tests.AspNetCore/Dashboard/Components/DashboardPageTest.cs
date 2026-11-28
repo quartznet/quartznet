@@ -417,6 +417,26 @@ public class DashboardPageTest
         page.Markup.Should().NotContain("elsewhere.job-");
     }
 
+    /// <summary>
+    /// With no admin action recorded, Recent admin actions says so as every empty listing does, an icon, a title and a
+    /// line, in its compact form inside the section's card rather than a card in a card; it was a bare muted sentence.
+    /// </summary>
+    [Test]
+    public void NoRecentActionIsACompactEmptyStateInsideItsSection()
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        IElement empty = page.Find("[data-testid=recent-actions-empty]");
+        empty.ClassList.Should().Contain(["qz-empty-state", "qz-empty-state-compact"]);
+        empty.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("No actions yet");
+        empty.Closest(".qz-section")!.QuerySelector("h2")!.TextContent.Should().Be("Recent admin actions");
+        page.Markup.Should().NotContain("No actions recorded yet.");
+
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+        css.Should().MatchRegex(@"\.qz-empty-state\.qz-empty-state-compact \{[^}]*background-color: transparent;[^}]*border: none;",
+            "the section is its card");
+    }
+
     [Test]
     public void WithNoSchedulerSelectedThePageShowsZerosRatherThanFailing()
     {

@@ -42,6 +42,11 @@ namespace Quartz.Dashboard.Components.Shared;
 /// is CSS pixels from the plot's top, so a plot is as tall at any width, and the labels, bars and dots drawn
 /// over it stay the size they were designed at.
 /// </para>
+/// <para>
+/// A column answers a pointer anywhere nearer to it than to another column: its hit area runs halfway to each
+/// neighbour, and to the plot's edge past the first and the last. The areas tile the plot, so a pointer never
+/// falls between two of them, and a column beside empty slots is a target wider than its own slot.
+/// </para>
 /// </remarks>
 internal sealed class RunStatisticsLayout
 {
@@ -167,6 +172,22 @@ internal sealed class RunStatisticsLayout
                 DurationY(bucket.P95Duration, durationTop)));
         }
 
+        for (int i = 0; i < layout.Columns.Count; i++)
+        {
+            Column column = layout.Columns[i];
+            double hitLeft = i == 0 ? 0 : (layout.Columns[i - 1].Centre + column.Centre) / 2;
+            double hitRight = i == layout.Columns.Count - 1 ? PlotWidth : (column.Centre + layout.Columns[i + 1].Centre) / 2;
+            double hitWidth = hitRight - hitLeft;
+
+            layout.Columns[i] = column with
+            {
+                HitLeft = hitLeft,
+                HitWidth = hitWidth,
+                SlotLeftInHit = (column.SlotLeft - hitLeft) / hitWidth * 100,
+                SlotWidthInHit = layout.SlotWidth / hitWidth * 100
+            };
+        }
+
         layout.P50Path = Line(layout.Columns, static column => column.P50Y, layout.P50Dots);
         layout.P95Path = Line(layout.Columns, static column => column.P95Y, layout.P95Dots);
 
@@ -233,7 +254,7 @@ internal sealed class RunStatisticsLayout
 
     /// <summary>
     /// A column's results from the baseline up, each at least <see cref="MinSegmentHeight" /> tall, with the
-    /// surface showing between two of them.
+    /// surface showing between every two of them.
     /// </summary>
     private static List<Segment> Segments(ExecutionStatisticsBucket bucket, long runsTop)
     {
@@ -249,15 +270,17 @@ internal sealed class RunStatisticsLayout
             }
 
             double height = Math.Max(MinSegmentHeight, count / (double) runsTop * RunsPlotHeight);
-            Segment segment = new(result, count, bottom - height, bottom);
-
-            // The gap is taken from the segment above it, never from the baseline.
-            if (segments.Count > 0 && height > SegmentGap + 1)
+            if (segments.Count == 0)
             {
-                segment = segment with { Bottom = bottom - SegmentGap };
+                segments.Add(new Segment(result, count, bottom - height, bottom));
+                bottom -= height;
+                continue;
             }
 
-            segments.Add(segment);
+            // The gap is taken from the segment above it, never from the baseline. One too short to give it up is
+            // drawn that much taller, so a single run on top of thousands is still a mark of its own, apart.
+            height = Math.Max(MinSegmentHeight + SegmentGap, height);
+            segments.Add(new Segment(result, count, bottom - height, bottom - SegmentGap));
             bottom -= height;
         }
 
@@ -309,7 +332,20 @@ internal sealed class RunStatisticsLayout
         double Centre,
         List<Segment> Segments,
         double P50Y,
-        double P95Y);
+        double P95Y)
+    {
+        /// <summary>Where the column's hit area starts: halfway from the previous column, or the plot's start.</summary>
+        public double HitLeft { get; init; }
+
+        /// <summary>How wide the hit area is: to halfway to the next column, or to the plot's end.</summary>
+        public double HitWidth { get; init; }
+
+        /// <summary>Where the column's own slot starts, as a percentage of its hit area.</summary>
+        public double SlotLeftInHit { get; init; }
+
+        /// <summary>How wide the column's own slot is, as a percentage of its hit area.</summary>
+        public double SlotWidthInHit { get; init; }
+    }
 
     /// <summary>One result's share of a column, in CSS pixels from the plot's top.</summary>
     internal sealed record Segment(JobRunResult Result, long Count, double Top, double Bottom)

@@ -165,7 +165,11 @@
             <h2>Recent admin actions</h2>
             @if (_recentActions.Count == 0)
             {
-                <p class="qz-muted">No actions recorded yet.</p>
+                <EmptyState Icon="scroll-text"
+                            Title="No actions yet"
+                            Text="A pause, a resume, a trigger or a delete made here, through the HTTP API or over MCP shows up here."
+                            TestId="recent-actions-empty"
+                            Compact="true" />
             }
             else
             {

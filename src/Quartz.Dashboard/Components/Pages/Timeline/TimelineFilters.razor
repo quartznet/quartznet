@@ -6,10 +6,10 @@
 @using Quartz.Dashboard.Services.Timeline
 @inject SchedulerState Scheduler
 
-@* The controls above the chart, in the filter card every listing has: the window, the group, the name and the rows on
-   a page, each applied as it changes, with Older and Newer at their right; how often each half reads again is behind
-   More filters, which opens when either is not its default. The page owns the values and writes them into the address;
-   this only draws them. *@
+@* The controls above the chart, in the filter card every listing has: the window, the group and the name, each applied
+   as it changes, with Older and Newer at their right; the rows on a page and how often each half reads again are behind
+   More filters, which opens when any of them is not its default, so the card is two rows at every desktop width. The
+   page owns the values and writes them into the address; this only draws them. *@
 <FilterCard Label="Timeline controls" Id="timeline-controls" TestId="timeline-controls" MoreActive="@MoreActive">
     <ChildContent>
         <div class="qz-form-group">
@@ -46,19 +46,6 @@
                           Value="@State.NameFilter"
                           OnFilterChanged="OnNameFilterChangedAsync" />
         </div>
-        <div class="qz-form-group">
-            <label class="qz-form-label" for="timeline-page-size">Rows</label>
-            <select id="timeline-page-size"
-                    class="qz-select"
-                    data-testid="timeline-page-size"
-                    value="@State.PageSize.ToString(CultureInfo.InvariantCulture)"
-                    @onchange="OnPageSizeChangedAsync">
-                @foreach (int size in TimelineService.PageSizes)
-                {
-                    <option value="@size.ToString(CultureInfo.InvariantCulture)">@size / page</option>
-                }
-            </select>
-        </div>
     </ChildContent>
     <Actions>
         <div class="qz-actions qz-timeline-pan" role="group" aria-label="Move the window">
@@ -74,6 +61,19 @@
         </div>
     </Actions>
     <MoreFields>
+        <div class="qz-form-group">
+            <label class="qz-form-label" for="timeline-page-size">Rows</label>
+            <select id="timeline-page-size"
+                    class="qz-select"
+                    data-testid="timeline-page-size"
+                    value="@State.PageSize.ToString(CultureInfo.InvariantCulture)"
+                    @onchange="OnPageSizeChangedAsync">
+                @foreach (int size in TimelineService.PageSizes)
+                {
+                    <option value="@size.ToString(CultureInfo.InvariantCulture)">@size / page</option>
+                }
+            </select>
+        </div>
         <div class="qz-form-group">
             <label class="qz-form-label" for="timeline-jobs-refresh">Jobs refresh</label>
             <select id="timeline-jobs-refresh"

@@ -36,12 +36,12 @@
             }
             @if (Row.JobMissing)
             {
-                <span class="qz-timeline-row-name qz-timeline-job-missing-name"
+                <span class="qz-timeline-chip qz-timeline-row-name qz-timeline-job-missing-name"
                       title="@(Row.JobGroup + '.' + Row.JobName)">@Row.JobName</span>
             }
             else
             {
-                <a class="qz-timeline-row-name qz-timeline-entity-link"
+                <a class="qz-timeline-chip qz-timeline-row-name qz-timeline-entity-link"
                    href="@Page.JobPath(Row.JobGroup, Row.JobName)"
                    title="@(Row.JobGroup + '.' + Row.JobName)">@Row.JobName</a>
             }
