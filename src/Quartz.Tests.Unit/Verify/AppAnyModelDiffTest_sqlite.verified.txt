@@ -7,12 +7,13 @@ repaired: AppAny's schema has it wrong, and the move changes it
   CreateTable QRTZ_TRIGGER_STATUS
 
 converged: harmless, changed in place with no table rebuilt and no column narrowed
+  (none)
+
+added: columns AppAny 0.6.3 never had, which the move adds
   AddColumn QRTZ_EXECUTION_HISTORY.DUE_TIME BIGINT NULL
   AddColumn QRTZ_EXECUTION_HISTORY.EXCEPTION_TYPE NVARCHAR(200) NULL
   AddColumn QRTZ_EXECUTION_HISTORY.ORIGIN INTEGER NULL
   AddColumn QRTZ_EXECUTION_HISTORY.START_DELAY BIGINT NULL
-
-added: columns AppAny 0.6.3 never had, which the move adds
   AddColumn QRTZ_FIRED_TRIGGERS.OCCURRENCE_TIME BIGINT NULL
   AddColumn QRTZ_FIRED_TRIGGERS.RETRY_ATTEMPT INTEGER NULL
 
