@@ -478,6 +478,52 @@ public sealed class HistoryEndpointsTest
         counted.Buckets.Sum(bucket => bucket.RunCount).Should().Be(1, "the HTTP-backed store sends both, and the host counts by both");
     }
 
+    /// <summary>
+    /// <c>includeBackfills</c> widens the exact trigger to the slots backfilled for it on all three routes, over
+    /// the wire and through the HTTP-backed store; without it the trigger is matched exactly, as before 4.9.
+    /// </summary>
+    [Test]
+    public async Task ATriggersBackfillsAreListedAndCountedWithItOnEveryRoute()
+    {
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-10);
+        const string BackfillGroup = SchedulerConstants.BackfillGroupPrefix + "DummyTriggerGroup";
+        const string Slot = "at-midnight@2026-09-01T00:00:00Z";
+
+        await history.AddExecution(Run(start, "nightly", JobRunResult.Succeeded) with { TriggerName = "at-midnight", FireInstanceId = "own" });
+        await history.AddExecution(Run(start.AddMinutes(1), "nightly", JobRunResult.Failed) with { TriggerGroup = BackfillGroup, TriggerName = Slot, FireInstanceId = "slot" });
+        await history.AddExecution(Run(start.AddMinutes(2), "nightly", JobRunResult.Succeeded) with { TriggerName = "at-midnight-2", FireInstanceId = "other" });
+        await history.AddMisfire(Misfire(start, "at-midnight"));
+        await history.AddMisfire(Misfire(start, Slot) with { TriggerGroup = BackfillGroup });
+
+        const string Trigger = "triggerGroup=DummyTriggerGroup&triggerName=at-midnight";
+
+        (await Read<PagedResultDto<ExecutionHistoryEntryDto>>($"{SchedulerUrl}/history/executions?{Trigger}"))
+            .Items.Should().ContainSingle("without the parameter the trigger is matched exactly")
+            .Which.FireInstanceId.Should().Be("own");
+        (await Read<PagedResultDto<ExecutionHistoryEntryDto>>($"{SchedulerUrl}/history/executions?{Trigger}&includeBackfills=true"))
+            .Items.Select(item => item.FireInstanceId).Should().Equal(["slot", "own"], "the slot backfilled for it runs under a trigger of its own");
+        (await Read<PagedResultDto<MisfireHistoryEntryDto>>($"{SchedulerUrl}/history/misfires?{Trigger}&includeBackfills=true"))
+            .Items.Select(item => item.TriggerGroup).Should().BeEquivalentTo(["DummyTriggerGroup", BackfillGroup]);
+        (await Read<ExecutionStatisticsDto>($"{SchedulerUrl}/history/statistics?{Trigger}&includeBackfills=true&bucket=1.00:00:00"))
+            .Buckets.Sum(bucket => bucket.RunCount).Should().Be(2, "the chart counts the rows the listing lists");
+
+        HttpExecutionHistoryStore remote = new(TestData.SchedulerName, client);
+        TriggerKey trigger = new("at-midnight", "DummyTriggerGroup");
+
+        (await remote.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = TestData.SchedulerName, Trigger = trigger, IncludeBackfills = true }))
+            .Items.Select(item => item.FireInstanceId).Should().Equal(["slot", "own"], "the HTTP-backed store sends the parameter, and the host applies it");
+        (await remote.QueryMisfires(new MisfireHistoryQuery { SchedulerName = TestData.SchedulerName, Trigger = trigger, IncludeBackfills = true }))
+            .Items.Should().HaveCount(2);
+        ExecutionStatistics counted = await remote.QueryExecutionStatistics(new ExecutionStatisticsQuery
+        {
+            SchedulerName = TestData.SchedulerName,
+            Trigger = trigger,
+            IncludeBackfills = true,
+            BucketSize = TimeSpan.FromDays(1)
+        });
+        counted.Buckets.Sum(bucket => bucket.RunCount).Should().Be(2);
+    }
+
     [TestCase("origin=Sideways", "Unknown origin value 'Sideways'*Schedule, Manual, Backfill*")]
     [TestCase("jobName=release-stale", "Both jobName and jobGroup*")]
     [TestCase("triggerGroup=DummyTriggerGroup", "Both triggerName and triggerGroup*")]

@@ -618,6 +618,7 @@ internal sealed class AgentCarrier
                 JobName = Query.Get(JobNameValue),
                 TriggerGroup = Query.Get(TriggerGroupValue),
                 TriggerName = Query.Get(TriggerNameValue),
+                IncludeBackfills = Query.GetBool("includeBackfills", false),
                 FireInstanceId = Query.Get("fireInstanceId"),
                 FiredFrom = Query.GetDateTimeOffset("firedFrom"),
                 FiredBefore = Query.GetDateTimeOffset("firedBefore"),

@@ -58,6 +58,12 @@ internal sealed record HistoryParameters
     public string? TriggerName { get; init; }
 
     /// <summary>
+    /// The <c>includeBackfills</c> parameter: whether the trigger <see cref="Trigger" /> names lists the slots
+    /// backfilled for it as well. Ignored without a trigger. From 4.9.
+    /// </summary>
+    public bool IncludeBackfills { get; init; }
+
+    /// <summary>
     /// The <c>fireInstanceId</c> parameter as the query string carried it. Read through
     /// <see cref="FireInstance" />.
     /// </summary>

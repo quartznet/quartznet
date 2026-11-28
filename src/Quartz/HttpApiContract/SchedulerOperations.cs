@@ -168,8 +168,8 @@ internal static class SchedulerOperations
     /// <param name="triggerContains">A trigger key fragment, or <see langword="null" />.</param>
     /// <param name="failedFinally">Whether to narrow to the occurrences that gave up, or to the rest.</param>
     /// <param name="filters">
-    /// The 4.4 filters, one job, a fire-time window and a set of results, and the 4.6 ones, one trigger and
-    /// one firing.
+    /// The 4.4 filters, one job, a fire-time window and a set of results, the 4.6 ones, one trigger and
+    /// one firing, and the 4.9 ones, the trigger's backfills, an origin and an exception type.
     /// </param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
     /// <exception cref="InvalidRequestException">Half a job or trigger key, or a result that names nothing.</exception>
@@ -195,6 +195,7 @@ internal static class SchedulerOperations
             FailedFinally = failedFinally,
             Job = filters.Job(),
             Trigger = filters.Trigger(),
+            IncludeBackfills = filters.IncludeBackfills,
             FireInstanceId = filters.FireInstance(),
             FiredFrom = filters.FiredFrom,
             FiredBefore = filters.FiredBefore,
@@ -256,6 +257,7 @@ internal static class SchedulerOperations
             TriggerContains = triggerContains,
             Job = filters.Job(),
             Trigger = filters.Trigger(),
+            IncludeBackfills = filters.IncludeBackfills,
             Reasons = asked
         });
 
@@ -431,6 +433,7 @@ internal static class SchedulerOperations
             Job = job,
             JobGroup = jobGroup,
             Trigger = filters.Trigger(),
+            IncludeBackfills = filters.IncludeBackfills,
             FireInstanceId = filters.FireInstance(),
             FiredFrom = filters.FiredFrom,
             FiredBefore = filters.FiredBefore,
