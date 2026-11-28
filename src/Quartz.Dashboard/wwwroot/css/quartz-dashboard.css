@@ -2252,14 +2252,20 @@ body{
 }
 
 /* The History listing has ten columns, and sized by their content the keys, the fire time and the error
-   pushed Run again off the page at 1500px. Here every column but the two keys has a width, the keys share
-   what is left and cut with an ellipsis, as a key badge does, and a long summary or error is cut to two
-   lines with its whole text in the title. The node column gives way first on narrower screens. */
+   pushed Run again off the page at 1500px. Here every column but the two keys has a width, and the keys share
+   what is left. A listing never cuts a key short: each wraps, at its words first, and keeps a floor of 12rem,
+   11.5rem at the narrowest step.
+   The table's minimum width is its fixed columns, two key floors and its borders, so below that it scrolls
+   inside its card, in .qz-table-scroll, never the page. The node and the summary, which the run's own page
+   shows, give their width to the keys below 1720px, and the narrow columns step down below 1440px. An error's
+   type stays on one line; a message from before 4.9 is cut to two lines with its whole text in the title. */
 .qz-history-table {
     table-layout: fixed;
+    min-width: 1410px;
 }
 
-.qz-history-table th,
+/* The headers too, which .qz-table thead th would otherwise pad twice as wide as the cells under them. */
+.qz-history-table thead th,
 .qz-history-table td {
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
@@ -2286,7 +2292,7 @@ body{
 
 .qz-history-table th.qz-col-late,
 .qz-history-table td.qz-col-late {
-    width: 84px;
+    width: 76px;
     white-space: nowrap;
 }
 
@@ -2297,7 +2303,7 @@ body{
 
 .qz-history-table th.qz-col-summary,
 .qz-history-table td.qz-col-summary {
-    width: 180px;
+    width: 160px;
 }
 
 .qz-history-table th.qz-col-error,
@@ -2311,8 +2317,9 @@ body{
     white-space: nowrap;
 }
 
-/* A key in the History listing: the name, which tells the rows apart, over its group, muted and smaller,
-   each cut at its own end; the copy button is the size of an icon, so the text keeps the width. */
+/* A key in the History listing: the name, which tells the rows apart, over its group, muted and smaller, each
+   wrapping at the breaks its words make, and inside a word only as the last resort; the copy button is the size of
+   an icon, so the text keeps the width. */
 .qz-history-key {
     display: flex;
     align-items: center;
@@ -2332,9 +2339,8 @@ body{
 
 .qz-history-key-name,
 .qz-history-key-group {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .qz-history-key-name {
@@ -2390,66 +2396,63 @@ body{
     overflow-wrap: anywhere;
 }
 
-@media (max-width: 1599px) {
-    .qz-history-table .qz-col-node {
-        display: none;
-    }
-
-    .qz-history-table th.qz-col-summary,
-    .qz-history-table td.qz-col-summary {
-        width: 160px;
-    }
-
-    .qz-history-table th.qz-col-error,
-    .qz-history-table td.qz-col-error {
-        width: 180px;
-    }
+/* An exception type never breaks inside its name: one line, cut with an ellipsis where the column is narrower,
+   the full type and the message in the title. It links to the listing narrowed to that type. */
+.qz-history-error-type {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-@media (max-width: 1439px) {
-    .qz-history-table th.qz-col-fired,
-    .qz-history-table td.qz-col-fired {
-        width: 124px;
+/* The node and the summary give their width to the keys: 736px of fixed columns and two key floors. */
+@media (max-width: 1719px) {
+    .qz-history-table {
+        min-width: 1122px;
     }
 
-    .qz-history-table th.qz-col-duration,
-    .qz-history-table td.qz-col-duration {
-        width: 76px;
-    }
-
-    .qz-history-table th.qz-col-late,
-    .qz-history-table td.qz-col-late {
-        width: 76px;
-    }
-
-    .qz-history-table th.qz-col-result,
-    .qz-history-table td.qz-col-result {
-        width: 132px;
-    }
-
-    .qz-history-table th.qz-col-summary,
-    .qz-history-table td.qz-col-summary {
-        width: 128px;
-    }
-
-    .qz-history-table th.qz-col-error,
-    .qz-history-table td.qz-col-error {
-        width: 140px;
-    }
-}
-
-/* Narrower still, the summary gives its width to the keys; the run's own page shows it. */
-@media (max-width: 1279px) {
+    .qz-history-table .qz-col-node,
     .qz-history-table .qz-col-summary {
         display: none;
     }
 }
 
-/* With the sidebar a rail, the fixed columns take 668px and the two keys would share what is left, which on a
-   phone is nothing. Each key keeps 120px and the table scrolls inside the content panel instead. */
-@media (max-width: 1024px) {
+/* The narrow columns step down to 604px, each still holding its header, its widest value and a type such as
+   JobExecutionException, and the key floor to 11.5rem, so the table fits a 1280px window beside the open sidebar
+   without scrolling. */
+@media (max-width: 1439px) {
     .qz-history-table {
-        min-width: 908px;
+        min-width: 974px;
+    }
+
+    .qz-history-table th.qz-col-fired,
+    .qz-history-table td.qz-col-fired {
+        width: 112px;
+    }
+
+    .qz-history-table th.qz-col-duration,
+    .qz-history-table td.qz-col-duration {
+        width: 80px;
+    }
+
+    .qz-history-table th.qz-col-late,
+    .qz-history-table td.qz-col-late {
+        width: 64px;
+    }
+
+    .qz-history-table th.qz-col-result,
+    .qz-history-table td.qz-col-result {
+        width: 96px;
+    }
+
+    .qz-history-table th.qz-col-error,
+    .qz-history-table td.qz-col-error {
+        width: 148px;
+    }
+
+    .qz-history-table th.qz-col-actions,
+    .qz-history-table td.qz-col-actions {
+        width: 104px;
     }
 }
 
