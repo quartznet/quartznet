@@ -845,7 +845,7 @@ public static class AdoConstants
 
     /// <summary>
     /// The <c>DUE_TIME</c> column of <see cref="TableExecutionHistory" />: when the run was due, the
-    /// occurrence it serves, as an epoch-millisecond timestamp like <see cref="ColumnFiredTime" />.
+    /// occurrence it serves, in UTC ticks, as the table's <see cref="ColumnFiredTime" /> holds when it fired.
     /// </summary>
     /// <remarks>
     /// Added by the optional 4.9 migration. <see langword="null" /> on a row a 4.8 node wrote.

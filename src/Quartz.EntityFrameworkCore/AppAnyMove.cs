@@ -63,7 +63,8 @@ internal static class AppAnyMove
     /// <summary>
     /// The tables AppAny 0.6.3 does not create, on every dialect: each is created as this package models it, with its
     /// primary key, which is the only index any of them has.
-    /// </summary>    /// <remarks>
+    /// </summary>
+    /// <remarks>
     /// <para>
     /// Named, not derived from the release that added each table. The move is a migration of the application's own,
     /// so a fresh database that applies the application's migrations from the start runs it again, after AppAny's and
