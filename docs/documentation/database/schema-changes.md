@@ -816,6 +816,9 @@ for a store configured with `UseExecutionHistory()` ([#4243](https://github.com/
 | [`migrations/4.9/add_fired_trigger_occurrence_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | **Mandatory** for 4.9 and later | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` |
 | [`migrations/4.9/add_trigger_status_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | The `QRTZ_TRIGGER_STATUS` table |
 
+On MySQL, a fresh install also declares the binary columns `MEDIUMBLOB`. An existing database keeps `BLOB`
+unless you [widen it](#wider-binary-columns-on-mysql).
+
 ### The occurrence columns
 
 `OCCURRENCE_TIME` is the occurrence the firing serves, in ticks like `SCHED_TIME`: a misfire's
@@ -831,9 +834,6 @@ both `NULL`. `SCHED_TIME` keeps meaning when the attempt was due.
 - Nullable, no default, no index. The columns are read with the rest of the row, which recovery
   already reads, and never searched on.
 - A 4.9 node refuses to start without them; the startup check names the column and the script.
-
-On MySQL, a fresh install also declares the binary columns `MEDIUMBLOB`. An existing database keeps `BLOB`
-unless you [widen it](#wider-binary-columns-on-mysql).
 
 ### The trigger status table
 
