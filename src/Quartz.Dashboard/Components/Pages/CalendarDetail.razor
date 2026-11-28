@@ -17,7 +17,7 @@
     @* The calendar's name follows the title closely: the header keeps the title where every page has it, and drops
        the space under it that a page with a section next would need. *@
     <div class="qz-page-header qz-calendar-detail-header">
-        <h1>Calendar Detail</h1>
+        <h1 tabindex="-1" @ref="_heading">Calendar Detail</h1>
         <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
     </div>
 
@@ -61,7 +61,7 @@
                 }
                 @if (CanDelete)
                 {
-                    <button type="button" class="qz-button qz-button-danger" @onclick="PromptDelete">Delete calendar</button>
+                    <button type="button" class="qz-button qz-button-danger" @ref="_deleteButton" @onclick="PromptDelete">Delete calendar</button>
                 }
             </div>
         }
@@ -103,6 +103,8 @@
 </div>
 
 <ConfirmDialog IsOpen="@_showDeleteConfirm"
+               ReturnFocus="@_deleteButton"
+               ReturnFocusFallback="@_heading"
                Title="Delete calendar"
                ConfirmText="Delete"
                Message="@($"Delete {CalendarName}? This cannot be undone.")"
@@ -121,6 +123,11 @@
     private DateTimeOffset _readAt;
 
     private bool _showDeleteConfirm;
+
+    // Delete calendar, which focus goes back to as its dialog closes, and the heading, where it goes when a read has
+    // taken the button away by then: the calendar read as gone, or a read that failed, leaves no actions.
+    private ElementReference _deleteButton;
+    private ElementReference _heading;
 
     /// <summary>
     /// How many triggers name the calendar, counted with the calendar, or <see langword="null" /> when the count

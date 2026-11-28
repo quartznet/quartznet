@@ -809,16 +809,16 @@ public class TriggersPageTest
     {
         GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
-        string listing = ReferenceOf(page.Find("[data-testid=trigger-results]"));
+        string listing = DashboardMarkup.ReferenceOf(page.Find("[data-testid=trigger-results]"));
         Select(page, "nightly.trigger-1");
         page.WaitForElement(".qz-bulk-clear");
-        int focusedSoFar = Focused().Count;
+        int focusedSoFar = context.Focused().Count;
 
         page.Find(".qz-bulk-clear").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=trigger-bulk-actions]").Should().BeEmpty());
-        page.WaitForAssertion(() => Focused().Should().HaveCount(focusedSoFar + 1));
-        LastFocused().Should().Be(listing);
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
     }
 
     /// <summary>
@@ -831,17 +831,17 @@ public class TriggersPageTest
         A.CallTo(() => context.Api.ResumeTriggers(A<string>._, A<IReadOnlyCollection<TriggerKeyDto>>._, A<CancellationToken>._))
             .Returns(new List<TriggerKeyDto>());
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
-        string listing = ReferenceOf(page.Find("[data-testid=trigger-results]"));
+        string listing = DashboardMarkup.ReferenceOf(page.Find("[data-testid=trigger-results]"));
         page.Find("input.qz-select-group").Change(true);
         page.Find(".qz-bulk-resume").Click();
         page.WaitForElement("[data-testid=trigger-bulk-result]");
-        int focusedSoFar = Focused().Count;
+        int focusedSoFar = context.Focused().Count;
 
         page.Find(".qz-bulk-result-dismiss").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=trigger-bulk-result]").Should().BeEmpty());
-        page.WaitForAssertion(() => Focused().Should().HaveCount(focusedSoFar + 1));
-        LastFocused().Should().Be(listing);
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
     }
 
     /// <summary>
@@ -855,15 +855,15 @@ public class TriggersPageTest
         A.CallTo(() => context.Api.ResumeTriggers(TestData.SchedulerName, A<IReadOnlyCollection<TriggerKeyDto>>._, A<CancellationToken>._))
             .ReturnsLazily((string _, IReadOnlyCollection<TriggerKeyDto> keys, CancellationToken _) => keys.ToList());
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
-        string listing = ReferenceOf(page.Find("[data-testid=trigger-results]"));
+        string listing = DashboardMarkup.ReferenceOf(page.Find("[data-testid=trigger-results]"));
         page.Find("input.qz-select-group").Change(true);
-        int focusedSoFar = Focused().Count;
+        int focusedSoFar = context.Focused().Count;
 
         page.Find(".qz-bulk-resume").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=trigger-bulk-actions]").Should().BeEmpty());
-        page.WaitForAssertion(() => Focused().Should().HaveCount(focusedSoFar + 1));
-        LastFocused().Should().Be(listing);
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
     }
 
     /// <summary>
@@ -881,7 +881,7 @@ public class TriggersPageTest
     {
         GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
-        string listing = ReferenceOf(page.Find("[data-testid=trigger-results]"));
+        string listing = DashboardMarkup.ReferenceOf(page.Find("[data-testid=trigger-results]"));
         page.WaitForElement("input.qz-select-trigger");
         if (opener.EndsWith(" selected", StringComparison.Ordinal))
         {
@@ -894,17 +894,42 @@ public class TriggersPageTest
 
         Opener(page, opener).Click();
 
-        page.WaitForAssertion(() => Invoked("quartzDashboardDialog.open").Should().ContainSingle());
-        IReadOnlyList<object?> arguments = Invoked("quartzDashboardDialog.open")[0].Arguments;
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        IReadOnlyList<object?> arguments = context.Invoked("quartzDashboardDialog.open")[0].Arguments;
         arguments.Should().HaveCount(3, "the dialog is handed the control focus goes back to, and where it goes should that have gone");
         ((ElementReference) arguments[1]!).Id.Should().Be(control);
         ((ElementReference) arguments[2]!).Id.Should().Be(listing);
     }
 
     /// <summary>
+    /// The rows are keyed by their trigger, so a trigger a Refresh lists above the others gets a row of its own, whose
+    /// Pause its dialog is handed. Drawn again in place, as Refresh draws a listing it keeps on screen, each row would
+    /// show the trigger listed above the one it was drawn for: the new trigger's Pause would be one recorded for another
+    /// trigger, and every other row's dialog would give focus back to the row above its own.
+    /// </summary>
+    [Test]
+    public void ATriggerARefreshListsAboveTheOthersHandsItsDialogItsOwnControl()
+    {
+        List<TriggerHeaderDto> listed = [.. TestData.Dashboard.TriggerHeaders("nightly", 2, firstIndex: 2)];
+        GivenTriggers(listed);
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+        page.WaitForElement("input.qz-select-trigger");
+        listed.InsertRange(0, TestData.Dashboard.TriggerHeaders("nightly", 1));
+        page.Find("[data-testid=refresh]").Click();
+        page.WaitForElement("input.qz-select-trigger[aria-label='Select nightly.trigger-1']");
+
+        // Only a row drawn for the new trigger carries a reference: one drawn again in place does not.
+        string newRowsPause = RowButton(page, "nightly.trigger-1", "Pause").ReferenceOf();
+        RowButton(page, "nightly.trigger-1", "Pause").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        page.Markup.Should().Contain("Pause nightly.trigger-1?");
+        context.LastDialogOpened().ReturnFocus.Should().Be(newRowsPause);
+    }
+
+    /// <summary>
     /// A row's Unschedule closes its dialog before the call, so focus goes back to the row's button, and the read after
-    /// it takes the row away: focus goes on to the listing rather than fall to the page's body, or stay on a button that
-    /// now unschedules another trigger.
+    /// it takes the row away with the button: focus goes on to the listing rather than fall to the page's body.
     /// </summary>
     [Test]
     public void ConfirmingARowsUnscheduleMovesFocusToTheListingOnceItsRowHasGone()
@@ -915,19 +940,19 @@ public class TriggersPageTest
         A.CallTo(() => context.Api.UnscheduleJob(TestData.SchedulerName, new TriggerKeyDto("nightly", "trigger-2"), A<CancellationToken>._))
             .Returns(new ValueTask<bool>(unscheduled.Task));
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
-        string listing = ReferenceOf(page.Find("[data-testid=trigger-results]"));
+        string listing = DashboardMarkup.ReferenceOf(page.Find("[data-testid=trigger-results]"));
         page.WaitForElement("input.qz-select-trigger[aria-label='Select nightly.trigger-2']")
             .Closest("tr")!.QuerySelectorAll("td.qz-col-actions button").First(button => button.TextContent.Trim() == "Unschedule").Click();
         page.Find(".qz-confirm-dialog button.qz-button-danger").Click();
         page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
-        int focusedSoFar = Focused().Count;
+        int focusedSoFar = context.Focused().Count;
 
         listed.RemoveAt(1);
         unscheduled.SetResult(true);
 
         page.WaitForAssertion(() => page.FindAll("input.qz-select-trigger[aria-label='Select nightly.trigger-2']").Should().BeEmpty());
-        page.WaitForAssertion(() => Focused().Should().HaveCount(focusedSoFar + 1));
-        LastFocused().Should().Be(listing);
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
     }
 
     /// <summary>
@@ -1203,37 +1228,18 @@ public class TriggersPageTest
     private TriggerRunStatus RunStatus(string triggerName, DateTimeOffset firedAt, JobRunResult result) =>
         new(context.SchedulerState.ActiveSchedulerName!, new TriggerKey(triggerName, "nightly"), firedAt, result);
 
+    /// <summary>The button of that label in the row of the trigger with that key.</summary>
+    private static IElement RowButton(IRenderedComponent<Triggers> page, string trigger, string label)
+    {
+        return page.Find("input.qz-select-trigger[aria-label='Select " + trigger + "']")
+            .Closest("tr")!
+            .QuerySelectorAll("td.qz-col-actions button")
+            .First(button => button.TextContent.Trim() == label);
+    }
+
     private static void Select(IRenderedComponent<Triggers> page, string key)
     {
         page.Find("input.qz-select-trigger[aria-label='Select " + key + "']").Change(true);
-    }
-
-    /// <summary>The ids of the elements focus was moved to, in order.</summary>
-    private List<string> Focused()
-    {
-        return context.JSInterop.Invocations
-            .Where(invocation => invocation.Identifier == "Blazor._internal.domWrapper.focus")
-            .Select(invocation => ((ElementReference) invocation.Arguments[0]!).Id)
-            .ToList();
-    }
-
-    private string LastFocused() => Focused().Should().NotBeEmpty().And.Subject.Last();
-
-    /// <summary>The calls of one JavaScript function, in order.</summary>
-    private List<JSRuntimeInvocation> Invoked(string identifier)
-    {
-        return context.JSInterop.Invocations.Where(invocation => invocation.Identifier == identifier).ToList();
-    }
-
-    /// <summary>
-    /// The id an element's <c>@ref</c> is focused by, read off its first render: a later render of the element does not
-    /// carry it again.
-    /// </summary>
-    private static string ReferenceOf(IElement element)
-    {
-        string? id = element.GetAttribute("blazor:elementreference");
-        id.Should().NotBeNullOrEmpty();
-        return id!;
     }
 
     /// <summary>

@@ -27,6 +27,9 @@
         <SearchFilter Id="job-filter-name" Placeholder="Filter by name" Value="@_nameFilter" OnFilterChanged="OnNameFilterChangedAsync" />
     </div>
 
+    @* Where focus goes when the control that had it is gone: a row's Delete takes its row away, and focus must not
+       fall to the page's body. *@
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed jobs" data-testid="job-results" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />
@@ -43,7 +46,10 @@
     {
         @foreach (IGrouping<string, JobKeyDto> group in GroupedJobs)
         {
-            <section class="qz-section">
+            @* Keyed, as each row is, so the elements stay with their group and job when a read adds, takes away or
+               moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
+               another job would send focus back to the wrong row. *@
+            <section class="qz-section" @key="group.Key">
                 <div class="qz-row">
                     <h2>@group.Key</h2>
                     <StateIndicator State="@GetGroupState(group.Key)" />
@@ -54,7 +60,7 @@
                     <div class="qz-actions qz-group-actions">
                         @if (CanPauseGroup)
                         {
-                            <button type="button" class="qz-button" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
+                            <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
                         }
                         @if (CanResumeGroup)
                         {
@@ -89,7 +95,9 @@
                             {
                                 string jobGroup = job.Group;
                                 string jobName = job.Name;
-                                <tr class="qz-row-link"
+                                JobKeyDto jobKey = new(jobGroup, jobName);
+                                <tr @key="jobKey"
+                                    class="qz-row-link"
                                     tabindex="0"
                                     role="link"
                                     @onclick="() => NavigateToJob(jobGroup, jobName)"
@@ -145,7 +153,7 @@
                                             <div class="qz-actions" @onclick:stopPropagation="true">
                                                 @if (CanPause)
                                                 {
-                                                    <button type="button" class="qz-button" @onclick="() => PromptPauseJob(jobGroup, jobName)">Pause</button>
+                                                    <button type="button" class="qz-button" @ref="_rowPauseButtons[jobKey]" @onclick="() => PromptPauseJob(jobGroup, jobName)">Pause</button>
                                                 }
                                                 @if (CanResume)
                                                 {
@@ -157,7 +165,7 @@
                                                 }
                                                 @if (CanDelete)
                                                 {
-                                                    <button type="button" class="qz-button qz-button-danger" @onclick="() => PromptDelete(jobGroup, jobName)">Delete</button>
+                                                    <button type="button" class="qz-button qz-button-danger" @ref="_rowDeleteButtons[jobKey]" @onclick="() => PromptDelete(jobGroup, jobName)">Delete</button>
                                                 }
                                             </div>
                                         </td>
@@ -175,9 +183,12 @@
                     CurrentPage="@_currentPage"
                     OnPageChanged="OnPageChangedAsync" />
     }
+    </section>
 </div>
 
 <ConfirmDialog IsOpen="@_showDeleteConfirm"
+               ReturnFocus="@_deleteOpener"
+               ReturnFocusFallback="@_results"
                Title="Delete job"
                ConfirmText="Delete"
                Message="@($"Delete {_pendingDeleteKey}? This cannot be undone.")"
@@ -185,6 +196,8 @@
                OnCancel="CancelDeleteAsync" />
 
 <PauseDialog IsOpen="@(_pauseAction is not null)"
+             ReturnFocus="@_pauseOpener"
+             ReturnFocusFallback="@_results"
              Title="@_pauseTitle"
              Message="@_pauseMessage"
              OnConfirm="ConfirmPauseAsync"
@@ -209,6 +222,25 @@
     private string? _pendingDeleteGroup;
     private string? _pendingDeleteName;
     private string _pendingDeleteKey = string.Empty;
+
+    /// <summary>The region holding the listing, where focus goes when the control that had it is gone.</summary>
+    private ElementReference _results;
+
+    /// <summary>Whether the next render moves focus to <see cref="_results" />.</summary>
+    private bool _focusResults;
+
+    // The controls that open a dialog, which focus goes back to as it closes. Without one, focus goes back to whatever
+    // had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
+    // heading or its body.
+    private readonly Dictionary<JobKeyDto, ElementReference> _rowPauseButtons = [];
+    private readonly Dictionary<JobKeyDto, ElementReference> _rowDeleteButtons = [];
+    private readonly Dictionary<string, ElementReference> _groupPauseButtons = new(StringComparer.Ordinal);
+
+    /// <summary>The control that opened the pause dialog: a row's Pause or Pause group.</summary>
+    private ElementReference? _pauseOpener;
+
+    /// <summary>The row's Delete that opened the dialog asking about it.</summary>
+    private ElementReference? _deleteOpener;
 
     /// <summary>
     /// The <em>Trigger now</em> and <em>Trigger group</em> requests that are out: a job by its group and name,
@@ -300,6 +332,17 @@
         Skip = Math.Max(0, page - 1) * _pageSize,
         Take = _pageSize
     };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusResults)
+        {
+            // The reader stays where they pressed the control: focus would otherwise scroll a region taller than the
+            // pane to its top.
+            _focusResults = false;
+            await _results.FocusAsync(preventScroll: true);
+        }
+    }
 
     protected override void OnInitialized()
     {
@@ -597,6 +640,7 @@
 
     private void PromptPauseJob(string group, string name)
     {
+        _pauseOpener = _rowPauseButtons.TryGetValue(new JobKeyDto(group, name), out ElementReference opener) ? opener : null;
         _pauseTitle = "Pause job";
         _pauseMessage = "Pause every trigger of " + DisplayValueHelper.FormatKey(group, name) + "?";
         _pauseAction = reason => PauseJob(group, name, reason);
@@ -604,6 +648,7 @@
 
     private void PromptPauseGroup(string group)
     {
+        _pauseOpener = _groupPauseButtons.TryGetValue(group, out ElementReference opener) ? opener : null;
         _pauseTitle = "Pause job group";
         _pauseMessage = "Pause every job in " + group + "?";
         _pauseAction = reason => PauseGroup(group, reason);
@@ -718,6 +763,7 @@
 
     private void PromptDelete(string group, string name)
     {
+        _deleteOpener = _rowDeleteButtons.TryGetValue(new JobKeyDto(group, name), out ElementReference opener) ? opener : null;
         _pendingDeleteGroup = group;
         _pendingDeleteName = name;
         _pendingDeleteKey = DisplayValueHelper.FormatKey(group, name);
@@ -747,6 +793,11 @@
             "Job " + DisplayValueHelper.FormatKey(group, name) + " was not deleted - it no longer exists.",
             actionName: "DeleteJob",
             target: DisplayValueHelper.FormatKey(group, name));
+
+        // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete. The
+        // read after the call took the row away, and the button with it: focus goes on to the listing, as the dialog's
+        // fallback sends it when the row has gone before the dialog closes.
+        _focusResults = !_jobs.Contains(new JobKeyDto(group, name));
     }
 
     private Task CancelDeleteAsync()

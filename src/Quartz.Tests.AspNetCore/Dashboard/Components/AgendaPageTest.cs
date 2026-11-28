@@ -245,14 +245,14 @@ public sealed class AgendaPageTest
     {
         GivenFires([Fire(nightly, now.AddMinutes(10))]);
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
-        string pauseSelected = ReferenceOf(page.WaitForElement(".qz-bulk-pause"));
+        string pauseSelected = DashboardMarkup.ReferenceOf(page.WaitForElement(".qz-bulk-pause"));
         page.Find("input.qz-agenda-select-fire").Change(true);
 
         page.WaitForAssertion(() => page.Find(".qz-bulk-pause").HasAttribute("aria-disabled").Should().BeFalse());
         page.Find(".qz-bulk-pause").Click();
 
-        page.WaitForAssertion(() => Invoked("quartzDashboardDialog.open").Should().ContainSingle());
-        IReadOnlyList<object?> arguments = Invoked("quartzDashboardDialog.open")[0].Arguments;
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        IReadOnlyList<object?> arguments = context.Invoked("quartzDashboardDialog.open")[0].Arguments;
         arguments.Should().HaveCount(2, "the dialog is handed the control focus goes back to");
         ((ElementReference) arguments[1]!).Id.Should().Be(pauseSelected);
     }
@@ -274,20 +274,20 @@ public sealed class AgendaPageTest
         A.CallTo(() => context.Api.ResumeTriggers(TestData.SchedulerName, A<IReadOnlyCollection<TriggerKeyDto>>._, A<CancellationToken>._))
             .ReturnsLazily((string _, IReadOnlyCollection<TriggerKeyDto> keys, CancellationToken _) => keys.ToList());
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
-        string results = ReferenceOf(page.WaitForElement("[data-testid=agenda-results]"));
+        string results = DashboardMarkup.ReferenceOf(page.WaitForElement("[data-testid=agenda-results]"));
         page.WaitForElement("input.qz-agenda-select-fire").Change(true);
 
         page.WaitForElement(".qz-bulk-resume").Click();
 
-        page.WaitForAssertion(() => Invoked("quartzDashboardPlace.hold").Should().ContainSingle());
-        IReadOnlyList<object?> hold = Invoked("quartzDashboardPlace.hold")[0].Arguments;
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardPlace.hold").Should().ContainSingle());
+        IReadOnlyList<object?> hold = context.Invoked("quartzDashboardPlace.hold")[0].Arguments;
         ((ElementReference) hold[0]!).Id.Should().Be(results);
         hold[1].Should().Be("[data-testid=agenda-fire]");
-        Invoked("quartzDashboardPlace.restore").Should().BeEmpty("the fires have not been read again yet");
+        context.Invoked("quartzDashboardPlace.restore").Should().BeEmpty("the fires have not been read again yet");
 
         reread.SetResult(new UpcomingFiresDto(now, now.AddHours(24), [fires[1]]));
 
-        page.WaitForAssertion(() => Invoked("quartzDashboardPlace.restore").Should().ContainSingle());
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardPlace.restore").Should().ContainSingle());
         page.FindAll("[data-testid=agenda-fire]").Should().ContainSingle("the fire that passed is no longer listed");
     }
 
@@ -353,7 +353,7 @@ public sealed class AgendaPageTest
 
         page.WaitForAssertion(() => page.Find("[data-testid=agenda-selection-count]").TextContent.Should().Be("No fires selected"));
         page.Find(".qz-bulk-clear").GetAttribute("aria-disabled").Should().Be("true");
-        Focused().Should().BeEmpty("the button that had the focus is still there, so nothing moves it");
+        context.Focused().Should().BeEmpty("the button that had the focus is still there, so nothing moves it");
     }
 
     /// <summary>
@@ -380,7 +380,7 @@ public sealed class AgendaPageTest
 
         page.WaitForAssertion(() => page.Find("[data-testid=agenda-selection-count]").TextContent.Should().Be("No fires selected"));
         page.FindAll("[data-testid=agenda-bulk-actions] .qz-bulk-pause").Should().ContainSingle("the button the dialog gives focus back to is still there");
-        Focused().Should().BeEmpty();
+        context.Focused().Should().BeEmpty();
         page.FindAll("[data-testid=agenda-fire]").Should().HaveCount(2, "the fires stay on screen while the agenda is read again");
         page.FindAll(".qz-loading-spinner").Should().BeEmpty();
 
@@ -395,17 +395,17 @@ public sealed class AgendaPageTest
         A.CallTo(() => context.Api.ResumeTriggers(TestData.SchedulerName, A<IReadOnlyCollection<TriggerKeyDto>>._, A<CancellationToken>._))
             .Returns(new List<TriggerKeyDto>());
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
-        string results = ReferenceOf(page.WaitForElement("[data-testid=agenda-results]"));
+        string results = DashboardMarkup.ReferenceOf(page.WaitForElement("[data-testid=agenda-results]"));
         page.WaitForElement("input.qz-agenda-select-fire").Change(true);
         page.WaitForElement(".qz-bulk-resume").Click();
         page.WaitForElement("[data-testid=agenda-bulk-result]");
-        int focusedSoFar = Focused().Count;
+        int focusedSoFar = context.Focused().Count;
 
         page.Find(".qz-bulk-result-dismiss").Click();
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=agenda-bulk-result]").Should().BeEmpty());
-        page.WaitForAssertion(() => Focused().Should().HaveCount(focusedSoFar + 1));
-        LastFocused().Should().Be(results);
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(results);
     }
 
     [Test]
@@ -696,34 +696,6 @@ public sealed class AgendaPageTest
         List<string> labels = menu.TextOfAll(".qz-nav-link-text");
         labels.IndexOf("Agenda").Should().Be(labels.IndexOf("Timeline") + 1);
         menu.FindAll("a.qz-nav-active").Select(link => link.TextContent.Trim()).Should().Equal(["Agenda"]);
-    }
-
-    /// <summary>The ids of the elements <c>FocusAsync</c> was asked to focus, in order.</summary>
-    private List<string> Focused()
-    {
-        return context.JSInterop.Invocations
-            .Where(invocation => invocation.Identifier == "Blazor._internal.domWrapper.focus")
-            .Select(invocation => ((ElementReference) invocation.Arguments[0]!).Id)
-            .ToList();
-    }
-
-    private string LastFocused() => Focused().Should().NotBeEmpty().And.Subject.Last();
-
-    /// <summary>The calls of one JavaScript function, in order.</summary>
-    private List<JSRuntimeInvocation> Invoked(string identifier)
-    {
-        return context.JSInterop.Invocations.Where(invocation => invocation.Identifier == identifier).ToList();
-    }
-
-    /// <summary>
-    /// The id an element's <c>@ref</c> is focused by, read off its first render: a later render of the element does not
-    /// carry it again.
-    /// </summary>
-    private static string ReferenceOf(IElement element)
-    {
-        string? id = element.GetAttribute("blazor:elementreference");
-        id.Should().NotBeNullOrEmpty();
-        return id!;
     }
 
     private List<DashboardUpcomingFiresQuery> Queried()

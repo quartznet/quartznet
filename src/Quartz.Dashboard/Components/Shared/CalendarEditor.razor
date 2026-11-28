@@ -250,7 +250,7 @@
     }
 
     <div class="qz-actions qz-group-actions">
-        <button type="button" class="qz-button qz-button-primary" data-testid="calendar-save" disabled="@_saving" @onclick="SaveAsync">Save calendar</button>
+        <button type="button" class="qz-button qz-button-primary" data-testid="calendar-save" disabled="@_saving" @ref="_saveButton" @onclick="SaveAsync">Save calendar</button>
         @if (IsNew)
         {
             <button type="button" class="qz-button" data-testid="calendar-reset" @onclick="Reset">Reset</button>
@@ -264,7 +264,7 @@
 
 @if (_pending is { } pending)
 {
-    <ModalDialog Class="qz-calendar-replace-dialog" LabelledBy="qz-calendar-replace-title" TestId="calendar-replace-dialog" OnCancel="CancelReplace">
+    <ModalDialog Class="qz-calendar-replace-dialog" LabelledBy="qz-calendar-replace-title" TestId="calendar-replace-dialog" ReturnFocus="@_saveButton" OnCancel="CancelReplace">
         <h3 id="qz-calendar-replace-title">Replace calendar @pending.Name?</h3>
         <p data-testid="calendar-replace-used-by">@UsedByText(pending)</p>
         @if (pending.UsedBy != 0)
@@ -299,6 +299,15 @@
     private bool _saving;
     private int _calendarBaseCount;
     private PendingReplace? _pending;
+
+    /// <summary>Save calendar, which opens the dialog asking about a replace and which focus goes back to as it closes.</summary>
+    private ElementReference _saveButton;
+
+    /// <summary>
+    /// Whether Save calendar takes focus after the next render: a confirmed replace closes the dialog while the button
+    /// is disabled, which cannot take focus, so it is given focus once a replace that leaves the editor open has ended.
+    /// </summary>
+    private bool _focusSave;
 
     /// <summary>The date in the holiday editor's date field, which Add puts on the list.</summary>
     private DateOnly? _holidayToAdd;
@@ -369,6 +378,24 @@
         CalendarKind.Weekly => "No day of the week is ticked: saved like this, the calendar excludes nothing.",
         _ => "No day of the month is ticked: saved like this, the calendar excludes nothing.",
     };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusSave || _saving)
+        {
+            return;
+        }
+
+        _focusSave = false;
+        try
+        {
+            await _saveButton.FocusAsync(preventScroll: true);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // A circuit that has gone, or a page still prerendering, has nothing to focus.
+        }
+    }
 
     protected override void OnParametersSet()
     {
@@ -450,6 +477,9 @@
         }
 
         await SendAsync(schedulerName, pending.Name, pending.Calendar, replace: true, updateTriggers);
+
+        // A replace that was refused leaves the editor open, the reason beside Save; one that saved has closed it.
+        _focusSave = true;
     }
 
     private void CancelReplace()

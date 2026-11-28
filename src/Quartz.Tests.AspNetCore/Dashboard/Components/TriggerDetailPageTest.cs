@@ -439,6 +439,29 @@ public class TriggerDetailPageTest
     }
 
     /// <summary>
+    /// Each of the page's own dialogs is handed the control that opened it, which focus goes back to as it closes, and
+    /// the heading, which focus goes to instead when a read has taken that control away by then. Without the control,
+    /// focus goes back to whatever had it as the dialog opened: after a click that moves no focus, as Safari's on a
+    /// button, that is the page's heading or its body.
+    /// </summary>
+    [TestCase("Pause")]
+    [TestCase("Unschedule")]
+    [TestCase("Backfill…")]
+    public void EachDialogIsHandedTheControlThatOpenedIt(string opener)
+    {
+        GivenTrigger(TriggerOfKind("Simple"));
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.WaitForAssertion(() => page.HasButton(opener).Should().BeTrue());
+        string heading = page.Find("h1").ReferenceOf();
+        string control = Button(page, opener).ReferenceOf();
+
+        Button(page, opener).Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    /// <summary>
     /// The reschedule dialog gives focus back to Save schedule, which opened it, whatever had focus as it opened.
     /// </summary>
     [Test]
@@ -1026,6 +1049,11 @@ public class TriggerDetailPageTest
                 .InTimeZone(TimeZoneInfo.Utc)),
             _ => builder.WithRecurrenceSchedule("FREQ=DAILY;BYHOUR=9;BYMINUTE=0;BYSECOND=0", x => x.InTimeZone(TimeZoneInfo.Utc)),
         }).Build();
+    }
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<TriggerDetail> page, string label)
+    {
+        return page.FindAll("button").Single(button => button.TextContent.Trim() == label);
     }
 
     private object LastFocused()

@@ -16,7 +16,7 @@
 
 <div class="qz-page">
     <div class="qz-page-header">
-        <h1>Job Detail</h1>
+        <h1 tabindex="-1" @ref="_heading">Job Detail</h1>
         <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
     </div>
     <OriginBackLink />
@@ -44,7 +44,7 @@
                 <div class="qz-actions">
                     @if (CanPause)
                     {
-                        <button type="button" class="qz-button" @onclick="PromptPause">Pause</button>
+                        <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
                     }
                     @if (CanResume)
                     {
@@ -56,7 +56,7 @@
                     }
                     @if (CanDelete)
                     {
-                        <button type="button" class="qz-button qz-button-danger" @onclick="PromptDelete">Delete</button>
+                        <button type="button" class="qz-button qz-button-danger" @ref="_deleteButton" @onclick="PromptDelete">Delete</button>
                     }
                 </div>
             }
@@ -247,6 +247,8 @@
 </div>
 
 <ConfirmDialog IsOpen="@_showDeleteConfirm"
+               ReturnFocus="@_deleteButton"
+               ReturnFocusFallback="@_heading"
                Title="Delete job"
                ConfirmText="Delete"
                Message="@($"Delete {DisplayValueHelper.FormatKey(Group, Name)}? This cannot be undone.")"
@@ -254,6 +256,8 @@
                OnCancel="CancelDeleteAsync" />
 
 <PauseDialog IsOpen="@_showPausePrompt"
+             ReturnFocus="@_pauseButton"
+             ReturnFocusFallback="@_heading"
              Title="Pause job"
              Message="@($"Pause every trigger of {DisplayValueHelper.FormatKey(Group, Name)}?")"
              OnConfirm="PauseAsync"
@@ -352,6 +356,12 @@
 
     private ElementReference _addOpener;
     private ElementReference _addedTriggerLink;
+
+    // The controls that open a dialog, which focus goes back to as it closes, and the heading, where it goes when a read
+    // has taken the control away by then: the job read as gone, or a read that failed, leaves no actions.
+    private ElementReference _pauseButton;
+    private ElementReference _deleteButton;
+    private ElementReference _heading;
 
     /// <summary>The trigger just added, whose link takes focus once the job's triggers are drawn again.</summary>
     private TriggerKeyDto? _focusTrigger;

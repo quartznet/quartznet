@@ -54,6 +54,22 @@ public partial class Timeline : ComponentBase
     private bool _pauseJob;
     private bool _showUnscheduleConfirm;
     private bool _showDeleteJobConfirm;
+
+    /// <summary>
+    /// The actions button whose menu opened a dialog, which focus goes back to as it closes: the menu, and the item
+    /// pressed in it, are gone by then.
+    /// </summary>
+    private ElementReference? _actionsOpener;
+
+    /// <summary>
+    /// The heading, where focus goes when the actions button has left the page: a refresh, or the action itself, can
+    /// take its row away.
+    /// </summary>
+    private ElementReference _heading;
+
+    /// <summary>Whether the next render moves focus to <see cref="_heading" />.</summary>
+    private bool _focusHeading;
+
     private string _jobsRefreshKey = TimelineService.DefaultJobsRefreshKey;
     private string _triggersRefreshKey = TimelineService.DefaultTriggersRefreshKey;
     private TimeSpan? _jobsRefreshInterval = TimeSpan.FromSeconds(30);
@@ -137,6 +153,13 @@ public partial class Timeline : ComponentBase
         {
             await EnsureCollapsedPreferencesLoadedAsync().ConfigureAwait(true);
             StateHasChanged();
+        }
+
+        if (_focusHeading)
+        {
+            // The reader stays where they pressed the control: the heading is at the page's top.
+            _focusHeading = false;
+            await _heading.FocusAsync(preventScroll: true).ConfigureAwait(true);
         }
 
         if (!State.PendingUrlSync)
@@ -323,6 +346,7 @@ public partial class Timeline : ComponentBase
         bool opensUp = await MeasureMenuOpensUpAsync(anchor).ConfigureAwait(true);
         _menuTarget = TriggerActionTarget.From(target.Row, target.Trigger);
         _menuOpensUp = opensUp;
+        _actionsOpener = anchor;
         StateHasChanged();
     }
 
@@ -340,6 +364,7 @@ public partial class Timeline : ComponentBase
         bool opensUp = await MeasureMenuOpensUpAsync(anchor).ConfigureAwait(true);
         _jobMenuTarget = target;
         _menuOpensUp = opensUp;
+        _actionsOpener = anchor;
         StateHasChanged();
     }
 
@@ -563,6 +588,11 @@ public partial class Timeline : ComponentBase
         if (target is not null && !string.IsNullOrWhiteSpace(schedulerName))
         {
             await Actions.UnscheduleTriggerAsync(schedulerName, target.TriggerGroup, target.TriggerName).ConfigureAwait(true);
+
+            // The dialog closed before the call, while the trigger was listed, so it gave focus back to the trigger's
+            // actions button. The read after the call took the button away with the trigger's live row: focus goes on
+            // to the heading, as the dialog's fallback sends it when the row has gone before the dialog closes.
+            _focusHeading = !ListsLive(target);
         }
 
         StateHasChanged();
@@ -576,10 +606,30 @@ public partial class Timeline : ComponentBase
         if (target is not null && !string.IsNullOrWhiteSpace(schedulerName))
         {
             await Actions.DeleteJobAsync(schedulerName, target.Row.JobGroup, target.Row.JobName).ConfigureAwait(true);
+
+            // As for an unscheduled trigger: the read after the call took the job's actions button away with its row.
+            _focusHeading = !ListsLive(target);
         }
 
         StateHasChanged();
     }
+
+    /// <summary>Whether the page lists the trigger with a live header, which is what draws its actions button.</summary>
+    private bool ListsLive(TriggerActionTarget target) =>
+        State.Sections
+            .SelectMany(static section => section.Rows)
+            .SelectMany(static row => row.Triggers)
+            .Any(trigger => trigger.State is not null
+                && string.Equals(trigger.Group, target.TriggerGroup, StringComparison.Ordinal)
+                && string.Equals(trigger.Name, target.TriggerName, StringComparison.Ordinal));
+
+    /// <summary>Whether the page lists the job as one that still exists, which is what draws its actions button.</summary>
+    private bool ListsLive(TimelineJobRef target) =>
+        State.Sections
+            .SelectMany(static section => section.Rows)
+            .Any(row => !row.JobMissing
+                && string.Equals(row.JobGroup, target.Row.JobGroup, StringComparison.Ordinal)
+                && string.Equals(row.JobName, target.Row.JobName, StringComparison.Ordinal));
 
     private string PauseDialogTitle => _pauseJob ? "Pause job" : "Pause trigger";
 

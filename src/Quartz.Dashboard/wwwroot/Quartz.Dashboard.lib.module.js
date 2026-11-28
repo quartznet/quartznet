@@ -123,7 +123,9 @@ export function afterWebStarted() {
 
             /**
              * The dialog went: focus returns to what opened it, if that is still on the page, and otherwise to the
-             * fallback it was handed, such as the page's heading when the opener's row has gone.
+             * fallback it was handed, such as the page's heading when the opener's row has gone. Neither scrolls
+             * the page: the reader stays where they were when the dialog opened, and a heading or a listing taller
+             * than the pane would otherwise take them to its top.
              */
             close: function () {
                 const entry = openers.pop();
@@ -132,10 +134,10 @@ export function afterWebStarted() {
                 }
 
                 if (entry.opener && entry.opener.isConnected) {
-                    entry.opener.focus();
+                    entry.opener.focus({ preventScroll: true });
                 }
                 else if (entry.fallback && entry.fallback.isConnected) {
-                    entry.fallback.focus();
+                    entry.fallback.focus({ preventScroll: true });
                 }
             }
         };
