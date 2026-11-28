@@ -119,6 +119,12 @@
     internal const string DisplayPreferencesStateKey = "Quartz.Dashboard.DisplayPreferences";
 
     /// <summary>
+    /// The key the scheduler the prerender showed crosses into the circuit under, which the circuit opens on in turn
+    /// when its own listing still carries it.
+    /// </summary>
+    internal const string SchedulerStateKey = "Quartz.Dashboard.Scheduler";
+
+    /// <summary>
     /// What the frame knows about the visitor's right to the scheduler the dashboard is currently about.
     /// </summary>
     private enum SchedulerAccess
@@ -150,16 +156,22 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // The prerender painted the page with the preferences the request's cookies carry. The circuit starts from the
-        // same ones, so its first render is the page already in the browser: Blazor gives an interactive render no
-        // request it may rely on for them. Without a prerender there is nothing to take, and SchedulerState's own
-        // reading stands.
+        // The prerender painted the page with the preferences and the scheduler the request's cookies carry. The
+        // circuit starts from the same ones, so its first render is the page already in the browser: Blazor gives an
+        // interactive render no request it may rely on for them. Without a prerender there is nothing to take, and
+        // SchedulerState's own reading stands. The scheduler is a remembered key like the cookie's, so the listing
+        // still decides whether the circuit may open on it.
         if (ApplicationState.TryTakeFromJson(DisplayPreferencesStateKey, out DisplayPreferences? restored) && restored is not null)
         {
             SchedulerState.Apply(restored);
         }
 
-        _persistingSubscription = ApplicationState.RegisterOnPersisting(PersistDisplayPreferences);
+        if (ApplicationState.TryTakeFromJson(SchedulerStateKey, out string? shownScheduler) && !string.IsNullOrWhiteSpace(shownScheduler))
+        {
+            SchedulerState.RememberedSchedulerKey = shownScheduler.Trim();
+        }
+
+        _persistingSubscription = ApplicationState.RegisterOnPersisting(PersistPrerenderedState);
 
         SchedulerState.OnSchedulerChanged += OnSchedulerChanged;
         _lastPath = GetAbsolutePath(Navigation.Uri);
@@ -192,9 +204,14 @@
         }
     }
 
-    private Task PersistDisplayPreferences()
+    private Task PersistPrerenderedState()
     {
         ApplicationState.PersistAsJson(DisplayPreferencesStateKey, SchedulerState.DisplayPreferences);
+        if ((SchedulerState.ActiveSchedulerName ?? SchedulerState.RememberedSchedulerKey) is { } shownScheduler)
+        {
+            ApplicationState.PersistAsJson(SchedulerStateKey, shownScheduler);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -405,6 +422,7 @@
         try
         {
             await JsRuntime.InvokeVoidAsync("quartzDashboardDom.releaseTransitions", _root);
+            return;
         }
         catch (JSException)
         {
@@ -415,6 +433,10 @@
         catch (JSDisconnectedException)
         {
         }
+
+        // The script did not take the class off, so a render does: the class is no longer in what this component
+        // renders, and a transition held past its one frame would leave every later change unanimated.
+        StateHasChanged();
     }
 
     private async Task OnSidebarCollapsedChanged(bool collapsed)
