@@ -93,10 +93,26 @@ internal sealed class DashboardComponentContext : BunitContext
     public string CurrentUri => Services.GetRequiredService<NavigationManager>().Uri;
 
     /// <summary>
-    /// A zone nine hours ahead of the UTC the context pins, with no daylight saving to move it.
+    /// A zone nine hours ahead of the UTC the context pins, with no daylight saving to move it around the pinned
+    /// clock.
     /// </summary>
-    public static TimeZoneInfo ZoneNineHoursAhead => TimeZoneInfo.GetSystemTimeZones()
-        .First(zone => zone.BaseUtcOffset == TimeSpan.FromHours(9) && !zone.SupportsDaylightSavingTime);
+    /// <remarks>
+    /// Chosen by its offset at the pinned instant and half a year either side of it, not by
+    /// <see cref="TimeZoneInfo.SupportsDaylightSavingTime" />: .NET 8 on Linux and macOS reads a zone's whole history,
+    /// in which every zone nine hours ahead once kept daylight saving, so none of them qualified there.
+    /// </remarks>
+    public static TimeZoneInfo ZoneNineHoursAhead
+    {
+        get
+        {
+            DateTimeOffset pinned = new(2026, 10, 5, 14, 23, 0, TimeSpan.Zero);
+            TimeSpan nine = TimeSpan.FromHours(9);
+            return TimeZoneInfo.GetSystemTimeZones().First(zone =>
+                zone.GetUtcOffset(pinned) == nine
+                && zone.GetUtcOffset(pinned.AddMonths(6)) == nine
+                && zone.GetUtcOffset(pinned.AddMonths(-6)) == nine);
+        }
+    }
 
     /// <summary>
     /// Moves the browser to <paramref name="relativeUri" />, which is where a page rendered next reads its query
