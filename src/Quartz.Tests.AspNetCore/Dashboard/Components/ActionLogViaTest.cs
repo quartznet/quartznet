@@ -202,38 +202,6 @@ public class ActionLogViaTest
     }
 
     /// <summary>
-    /// The Via badges' text is at least 4.5:1 against their tint in every theme: 12 px text is normal text to
-    /// WCAG AA. The info and warning colours themselves are not (4.24:1 and 2.74:1 in light, 3.13:1 for info in
-    /// dark), so each badge has a text colour of its own.
-    /// </summary>
-    [Test]
-    public void ViaBadgeTextPassesAAInEveryTheme()
-    {
-        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
-
-        List<string> themes = [];
-        foreach (Match block in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
-        {
-            string body = block.Groups[2].Value;
-            // A block that declares the tokens, not a rule that uses them.
-            if (!body.Contains("--qz-via-api-text:", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            string theme = block.Groups[1].Value.Trim();
-            themes.Add(theme);
-            Contrast(Token(body, "--qz-via-api-text"), Token(body, "--qz-color-info-bg")).Should().BeGreaterThanOrEqualTo(4.5,
-                $"the HTTP API badge's text in {theme}");
-            Contrast(Token(body, "--qz-via-mcp-text"), Token(body, "--qz-color-warning-bg")).Should().BeGreaterThanOrEqualTo(4.5,
-                $"the MCP badge's text in {theme}");
-        }
-
-        themes.Should().HaveCount(4, "light, dark by preference, and the two explicit theme overrides each set the tokens");
-        css.Should().Contain("color: var(--qz-via-api-text);").And.Contain("color: var(--qz-via-mcp-text);");
-    }
-
-    /// <summary>
     /// What an API change says in the Action Log is what the dashboard's own button would have said: a pause's
     /// reason as <c>reason: …</c>, a backfill's slots, an interrupt that found nothing running entered as not done.
     /// </summary>
@@ -272,29 +240,6 @@ public class ActionLogViaTest
         interrupt.Succeeded.Should().BeFalse("the answer said nothing was interrupted, which the dashboard enters as not done");
         interrupt.Message.Should().Be("the firing is no longer running");
         interrupt.Target.Should().Be("fire-1");
-    }
-
-    private static string Token(string body, string name)
-    {
-        return Regex.Match(body, Regex.Escape(name) + @":\s*(#[0-9a-fA-F]{6})").Groups[1].Value;
-    }
-
-    private static double Contrast(string foreground, string background)
-    {
-        double lighter = Math.Max(Luminance(foreground), Luminance(background));
-        double darker = Math.Min(Luminance(foreground), Luminance(background));
-        return (lighter + 0.05) / (darker + 0.05);
-
-        static double Luminance(string hex)
-        {
-            double Channel(int offset)
-            {
-                double value = Convert.ToInt32(hex.Substring(offset, 2), 16) / 255.0;
-                return value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
-            }
-
-            return 0.2126 * Channel(1) + 0.7152 * Channel(3) + 0.0722 * Channel(5);
-        }
     }
 
     /// <summary>

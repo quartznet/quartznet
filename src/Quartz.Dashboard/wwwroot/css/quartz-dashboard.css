@@ -9,55 +9,13 @@
    1. DESIGN TOKENS (Custom Properties)
    ========================================================================== */
 
-:root {
-    /* --- Colors --- */
-    --qz-color-primary: #2563eb;
-    --qz-color-primary-hover: #1d4ed8;
-    --qz-color-primary-light: #dbeafe;
-    --qz-color-secondary: #64748b;
-    --qz-color-secondary-hover: #475569;
+/* The tokens live on .qz-dashboard, not :root, so a host that embeds the dashboard in a Blazor app of its own
+   keeps its document untouched. Four blocks carry the theme colours: light by default, dark by preference, and
+   the two explicit choices of the header's Theme select, which win over the preference either way. */
 
-    --qz-color-bg: #f8fafc;
-    --qz-color-surface: #ffffff;
-    --qz-color-surface-hover: #f1f5f9;
-    --qz-color-surface-alt: #f1f5f9;
-    --qz-color-border: #e2e8f0;
-    --qz-color-border-strong: #cbd5e1;
-
-    --qz-color-text: #0f172a;
-    --qz-color-text-secondary: #475569;
-    /* At least 4.5:1 on every background a page draws text on: 5.19:1 on the surface, 4.73:1 on surface-alt.
-       Still lighter than the secondary text, which is 7.58:1. */
-    --qz-color-text-muted: #5f6e84;
-    --qz-color-text-inverse: #ffffff;
-    /* A link with no class of its own: 6.70:1 on the surface, 6.12:1 on surface-alt. */
-    --qz-color-link: #1d4ed8;
-    --qz-color-link-hover: #1e40af;
-
-    --qz-color-success: #16a34a;
-    --qz-color-success-bg: #dcfce7;
-    --qz-color-warning: #ca8a04;
-    --qz-color-warning-bg: #fef9c3;
-    --qz-color-danger: #dc2626;
-    --qz-color-danger-bg: #fee2e2;
-    --qz-color-danger-hover: #b91c1c;
-    --qz-color-info: #2563eb;
-    --qz-color-info-bg: #dbeafe;
-    /* Text on the Action Log's Via badges, darker than the info and warning colours so 12 px text on their
-       tints passes WCAG AA (>= 4.5:1): #1d4ed8 on #dbeafe is 5.49:1, #854d0e on #fef9c3 is 6.38:1. */
-    --qz-via-api-text: #1d4ed8;
-    --qz-via-mcp-text: #854d0e;
-    --qz-color-executing: #7c3aed;
-    --qz-color-executing-bg: #ede9fe;
-    --qz-color-awaiting: #0d9488;
-    --qz-color-awaiting-bg: #ccfbf1;
-
-    /* The run chart's two duration lines: a pair of their own, checked for colour-blind separation
-       against each theme's surface, so neither reads as a state the other pages colour. */
-    --qz-chart-p50: #0d9488;
-    --qz-chart-p95: #7c3aed;
-
-    /* --- Spacing (4px increments) --- */
+.qz-dashboard {
+    /* --- Spacing (4 px steps) --- */
+    --qz-space-2xs: 2px;
     --qz-space-xs: 4px;
     --qz-space-sm: 8px;
     --qz-space-md: 16px;
@@ -65,45 +23,117 @@
     --qz-space-xl: 32px;
     --qz-space-2xl: 48px;
 
-    /* --- Typography --- */
-    --qz-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-        "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji",
-        "Segoe UI Emoji";
-    --qz-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
-        Courier, monospace;
+    /* --- Typography: the platform's own UI face (Segoe UI Variable on Windows 11, SF Pro on macOS), nothing to
+       download; Cascadia Mono where Windows has it, for keys and logs. --- */
+    --qz-font-family: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --qz-font-mono: ui-monospace, "Cascadia Mono", "SF Mono", SFMono-Regular, Menlo, Consolas,
+        "Liberation Mono", monospace;
+    --qz-font-size-2xs: 0.6875rem;
     --qz-font-size-xs: 0.75rem;
     --qz-font-size-sm: 0.8125rem;
     --qz-font-size-base: 0.875rem;
     --qz-font-size-lg: 1rem;
     --qz-font-size-xl: 1.25rem;
     --qz-font-size-2xl: 1.5rem;
+    --qz-font-size-3xl: 1.75rem;
     --qz-font-weight-normal: 400;
     --qz-font-weight-medium: 500;
     --qz-font-weight-semibold: 600;
     --qz-font-weight-bold: 700;
     --qz-line-height: 1.5;
+    --qz-line-height-tight: 1.25;
+    --qz-tracking-tight: -0.015em;
+    --qz-tracking-caps: 0.06em;
 
-    /* --- Border radius --- */
-    --qz-radius-sm: 4px;
-    --qz-radius-md: 6px;
-    --qz-radius-lg: 8px;
+    /* --- Radius --- */
+    --qz-radius-sm: 6px;
+    --qz-radius-md: 8px;
+    --qz-radius-lg: 12px;
+    --qz-radius-xl: 16px;
     --qz-radius-full: 9999px;
 
-    /* --- Shadows --- */
-    --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-    --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
-        0 2px 4px -2px rgba(0, 0, 0, 0.1);
-    --qz-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1),
-        0 4px 6px -4px rgba(0, 0, 0, 0.1);
-
-    /* --- Transitions --- */
-    --qz-transition-fast: 150ms ease;
-    --qz-transition-base: 200ms ease;
+    /* --- Motion --- */
+    --qz-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --qz-transition-fast: 120ms var(--qz-ease-out);
+    --qz-transition-base: 180ms var(--qz-ease-out);
 
     /* --- Layout --- */
     --qz-sidebar-width: 240px;
     --qz-sidebar-collapsed-width: 56px;
     --qz-header-height: 56px;
+    --qz-control-height: 34px;
+    --qz-control-height-sm: 28px;
+
+    color-scheme: light;
+
+    /* --- Colours: a cool neutral grey, one blue for action and focus, and status colours kept for state. Every
+       text colour is at least 4.5:1 on the surface, the page, surface-alt and its own tint (the contrast table is
+       in the design note); --qz-color-border-control is 3:1, as the edge of a field must be. --- */
+    --qz-color-primary: #2563eb;
+    --qz-color-primary-hover: #1d4ed8;
+    /* The quiet tint of the active navigation item, a selected row and a tonal button. */
+    --qz-color-primary-light: #eef4ff;
+    --qz-color-primary-soft: #eef4ff;
+    /* Blue as text on a surface or on the tint above. */
+    --qz-color-primary-text: #1d4ed8;
+    --qz-color-secondary: #667085;
+    --qz-color-secondary-hover: #475467;
+
+    --qz-color-bg: #f5f6f8;
+    --qz-color-surface: #ffffff;
+    --qz-color-surface-hover: #f2f4f7;
+    --qz-color-surface-alt: #f8f9fb;
+    --qz-color-surface-raised: #ffffff;
+    --qz-color-surface-sunken: #eff1f4;
+    --qz-color-border: #e4e7ec;
+    --qz-color-border-strong: #d0d5dd;
+    --qz-color-border-control: #7d8696;
+
+    --qz-color-text: #101828;
+    --qz-color-text-secondary: #475467;
+    --qz-color-text-muted: #5f6b7c;
+    --qz-color-text-inverse: #ffffff;
+    --qz-color-link: #1d4ed8;
+    --qz-color-link-hover: #1e40af;
+
+    --qz-color-success: #15803d;
+    --qz-color-success-bg: #e9f7ee;
+    --qz-color-warning: #a65c00;
+    --qz-color-warning-bg: #fdf3e1;
+    --qz-color-danger: #d02b20;
+    --qz-color-danger-bg: #fdeeec;
+    --qz-color-danger-hover: #b42318;
+    --qz-color-danger-solid: #d02b20;
+    --qz-color-danger-solid-hover: #b42318;
+    --qz-color-info: #0b68b5;
+    --qz-color-info-bg: #e8f2fb;
+    /* The Action Log's Via badges: 12 px text on the info and warning tints, AA in every theme. */
+    --qz-via-api-text: #0b68b5;
+    --qz-via-mcp-text: #a65c00;
+    --qz-color-executing: #6d3ad6;
+    --qz-color-executing-bg: #f1ecfd;
+    --qz-color-awaiting: #0f766e;
+    --qz-color-awaiting-bg: #e3f4f1;
+
+    /* The run chart's fills: steps of their own, checked as a set for colour-blind separation in stack order
+       (failed, cancelled, skipped, succeeded); the darker text steps above are not separable there. */
+    --qz-chart-succeeded: #16a34a;
+    --qz-chart-skipped: #2f6fdb;
+    --qz-chart-cancelled: #ca8a04;
+    --qz-chart-failed: #dc2626;
+    --qz-chart-p50: #0d9488;
+    --qz-chart-p95: #7c3aed;
+
+    --qz-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f6b7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --qz-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f6b7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.34-4.34'/%3E%3C/svg%3E");
+
+    --qz-shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+    --qz-shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+    --qz-shadow-md: 0 4px 8px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.05);
+    --qz-shadow-lg: 0 12px 16px -4px rgba(16, 24, 40, 0.08), 0 4px 6px -2px rgba(16, 24, 40, 0.03);
+    --qz-shadow-xl: 0 24px 48px -12px rgba(16, 24, 40, 0.18);
+    --qz-backdrop: rgba(16, 24, 40, 0.45);
 
     --qz-timeline-time-bg: color-mix(in srgb, #bae6fd 22%, var(--qz-color-surface));
     --qz-timeline-time-edge: color-mix(in srgb, #7dd3fc 18%, var(--qz-color-border));
@@ -116,56 +146,74 @@
 
 /* --- Dark mode --- */
 @media (prefers-color-scheme: dark) {
-    :root {
-        --qz-color-primary: #3b82f6;
-        --qz-color-primary-hover: #60a5fa;
-        --qz-color-primary-light: #1e3a5f;
-        --qz-color-secondary: #94a3b8;
-        --qz-color-secondary-hover: #cbd5e1;
+    .qz-dashboard {
+        color-scheme: dark;
 
-        --qz-color-bg: #0f172a;
-        --qz-color-surface: #1e293b;
-        --qz-color-surface-hover: #334155;
-        --qz-color-surface-alt: #1e293b;
-        --qz-color-border: #334155;
-        --qz-color-border-strong: #475569;
+        /* --- A graphite dark theme of its own, not the light one inverted: surfaces lighter as they rise (page, card,
+           raised), status colours stepped up for the dark surfaces, and filled buttons deep enough for white text
+           (5.04:1 on the primary, 4.76:1 on the danger fill). --- */
+        --qz-color-primary: #2f66e6;
+        --qz-color-primary-hover: #2557d6;
+        --qz-color-primary-light: #18253f;
+        --qz-color-primary-soft: #18253f;
+        --qz-color-primary-text: #86aefc;
+        --qz-color-secondary: #8d97a6;
+        --qz-color-secondary-hover: #b1b9c5;
 
-        --qz-color-text: #f1f5f9;
-        --qz-color-text-secondary: #94a3b8;
-        /* 4.76:1 on the surface and 5.81:1 on the page; the secondary text is 5.71:1 and 6.96:1. */
-        --qz-color-text-muted: #8794a9;
-        --qz-color-text-inverse: #0f172a;
-        /* 5.75:1 on the surface; the browser's own link blue is 1.9:1 there. */
-        --qz-color-link: #60a5fa;
-        --qz-color-link-hover: #93c5fd;
+        --qz-color-bg: #0c0f14;
+        --qz-color-surface: #14181f;
+        --qz-color-surface-hover: #1e242e;
+        --qz-color-surface-alt: #191e26;
+        --qz-color-surface-raised: #1b2029;
+        --qz-color-surface-sunken: #0f1318;
+        --qz-color-border: #262c37;
+        --qz-color-border-strong: #343c49;
+        --qz-color-border-control: #5f6a7c;
 
-        --qz-color-success: #22c55e;
-        --qz-color-success-bg: #14532d;
-        --qz-color-warning: #eab308;
-        --qz-color-warning-bg: #422006;
-        --qz-color-danger: #ef4444;
-        --qz-color-danger-bg: #450a0a;
-        --qz-color-danger-hover: #f87171;
-        --qz-color-info: #3b82f6;
-        --qz-color-info-bg: #1e3a5f;
-        /* Lighter on the dark tints: #93c5fd on #1e3a5f is 6.38:1, #eab308 on #422006 is 7.60:1. */
-        --qz-via-api-text: #93c5fd;
-        --qz-via-mcp-text: #eab308;
-        --qz-color-executing: #a78bfa;
-        --qz-color-executing-bg: #3b0764;
-        --qz-color-awaiting: #2dd4bf;
-        --qz-color-awaiting-bg: #042f2e;
-        --qz-chart-p50: #0891b2;
-        --qz-chart-p95: #8b5cf6;
+        --qz-color-text: #e7eaef;
+        --qz-color-text-secondary: #b1b9c5;
+        --qz-color-text-muted: #8d97a6;
+        --qz-color-text-inverse: #ffffff;
+        --qz-color-link: #86aefc;
+        --qz-color-link-hover: #adc8ff;
 
-        --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-        --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4),
-            0 2px 4px -2px rgba(0, 0, 0, 0.3);
-        --qz-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4),
-            0 4px 6px -4px rgba(0, 0, 0, 0.3);
+        --qz-color-success: #4cc07a;
+        --qz-color-success-bg: #11281b;
+        --qz-color-warning: #e2a64a;
+        --qz-color-warning-bg: #2b2111;
+        --qz-color-danger: #f47b70;
+        --qz-color-danger-bg: #2f1716;
+        --qz-color-danger-hover: #f9968d;
+        --qz-color-danger-solid: #d33a2f;
+        --qz-color-danger-solid-hover: #b93228;
+        --qz-color-info: #62b3ef;
+        --qz-color-info-bg: #10253a;
+        --qz-via-api-text: #62b3ef;
+        --qz-via-mcp-text: #e2a64a;
+        --qz-color-executing: #b39af7;
+        --qz-color-executing-bg: #241c3d;
+        --qz-color-awaiting: #46c2b2;
+        --qz-color-awaiting-bg: #0e2a27;
 
-        --qz-timeline-time-bg: color-mix(in srgb, #38bdf8 15%, var(--qz-color-surface));
-        --qz-timeline-time-edge: color-mix(in srgb, #38bdf8 20%, var(--qz-color-border));
+        --qz-chart-succeeded: #30a05b;
+        --qz-chart-skipped: #3d84d8;
+        --qz-chart-cancelled: #ae8e18;
+        --qz-chart-failed: #c4383a;
+        --qz-chart-p50: #2bb3a3;
+        --qz-chart-p95: #9b7cf4;
+
+        --qz-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238d97a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        --qz-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238d97a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.34-4.34'/%3E%3C/svg%3E");
+
+        --qz-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+        --qz-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+        --qz-shadow-md: 0 4px 10px -2px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.35);
+        --qz-shadow-lg: 0 14px 24px -6px rgba(0, 0, 0, 0.55), 0 4px 8px -2px rgba(0, 0, 0, 0.35);
+        --qz-shadow-xl: 0 28px 56px -12px rgba(0, 0, 0, 0.7);
+        --qz-backdrop: rgba(3, 5, 9, 0.66);
+
+        --qz-timeline-time-bg: color-mix(in srgb, #38bdf8 10%, var(--qz-color-surface));
+        --qz-timeline-time-edge: color-mix(in srgb, #38bdf8 16%, var(--qz-color-border));
         --qz-timeline-time-tick: color-mix(in srgb, #7dd3fc 55%, var(--qz-color-text-secondary));
         --qz-timeline-badge-group: #fdba74;
         --qz-timeline-badge-job: #67e8f9;
@@ -174,60 +222,77 @@
     }
 }
 
-body{
-    margin:0;
-}
-
 /* Explicit theme override */
 .qz-dashboard[data-theme="light"] {
+    color-scheme: light;
+
+    /* --- Colours: a cool neutral grey, one blue for action and focus, and status colours kept for state. Every
+       text colour is at least 4.5:1 on the surface, the page, surface-alt and its own tint (the contrast table is
+       in the design note); --qz-color-border-control is 3:1, as the edge of a field must be. --- */
     --qz-color-primary: #2563eb;
     --qz-color-primary-hover: #1d4ed8;
-    --qz-color-primary-light: #dbeafe;
-    --qz-color-secondary: #64748b;
-    --qz-color-secondary-hover: #475569;
+    /* The quiet tint of the active navigation item, a selected row and a tonal button. */
+    --qz-color-primary-light: #eef4ff;
+    --qz-color-primary-soft: #eef4ff;
+    /* Blue as text on a surface or on the tint above. */
+    --qz-color-primary-text: #1d4ed8;
+    --qz-color-secondary: #667085;
+    --qz-color-secondary-hover: #475467;
 
-    --qz-color-bg: #f8fafc;
+    --qz-color-bg: #f5f6f8;
     --qz-color-surface: #ffffff;
-    --qz-color-surface-hover: #f1f5f9;
-    --qz-color-surface-alt: #f1f5f9;
-    --qz-color-border: #e2e8f0;
-    --qz-color-border-strong: #cbd5e1;
+    --qz-color-surface-hover: #f2f4f7;
+    --qz-color-surface-alt: #f8f9fb;
+    --qz-color-surface-raised: #ffffff;
+    --qz-color-surface-sunken: #eff1f4;
+    --qz-color-border: #e4e7ec;
+    --qz-color-border-strong: #d0d5dd;
+    --qz-color-border-control: #7d8696;
 
-    --qz-color-text: #0f172a;
-    --qz-color-text-secondary: #475569;
-    /* At least 4.5:1 on every background a page draws text on: 5.19:1 on the surface, 4.73:1 on surface-alt.
-       Still lighter than the secondary text, which is 7.58:1. */
-    --qz-color-text-muted: #5f6e84;
+    --qz-color-text: #101828;
+    --qz-color-text-secondary: #475467;
+    --qz-color-text-muted: #5f6b7c;
     --qz-color-text-inverse: #ffffff;
-    /* A link with no class of its own: 6.70:1 on the surface, 6.12:1 on surface-alt. */
     --qz-color-link: #1d4ed8;
     --qz-color-link-hover: #1e40af;
 
-    --qz-color-success: #16a34a;
-    --qz-color-success-bg: #dcfce7;
-    --qz-color-warning: #ca8a04;
-    --qz-color-warning-bg: #fef9c3;
-    --qz-color-danger: #dc2626;
-    --qz-color-danger-bg: #fee2e2;
-    --qz-color-danger-hover: #b91c1c;
-    --qz-color-info: #2563eb;
-    --qz-color-info-bg: #dbeafe;
-    /* Text on the Action Log's Via badges, darker than the info and warning colours so 12 px text on their
-       tints passes WCAG AA (>= 4.5:1): #1d4ed8 on #dbeafe is 5.49:1, #854d0e on #fef9c3 is 6.38:1. */
-    --qz-via-api-text: #1d4ed8;
-    --qz-via-mcp-text: #854d0e;
-    --qz-color-executing: #7c3aed;
-    --qz-color-executing-bg: #ede9fe;
-    --qz-color-awaiting: #0d9488;
-    --qz-color-awaiting-bg: #ccfbf1;
+    --qz-color-success: #15803d;
+    --qz-color-success-bg: #e9f7ee;
+    --qz-color-warning: #a65c00;
+    --qz-color-warning-bg: #fdf3e1;
+    --qz-color-danger: #d02b20;
+    --qz-color-danger-bg: #fdeeec;
+    --qz-color-danger-hover: #b42318;
+    --qz-color-danger-solid: #d02b20;
+    --qz-color-danger-solid-hover: #b42318;
+    --qz-color-info: #0b68b5;
+    --qz-color-info-bg: #e8f2fb;
+    /* The Action Log's Via badges: 12 px text on the info and warning tints, AA in every theme. */
+    --qz-via-api-text: #0b68b5;
+    --qz-via-mcp-text: #a65c00;
+    --qz-color-executing: #6d3ad6;
+    --qz-color-executing-bg: #f1ecfd;
+    --qz-color-awaiting: #0f766e;
+    --qz-color-awaiting-bg: #e3f4f1;
+
+    /* The run chart's fills: steps of their own, checked as a set for colour-blind separation in stack order
+       (failed, cancelled, skipped, succeeded); the darker text steps above are not separable there. */
+    --qz-chart-succeeded: #16a34a;
+    --qz-chart-skipped: #2f6fdb;
+    --qz-chart-cancelled: #ca8a04;
+    --qz-chart-failed: #dc2626;
     --qz-chart-p50: #0d9488;
     --qz-chart-p95: #7c3aed;
 
-    --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-    --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
-        0 2px 4px -2px rgba(0, 0, 0, 0.1);
-    --qz-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1),
-        0 4px 6px -4px rgba(0, 0, 0, 0.1);
+    --qz-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f6b7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --qz-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f6b7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.34-4.34'/%3E%3C/svg%3E");
+
+    --qz-shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+    --qz-shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+    --qz-shadow-md: 0 4px 8px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.05);
+    --qz-shadow-lg: 0 12px 16px -4px rgba(16, 24, 40, 0.08), 0 4px 6px -2px rgba(16, 24, 40, 0.03);
+    --qz-shadow-xl: 0 24px 48px -12px rgba(16, 24, 40, 0.18);
+    --qz-backdrop: rgba(16, 24, 40, 0.45);
 
     --qz-timeline-time-bg: color-mix(in srgb, #bae6fd 22%, var(--qz-color-surface));
     --qz-timeline-time-edge: color-mix(in srgb, #7dd3fc 18%, var(--qz-color-border));
@@ -239,55 +304,73 @@ body{
 }
 
 .qz-dashboard[data-theme="dark"] {
-    --qz-color-primary: #3b82f6;
-    --qz-color-primary-hover: #60a5fa;
-    --qz-color-primary-light: #1e3a5f;
-    --qz-color-secondary: #94a3b8;
-    --qz-color-secondary-hover: #cbd5e1;
+    color-scheme: dark;
 
-    --qz-color-bg: #0f172a;
-    --qz-color-surface: #1e293b;
-    --qz-color-surface-hover: #334155;
-    --qz-color-surface-alt: #1e293b;
-    --qz-color-border: #334155;
-    --qz-color-border-strong: #475569;
+    /* --- A graphite dark theme of its own, not the light one inverted: surfaces lighter as they rise (page, card,
+       raised), status colours stepped up for the dark surfaces, and filled buttons deep enough for white text
+       (5.04:1 on the primary, 4.76:1 on the danger fill). --- */
+    --qz-color-primary: #2f66e6;
+    --qz-color-primary-hover: #2557d6;
+    --qz-color-primary-light: #18253f;
+    --qz-color-primary-soft: #18253f;
+    --qz-color-primary-text: #86aefc;
+    --qz-color-secondary: #8d97a6;
+    --qz-color-secondary-hover: #b1b9c5;
 
-    --qz-color-text: #f1f5f9;
-    --qz-color-text-secondary: #94a3b8;
-    /* 4.76:1 on the surface and 5.81:1 on the page; the secondary text is 5.71:1 and 6.96:1. */
-    --qz-color-text-muted: #8794a9;
-    --qz-color-text-inverse: #0f172a;
-    /* 5.75:1 on the surface; the browser's own link blue is 1.9:1 there. */
-    --qz-color-link: #60a5fa;
-    --qz-color-link-hover: #93c5fd;
+    --qz-color-bg: #0c0f14;
+    --qz-color-surface: #14181f;
+    --qz-color-surface-hover: #1e242e;
+    --qz-color-surface-alt: #191e26;
+    --qz-color-surface-raised: #1b2029;
+    --qz-color-surface-sunken: #0f1318;
+    --qz-color-border: #262c37;
+    --qz-color-border-strong: #343c49;
+    --qz-color-border-control: #5f6a7c;
 
-    --qz-color-success: #22c55e;
-    --qz-color-success-bg: #14532d;
-    --qz-color-warning: #eab308;
-    --qz-color-warning-bg: #422006;
-    --qz-color-danger: #ef4444;
-    --qz-color-danger-bg: #450a0a;
-    --qz-color-danger-hover: #f87171;
-    --qz-color-info: #3b82f6;
-    --qz-color-info-bg: #1e3a5f;
-    /* Lighter on the dark tints: #93c5fd on #1e3a5f is 6.38:1, #eab308 on #422006 is 7.60:1. */
-    --qz-via-api-text: #93c5fd;
-    --qz-via-mcp-text: #eab308;
-    --qz-color-executing: #a78bfa;
-    --qz-color-executing-bg: #3b0764;
-    --qz-color-awaiting: #2dd4bf;
-    --qz-color-awaiting-bg: #042f2e;
-    --qz-chart-p50: #0891b2;
-    --qz-chart-p95: #8b5cf6;
+    --qz-color-text: #e7eaef;
+    --qz-color-text-secondary: #b1b9c5;
+    --qz-color-text-muted: #8d97a6;
+    --qz-color-text-inverse: #ffffff;
+    --qz-color-link: #86aefc;
+    --qz-color-link-hover: #adc8ff;
 
-    --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-    --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4),
-        0 2px 4px -2px rgba(0, 0, 0, 0.3);
-    --qz-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4),
-        0 4px 6px -4px rgba(0, 0, 0, 0.3);
+    --qz-color-success: #4cc07a;
+    --qz-color-success-bg: #11281b;
+    --qz-color-warning: #e2a64a;
+    --qz-color-warning-bg: #2b2111;
+    --qz-color-danger: #f47b70;
+    --qz-color-danger-bg: #2f1716;
+    --qz-color-danger-hover: #f9968d;
+    --qz-color-danger-solid: #d33a2f;
+    --qz-color-danger-solid-hover: #b93228;
+    --qz-color-info: #62b3ef;
+    --qz-color-info-bg: #10253a;
+    --qz-via-api-text: #62b3ef;
+    --qz-via-mcp-text: #e2a64a;
+    --qz-color-executing: #b39af7;
+    --qz-color-executing-bg: #241c3d;
+    --qz-color-awaiting: #46c2b2;
+    --qz-color-awaiting-bg: #0e2a27;
 
-    --qz-timeline-time-bg: color-mix(in srgb, #38bdf8 15%, var(--qz-color-surface));
-    --qz-timeline-time-edge: color-mix(in srgb, #38bdf8 20%, var(--qz-color-border));
+    --qz-chart-succeeded: #30a05b;
+    --qz-chart-skipped: #3d84d8;
+    --qz-chart-cancelled: #ae8e18;
+    --qz-chart-failed: #c4383a;
+    --qz-chart-p50: #2bb3a3;
+    --qz-chart-p95: #9b7cf4;
+
+    --qz-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238d97a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --qz-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238d97a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.34-4.34'/%3E%3C/svg%3E");
+
+    --qz-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --qz-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --qz-shadow-md: 0 4px 10px -2px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.35);
+    --qz-shadow-lg: 0 14px 24px -6px rgba(0, 0, 0, 0.55), 0 4px 8px -2px rgba(0, 0, 0, 0.35);
+    --qz-shadow-xl: 0 28px 56px -12px rgba(0, 0, 0, 0.7);
+    --qz-backdrop: rgba(3, 5, 9, 0.66);
+
+    --qz-timeline-time-bg: color-mix(in srgb, #38bdf8 10%, var(--qz-color-surface));
+    --qz-timeline-time-edge: color-mix(in srgb, #38bdf8 16%, var(--qz-color-border));
     --qz-timeline-time-tick: color-mix(in srgb, #7dd3fc 55%, var(--qz-color-text-secondary));
     --qz-timeline-badge-group: #fdba74;
     --qz-timeline-badge-job: #67e8f9;
@@ -300,6 +383,9 @@ body{
    ========================================================================== */
 
 .qz-dashboard {
+    /* The containing block of whatever is positioned outside the scrollers below, so nothing the dashboard positions
+       reaches the document of a host that embeds it. Not the only one: see .qz-content. */
+    position: relative;
     font-family: var(--qz-font-family);
     font-size: var(--qz-font-size-base);
     line-height: var(--qz-line-height);
@@ -307,6 +393,7 @@ body{
     background-color: var(--qz-color-bg);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
@@ -327,6 +414,14 @@ body{
 
 :where(.qz-dashboard) :where(a:hover) {
     color: var(--qz-color-link-hover);
+}
+
+:where(.qz-dashboard) :where(input[type="checkbox"], input[type="radio"], progress) {
+    accent-color: var(--qz-color-primary);
+}
+
+:where(.qz-dashboard) ::selection {
+    background-color: color-mix(in srgb, var(--qz-color-primary) 22%, transparent);
 }
 
 :where(.qz-dashboard) :where(a:focus-visible) {
@@ -357,11 +452,28 @@ body{
     grid-template-columns: var(--qz-sidebar-collapsed-width) 1fr;
 }
 
+/* An icon of DashboardIcon: an outline in the text colour, one em square unless where it sits sizes it. The stroke is
+   a little lighter than Lucide's own 2 px, which reads heavy beside 13 px text. */
+.qz-icon {
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
+    stroke-width: 1.75;
+}
+
+/* An icon in a button comes before its words, as tall as their line. */
+.qz-btn .qz-icon,
+.qz-button .qz-icon {
+    width: 16px;
+    height: 16px;
+}
+
 /* ==========================================================================
    3. SIDEBAR
    ========================================================================== */
 
 .qz-sidebar {
+    position: relative;
     grid-row: 1 / -1;
     background-color: var(--qz-color-surface);
     border-right: 1px solid var(--qz-color-border);
@@ -392,10 +504,13 @@ body{
     display: flex;
     align-items: center;
     gap: var(--qz-space-sm);
-    padding: var(--qz-space-md);
+    /* As tall as the header, so the line under the brand and the line under the header are one line. */
+    min-height: var(--qz-header-height);
+    padding: 0 var(--qz-space-sm) 0 var(--qz-space-md);
     border-bottom: 1px solid var(--qz-color-border);
-    font-weight: var(--qz-font-weight-bold);
-    font-size: var(--qz-font-size-lg);
+    font-weight: var(--qz-font-weight-semibold);
+    font-size: var(--qz-font-size-base);
+    letter-spacing: var(--qz-tracking-tight);
     color: var(--qz-color-text);
     text-decoration: none;
     white-space: nowrap;
@@ -409,9 +524,10 @@ body{
 }
 
 .qz-sidebar-brand-logo {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     flex-shrink: 0;
+    color: var(--qz-color-text);
 }
 
 .qz-sidebar-brand-text {
@@ -436,18 +552,18 @@ body{
 
 .qz-sidebar-nav {
     flex: 1;
-    padding: var(--qz-space-sm) 0;
+    padding: var(--qz-space-xs) 0 var(--qz-space-md);
     list-style: none;
     margin: 0;
 }
 
 .qz-sidebar-section {
-    padding: var(--qz-space-sm) var(--qz-space-md) var(--qz-space-xs);
-    font-size: var(--qz-font-size-xs);
+    padding: var(--qz-space-md) var(--qz-space-md) var(--qz-space-xs) calc(var(--qz-space-md) + var(--qz-space-xs));
+    font-size: var(--qz-font-size-2xs);
     font-weight: var(--qz-font-weight-semibold);
     color: var(--qz-color-text-muted);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: var(--qz-tracking-caps);
 }
 
 /* ==========================================================================
@@ -461,8 +577,9 @@ body{
 .qz-nav-link {
     display: flex;
     align-items: center;
-    gap: var(--qz-space-sm);
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    gap: 10px;
+    min-height: 34px;
+    padding: 0 10px;
     color: var(--qz-color-text-secondary);
     text-decoration: none;
     border-radius: var(--qz-radius-md);
@@ -487,7 +604,7 @@ body{
 .qz-nav-active .qz-nav-link,
 .qz-nav-link.qz-nav-active {
     background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
     font-weight: var(--qz-font-weight-semibold);
 }
 
@@ -495,7 +612,7 @@ body{
     width: 18px;
     height: 18px;
     flex-shrink: 0;
-    opacity: 0.7;
+    opacity: 0.8;
 }
 
 .qz-nav-active .qz-nav-icon {
@@ -550,11 +667,9 @@ body{
 }
 
 .qz-header-control-label {
-    color: var(--qz-color-text-secondary);
+    color: var(--qz-color-text-muted);
     font-size: var(--qz-font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-weight: var(--qz-font-weight-semibold);
+    font-weight: var(--qz-font-weight-medium);
     white-space: nowrap;
 }
 
@@ -582,6 +697,13 @@ body{
 
 /* Scroll panel for the viewport-tall layout; Timeline sticky pins to the top of this box. */
 .qz-content {
+    /* A scroller is the containing block of what it scrolls, here and in .qz-sidebar and the listings' scrollers. A
+       visually hidden label (.qz-sr-only) is absolutely positioned, and the Agenda's thousand of them had no positioned
+       ancestor: they escaped their table, its scroller and this panel to the window, made the document 69,000 px tall,
+       gave the window a second scrollbar and wrapped the header at 1440 px. Held by .qz-dashboard alone they stayed put
+       as their rows scrolled, and scrolling one into view scrolled .qz-dashboard, overflow hidden, and the whole
+       dashboard with it out of sight. Held here they scroll with their rows, and scrolling to one scrolls this panel. */
+    position: relative;
     flex: 1;
     min-height: 0;
     padding: var(--qz-space-lg);
@@ -617,13 +739,16 @@ body{
 .qz-page > h1 {
     margin: 0;
     font-size: var(--qz-font-size-2xl);
-    font-weight: var(--qz-font-weight-bold);
-    letter-spacing: -0.01em;
+    font-weight: var(--qz-font-weight-semibold);
+    line-height: var(--qz-line-height-tight);
+    letter-spacing: var(--qz-tracking-tight);
 }
 
 .qz-page > h2 {
     margin: var(--qz-space-sm) 0 0;
     font-size: var(--qz-font-size-lg);
+    font-weight: var(--qz-font-weight-semibold);
+    letter-spacing: var(--qz-tracking-tight);
 }
 
 .qz-row {
@@ -637,6 +762,9 @@ body{
 .qz-row > h2 {
     margin: 0;
     overflow-wrap: anywhere;
+    font-size: var(--qz-font-size-lg);
+    font-weight: var(--qz-font-weight-semibold);
+    letter-spacing: var(--qz-tracking-tight);
 }
 
 .qz-grid {
@@ -652,8 +780,8 @@ body{
     background-color: var(--qz-color-surface);
     border: 1px solid var(--qz-color-border);
     border-radius: var(--qz-radius-lg);
-    padding: var(--qz-space-md);
-    box-shadow: var(--qz-shadow-sm);
+    padding: calc(var(--qz-space-md) + var(--qz-space-xs));
+    box-shadow: var(--qz-shadow-xs);
 }
 
 .qz-section + .qz-section {
@@ -663,13 +791,10 @@ body{
 .qz-section > h2 {
     margin: 0 0 var(--qz-space-md);
     overflow-wrap: anywhere;
-    font-size: var(--qz-font-size-sm);
+    font-size: var(--qz-font-size-lg);
     font-weight: var(--qz-font-weight-semibold);
-    color: var(--qz-color-text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding-bottom: var(--qz-space-sm);
-    border-bottom: 1px solid var(--qz-color-border);
+    letter-spacing: var(--qz-tracking-tight);
+    color: var(--qz-color-text);
 }
 
 .qz-actions {
@@ -691,9 +816,30 @@ body{
 
 .qz-page-header {
     display: flex;
-    align-items: center;
+    /* On the title's baseline, so the title sits at one height on every page: with a description of three lines beside
+       it, or a Refresh button taller than its line, a centred row moved it down. */
+    align-items: baseline;
     justify-content: space-between;
-    margin-bottom: var(--qz-space-lg);
+    gap: var(--qz-space-sm) var(--qz-space-md);
+    margin-bottom: var(--qz-space-xs);
+}
+
+/* Every page's title sits at the same height, with or without a header row around it: a heading inside the row
+   kept the browser's own margins, 21 px above and below. */
+.qz-page-header > h1 {
+    margin: 0;
+    font-size: var(--qz-font-size-2xl);
+    font-weight: var(--qz-font-weight-semibold);
+    line-height: var(--qz-line-height-tight);
+    letter-spacing: var(--qz-tracking-tight);
+}
+
+/* A description beside the title takes the room between it and the refresh, rather than running into the title. */
+.qz-page-header > .qz-muted {
+    flex: 1 1 20rem;
+    max-width: 72ch;
+    margin-right: auto;
+    line-height: var(--qz-line-height);
 }
 
 /* On a phone the title, a page's description and its refresh cannot share a row, so they wrap. Only there: a
@@ -745,19 +891,28 @@ body{
     --qz-stat-accent-bg: var(--qz-color-info-bg);
     background-color: var(--qz-color-surface);
     border: 1px solid var(--qz-color-border);
-    border-top: 3px solid var(--qz-stat-accent);
     border-radius: var(--qz-radius-lg);
-    padding: var(--qz-space-md);
+    padding: var(--qz-space-md) calc(var(--qz-space-md) + var(--qz-space-xs));
     display: flex;
     flex-direction: column;
-    gap: var(--qz-space-sm);
-    box-shadow: var(--qz-shadow-sm);
-    transition: box-shadow var(--qz-transition-fast), transform var(--qz-transition-fast);
+    gap: var(--qz-space-xs);
+    box-shadow: var(--qz-shadow-xs);
+    transition: border-color var(--qz-transition-fast), box-shadow var(--qz-transition-fast);
 }
 
 .qz-stat-card:hover {
-    box-shadow: var(--qz-shadow-md);
-    transform: translateY(-1px);
+    box-shadow: var(--qz-shadow-xs);
+}
+
+.qz-stat-card-link:hover .qz-stat-card {
+    border-color: var(--qz-color-border-strong);
+    box-shadow: var(--qz-shadow-sm);
+}
+
+.qz-stat-card-link:focus-visible {
+    outline: 2px solid var(--qz-color-primary);
+    outline-offset: 2px;
+    border-radius: var(--qz-radius-lg);
 }
 
 .qz-stat-card-header,
@@ -777,26 +932,33 @@ body{
 
 .qz-stat-card-value,
 .qz-stat-value {
-    font-size: var(--qz-font-size-2xl);
-    font-weight: var(--qz-font-weight-bold);
-    font-family: var(--qz-font-mono);
+    /* The page's own face, not the mono one: a figure set in a code face read as a key. Tabular, because these
+       figures change in place every few seconds and proportional digits would shift as they do. */
+    font-size: var(--qz-font-size-3xl);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
     color: var(--qz-color-text);
-    line-height: 1.2;
+    line-height: var(--qz-line-height-tight);
     letter-spacing: -0.02em;
 }
 
 .qz-stat-card-icon,
 .qz-stat-icon {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     border-radius: var(--qz-radius-md);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    font-size: var(--qz-font-size-lg);
+    font-size: var(--qz-font-size-base);
     background-color: var(--qz-stat-accent-bg);
     color: var(--qz-stat-accent);
+}
+
+.qz-stat-card-icon .qz-icon {
+    width: 18px;
+    height: 18px;
 }
 
 .qz-stat-icon-success {
@@ -891,39 +1053,51 @@ body{
     align-items: stretch;
     max-width: min(100%, 520px);
     border: 1px solid var(--qz-color-border);
-    border-radius: var(--qz-radius-md);
-    background-color: var(--qz-color-surface);
-    box-shadow: var(--qz-shadow-sm);
+    border-radius: var(--qz-radius-sm);
+    background-color: var(--qz-color-surface-alt);
     overflow: hidden;
 }
 
 .qz-key-badge-value {
     display: inline-block;
     min-width: 0;
-    padding: 6px var(--qz-space-sm);
+    padding: 4px var(--qz-space-sm);
     font-family: var(--qz-font-mono);
-    font-size: var(--qz-font-size-sm);
-    color: var(--qz-color-text-secondary);
+    font-size: var(--qz-font-size-xs);
+    color: var(--qz-color-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .qz-key-badge-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 28px;
     border: 0;
     border-left: 1px solid var(--qz-color-border);
-    background-color: var(--qz-color-surface-alt);
-    color: var(--qz-color-text-secondary);
-    font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-semibold);
-    padding: 0 var(--qz-space-sm);
+    background-color: transparent;
+    color: var(--qz-color-text-muted);
+    padding: 0 var(--qz-space-xs);
     cursor: pointer;
     transition: background-color var(--qz-transition-fast), color var(--qz-transition-fast);
 }
 
 .qz-key-badge-copy:hover {
     background-color: var(--qz-color-primary-light);
-    color: var(--qz-color-primary);
+    color: var(--qz-color-primary-text);
+}
+
+.qz-key-badge-copy .qz-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.qz-key-badge-copied,
+.qz-key-badge-copied:hover {
+    color: var(--qz-color-success);
 }
 
 .qz-key-badge-copy:focus-visible {
@@ -1116,7 +1290,8 @@ body{
     border-radius: var(--qz-radius-lg);
     overflow: hidden;
     font-size: var(--qz-font-size-sm);
-    box-shadow: var(--qz-shadow-sm);
+    font-variant-numeric: tabular-nums;
+    box-shadow: var(--qz-shadow-xs);
 }
 
 .qz-section .qz-table {
@@ -1130,13 +1305,13 @@ body{
 
 .qz-table-header th,
 .qz-table thead th {
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    padding: 10px var(--qz-space-md);
     text-align: left;
     font-weight: var(--qz-font-weight-semibold);
-    color: var(--qz-color-text-secondary);
-    font-size: var(--qz-font-size-xs);
+    color: var(--qz-color-text-muted);
+    font-size: var(--qz-font-size-2xs);
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: var(--qz-tracking-caps);
     border-bottom: 1px solid var(--qz-color-border);
     white-space: nowrap;
     user-select: none;
@@ -1189,7 +1364,7 @@ body{
 
 .qz-table-cell,
 .qz-table td {
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    padding: 10px var(--qz-space-md);
     color: var(--qz-color-text);
     vertical-align: middle;
 }
@@ -1205,14 +1380,15 @@ body{
 }
 
 .qz-table tbody th {
-    width: 32%;
+    /* The label of a key-value table: in sentence case and the secondary text colour, on the faintest tint, so the
+       value is what the eye lands on. */
+    width: 30%;
     min-width: 160px;
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    padding: 10px var(--qz-space-md);
     text-align: left;
     vertical-align: top;
-    font-size: var(--qz-font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+    font-size: var(--qz-font-size-sm);
+    font-weight: var(--qz-font-weight-medium);
     color: var(--qz-color-text-secondary);
     border-right: 1px solid var(--qz-color-border);
     background-color: var(--qz-color-surface-alt);
@@ -1290,7 +1466,8 @@ body{
 .qz-confirm-overlay {
     position: fixed;
     inset: 0;
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: var(--qz-backdrop);
+    backdrop-filter: blur(2px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1305,9 +1482,10 @@ body{
 
 .qz-dialog,
 .qz-confirm-dialog {
-    background-color: var(--qz-color-surface);
-    border-radius: var(--qz-radius-lg);
-    box-shadow: var(--qz-shadow-lg);
+    background-color: var(--qz-color-surface-raised);
+    border: 1px solid var(--qz-color-border);
+    border-radius: var(--qz-radius-xl);
+    box-shadow: var(--qz-shadow-xl);
     width: 100%;
     max-width: 480px;
     max-height: 90vh;
@@ -1339,10 +1517,10 @@ body{
     border: none;
     background: none;
     color: var(--qz-color-text-muted);
-    border-radius: var(--qz-radius-sm);
+    border-radius: var(--qz-radius-md);
     cursor: pointer;
     font-size: var(--qz-font-size-lg);
-    transition: all var(--qz-transition-fast);
+    transition: background-color var(--qz-transition-fast), color var(--qz-transition-fast);
 }
 
 .qz-dialog-close:hover {
@@ -1373,10 +1551,12 @@ body{
 .qz-confirm-dialog > h3 {
     margin: 0;
     font-size: var(--qz-font-size-lg);
+    font-weight: var(--qz-font-weight-semibold);
+    letter-spacing: var(--qz-tracking-tight);
 }
 
 .qz-confirm-dialog > p {
-    margin: var(--qz-space-sm) 0 var(--qz-space-md);
+    margin: var(--qz-space-sm) 0 var(--qz-space-lg);
     color: var(--qz-color-text-secondary);
 }
 
@@ -1709,11 +1889,13 @@ body{
 .qz-table td > a.qz-failing-badge {
     display: inline-block;
     padding: 1px 8px;
-    border-radius: var(--qz-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--qz-color-danger) 30%, transparent);
+    border-radius: var(--qz-radius-full);
     background-color: var(--qz-color-danger-bg);
     color: var(--qz-color-danger-hover);
-    font-size: var(--qz-font-size-sm);
-    font-weight: 600;
+    font-size: var(--qz-font-size-xs);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
     text-decoration: none;
     white-space: nowrap;
 }
@@ -1748,9 +1930,9 @@ body{
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: var(--qz-space-xs);
-    padding: var(--qz-space-sm) var(--qz-space-md);
-    border: 1px solid var(--qz-color-border);
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid var(--qz-color-border-strong);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
@@ -1758,20 +1940,25 @@ body{
     font-size: var(--qz-font-size-sm);
     font-weight: var(--qz-font-weight-medium);
     cursor: pointer;
-    transition: all var(--qz-transition-fast);
+    transition: background-color var(--qz-transition-fast), border-color var(--qz-transition-fast),
+        color var(--qz-transition-fast), box-shadow var(--qz-transition-fast);
     text-decoration: none;
     white-space: nowrap;
     line-height: 1.4;
     min-height: 32px;
-    box-shadow: var(--qz-shadow-sm);
+    box-shadow: var(--qz-shadow-xs);
 }
 
 .qz-btn:hover,
 .qz-button:hover {
     background-color: var(--qz-color-surface-hover);
     border-color: var(--qz-color-border-strong);
-    transform: translateY(-1px);
-    box-shadow: var(--qz-shadow-md);
+}
+
+.qz-btn:active:not(:disabled),
+.qz-button:active:not(:disabled) {
+    box-shadow: none;
+    transform: translateY(0.5px);
 }
 
 .qz-btn:focus-visible,
@@ -1791,7 +1978,7 @@ body{
 
 .qz-btn:disabled,
 .qz-button:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
     transform: none;
     box-shadow: none;
@@ -1802,6 +1989,7 @@ body{
     background-color: var(--qz-color-primary);
     border-color: var(--qz-color-primary);
     color: var(--qz-color-text-inverse);
+    box-shadow: var(--qz-shadow-xs), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .qz-btn-primary:hover,
@@ -1812,15 +2000,36 @@ body{
 
 .qz-btn-danger,
 .qz-button-danger {
-    background-color: var(--qz-color-danger);
-    border-color: var(--qz-color-danger);
+    background-color: var(--qz-color-danger-solid);
+    border-color: var(--qz-color-danger-solid);
     color: var(--qz-color-text-inverse);
+    box-shadow: var(--qz-shadow-xs), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .qz-btn-danger:hover,
 .qz-button-danger:hover {
-    background-color: var(--qz-color-danger-hover);
-    border-color: var(--qz-color-danger-hover);
+    background-color: var(--qz-color-danger-solid-hover);
+    border-color: var(--qz-color-danger-solid-hover);
+}
+
+/* A row's actions are tonal: a listing of thirty jobs drew thirty solid blue and thirty solid red buttons, and
+   nothing on the page could stand out from them. The page's own primary action, and a dialog's, stay filled; a
+   row's fill comes on hover. */
+.qz-table .qz-btn-primary:not(:hover):not(:disabled),
+.qz-table .qz-button-primary:not(:hover):not(:disabled),
+.qz-section .qz-group-actions .qz-button-primary:not(:hover):not(:disabled) {
+    background-color: var(--qz-color-primary-light);
+    border-color: color-mix(in srgb, var(--qz-color-primary) 30%, transparent);
+    color: var(--qz-color-primary-text);
+    box-shadow: none;
+}
+
+.qz-table .qz-btn-danger:not(:hover):not(:disabled),
+.qz-table .qz-button-danger:not(:hover):not(:disabled) {
+    background-color: transparent;
+    border-color: color-mix(in srgb, var(--qz-color-danger) 40%, transparent);
+    color: var(--qz-color-danger);
+    box-shadow: none;
 }
 
 .qz-btn-ghost {
@@ -1843,7 +2052,7 @@ body{
     width: 32px;
     height: 32px;
     padding: 0;
-    border-radius: var(--qz-radius-sm);
+    border-radius: var(--qz-radius-md);
 }
 
 /* ==========================================================================
@@ -1876,7 +2085,7 @@ body{
     padding-right: var(--qz-space-md);
     appearance: none;
     -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E");
+    background-image: var(--qz-icon-search);
     background-repeat: no-repeat;
     background-position: left var(--qz-space-sm) center;
     background-size: 16px 16px;
@@ -1973,8 +2182,12 @@ body{
     width: 168px;
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
-    font-size: var(--qz-font-size-sm);
     white-space: normal;
+}
+
+/* A column's smaller text is for its cells: every heading of a table is the size the head rule gives it. */
+.qz-jobs-table td.qz-col-run {
+    font-size: var(--qz-font-size-sm);
 }
 
 .qz-jobs-table th.qz-col-failing,
@@ -2049,11 +2262,11 @@ body{
    schedule wraps between words, a fire time between its date, its time and how far off it is, and the
    actions take two rows until there is room for one. */
 .qz-triggers-listing {
+    position: relative;
     container: qz-triggers-listing / inline-size;
     overflow-x: auto;
 }
 
-.qz-triggers-table th.qz-col-schedule,
 .qz-triggers-table td.qz-col-schedule,
 .qz-triggers-table .qz-schedule-inline {
     font-size: var(--qz-font-size-sm);
@@ -2071,8 +2284,11 @@ body{
     width: 132px;
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
-    font-size: var(--qz-font-size-sm);
     white-space: normal;
+}
+
+.qz-triggers-table td.qz-col-fire {
+    font-size: var(--qz-font-size-sm);
 }
 
 .qz-triggers-table th.qz-col-state,
@@ -2106,7 +2322,6 @@ body{
 /* The last run, as wide as a fire time and wrapping as one does: the result, the duration and how long ago each a
    piece of its own, and the failing badge on a line under them. Under the state instead once the listing is too
    narrow for both columns, as the schedule goes under the key. */
-.qz-triggers-table th.qz-col-last-run,
 .qz-triggers-table td.qz-col-last-run,
 .qz-triggers-table .qz-last-run-inline {
     font-size: var(--qz-font-size-sm);
@@ -2626,23 +2841,23 @@ body{
 }
 
 .qz-run-succeeded {
-    fill: var(--qz-color-success);
-    background-color: var(--qz-color-success);
+    fill: var(--qz-chart-succeeded);
+    background-color: var(--qz-chart-succeeded);
 }
 
 .qz-run-skipped {
-    fill: var(--qz-color-info);
-    background-color: var(--qz-color-info);
+    fill: var(--qz-chart-skipped);
+    background-color: var(--qz-chart-skipped);
 }
 
 .qz-run-cancelled {
-    fill: var(--qz-color-warning);
-    background-color: var(--qz-color-warning);
+    fill: var(--qz-chart-cancelled);
+    background-color: var(--qz-chart-cancelled);
 }
 
 .qz-run-failed {
-    fill: var(--qz-color-danger);
-    background-color: var(--qz-color-danger);
+    fill: var(--qz-chart-failed);
+    background-color: var(--qz-chart-failed);
 }
 
 /* The duration lines stretch with the plot, but their strokes stay two pixels wide. */
@@ -2740,40 +2955,67 @@ body{
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--qz-space-sm);
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    padding: 10px var(--qz-space-md) 10px calc(var(--qz-space-md) + 3px);
     border: 1px solid var(--qz-color-border);
-    border-left-width: 4px;
-    border-radius: var(--qz-radius-md);
-    background-color: var(--qz-color-surface);
-    box-shadow: var(--qz-shadow-md);
+    border-radius: var(--qz-radius-lg);
+    background-color: var(--qz-color-surface-raised);
+    box-shadow: var(--qz-shadow-lg), inset 3px 0 0 var(--qz-toast-accent, var(--qz-color-border-strong));
     color: var(--qz-color-text);
     font-size: var(--qz-font-size-sm);
 }
 
 .qz-toast-info {
-    border-left-color: var(--qz-color-info);
+    --qz-toast-accent: var(--qz-color-info);
 }
 
 .qz-toast-success {
-    border-left-color: var(--qz-color-success);
+    --qz-toast-accent: var(--qz-color-success);
 }
 
 .qz-toast-warning {
-    border-left-color: var(--qz-color-warning);
+    --qz-toast-accent: var(--qz-color-warning);
 }
 
 .qz-toast-error {
-    border-left-color: var(--qz-color-danger);
+    --qz-toast-accent: var(--qz-color-danger);
+}
+
+.qz-toast-icon {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    color: var(--qz-toast-accent, var(--qz-color-text-muted));
+}
+
+.qz-toast > span {
+    flex: 1;
+    min-width: 0;
 }
 
 .qz-toast-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    margin: -2px -6px 0 0;
     border: 0;
+    border-radius: var(--qz-radius-sm);
     background: transparent;
     color: var(--qz-color-text-muted);
     cursor: pointer;
-    font-size: var(--qz-font-size-lg);
-    line-height: 1;
     padding: 0;
+}
+
+.qz-toast-close:hover {
+    background-color: var(--qz-color-surface-hover);
+    color: var(--qz-color-text);
+}
+
+.qz-toast-close .qz-icon {
+    width: 16px;
+    height: 16px;
 }
 
 .qz-scheduler-controls {
@@ -2881,6 +3123,7 @@ body{
 
 /* A table that keeps its columns and scrolls inside its card when the card is narrower than it. */
 .qz-table-scroll {
+    position: relative;
     max-width: 100%;
     overflow-x: auto;
 }
@@ -3131,7 +3374,7 @@ body{
     display: flex;
     align-items: flex-start;
     gap: var(--qz-space-sm);
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    padding: 10px var(--qz-space-md);
     border-radius: var(--qz-radius-md);
     border: 1px solid var(--qz-color-border);
     background-color: var(--qz-color-surface);
@@ -3144,9 +3387,9 @@ body{
     align-items: center;
     justify-content: space-between;
     gap: var(--qz-space-sm);
-    padding: var(--qz-space-sm) var(--qz-space-md);
+    padding: 10px var(--qz-space-md);
     border-radius: var(--qz-radius-md);
-    border: 1px solid var(--qz-color-danger);
+    border: 1px solid color-mix(in srgb, var(--qz-color-danger) 35%, transparent);
     background-color: var(--qz-color-danger-bg);
     color: var(--qz-color-danger);
     margin-bottom: var(--qz-space-md);
@@ -3154,25 +3397,25 @@ body{
 
 .qz-alert-error {
     background-color: var(--qz-color-danger-bg);
-    border-color: var(--qz-color-danger);
+    border-color: color-mix(in srgb, var(--qz-color-danger) 35%, transparent);
     color: var(--qz-color-danger);
 }
 
 .qz-alert-success {
     background-color: var(--qz-color-success-bg);
-    border-color: var(--qz-color-success);
+    border-color: color-mix(in srgb, var(--qz-color-success) 35%, transparent);
     color: var(--qz-color-success);
 }
 
 .qz-alert-warning {
     background-color: var(--qz-color-warning-bg);
-    border-color: var(--qz-color-warning);
+    border-color: color-mix(in srgb, var(--qz-color-warning) 35%, transparent);
     color: var(--qz-color-warning);
 }
 
 .qz-alert-info {
     background-color: var(--qz-color-info-bg);
-    border-color: var(--qz-color-info);
+    border-color: color-mix(in srgb, var(--qz-color-info) 35%, transparent);
     color: var(--qz-color-info);
 }
 
@@ -3181,6 +3424,12 @@ body{
     width: 18px;
     height: 18px;
     margin-top: 1px;
+}
+
+/* The message takes the room between the icon and Retry. */
+.qz-error-alert > span {
+    flex: 1;
+    min-width: 0;
 }
 
 .qz-alert-content {
@@ -3210,12 +3459,12 @@ body{
 
 .qz-spinner {
     display: inline-block;
-    width: 24px;
-    height: 24px;
-    border: 3px solid var(--qz-color-border);
+    width: 20px;
+    height: 20px;
+    border: 2px solid color-mix(in srgb, var(--qz-color-primary) 20%, transparent);
     border-top-color: var(--qz-color-primary);
     border-radius: var(--qz-radius-full);
-    animation: qz-spin 0.6s linear infinite;
+    animation: qz-spin 0.7s linear infinite;
 }
 
 .qz-spinner-sm {
@@ -3253,13 +3502,14 @@ body{
     display: inline-flex;
     align-items: center;
     gap: var(--qz-space-xs);
-    padding: 2px var(--qz-space-sm);
+    padding: 1px var(--qz-space-sm);
     background-color: var(--qz-color-surface-alt);
     color: var(--qz-color-text-secondary);
     border: 1px solid var(--qz-color-border);
     border-radius: var(--qz-radius-full);
     font-size: var(--qz-font-size-xs);
     font-weight: var(--qz-font-weight-medium);
+    line-height: 1.5;
     white-space: nowrap;
 }
 
@@ -3615,8 +3865,9 @@ body{
 }
 
 .qz-input {
-    padding: var(--qz-space-sm) var(--qz-space-sm);
-    border: 1px solid var(--qz-color-border);
+    min-height: var(--qz-control-height);
+    padding: 6px 10px;
+    border: 1px solid var(--qz-color-border-control);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
@@ -3630,12 +3881,15 @@ body{
 }
 
 .qz-input:hover {
-    border-color: var(--qz-color-border-strong);
+    border-color: var(--qz-color-text-muted);
 }
 
 .qz-input:focus {
+    /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
+    outline: 2px solid var(--qz-color-primary);
+    outline-offset: 1px;
     border-color: var(--qz-color-primary);
-    box-shadow: 0 0 0 3px var(--qz-color-primary-light);
+    box-shadow: none;
 }
 
 .qz-input::placeholder {
@@ -3647,31 +3901,37 @@ body{
 }
 
 .qz-select {
-    padding: var(--qz-space-sm) var(--qz-space-lg) var(--qz-space-sm) var(--qz-space-sm);
-    border: 1px solid var(--qz-color-border);
+    min-height: var(--qz-control-height);
+    padding: 6px 10px;
+    border: 1px solid var(--qz-color-border-control);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
     font-family: var(--qz-font-family);
     font-size: var(--qz-font-size-sm);
     line-height: 1.4;
-    appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 8px center;
-    cursor: pointer;
     transition: border-color var(--qz-transition-fast),
         box-shadow var(--qz-transition-fast);
     outline: none;
+    padding-right: 32px;
+    appearance: none;
+    background-image: var(--qz-icon-chevron);
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px 16px;
+    cursor: pointer;
 }
 
 .qz-select:hover {
-    border-color: var(--qz-color-border-strong);
+    border-color: var(--qz-color-text-muted);
 }
 
 .qz-select:focus {
+    /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
+    outline: 2px solid var(--qz-color-primary);
+    outline-offset: 1px;
     border-color: var(--qz-color-primary);
-    box-shadow: 0 0 0 3px var(--qz-color-primary-light);
+    box-shadow: none;
 }
 
 .qz-list {
@@ -3864,18 +4124,21 @@ body{
 }
 
 .qz-scheduler-select {
-    padding: var(--qz-space-xs) var(--qz-space-lg) var(--qz-space-xs) var(--qz-space-sm);
-    border: 1px solid var(--qz-color-border);
+    /* The header's selects (scheduler, time zone, theme) in the page's face: a scheduler's name is not code. */
+    min-height: 32px;
+    padding: 4px 32px 4px 10px;
+    border: 1px solid var(--qz-color-border-control);
     border-radius: var(--qz-radius-md);
     background-color: var(--qz-color-surface);
     color: var(--qz-color-text);
-    font-family: var(--qz-font-mono);
+    font-family: var(--qz-font-family);
     font-size: var(--qz-font-size-sm);
     font-weight: var(--qz-font-weight-medium);
     appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");
+    background-image: var(--qz-icon-chevron);
     background-repeat: no-repeat;
-    background-position: right 8px center;
+    background-position: right 10px center;
+    background-size: 16px 16px;
     cursor: pointer;
     transition: border-color var(--qz-transition-fast);
     outline: none;
@@ -3883,12 +4146,15 @@ body{
 }
 
 .qz-scheduler-select:hover {
-    border-color: var(--qz-color-border-strong);
+    border-color: var(--qz-color-text-muted);
 }
 
 .qz-scheduler-select:focus {
+    /* The same 2 px ring as every other control, not a pale halo: the halo was 1.2:1 on the surface. */
+    outline: 2px solid var(--qz-color-primary);
+    outline-offset: 1px;
     border-color: var(--qz-color-primary);
-    box-shadow: 0 0 0 3px var(--qz-color-primary-light);
+    box-shadow: none;
 }
 
 .qz-scheduler-status {
@@ -4009,6 +4275,24 @@ body{
     to {
         opacity: 1;
         transform: translateX(0);
+    }
+}
+
+/* Nothing moves for a reader who asked for less motion: the spinner turns at a crawl rather than not at all, so a
+   wait still reads as one. */
+@media (prefers-reduced-motion: reduce) {
+    .qz-dashboard *,
+    .qz-dashboard *::before,
+    .qz-dashboard *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    .qz-dashboard .qz-spinner {
+        animation-duration: 2.4s !important;
+        animation-iteration-count: infinite !important;
     }
 }
 
@@ -4589,11 +4873,9 @@ body{
     padding: 0 0.28rem;
     background: linear-gradient(to bottom, var(--qz-color-surface) 50%, var(--qz-color-bg) 50%);
     font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-semibold);
-    letter-spacing: 0.07em;
+    font-weight: var(--qz-font-weight-medium);
     line-height: 1;
-    text-transform: uppercase;
-    color: var(--qz-color-primary);
+    color: var(--qz-color-text-muted);
     transform: translateY(-50%);
 }
 
@@ -4745,7 +5027,9 @@ body{
 }
 
 .qz-timeline-section-chevron {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 1rem;
     color: var(--qz-color-text-muted);
 }
@@ -5012,8 +5296,9 @@ body{
     line-height: 0;
 }
 
-.qz-timeline-actions-btn svg {
-    fill: currentColor;
+.qz-timeline-actions-btn .qz-icon {
+    width: 14px;
+    height: 14px;
 }
 
 .qz-timeline-actions-btn:hover,
@@ -5381,6 +5666,7 @@ body{
 /* An annual calendar is 12 rows of 31 days: on a phone it scrolls sideways inside a box of its own, whose border
    says where the grid ends, and a swipe that reaches the grid's end does not carry on to the page. */
 .qz-calendar-year-scroll {
+    position: relative;
     width: fit-content;
     max-width: 100%;
     overflow-x: auto;
