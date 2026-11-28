@@ -43,15 +43,33 @@ public sealed class ModalDialogTest
             .Add(x => x.IsOpen, true)
             .Add(x => x.Title, "Delete calendar"));
 
-        Invocations("quartzDashboardDialog.open").Should().ContainSingle("focus moves into the dialog as it opens");
-        Invocations("quartzDashboardDialog.close").Should().BeEmpty();
+        context.Invoked("quartzDashboardDialog.open").Should().ContainSingle("focus moves into the dialog as it opens");
+        context.Invoked("quartzDashboardDialog.close").Should().BeEmpty();
         dialog.Find("[role=dialog]").GetAttribute("aria-modal").Should().Be("true");
         dialog.Find("[role=dialog]").GetAttribute("aria-labelledby").Should().Be(dialog.Find("h3").Id,
             "the dialog is named by its heading");
 
         dialog.Render(parameters => parameters.Add(x => x.IsOpen, false));
 
-        Invocations("quartzDashboardDialog.close").Should().ContainSingle("focus goes back to what opened the dialog as it closes");
+        // Sent after the render that removed the dialog, so focus moves to the page as it now is.
+        dialog.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.close").Should().ContainSingle(
+            "focus goes back to what opened the dialog as it closes"));
+    }
+
+    /// <summary>
+    /// A dialog hands the browser the control focus goes back to as it closes, and where focus goes instead should that
+    /// control have left the page or be disabled by then. Without them, focus went back to whatever had it as the dialog
+    /// opened, which after a click that moves no focus is the page's heading or its body.
+    /// </summary>
+    [Test]
+    public void AConfirmDialogHandsTheBrowserItsOpenerAndItsFallback()
+    {
+        context.Render<ConfirmDialog>(parameters => parameters
+            .Add(x => x.IsOpen, true)
+            .Add(x => x.ReturnFocus, new ElementReference("opener"))
+            .Add(x => x.ReturnFocusFallback, new ElementReference("fallback")));
+
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus("opener", "fallback"));
     }
 
     [Test]
@@ -67,14 +85,14 @@ public sealed class ModalDialogTest
     public void TabAndShiftTabWrapInsideTheDialog()
     {
         IRenderedComponent<ConfirmDialog> dialog = context.Render<ConfirmDialog>(parameters => parameters.Add(x => x.IsOpen, true));
-        string opened = ElementOf(Invocations("quartzDashboardDialog.open").Single());
+        string opened = ElementOf(context.Invoked("quartzDashboardDialog.open").Single());
 
         dialog.Find("[data-testid=modal-guard-end]").Focus();
         dialog.Find("[data-testid=modal-guard-start]").Focus();
 
-        ElementOf(Invocations("quartzDashboardDialog.focusFirst").Should().ContainSingle(
+        ElementOf(context.Invoked("quartzDashboardDialog.focusFirst").Should().ContainSingle(
             "Tab past the last action lands on the closing guard, which sends focus back to the first").Subject).Should().Be(opened);
-        ElementOf(Invocations("quartzDashboardDialog.focusLast").Should().ContainSingle(
+        ElementOf(context.Invoked("quartzDashboardDialog.focusLast").Should().ContainSingle(
             "Shift+Tab before the first action lands on the opening guard, which sends focus round to the last").Subject).Should().Be(opened);
     }
 
@@ -100,11 +118,11 @@ public sealed class ModalDialogTest
         IRenderedComponent<Jobs> page = context.Render<Jobs>();
         page.WaitForAssertion(() => page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click());
 
-        page.WaitForAssertion(() => Invocations("quartzDashboardDialog.open").Should().ContainSingle());
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         page.Find("[data-testid=modal-overlay]").KeyDown(new KeyboardEventArgs { Key = "Escape" });
 
         page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("Escape is Cancel"));
-        Invocations("quartzDashboardDialog.close").Should().ContainSingle();
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.close").Should().ContainSingle());
         A.CallTo(() => context.Api.DeleteJob(A<string>._, A<string>._, A<string>._)).MustNotHaveHappened();
     }
 
@@ -115,17 +133,12 @@ public sealed class ModalDialogTest
         IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
         page.WaitForAssertion(() => page.FindAll("button").First(button => button.TextContent.Trim() == "Unschedule").Click());
 
-        page.WaitForAssertion(() => Invocations("quartzDashboardDialog.open").Should().ContainSingle());
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         page.Find("[data-testid=modal-overlay]").KeyDown(new KeyboardEventArgs { Key = "Escape" });
 
         page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("Escape is Cancel"));
-        Invocations("quartzDashboardDialog.close").Should().ContainSingle();
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.close").Should().ContainSingle());
         A.CallTo(() => context.Api.UnscheduleJob(A<string>._, A<string>._, A<string>._)).MustNotHaveHappened();
-    }
-
-    private List<JSRuntimeInvocation> Invocations(string identifier)
-    {
-        return context.JSInterop.Invocations.Where(invocation => invocation.Identifier == identifier).ToList();
     }
 
     /// <summary>The element an invocation was given, by the id Blazor gives an element reference.</summary>

@@ -237,6 +237,90 @@ public class JobsPageTest
         A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).MustHaveHappenedOnceExactly();
     }
 
+    /// <summary>
+    /// A row's Delete is handed to its dialog, which gives focus back to it as it closes, with the listing, which focus
+    /// goes to instead when the button has left the page by then. Without the button, focus goes back to whatever had
+    /// it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's heading
+    /// or its body.
+    /// </summary>
+    [Test]
+    public void TheDeleteDialogIsHandedTheControlThatOpenedIt()
+    {
+        GivenJobs(DashboardComponentContext.JobKeys("reports", 2));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        string listing = page.Find("[data-testid=job-results]").ReferenceOf();
+
+        // Read off the control's first render, the only one that carries its reference.
+        string control = RowButton(page, "reports.job-1", "Delete").ReferenceOf();
+
+        RowButton(page, "reports.job-1", "Delete").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, listing));
+    }
+
+    /// <summary>
+    /// A row's Delete closes its dialog before the call, so focus goes back to the row's button, and the read after it
+    /// takes the row away with the button: focus goes on to the listing rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ConfirmingARowsDeleteMovesFocusToTheListingOnceItsRowHasGone()
+    {
+        List<JobKeyDto> listed = DashboardComponentContext.JobKeys("reports", 3);
+        A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).ReturnsLazily(() => Task.FromResult<List<JobKeyDto>>([.. listed]));
+        TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.DeleteJob(DashboardComponentContext.SchedulerName, "reports", "job-2")).Returns(deleted.Task);
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        string listing = page.Find("[data-testid=job-results]").ReferenceOf();
+        RowButton(page, "reports.job-2", "Delete").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
+        int focusedSoFar = context.Focused().Count;
+
+        listed.RemoveAt(1);
+        deleted.SetResult();
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-3"]));
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
+    }
+
+    /// <summary>
+    /// The rows are keyed by their job, so a job an action's read lists above the others gets a row of its own, whose
+    /// Delete its dialog is handed. Drawn again in place, as a read draws a listing it keeps on screen, each row would
+    /// show the job listed above the one it was drawn for: the new job's Delete would be one recorded for another job,
+    /// and every other row's dialog would give focus back to the row above its own.
+    /// </summary>
+    [Test]
+    public void AJobAReadListsAboveTheOthersHandsItsDialogItsOwnControl()
+    {
+        List<JobKeyDto> listed = DashboardComponentContext.JobKeys("reports", 2, firstIndex: 2);
+        A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).ReturnsLazily(() => Task.FromResult<List<JobKeyDto>>([.. listed]));
+        A.CallTo(() => context.Api.PauseJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-2", "reports.job-3"]));
+        listed.InsertRange(0, DashboardComponentContext.JobKeys("reports", 1));
+        RowButton(page, "reports.job-2", "Pause").Click();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2", "reports.job-3"]));
+
+        // Only a row drawn for the new job carries a reference: one drawn again in place does not.
+        string newRowsDelete = RowButton(page, "reports.job-1", "Delete").ReferenceOf();
+        RowButton(page, "reports.job-1", "Delete").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        page.Find(".qz-confirm-dialog p").TextContent.Should().Contain("reports.job-1");
+        context.LastDialogOpened().ReturnFocus.Should().Be(newRowsDelete);
+    }
+
+    /// <summary>The button of that label in the row of the job with that key.</summary>
+    private static IElement RowButton(IRenderedComponent<Jobs> page, string job, string label)
+    {
+        return page.FindAll("tr.qz-row-link")
+            .Single(row => row.QuerySelector(".qz-key-badge-value")?.TextContent.Trim() == job)
+            .QuerySelectorAll("td.qz-col-actions button")
+            .First(button => button.TextContent.Trim() == label);
+    }
+
     private static IElement Button(IRenderedComponent<Jobs> page, string label)
     {
         return page.FindAll("button").First(button => button.TextContent.Trim() == label);

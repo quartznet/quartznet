@@ -24,6 +24,9 @@
         <button type="button" class="qz-button @GetStateFilterButtonClass(true)" @onclick="ShowErrorStateOnly">Error only</button>
     </div>
 
+    @* Where focus goes when the control that had it is gone: a row's Unschedule takes its row away, and focus must not
+       fall to the page's body. *@
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed triggers" data-testid="trigger-results" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />
@@ -40,7 +43,10 @@
     {
         @foreach (IGrouping<string, object> group in GroupedTriggers)
         {
-            <section class="qz-section">
+            @* Keyed, as each row is, so the elements stay with their group and trigger when a read adds, takes away or
+               moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
+               another trigger would send focus back to the wrong row. *@
+            <section class="qz-section" @key="group.Key">
                 <h2>@group.Key</h2>
                 @if (!IsReadOnly)
                 {
@@ -69,7 +75,9 @@
                                 string triggerGroup = DisplayValueHelper.GetString(trigger, "Group", "Key.Group");
                                 string triggerName = DisplayValueHelper.GetString(trigger, "Name", "Key.Name");
                                 string state = GetState(triggerGroup, triggerName);
-                                <tr class="qz-row-link"
+                                TriggerKeyDto triggerKey = new(triggerGroup, triggerName);
+                                <tr @key="triggerKey"
+                                    class="qz-row-link"
                                     tabindex="0"
                                     role="link"
                                     @onclick="() => NavigateToTrigger(triggerGroup, triggerName)"
@@ -104,7 +112,7 @@
                                             <div class="qz-actions" @onclick:stopPropagation="true">
                                                 <button type="button" class="qz-button" @onclick="() => PauseTrigger(triggerGroup, triggerName)">Pause</button>
                                                 <button type="button" class="qz-button" @onclick="() => ResumeTrigger(triggerGroup, triggerName)">Resume</button>
-                                                <button type="button" class="qz-button qz-button-danger" @onclick="() => PromptUnschedule(triggerGroup, triggerName)">Unschedule</button>
+                                                <button type="button" class="qz-button qz-button-danger" @ref="_rowUnscheduleButtons[triggerKey]" @onclick="() => PromptUnschedule(triggerGroup, triggerName)">Unschedule</button>
                                             </div>
                                         </td>
                                     }
@@ -121,9 +129,12 @@
                     CurrentPage="@_currentPage"
                     OnPageChanged="OnPageChangedAsync" />
     }
+    </section>
 </div>
 
 <ConfirmDialog IsOpen="@_showUnscheduleConfirm"
+               ReturnFocus="@_unscheduleOpener"
+               ReturnFocusFallback="@_results"
                Title="Unschedule trigger"
                Message="@($"Unschedule {_pendingTriggerKey}?")"
                OnConfirm="ConfirmUnscheduleAsync"
@@ -145,6 +156,22 @@
     private string _pendingTriggerKey = string.Empty;
     private bool _showErrorOnly;
 
+    /// <summary>The region holding the listing, where focus goes when the control that had it is gone.</summary>
+    private ElementReference _results;
+
+    /// <summary>Whether the next render moves focus to <see cref="_results" />.</summary>
+    private bool _focusResults;
+
+    /// <summary>
+    /// Each row's Unschedule, which focus goes back to as its dialog closes. Without one, focus goes back to whatever
+    /// had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
+    /// heading or its body.
+    /// </summary>
+    private readonly Dictionary<TriggerKeyDto, ElementReference> _rowUnscheduleButtons = [];
+
+    /// <summary>The row's Unschedule that opened the dialog asking about it.</summary>
+    private ElementReference? _unscheduleOpener;
+
     /// <summary>
     /// When the listing on screen was read, or <see langword="null" /> while it holds nothing read.
     /// </summary>
@@ -162,6 +189,17 @@
 
     private IEnumerable<IGrouping<string, object>> GroupedTriggers =>
         _pagedTriggers.GroupBy(trigger => DisplayValueHelper.GetString(trigger, "Group", "Key.Group"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusResults)
+        {
+            // The reader stays where they pressed the control: focus would otherwise scroll a region taller than the
+            // pane to its top.
+            _focusResults = false;
+            await _results.FocusAsync(preventScroll: true);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -431,6 +469,7 @@
 
     private void PromptUnschedule(string group, string name)
     {
+        _unscheduleOpener = _rowUnscheduleButtons.TryGetValue(new TriggerKeyDto(group, name), out ElementReference opener) ? opener : null;
         _pendingGroup = group;
         _pendingName = name;
         _pendingTriggerKey = DisplayValueHelper.FormatKey(group, name);
@@ -459,6 +498,19 @@
             "Unscheduled trigger " + DisplayValueHelper.FormatKey(group, name) + ".",
             actionName: "UnscheduleTrigger",
             target: DisplayValueHelper.FormatKey(group, name));
+
+        // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Unschedule.
+        // The read after the call took the row away, and the button with it: focus goes on to the listing, as the
+        // dialog's fallback sends it when the row has gone before the dialog closes.
+        _focusResults = !IsListed(group, name);
+    }
+
+    /// <summary>Whether the page's listing draws a row for the trigger.</summary>
+    private bool IsListed(string group, string name)
+    {
+        return _pagedTriggers.Exists(trigger =>
+            string.Equals(DisplayValueHelper.GetString(trigger, "Group", "Key.Group"), group, StringComparison.Ordinal)
+            && string.Equals(DisplayValueHelper.GetString(trigger, "Name", "Key.Name"), name, StringComparison.Ordinal));
     }
 
     private Task CancelUnscheduleAsync()

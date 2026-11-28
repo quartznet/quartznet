@@ -150,6 +150,33 @@ public class DashboardPageTest
     }
 
     /// <summary>
+    /// The Shutdown question is handed Shutdown, which focus goes back to as it closes, and the heading, which focus goes
+    /// to instead when a read has taken the button away by then: a read that fails leaves no controls. Without the
+    /// button, focus goes back to whatever had it as the dialog opened: after a click that moves no focus, as Safari's
+    /// on a button, that is the page's heading or its body.
+    /// </summary>
+    [Test]
+    public void TheShutdownDialogIsHandedTheControlThatOpenedIt()
+    {
+        GivenCounts(jobs: 1, triggers: 1, errorTriggers: 0, executing: 0);
+        GivenTheScheduler("Started");
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        page.WaitForAssertion(() => page.TextOfAll("button").Should().Contain("Shutdown"));
+        string heading = page.Find("h1").ReferenceOf();
+        string control = Shutdown(page).ReferenceOf();
+
+        Shutdown(page).Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    private static AngleSharp.Dom.IElement Shutdown(IRenderedComponent<DashboardPage> page)
+    {
+        return page.FindAll("button").Single(button => button.TextContent.Trim() == "Shutdown");
+    }
+
+    /// <summary>
     /// The active scheduler, the only one there is, in <paramref name="status" />: what the page and the header read
     /// of it, and the list an action reads again.
     /// </summary>
