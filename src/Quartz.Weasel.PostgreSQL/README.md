@@ -22,6 +22,7 @@ builder.Services.AddQuartz(q => q.UsePersistentStore(store =>
 ```
 <!-- endSnippet -->
 
+* Weasel 9.39.0 or later, and Weasel 10, the major Marten 10 and Wolverine 7 are built on.
 * The tables are add-only: columns, indexes and foreign keys you added to them are kept.
 * Every apply takes a PostgreSQL advisory lock first, `0x5152545A` unless you set another.
 * To let a Marten store own the tables instead, add `QuartzPostgresFeatureSchema.ForScheduler(services)` to

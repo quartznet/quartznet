@@ -22,6 +22,7 @@ builder.Services.AddQuartz(q => q.UsePersistentStore(store =>
 ```
 <!-- endSnippet -->
 
+* Weasel 9.39.0 or later, and Weasel 10, the major Marten 10 and Wolverine 7 are built on.
 * Firebird 3, 4 and 5, through FirebirdSql.Data.FirebirdClient (`UseFirebird`).
 * The tables are add-only: columns, indexes and foreign keys you added to them are kept.
 * No lock: every statement is guarded, and nodes applying at once read the schema again.

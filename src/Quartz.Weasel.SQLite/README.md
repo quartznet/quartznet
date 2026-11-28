@@ -22,6 +22,7 @@ builder.Services.AddQuartz(q => q.UsePersistentStore(store =>
 ```
 <!-- endSnippet -->
 
+* Weasel 9.39.0 or later, and Weasel 10, the major Marten 10 and Wolverine 7 are built on.
 * The store must use Microsoft.Data.Sqlite (`UseSqlite`), the driver Weasel speaks.
 * The tables are add-only: columns, indexes and foreign keys you added to them are kept, with their rows,
   even when SQLite has to rebuild a table.

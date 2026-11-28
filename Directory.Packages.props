@@ -79,7 +79,9 @@
       no Marten dependency. Marten 9.45.0 and Wolverine 6.45.0 floor JasperFx at 2.79.1, above the 2.76.0
       Weasel asks for, and Weasel itself at 9.37.0 and 9.38.0, below the Weasel range's floor. So the tests
       run Quartz.Weasel on the floor it ships with. A Marten or Wolverine that asks for a Weasel above the
-      floor moves the tests off it; raise the floor with it, or hold that update.
+      floor moves the tests off it; raise the floor with it, or hold that update. On Weasel 10 the tests run
+      Marten 10 and Wolverine 7 instead, the majors built on it, through src/QuartzWeaselTestGraph.targets:
+      Weasel 10 brings JasperFx 3, which Marten 9 and Wolverine 6 are not built for.
 
       Wolverine is held in the tests alone. The rows below are 6.64.2, which asks for Weasel 9.50.0 and
       JasperFx 2.102.0, for the example and WolverineSmoke, which ship nothing and test no Weasel floor;
@@ -142,6 +144,12 @@
     <PackageVersion Include="NUnit" Version="5.0.0" />
     <PackageVersion Include="NUnit.Analyzers" Version="4.15.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
+    <!--
+      10.x: .github/dependabot.yml holds Npgsql 11 for what it breaks beside Aspire.Npgsql and the EF Core
+      provider (#4418). The Weasel tests also run on 11, which Weasel.Postgresql 10 floors, through
+      src/QuartzWeaselTestGraph.targets and in those two test projects alone. Quartz.Weasel.PostgreSQL names
+      no Npgsql, so its nuspec takes the driver from Weasel's.
+    -->
     <PackageVersion Include="Npgsql" Version="10.0.4" />
     <PackageVersion Include="Npgsql.DependencyInjection" Version="10.0.4" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
@@ -281,7 +289,8 @@
       MySqlConnector 2.4.0, under GHSA-473q-m89c-ghf8, and a direct reference patches a consumer's graph as
       well as ours. 2.6.1 is the version that fixed it. The reference keeps its floor here when Weasel.MySql
       floors a fixed one, since Quartz.Weasel.MySQL calls the driver itself. The tests and the benchmark run
-      on it too: one central version per id.
+      on it too: one central version per id. Weasel.MySql 10 floors MySqlConnector 3.0.0, so an application on
+      Weasel 10 resolves that major, and the Weasel tests run Quartz.Weasel.MySQL on it too.
     -->
     <PackageVersion Include="MySqlConnector" Version="2.6.1" />
     <!--
@@ -305,14 +314,18 @@
       drivers bring a vulnerable copy (Oracle.ManagedDataAccess.Core 8.0.0, Microsoft.Data.SqlClient
       9.0.4) under GHSA-2fmv-rv2c-59x7 and GHSA-846f-f764-76mx, and a direct reference patches a
       consumer's graph as well as ours. 9.0.21 is the lowest fixed version both drivers accept. The
-      reference can go when the drivers floor a fixed one. The tests and examples that reach
-      Microsoft.Data.SqlClient name it for the same reason.
+      reference can go when the drivers floor a fixed one; Weasel 10's do, but the range still takes 9.39.0's.
+      The tests and examples that reach Microsoft.Data.SqlClient name it for the same reason.
     -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
     <PackageVersion Include="TimeZoneConverter" Version="7.1.0" />
     <!--
-      A range rather than a floor, and the only one in the file. The ceiling is there because 9.33.0 broke
-      binary compatibility inside 9.x once already, and Weasel 10 is announced.
+      A range rather than a floor, and the only one in the file. It takes Weasel 9 and Weasel 10, the major
+      Marten 10, Wolverine 7 and Polecat 6 are built on (#4451, #4452). The ceiling is the next major, because
+      a release can break binary compatibility, as 9.33.0 did inside 9.x. The packages compile against the
+      floor, and the pr-tests-weasel10 workflow runs those same assemblies on Weasel 10 with the drivers it
+      asks for, the graph src/QuartzWeaselTestGraph.targets describes. Weasel 10 needed no change in Quartz.
+      Raise the ceiling the same way for Weasel 11: run the tests on it first.
 
       The lower end breaks this group's rule on purpose: it is not the oldest advisory-free release but the
       oldest one that is correct for Quartz. 9.35.1 brought AddOnlyMigrations, without which an update
@@ -329,13 +342,13 @@
       nothing of Weasel's own graph. They move together, by hand, when Quartz needs a Weasel fix;
       .github/dependabot.yml offers no Weasel minor or patch, because each would raise every consumer's floor.
     -->
-    <PackageVersion Include="Weasel.Core" Version="[9.39.0, 10.0.0)" />
-    <PackageVersion Include="Weasel.Firebird" Version="[9.39.0, 10.0.0)" />
-    <PackageVersion Include="Weasel.MySql" Version="[9.39.0, 10.0.0)" />
-    <PackageVersion Include="Weasel.Oracle" Version="[9.39.0, 10.0.0)" />
-    <PackageVersion Include="Weasel.Postgresql" Version="[9.39.0, 10.0.0)" />
-    <PackageVersion Include="Weasel.Sqlite" Version="[9.39.0, 10.0.0)" />
-    <PackageVersion Include="Weasel.SqlServer" Version="[9.39.0, 10.0.0)" />
+    <PackageVersion Include="Weasel.Core" Version="[9.39.0, 11.0.0)" />
+    <PackageVersion Include="Weasel.Firebird" Version="[9.39.0, 11.0.0)" />
+    <PackageVersion Include="Weasel.MySql" Version="[9.39.0, 11.0.0)" />
+    <PackageVersion Include="Weasel.Oracle" Version="[9.39.0, 11.0.0)" />
+    <PackageVersion Include="Weasel.Postgresql" Version="[9.39.0, 11.0.0)" />
+    <PackageVersion Include="Weasel.Sqlite" Version="[9.39.0, 11.0.0)" />
+    <PackageVersion Include="Weasel.SqlServer" Version="[9.39.0, 11.0.0)" />
   </ItemGroup>
 
   <!--

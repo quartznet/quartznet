@@ -176,11 +176,22 @@ public sealed class PostgresWeaselHostingTest
             await host.StopAsync();
         }
 
-        typeof(global::Weasel.Core.Migrator).Assembly.GetName().Version.Should().BeGreaterThanOrEqualTo(new Version(9, 39, 0),
-            "Marten 9.45 asks for Weasel 9.37.0 and Wolverine 6.45 for 9.38.0, and Quartz.Weasel's floor raises the graph to one newer Weasel");
-        typeof(JasperFxOptions).Assembly.GetName().Version.Should().BeGreaterThanOrEqualTo(new Version(2, 79, 1),
-            "Marten and Wolverine floor JasperFx above the 2.76.0 Weasel 9.39.0 asks for, and Quartz.Weasel runs on it");
-        typeof(WolverineOptions).Assembly.GetName().Version!.Major.Should().Be(6);
+        if (WeaselTestGraph.Requested is null)
+        {
+            typeof(global::Weasel.Core.Migrator).Assembly.GetName().Version.Should().BeGreaterThanOrEqualTo(new Version(9, 39, 0),
+                "Marten 9.45 asks for Weasel 9.37.0 and Wolverine 6.45 for 9.38.0, and Quartz.Weasel's floor raises the graph to one newer Weasel");
+            typeof(JasperFxOptions).Assembly.GetName().Version.Should().BeGreaterThanOrEqualTo(new Version(2, 79, 1),
+                "Marten and Wolverine floor JasperFx above the 2.76.0 Weasel 9.39.0 asks for, and Quartz.Weasel runs on it");
+            typeof(WolverineOptions).Assembly.GetName().Version!.Major.Should().Be(6);
+        }
+        else
+        {
+            WeaselTestGraph.VersionOf(typeof(global::Weasel.Core.Migrator).Assembly).Should().Be(WeaselTestGraph.Requested,
+                "Quartz.Weasel, compiled against 9.39.0, runs on the Weasel the leg asked for");
+            typeof(JasperFxOptions).Assembly.GetName().Version!.Major.Should().Be(3, "Weasel 10 is built on JasperFx 3");
+            typeof(IDocumentStore).Assembly.GetName().Version!.Major.Should().Be(10, "Marten 10 is the Marten on Weasel 10");
+            typeof(WolverineOptions).Assembly.GetName().Version!.Major.Should().Be(7, "Wolverine 7 is the Wolverine on Weasel 10");
+        }
     }
 
     [Test]

@@ -51,6 +51,7 @@
         "VerifyMigrations",
         "VerifyPackedStaticWebAssets",
         "VerifySchema",
+        "WeaselTest",
         "WolverineSmoke"
       ]
     },
@@ -184,6 +185,10 @@
         "UnitTestTimeZone": {
           "type": "string",
           "description": "IANA time zone the unit test hosts run in, handed to them as TZ. Linux and macOS only: .NET on Windows ignores TZ"
+        },
+        "WeaselTestVersion": {
+          "type": "string",
+          "description": "Weasel version the two test projects that run Quartz.Weasel restore instead of the floor of its range, such as 10.0.0, with the drivers src/QuartzWeaselTestGraph.targets names for it. The Quartz.Weasel packages still compile against the floor. WeaselTest is what runs on it"
         }
       }
     },

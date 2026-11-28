@@ -141,4 +141,7 @@
     <GlobalPackageReference Remove="Meziantou.Analyzer" />
   </ItemGroup>
 
+  <!-- Last, because it updates the references above when WeaselTestVersion is set. -->
+  <Import Project="..\QuartzWeaselTestGraph.targets" />
+
 </Project>

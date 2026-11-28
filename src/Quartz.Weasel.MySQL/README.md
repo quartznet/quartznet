@@ -22,6 +22,7 @@ builder.Services.AddQuartz(q => q.UsePersistentStore(store =>
 ```
 <!-- endSnippet -->
 
+* Weasel 9.39.0 or later, and Weasel 10, the major Marten 10 and Wolverine 7 are built on.
 * MySQL 8.0 or later, through MySqlConnector.
 * The tables are add-only: columns, indexes and foreign keys you added to them are kept.
 * Every apply takes the MySQL user lock `quartz:migrate` first, unless you set another.

@@ -46,6 +46,11 @@
       with the unit project, which runs the same steps on SQLite.
     -->
     <Compile Include="..\Quartz.Tests.Unit\EntityFrameworkCore\EntityFrameworkCoreContext.cs" Link="EntityFrameworkCore\EntityFrameworkCoreContext.cs" />
+    <!--
+      The Weasel the tests were restored to run on, which the hosting tests check Marten and Wolverine against.
+      See ..\QuartzWeaselTestGraph.targets, imported below.
+    -->
+    <Compile Include="..\Quartz.Tests.Unit\WeaselTestGraph.cs" Link="Weasel\WeaselTestGraph.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -62,7 +67,8 @@
       Marten and Wolverine's PostgreSQL and SQL Server message stores, beside Quartz on one database: the
       Weasel tests join Quartz's tables to a Marten store and run Wolverine's own schema next to them. Both
       pin an older Weasel than Quartz.Weasel's floor, which is the dependency graph an application beside
-      them restores.
+      them restores. On Weasel 10 the tests run Marten 10 and Wolverine 7 instead, from
+      ..\QuartzWeaselTestGraph.targets.
     -->
     <PackageReference Include="Marten" />
     <PackageReference Include="MELT" />
@@ -105,7 +111,7 @@
       Directory.Packages.props gives: from 6.46 Wolverine asks for a Weasel above the floor Quartz.Weasel
       ships with, and here it would move Weasel.Core, Postgresql and SqlServer off that floor while MySql,
       Oracle and Firebird stayed on it. The example and WolverineSmoke run the central version. Drop the
-      override when the Weasel floor moves.
+      override when the Weasel floor moves. ..\QuartzWeaselTestGraph.targets replaces it on Weasel 10.
     -->
     <PackageReference Include="WolverineFx.Postgresql" VersionOverride="6.45.0" />
     <PackageReference Include="WolverineFx.SqlServer" VersionOverride="6.45.0" />
@@ -156,5 +162,8 @@
   <ItemGroup>
     <GlobalPackageReference Remove="Meziantou.Analyzer" />
   </ItemGroup>
+
+  <!-- Last, because it updates the references above when WeaselTestVersion is set. -->
+  <Import Project="..\QuartzWeaselTestGraph.targets" />
 
 </Project>

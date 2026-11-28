@@ -1,0 +1,60 @@
+<Project>
+
+  <!--
+    The graph an application on a newer Weasel restores, for the two test projects that run Quartz.Weasel.
+    Quartz.Tests.Unit and Quartz.Tests.Integration import this last. It applies when WeaselTestVersion is set,
+    as the pr-tests-weasel10 workflow sets it to 10.0.0 in its environment, and build/Build.cs's WeaselTest
+    target then runs the Weasel tests of both projects against every database (#4451). The test hosts read
+    the same variable (WeaselTestGraph), so set it in the environment to build and test by hand.
+
+    Only the tests move. The Quartz.Weasel packages still compile against the floor of their range, so the
+    tests run the assemblies a consumer gets from nuget.org on the Weasel that consumer has. Every row in
+    Directory.Packages.props stays where the repository builds and ships it, and PackageDependencyTest reads
+    that file alone, so nothing here can move a floor.
+
+    What each line is for, at Weasel 10.0.0:
+    - Weasel: a test project names every Weasel package at WeaselTestVersion. Left transitive, each resolves
+      at the floor, 9.39.0, and a Marten or Wolverine raises only the ones it uses, which splits the rows. A
+      Quartz.Weasel package whose range stops below the version fails the restore here with NU1608.
+    - Npgsql 11.0.0, MySqlConnector 3.0.0 and Oracle.ManagedDataAccess.Core 23.26.401: what Weasel.Postgresql,
+      Weasel.MySql and Weasel.Oracle 10 floor the drivers at, which the test projects also name. The Oracle
+      driver brings System.Security.Cryptography.Pkcs 10.0.13, which no test project names.
+    - Npgsql.DependencyInjection: Npgsql 11 carries AddNpgsqlDataSource itself, and every call is ambiguous
+      beside the 10.x package (CS0121).
+    - Microsoft.Extensions.Logging 11.0.0: Npgsql 11 brings Microsoft.Extensions.Logging.Abstractions 11, and
+      MELT, which captures the tests' log events, refuses to start beside a Microsoft.Extensions.Logging of
+      another minor (MissingNuGetPackageException).
+    - Marten 10 and Wolverine 7: Weasel 10 brings JasperFx 3, which Marten 9 and Wolverine 6 are not built
+      for, and the Critter Stack supports no mix of majors. Both are release candidates; move them to the
+      release when it ships. Quartz.Tests.Integration holds Wolverine with a VersionOverride, replaced here.
+  -->
+  <ItemGroup Condition="'$(WeaselTestVersion)' != ''">
+    <PackageReference Include="Weasel.Core" />
+    <PackageReference Include="Weasel.Firebird" />
+    <PackageReference Include="Weasel.MySql" />
+    <PackageReference Include="Weasel.Oracle" />
+    <PackageReference Include="Weasel.Postgresql" />
+    <PackageReference Include="Weasel.Sqlite" />
+    <PackageReference Include="Weasel.SqlServer" />
+
+    <PackageVersion Update="Weasel.Core" Version="$(WeaselTestVersion)" />
+    <PackageVersion Update="Weasel.Firebird" Version="$(WeaselTestVersion)" />
+    <PackageVersion Update="Weasel.MySql" Version="$(WeaselTestVersion)" />
+    <PackageVersion Update="Weasel.Oracle" Version="$(WeaselTestVersion)" />
+    <PackageVersion Update="Weasel.Postgresql" Version="$(WeaselTestVersion)" />
+    <PackageVersion Update="Weasel.Sqlite" Version="$(WeaselTestVersion)" />
+    <PackageVersion Update="Weasel.SqlServer" Version="$(WeaselTestVersion)" />
+
+    <PackageVersion Update="Npgsql" Version="11.0.0" />
+    <PackageVersion Update="MySqlConnector" Version="3.0.0" />
+    <PackageVersion Update="Oracle.ManagedDataAccess.Core" Version="23.26.401" />
+    <PackageReference Remove="Npgsql.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageVersion Update="Microsoft.Extensions.Logging" Version="11.0.0" />
+
+    <PackageVersion Update="Marten" Version="10.0.0-rc.3" />
+    <PackageReference Update="WolverineFx.Postgresql" VersionOverride="7.0.0-rc.1" />
+    <PackageReference Update="WolverineFx.SqlServer" VersionOverride="7.0.0-rc.1" />
+  </ItemGroup>
+
+</Project>

@@ -16,7 +16,9 @@ This package is the shared glue. Install the one for your database, which brings
 | [Quartz.Weasel.Firebird](https://www.nuget.org/packages/Quartz.Weasel.Firebird) | Firebird 3, 4 and 5 |
 | [Quartz.Weasel.SQLite](https://www.nuget.org/packages/Quartz.Weasel.SQLite) | SQLite |
 
-The packages depend on Weasel `[9.39.0, 10.0.0)`, and through it on JasperFx 2.76.0 or later.
+The packages depend on Weasel `[9.39.0, 11.0.0)`: Weasel 9 from 9.39.0, and Weasel 10, the major Marten 10
+and Wolverine 7 are built on. Through it they take JasperFx 2.76.0 or later on Weasel 9, and 3.15.0 or later
+on Weasel 10.
 
 An application not using Weasel keeps `ProvisionSchema()` and the scripts under `database/migrations/`.
 
