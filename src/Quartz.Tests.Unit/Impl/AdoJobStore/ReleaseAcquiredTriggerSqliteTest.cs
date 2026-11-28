@@ -30,7 +30,8 @@ namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
 /// <summary>
 /// <see cref="IJobStore.ReleaseAcquiredTrigger" /> on the persistent store, given a reservation that never
-/// fired and a fire whose commit landed although the scheduler was told it failed (#4259).
+/// fired and a fire whose commit landed although the scheduler was told it failed (#4259), and the same
+/// release as the sweep of stale reservations makes it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -302,6 +303,32 @@ public sealed class ReleaseAcquiredTriggerSqliteTest
             "no completion is coming for a firing the scheduler never dispatched, so the release lets go of the hold its own fire put on");
     }
 
+    /// <summary>
+    /// The sweep of stale reservations releases one the scheduler thread lost track of, at the fire time the
+    /// reservation holds. Another node has since fired that fire time and acquired the next one, so the
+    /// trigger row is that node's acquisition, and the sweep deletes only its own row (#4349).
+    /// </summary>
+    [Test]
+    public async Task TheStaleReservationSweepLeavesAnotherNodesNewerAcquisition()
+    {
+        IJobDetail job = JobBuilder.Create<ConcurrentJobUnderTest>().WithIdentity("concurrent", Group).StoreDurably().Build();
+        DateTimeOffset now = clock.GetUtcNow();
+        IOperableTrigger hourly = Hourly("hourly", job, now);
+        await Schedule(job, hourly);
+
+        await AcquireOne(hourly.Key);
+        await TakeOverAsAnotherNodesAcquisition("node-b-reservation", hourly.Key, now.AddHours(1));
+
+        // Well past the stale threshold, two minutes at the default misfire threshold, and short of the
+        // fire time the other node holds.
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await store.RecoverMisfires(Guid.NewGuid());
+
+        (await FiredEntries()).Should().Equal(["node-b-reservation"], "the sweep deletes this node's stale reservation and nothing else");
+        (await StoredState(hourly.Key)).Should().Be(AdoConstants.StateAcquired,
+            "the row is the other node's acquisition of the next fire time; moved to WAITING, a third node could acquire it too");
+    }
+
     private static IJobDetail SerialJob()
     {
         return JobBuilder.Create<SerialJobUnderTest>().WithIdentity("serial", Group).StoreDurably().Build();
@@ -357,6 +384,29 @@ public sealed class ReleaseAcquiredTriggerSqliteTest
         command.Parameters.AddWithValue("@time", clock.GetUtcNow().UtcTicks);
         command.Parameters.AddWithValue("@jobName", job.Name);
         command.Parameters.AddWithValue("@jobGroup", job.Group);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Leaves the rows another node leaves when it fires the fire time this node holds and acquires the next
+    /// one, as a pause and resume let it: the trigger <c>ACQUIRED</c> at that next fire time, and the other
+    /// node's reservation row, which names no job.
+    /// </summary>
+    private async Task TakeOverAsAnotherNodesAcquisition(string entryId, TriggerKey trigger, DateTimeOffset nextFireTime)
+    {
+        await using SqliteConnection connection = new(database.ConnectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            "UPDATE QRTZ_TRIGGERS SET NEXT_FIRE_TIME = @next, TRIGGER_STATE = 'ACQUIRED' WHERE SCHED_NAME = @scheduler AND TRIGGER_NAME = @name AND TRIGGER_GROUP = @group; "
+            + "INSERT INTO QRTZ_FIRED_TRIGGERS (SCHED_NAME, ENTRY_ID, TRIGGER_NAME, TRIGGER_GROUP, INSTANCE_NAME, FIRED_TIME, SCHED_TIME, PRIORITY, STATE) "
+            + "VALUES (@scheduler, @entry, @name, @group, 'node-b', @time, @next, 5, 'ACQUIRED')";
+        command.Parameters.AddWithValue("@scheduler", SchedulerName);
+        command.Parameters.AddWithValue("@entry", entryId);
+        command.Parameters.AddWithValue("@name", trigger.Name);
+        command.Parameters.AddWithValue("@group", trigger.Group);
+        command.Parameters.AddWithValue("@time", clock.GetUtcNow().UtcTicks);
+        command.Parameters.AddWithValue("@next", nextFireTime.UtcTicks);
         await command.ExecuteNonQueryAsync();
     }
 
