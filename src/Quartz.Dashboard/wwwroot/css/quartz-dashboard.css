@@ -14,6 +14,8 @@
     --qz-color-primary: #2563eb;
     --qz-color-primary-hover: #1d4ed8;
     --qz-color-primary-light: #dbeafe;
+    /* The tint of a keyboard-focused row. */
+    --qz-color-primary-soft: #eef4ff;
     /* Blue as text: 4.5:1 on every surface and on the tint above. */
     --qz-color-primary-text: #1d4ed8;
     /* The focus ring: 3:1 on every surface and on the tint above. */
@@ -100,6 +102,8 @@
         --qz-color-primary: #3b82f6;
         --qz-color-primary-hover: #60a5fa;
         --qz-color-primary-light: #1e3a5f;
+        /* The tint of a keyboard-focused row. */
+        --qz-color-primary-soft: #18253f;
         /* Blue as text: 4.5:1 on every surface and on the tint above. */
         --qz-color-primary-text: #86aefc;
         /* The focus ring: 3:1 on every surface and on the tint above. */
@@ -114,7 +118,7 @@
         --qz-color-border: #334155;
         --qz-color-border-strong: #475569;
         /* A field's edge: 3:1 on the surfaces a field sits on. */
-        --qz-color-border-control: #6e7d93;
+        --qz-color-border-control: #7d8ca3;
 
         --qz-color-text: #f1f5f9;
         --qz-color-text-secondary: #b1b9c5;
@@ -144,6 +148,8 @@
     --qz-color-primary: #2563eb;
     --qz-color-primary-hover: #1d4ed8;
     --qz-color-primary-light: #dbeafe;
+    /* The tint of a keyboard-focused row. */
+    --qz-color-primary-soft: #eef4ff;
     /* Blue as text: 4.5:1 on every surface and on the tint above. */
     --qz-color-primary-text: #1d4ed8;
     /* The focus ring: 3:1 on every surface and on the tint above. */
@@ -186,6 +192,8 @@
     --qz-color-primary: #3b82f6;
     --qz-color-primary-hover: #60a5fa;
     --qz-color-primary-light: #1e3a5f;
+    /* The tint of a keyboard-focused row. */
+    --qz-color-primary-soft: #18253f;
     /* Blue as text: 4.5:1 on every surface and on the tint above. */
     --qz-color-primary-text: #86aefc;
     /* The focus ring: 3:1 on every surface and on the tint above. */
@@ -200,7 +208,7 @@
     --qz-color-border: #334155;
     --qz-color-border-strong: #475569;
     /* A field's edge: 3:1 on the surfaces a field sits on. */
-    --qz-color-border-control: #6e7d93;
+    --qz-color-border-control: #7d8ca3;
 
     --qz-color-text: #f1f5f9;
     --qz-color-text-secondary: #b1b9c5;
@@ -1133,6 +1141,23 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+}
+
+:where(.qz-dashboard) :where(input[type="checkbox"], input[type="radio"], progress) {
+    accent-color: var(--qz-color-primary);
+}
+
+/* A link or a checkbox draws the dashboard's ring, not the browser's. A link's rule has no specificity, so a link
+   with a ring of its own keeps it. */
+:where(.qz-dashboard) :where(a:focus-visible) {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 2px;
+    border-radius: var(--qz-radius-sm);
+}
+
+:where(.qz-dashboard) input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 2px;
 }
 
 /* FocusOnNavigate focuses a page's heading as it opens, for a screen reader, a dialog gives focus to it as it closes
