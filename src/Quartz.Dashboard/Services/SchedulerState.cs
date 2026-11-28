@@ -104,7 +104,11 @@ internal sealed class SchedulerState
     /// none. Applied once the first listing says whether it is still there: a cookie is the browser's
     /// word, and the listing is what decides which keys this visitor may be pointed at.
     /// </summary>
-    public string? RememberedSchedulerKey { get; }
+    /// <remarks>
+    /// The circuit takes it from the prerender rather than from its own request, which an interactive render may not
+    /// rely on.
+    /// </remarks>
+    public string? RememberedSchedulerKey { get; set; }
 
     /// <summary>
     /// The scheduler the dashboard is currently about, as its key: <c>target/name</c>, or the bare name
