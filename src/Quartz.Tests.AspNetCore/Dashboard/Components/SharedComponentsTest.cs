@@ -399,6 +399,46 @@ public class SharedComponentsTest
             "two classes outrank the picker style's one wherever it comes in the stylesheet");
     }
 
+    /// <summary>
+    /// A table that scrolls inside its card fades out at each edge that has more past it, and only while there is more.
+    /// The browser check of #4440 found Currently Executing's actions cut at the card's edge at 1024 px, with nothing to
+    /// say that the card scrolls. The scroll position drives the fade, which a browser measures; the rules are pinned here.
+    /// The table is masked, never its scroller: the browser check of the first version found a masked scroller's
+    /// scrollbar faded at its end.
+    /// </summary>
+    [Test]
+    public void ATableThatScrollsInsideItsCardFadesAtEachEdgeThatHasMore()
+    {
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+
+        Match supports = Regex.Match(css, @"@supports \(animation-timeline: scroll\(\)\) \{(.*?)\n\}", RegexOptions.Singleline);
+        supports.Success.Should().BeTrue("a browser without scroll-driven animations keeps the cut alone");
+        string fades = supports.Groups[1].Value;
+
+        Match tables = Regex.Match(fades, @"\.qz-table-scroll > table,\s*\.qz-triggers-listing > table \{([^}]*)\}");
+        tables.Success.Should().BeTrue("the tables of the shared scroller and of the Triggers listing's own both fade");
+        tables.Groups[1].Value.Should().Contain("mask-image:")
+            .And.Contain("animation-timeline: scroll(nearest inline);", "the scroller's horizontal position drives the fade");
+        fades.Should().MatchRegex(@"\.qz-table-scroll > table:has\(:focus-visible\),\s*\.qz-triggers-listing > table:has\(:focus-visible\) \{\s*mask-image: none;",
+            "while the keyboard is on a control inside, no focus ring is faded");
+
+        // Every rule in the stylesheet that sets a mask, selector by selector, comments taken out: one that names a
+        // scroller selects the table inside it.
+        string[] scrollers = [".qz-table-scroll", ".qz-triggers-listing", ".qz-action-log-scroll", ".qz-executing-scroll", ".qz-agenda-listing"];
+        string rules = Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
+        List<string> maskedScrollers = Regex.Matches(rules, @"([^{}]+)\{[^{}]*\bmask[^{}]*\}")
+            .SelectMany(static rule => rule.Groups[1].Value.Split(','))
+            .Select(static selector => selector.Trim())
+            .Where(selector => scrollers.Any(scroller => selector.Contains(scroller, StringComparison.Ordinal))
+                && !Regex.IsMatch(selector, @"> table(:[\w-]+(\([^)]*\))?)*$"))
+            .ToList();
+        maskedScrollers.Should().BeEmpty("a mask on a scroller fades its scrollbar, a card's border and shadow, and its own focus ring");
+
+        css.Should().MatchRegex(@"@property --qz-table-scroll-before \{[^}]*initial-value: 0px;",
+            "a table that fits its card has no scroll timeline, and so no fade");
+        css.Should().MatchRegex(@"@property --qz-table-scroll-after \{[^}]*initial-value: 0px;");
+    }
+
     private static int NarrowMinWidth(string css, int breakpoint, string selector)
     {
         Match rule = Regex.Match(css, @"@media \(max-width: " + breakpoint + @"px\) \{\s*" + Regex.Escape(selector) + @" \{\s*min-width: (\d+)px;");
