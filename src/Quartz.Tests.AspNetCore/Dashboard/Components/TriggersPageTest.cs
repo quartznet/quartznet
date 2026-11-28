@@ -1,3 +1,5 @@
+using AngleSharp.Dom;
+
 using Bunit;
 
 using FakeItEasy;
@@ -9,7 +11,7 @@ using TriggersPage = Quartz.Dashboard.Components.Pages.Triggers;
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
 /// <summary>
-/// The Triggers page: what a failed reload leaves on it.
+/// The Triggers page: what a failed reload leaves on it, and where focus goes around its dialog.
 /// </summary>
 public class TriggersPageTest
 {
@@ -130,6 +132,89 @@ public class TriggersPageTest
 
         page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1"]));
         page.FindAll(".qz-loading-spinner").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A row's Unschedule is handed to its dialog, which gives focus back to it as it closes, with the listing, which
+    /// focus goes to instead when the button has left the page by then. Without the button, focus goes back to whatever
+    /// had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
+    /// heading or its body.
+    /// </summary>
+    [Test]
+    public void TheUnscheduleDialogIsHandedTheControlThatOpenedIt()
+    {
+        GivenTriggers(DashboardComponentContext.TriggerKeys("nightly", 2));
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        string listing = page.Find("[data-testid=trigger-results]").ReferenceOf();
+
+        // Read off the control's first render, the only one that carries its reference.
+        string control = RowButton(page, "nightly.trigger-1", "Unschedule").ReferenceOf();
+
+        RowButton(page, "nightly.trigger-1", "Unschedule").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, listing));
+    }
+
+    /// <summary>
+    /// A row's Unschedule closes its dialog before the call, so focus goes back to the row's button, and the read after
+    /// it takes the row away: focus goes on to the listing rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ConfirmingARowsUnscheduleMovesFocusToTheListingOnceItsRowHasGone()
+    {
+        List<TriggerKeyDto> listed = DashboardComponentContext.TriggerKeys("nightly", 3);
+        A.CallTo(() => context.Api.GetTriggerKeys(A<string>._, A<string?>._)).ReturnsLazily(() => Task.FromResult<List<TriggerKeyDto>>([.. listed]));
+        TaskCompletionSource unscheduled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.UnscheduleJob(DashboardComponentContext.SchedulerName, "nightly", "trigger-2")).Returns(unscheduled.Task);
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        string listing = page.Find("[data-testid=trigger-results]").ReferenceOf();
+        RowButton(page, "nightly.trigger-2", "Unschedule").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
+        int focusedSoFar = context.Focused().Count;
+
+        listed.RemoveAt(1);
+        unscheduled.SetResult();
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-3"]));
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
+    }
+
+    /// <summary>
+    /// The rows are keyed by their trigger, so a trigger an action's read lists above the others gets a row of its own,
+    /// whose Unschedule its dialog is handed. Drawn again in place, each row would show the trigger listed above the one
+    /// it was drawn for, and a dialog would give focus back to another row's button.
+    /// </summary>
+    [Test]
+    public void ATriggerAReadListsAboveTheOthersHandsItsDialogItsOwnControl()
+    {
+        List<TriggerKeyDto> listed = DashboardComponentContext.TriggerKeys("nightly", 2, firstIndex: 2);
+        A.CallTo(() => context.Api.GetTriggerKeys(A<string>._, A<string?>._)).ReturnsLazily(() => Task.FromResult<List<TriggerKeyDto>>([.. listed]));
+        A.CallTo(() => context.Api.PauseTrigger(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-2", "nightly.trigger-3"]));
+        listed.InsertRange(0, DashboardComponentContext.TriggerKeys("nightly", 1));
+        RowButton(page, "nightly.trigger-2", "Pause").Click();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-2", "nightly.trigger-3"]));
+
+        // Only a row drawn for the new trigger carries a reference: one drawn again in place does not.
+        string newRowsUnschedule = RowButton(page, "nightly.trigger-1", "Unschedule").ReferenceOf();
+        RowButton(page, "nightly.trigger-1", "Unschedule").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        page.Find(".qz-confirm-dialog p").TextContent.Should().Contain("nightly.trigger-1");
+        context.LastDialogOpened().ReturnFocus.Should().Be(newRowsUnschedule);
+    }
+
+    /// <summary>The button of that label in the row of the trigger with that key.</summary>
+    private static IElement RowButton(IRenderedComponent<TriggersPage> page, string trigger, string label)
+    {
+        return page.FindAll("tr.qz-row-link")
+            .Single(row => row.QuerySelector(".qz-key-badge-value")?.TextContent.Trim() == trigger)
+            .QuerySelectorAll("td.qz-col-actions button")
+            .First(button => button.TextContent.Trim() == label);
     }
 
     private void GivenTriggers(IReadOnlyList<TriggerKeyDto> triggers)

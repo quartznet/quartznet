@@ -1111,10 +1111,31 @@
     white-space: nowrap;
 }
 
-/* A dialog takes focus itself as it opens, and Tab cannot reach it, so it draws no ring; every control Tab reaches
-   inside it keeps one. */
+/* FocusOnNavigate focuses a page's heading as it opens, for a screen reader, a dialog gives focus to it as it closes
+   when the control that opened the dialog has gone, and a dialog takes focus itself as it opens. Tab reaches none of
+   them, so none draws the ring a keyboard user follows; every control Tab reaches keeps it. */
+:where(.qz-dashboard) :is(h1, h2, h3)[tabindex="-1"]:focus,
 :where(.qz-dashboard) [role="dialog"][tabindex="-1"]:focus {
     outline: none;
+}
+
+/* A listing focus comes to when the control that had it removed itself, on the Triggers, Jobs and Calendars
+   listings; the ring says where it went. */
+.qz-focus-region:focus {
+    outline: none;
+}
+
+.qz-focus-region:focus-visible {
+    outline: 2px solid var(--qz-color-primary);
+    outline-offset: 4px;
+}
+
+/* Lays out what a listing's focus region holds, its groups or its list and the pagination, as they were as children
+   of the page: on the Triggers, Jobs and Calendars listings. */
+.qz-listing-results {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-md);
 }
 
 /* ==========================================================================

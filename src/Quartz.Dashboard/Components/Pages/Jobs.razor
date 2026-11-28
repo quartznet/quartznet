@@ -20,6 +20,9 @@
 
     <SearchFilter OnFilterChanged="OnFilterChangedAsync" />
 
+    @* Where focus goes when the control that had it is gone: a row's Delete takes its row away, and focus must not
+       fall to the page's body. *@
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed jobs" data-testid="job-results" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />
@@ -36,7 +39,10 @@
     {
         @foreach (IGrouping<string, object> group in GroupedJobs)
         {
-            <section class="qz-section">
+            @* Keyed, as each row is, so the elements stay with their group and job when a read adds, takes away or
+               moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
+               another job would send focus back to the wrong row. *@
+            <section class="qz-section" @key="group.Key">
                 <div class="qz-row">
                     <h2>@group.Key</h2>
                     <StateIndicator State="@GetGroupState(group.Key)" />
@@ -66,7 +72,9 @@
                             {
                                 string jobGroup = DisplayValueHelper.GetString(job, "Group", "Key.Group");
                                 string jobName = DisplayValueHelper.GetString(job, "Name", "Key.Name");
-                                <tr class="qz-row-link"
+                                JobKeyDto jobKey = new(jobGroup, jobName);
+                                <tr @key="jobKey"
+                                    class="qz-row-link"
                                     tabindex="0"
                                     role="link"
                                     @onclick="() => NavigateToJob(jobGroup, jobName)"
@@ -86,7 +94,7 @@
                                                 <button type="button" class="qz-button" @onclick="() => PauseJob(jobGroup, jobName)">Pause</button>
                                                 <button type="button" class="qz-button" @onclick="() => ResumeJob(jobGroup, jobName)">Resume</button>
                                                 <button type="button" class="qz-button qz-button-primary" disabled="@(_triggering.Contains((jobGroup, jobName)))" @onclick="() => TriggerJob(jobGroup, jobName)">Trigger now</button>
-                                                <button type="button" class="qz-button qz-button-danger" @onclick="() => PromptDelete(jobGroup, jobName)">Delete</button>
+                                                <button type="button" class="qz-button qz-button-danger" @ref="_rowDeleteButtons[jobKey]" @onclick="() => PromptDelete(jobGroup, jobName)">Delete</button>
                                             </div>
                                         </td>
                                     }
@@ -103,9 +111,12 @@
                     CurrentPage="@_currentPage"
                     OnPageChanged="OnPageChangedAsync" />
     }
+    </section>
 </div>
 
 <ConfirmDialog IsOpen="@_showDeleteConfirm"
+               ReturnFocus="@_deleteOpener"
+               ReturnFocusFallback="@_results"
                Title="Delete job"
                Message="@($"Delete {_pendingDeleteKey}? This cannot be undone.")"
                OnConfirm="ConfirmDeleteAsync"
@@ -125,6 +136,22 @@
     private string? _pendingDeleteGroup;
     private string? _pendingDeleteName;
     private string _pendingDeleteKey = string.Empty;
+
+    /// <summary>The region holding the listing, where focus goes when the control that had it is gone.</summary>
+    private ElementReference _results;
+
+    /// <summary>Whether the next render moves focus to <see cref="_results" />.</summary>
+    private bool _focusResults;
+
+    /// <summary>
+    /// Each row's Delete, which focus goes back to as its dialog closes. Without one, focus goes back to whatever had
+    /// it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's heading
+    /// or its body.
+    /// </summary>
+    private readonly Dictionary<JobKeyDto, ElementReference> _rowDeleteButtons = [];
+
+    /// <summary>The row's Delete that opened the dialog asking about it.</summary>
+    private ElementReference? _deleteOpener;
 
     /// <summary>
     /// The <em>Trigger now</em> and <em>Trigger group</em> requests that are out: a job by its group and name,
@@ -150,6 +177,17 @@
 
     private IEnumerable<IGrouping<string, object>> GroupedJobs =>
         _pagedJobs.GroupBy(job => DisplayValueHelper.GetString(job, "Group", "Key.Group"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusResults)
+        {
+            // The reader stays where they pressed the control: focus would otherwise scroll a region taller than the
+            // pane to its top.
+            _focusResults = false;
+            await _results.FocusAsync(preventScroll: true);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -402,6 +440,7 @@
 
     private void PromptDelete(string group, string name)
     {
+        _deleteOpener = _rowDeleteButtons.TryGetValue(new JobKeyDto(group, name), out ElementReference opener) ? opener : null;
         _pendingDeleteGroup = group;
         _pendingDeleteName = name;
         _pendingDeleteKey = DisplayValueHelper.FormatKey(group, name);
@@ -430,6 +469,19 @@
             "Deleted job " + DisplayValueHelper.FormatKey(group, name) + ".",
             actionName: "DeleteJob",
             target: DisplayValueHelper.FormatKey(group, name));
+
+        // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete. The
+        // read after the call took the row away, and the button with it: focus goes on to the listing, as the dialog's
+        // fallback sends it when the row has gone before the dialog closes.
+        _focusResults = !IsListed(group, name);
+    }
+
+    /// <summary>Whether the page's listing draws a row for the job.</summary>
+    private bool IsListed(string group, string name)
+    {
+        return _pagedJobs.Exists(job =>
+            string.Equals(DisplayValueHelper.GetString(job, "Group", "Key.Group"), group, StringComparison.Ordinal)
+            && string.Equals(DisplayValueHelper.GetString(job, "Name", "Key.Name"), name, StringComparison.Ordinal));
     }
 
     private Task CancelDeleteAsync()

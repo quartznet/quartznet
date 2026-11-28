@@ -12,7 +12,7 @@
 @inject DashboardActionLogService ActionLog
 
 <div class="qz-page">
-    <h1>Job Detail</h1>
+    <h1 tabindex="-1" @ref="_heading">Job Detail</h1>
 
     @if (_isLoading)
     {
@@ -37,7 +37,7 @@
                     <button type="button" class="qz-button" @onclick="PauseAsync">Pause</button>
                     <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
                     <button type="button" class="qz-button qz-button-primary" disabled="@_triggering" @onclick="TriggerAsync">Trigger now</button>
-                    <button type="button" class="qz-button qz-button-danger" @onclick="PromptDelete">Delete</button>
+                    <button type="button" class="qz-button qz-button-danger" @ref="_deleteButton" @onclick="PromptDelete">Delete</button>
                 </div>
             }
         </div>
@@ -108,6 +108,8 @@
 </div>
 
 <ConfirmDialog IsOpen="@_showDeleteConfirm"
+               ReturnFocus="@_deleteButton"
+               ReturnFocusFallback="@_heading"
                Title="Delete job"
                Message="@($"Delete {DisplayValueHelper.FormatKey(Group, Name)}? This cannot be undone.")"
                OnConfirm="DeleteAsync"
@@ -125,6 +127,11 @@
     private readonly Dictionary<string, string> _triggerStates = new(StringComparer.OrdinalIgnoreCase);
     private bool _showDeleteConfirm;
     private JobDataMap _triggerDataMap = new();
+
+    // Delete, which focus goes back to as its dialog closes, and the heading, where it goes when a read has taken the
+    // button away by then: the job read as gone, or a read that failed, leaves no actions.
+    private ElementReference _deleteButton;
+    private ElementReference _heading;
 
     /// <summary>
     /// Whether a trigger of this job is out. <em>Trigger now</em> and <em>Trigger with overrides</em> are

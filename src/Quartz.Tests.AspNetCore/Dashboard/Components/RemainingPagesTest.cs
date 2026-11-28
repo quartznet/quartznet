@@ -257,6 +257,162 @@ public class RemainingPagesTest
     }
 
     /// <summary>
+    /// Job Detail's Delete question is handed Delete, which focus goes back to as it closes, and the heading, which focus
+    /// goes to instead when a read has taken the button away by then. Without the button, focus goes back to whatever
+    /// had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
+    /// heading or its body.
+    /// </summary>
+    [Test]
+    public void JobDetailsDeleteDialogIsHandedTheControlThatOpenedIt()
+    {
+        GivenJob();
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+        string heading = page.Find("h1").ReferenceOf();
+        string control = Action(page, "Delete").ReferenceOf();
+
+        Action(page, "Delete").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    /// <summary>
+    /// Trigger Detail's Unschedule question is handed Unschedule and the heading, as Job Detail's Delete is.
+    /// </summary>
+    [Test]
+    public void TriggerDetailsUnscheduleDialogIsHandedTheControlThatOpenedIt()
+    {
+        A.CallTo(() => context.Api.GetTrigger(A<string>._, "nightly", "trigger-1")).Returns(Trigger());
+        IRenderedComponent<TriggerDetail> page = RenderTriggerDetail("trigger-1");
+        string heading = page.Find("h1").ReferenceOf();
+        string control = Action(page, "Unschedule").ReferenceOf();
+
+        Action(page, "Unschedule").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    /// <summary>
+    /// Calendar Detail's Delete question is handed Delete calendar and the heading, as Job Detail's Delete is.
+    /// </summary>
+    [Test]
+    public void CalendarDetailsDeleteDialogIsHandedTheControlThatOpenedIt()
+    {
+        A.CallTo(() => context.Api.GetCalendar(A<string>._, "holidays")).Returns(Calendar("Holidays off"));
+        IRenderedComponent<CalendarDetail> page = RenderCalendarDetail("holidays");
+        string heading = page.Find("h1").ReferenceOf();
+        string control = Action(page, "Delete calendar").ReferenceOf();
+
+        Action(page, "Delete calendar").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, heading));
+    }
+
+    /// <summary>
+    /// The Calendars listing hands a row's Delete to its dialog with the listing, which focus goes to instead when the
+    /// row has gone by the time the dialog closes.
+    /// </summary>
+    [Test]
+    public void TheCalendarsDeleteDialogIsHandedTheControlThatOpenedIt()
+    {
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).Returns(["holidays", "weekends"]);
+        IRenderedComponent<CalendarsPage> page = context.Render<CalendarsPage>();
+        string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
+        string control = CalendarRowDelete(page, "weekends").ReferenceOf();
+
+        CalendarRowDelete(page, "weekends").Click();
+
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(control, listing));
+    }
+
+    /// <summary>
+    /// A row's Delete closes its dialog before the call, so focus goes back to the row's button, and the read after it
+    /// takes the row away with the button: focus goes on to the listing rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ConfirmingACalendarsDeleteMovesFocusToTheListingOnceItsRowHasGone()
+    {
+        List<string> listed = ["holidays", "weekends"];
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).ReturnsLazily(() => Task.FromResult<List<string>>([.. listed]));
+        TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.DeleteCalendar(A<string>._, "holidays")).Returns(deleted.Task);
+        IRenderedComponent<CalendarsPage> page = context.Render<CalendarsPage>();
+        string listing = page.Find("[data-testid=calendar-results]").ReferenceOf();
+        CalendarRowDelete(page, "holidays").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.FindAll(".qz-confirm-dialog").Should().BeEmpty("the dialog closes before the call, while the row is still listed"));
+        int focusedSoFar = context.Focused().Count;
+
+        listed.RemoveAt(0);
+        deleted.SetResult();
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-list-item-main a").Should().Equal(["weekends"]));
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(listing);
+    }
+
+    /// <summary>
+    /// The calendars are keyed by name, so a calendar a read lists above the others gets a row of its own, whose Delete
+    /// its dialog is handed. Drawn again in place, the row would be one recorded for another calendar.
+    /// </summary>
+    [Test]
+    public void ACalendarAReadListsAboveTheOthersHandsItsDialogItsOwnControl()
+    {
+        List<string> listed = ["weekends", "year-end"];
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).ReturnsLazily(() => Task.FromResult<List<string>>([.. listed]));
+        A.CallTo(() => context.Api.DeleteCalendar(A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<CalendarsPage> page = context.Render<CalendarsPage>();
+        listed.Remove("year-end");
+        listed.Insert(0, "holidays");
+        CalendarRowDelete(page, "year-end").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-list-item-main a").Should().Equal(["holidays", "weekends"]));
+
+        // Only a row drawn for the new calendar carries a reference: one drawn again in place does not.
+        string newRowsDelete = CalendarRowDelete(page, "holidays").ReferenceOf();
+        CalendarRowDelete(page, "holidays").Click();
+
+        page.WaitForAssertion(() => page.Find(".qz-confirm-dialog p").TextContent.Should().Contain("holidays"));
+        context.LastDialogOpened().ReturnFocus.Should().Be(newRowsDelete);
+    }
+
+    /// <summary>The page's own action of that label, beside its key.</summary>
+    private static IElement Action<TPage>(IRenderedComponent<TPage> page, string label)
+        where TPage : Microsoft.AspNetCore.Components.IComponent
+    {
+        return page.FindAll(".qz-actions button").First(button => button.TextContent.Trim() == label);
+    }
+
+    /// <summary>The Delete in the Calendars listing's row of that calendar.</summary>
+    private static IElement CalendarRowDelete(IRenderedComponent<CalendarsPage> page, string calendarName)
+    {
+        return page.FindAll(".qz-list li")
+            .Single(row => row.QuerySelector(".qz-list-item-main a")?.TextContent.Trim() == calendarName)
+            .QuerySelector(".qz-list-item-actions button")!;
+    }
+
+    /// <summary>A calendar, as the store answers for it, with that description.</summary>
+    private static CalendarDetailDto Calendar(string description)
+    {
+        return new CalendarDetailDto(JsonSerializer.SerializeToElement(new { CalendarType = "Holiday", Description = description }));
+    }
+
+    private IRenderedComponent<TriggerDetail> RenderTriggerDetail(string name)
+    {
+        return context.Render<TriggerDetail>(parameters => parameters
+            .Add(x => x.Group, "nightly")
+            .Add(x => x.Name, name));
+    }
+
+    private IRenderedComponent<CalendarDetail> RenderCalendarDetail(string calendarName)
+    {
+        return context.Render<CalendarDetail>(parameters => parameters.Add(x => x.CalendarName, calendarName));
+    }
+
+    /// <summary>
     /// How many handlers <see cref="SchedulerState.OnSchedulerChanged" /> has. A field-like event's
     /// delegate is a private field of the same name.
     /// </summary>

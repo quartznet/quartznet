@@ -12,7 +12,7 @@
 
 <div class="qz-page">
     <div class="qz-page-header">
-        <h1>Quartz Dashboard</h1>
+        <h1 tabindex="-1" @ref="_heading">Quartz Dashboard</h1>
         <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" />
     </div>
 
@@ -38,7 +38,7 @@
                 <button type="button" class="qz-button" @onclick="StandbySchedulerAsync">Standby</button>
                 <button type="button" class="qz-button" @onclick="PauseAllAsync">Pause all</button>
                 <button type="button" class="qz-button" @onclick="ResumeAllAsync">Resume all</button>
-                <button type="button" class="qz-button qz-button-danger" @onclick="PromptShutdown">Shutdown</button>
+                <button type="button" class="qz-button qz-button-danger" @ref="_shutdownButton" @onclick="PromptShutdown">Shutdown</button>
             </div>
         }
 
@@ -85,6 +85,8 @@
 </div>
 
 <ConfirmDialog IsOpen="@_showShutdownConfirm"
+               ReturnFocus="@_shutdownButton"
+               ReturnFocusFallback="@_heading"
                Title="Shutdown scheduler"
                Message="Shutdown the active scheduler? Running jobs may be interrupted."
                OnConfirm="ConfirmShutdownAsync"
@@ -122,6 +124,11 @@
     private int _errorTriggers;
     private readonly List<DashboardActionLogEntry> _recentActions = [];
     private bool _showShutdownConfirm;
+
+    // Shutdown, which focus goes back to as its dialog closes, and the heading, where it goes when a read has taken the
+    // button away by then: a read that fails leaves no controls.
+    private ElementReference _shutdownButton;
+    private ElementReference _heading;
     private PeriodicTimer? _executingRefreshTimer;
     private CancellationTokenSource? _executingRefreshCancellation;
     private bool IsReadOnly => Options.Value.ReadOnly;

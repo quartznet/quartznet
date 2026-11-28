@@ -45,6 +45,9 @@
         </section>
     }
 
+    @* Where focus goes when the control that had it is gone: a row's Delete takes its row away, and focus must not
+       fall to the page's body. *@
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed calendars" data-testid="calendar-results" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />
@@ -62,23 +65,29 @@
         <ul class="qz-list">
             @foreach (string calendarName in _calendarNames)
             {
-                <li>
+                @* Keyed, so a row's elements stay with its calendar when a read adds or takes away rows: its Delete is
+                   handed to the dialog by the calendar's name, and an element drawn again for another calendar would
+                   send focus back to the wrong row. *@
+                <li @key="calendarName">
                     <div class="qz-list-item-main">
                         <a href="@GetCalendarPath(calendarName)">@calendarName</a>
                     </div>
                     @if (!IsReadOnly)
                     {
                         <div class="qz-list-item-actions">
-                            <button type="button" class="qz-button qz-button-danger" @onclick="() => PromptDelete(calendarName)">Delete</button>
+                            <button type="button" class="qz-button qz-button-danger" @ref="_rowDeleteButtons[calendarName]" @onclick="() => PromptDelete(calendarName)">Delete</button>
                         </div>
                     }
                 </li>
             }
         </ul>
     }
+    </section>
 </div>
 
 <ConfirmDialog IsOpen="@_showDeleteConfirm"
+               ReturnFocus="@_deleteOpener"
+               ReturnFocusFallback="@_results"
                Title="Delete calendar"
                Message="@($"Delete {_pendingCalendarName}? This cannot be undone.")"
                OnConfirm="ConfirmDeleteAsync"
@@ -100,7 +109,34 @@
     private bool _replaceCalendar = true;
     private bool _updateTriggers;
 
+    /// <summary>The region holding the listing, where focus goes when the control that had it is gone.</summary>
+    private ElementReference _results;
+
+    /// <summary>Whether the next render moves focus to <see cref="_results" />.</summary>
+    private bool _focusResults;
+
+    /// <summary>
+    /// Each row's Delete, which focus goes back to as its dialog closes. Without one, focus goes back to whatever had
+    /// it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's heading
+    /// or its body.
+    /// </summary>
+    private readonly Dictionary<string, ElementReference> _rowDeleteButtons = new(StringComparer.Ordinal);
+
+    /// <summary>The row's Delete that opened the dialog asking about it.</summary>
+    private ElementReference? _deleteOpener;
+
     private bool IsReadOnly => Options.Value.ReadOnly;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusResults)
+        {
+            // The reader stays where they pressed the control: focus would otherwise scroll a region taller than the
+            // pane to its top.
+            _focusResults = false;
+            await _results.FocusAsync(preventScroll: true);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -226,6 +262,7 @@
 
     private void PromptDelete(string calendarName)
     {
+        _deleteOpener = _rowDeleteButtons.TryGetValue(calendarName, out ElementReference opener) ? opener : null;
         _pendingCalendarName = calendarName;
         _showDeleteConfirm = true;
     }
@@ -253,6 +290,12 @@
             ActionLog.Record(schedulerName, "DeleteCalendar", calendarName, succeeded: true);
             Toasts.Success("Deleted calendar " + calendarName + ".");
             await LoadDataAsync(keepListing: true);
+
+            // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete.
+            // The read after the call took the row away, and the button with it: focus goes on to the listing, as the
+            // dialog's fallback sends it when the row has gone before the dialog closes. A read that fails puts its
+            // error in the listing's place, which takes the button away too.
+            _focusResults = !string.IsNullOrWhiteSpace(_error) || !_calendarNames.Contains(calendarName, StringComparer.Ordinal);
         }
         catch (Exception ex)
         {

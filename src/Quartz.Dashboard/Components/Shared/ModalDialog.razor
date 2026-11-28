@@ -4,9 +4,9 @@
 
 @* The frame a dashboard dialog draws in, and what makes it modal for a keyboard: focus moves to the dialog as it
    opens, Tab and Shift+Tab wrap inside it through the two guards either side, Escape is the dialog's Cancel, and
-   focus goes back to what had it, the control that opened the dialog, when it closes. The parent renders it while
-   the dialog is open and drops it to close it. The guards are empty and pass focus on as they get it, so they are
-   not hidden from assistive technology: a focusable element must not be. *@
+   focus goes back to the element that opened it when it closes. The parent renders it while the dialog is open and
+   drops it to close it. The guards are empty and pass focus on as they get it, so they are not hidden from
+   assistive technology: a focusable element must not be. *@
 <div class="qz-confirm-overlay" data-testid="modal-overlay" @onkeydown="OnKeyDownAsync">
     <span class="qz-focus-guard" tabindex="0" data-testid="modal-guard-start" @onfocus="FocusLastAsync"></span>
     <div @ref="_dialog"
@@ -36,11 +36,41 @@
     [Parameter]
     public EventCallback OnCancel { get; set; }
 
+    /// <summary>
+    /// The element focus goes back to when the dialog closes: the control that opened it. Without one, it is whatever had
+    /// focus as the dialog opened, which a click that moved no focus leaves on the page's heading or its body.
+    /// </summary>
+    [Parameter]
+    public ElementReference? ReturnFocus { get; set; }
+
+    /// <summary>
+    /// Where focus goes as the dialog closes when <see cref="ReturnFocus" /> cannot take it by then, having left the
+    /// page or been disabled: a dialog opened from a row a read may take away gives the listing or the page's heading,
+    /// so focus never falls to the body.
+    /// </summary>
+    [Parameter]
+    public ElementReference? ReturnFocusFallback { get; set; }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            await CallAsync("quartzDashboardDialog.open", _dialog);
+            if (ReturnFocus is { } opener && ReturnFocusFallback is { } fallback)
+            {
+                await CallAsync("quartzDashboardDialog.open", _dialog, opener, fallback);
+            }
+            else if (ReturnFocus is { } onlyOpener)
+            {
+                await CallAsync("quartzDashboardDialog.open", _dialog, onlyOpener);
+            }
+            else if (ReturnFocusFallback is { } onlyFallback)
+            {
+                await CallAsync("quartzDashboardDialog.open", _dialog, null, onlyFallback);
+            }
+            else
+            {
+                await CallAsync("quartzDashboardDialog.open", _dialog);
+            }
         }
     }
 
@@ -58,8 +88,15 @@
     /// <summary>Shift+Tab before the first control lands on the opening guard, which sends focus to the last.</summary>
     private Task FocusLastAsync() => CallAsync("quartzDashboardDialog.focusLast", _dialog);
 
+    /// <remarks>
+    /// Blazor disposes the dialog while it builds the render that removes it, before that render reaches the browser,
+    /// so a close sent at once ran against the page as it was: it gave focus to an opener the same render then disabled
+    /// or took away, as a confirmed save disables its button, and focus fell to the body. Yielding first sends the close
+    /// after that render, and focus goes to the opener or the fallback as the page now is.
+    /// </remarks>
     public async ValueTask DisposeAsync()
     {
+        await Task.Yield();
         await CallAsync("quartzDashboardDialog.close");
     }
 
