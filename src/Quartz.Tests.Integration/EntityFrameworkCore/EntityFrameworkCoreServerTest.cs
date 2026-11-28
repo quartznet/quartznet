@@ -222,6 +222,25 @@ public sealed class SqlServerEntityFrameworkCoreTest : EntityFrameworkCoreAppAny
     /// </summary>
     private protected override async Task BeforeTheMoveAsync(DbConnection connection, string connectionString, string tablePrefix)
     {
+        // 4.9 refuses to start against a schema without the fired row's occurrence and attempt, so the
+        // workload would stop at schema validation before it reaches the insert this test is about.
+        // Add just those two columns, as the 4.9 script does — the move would also repair STR_PROP_2,
+        // which is what the insert below has to fail on.
+        await using (DbCommand command = connection.CreateCommand())
+        {
+            command.CommandText = $"""
+                IF COL_LENGTH('{tablePrefix}FIRED_TRIGGERS', 'OCCURRENCE_TIME') IS NULL
+                BEGIN
+                  ALTER TABLE [dbo].[{tablePrefix}FIRED_TRIGGERS] ADD [OCCURRENCE_TIME] bigint NULL;
+                END
+                IF COL_LENGTH('{tablePrefix}FIRED_TRIGGERS', 'RETRY_ATTEMPT') IS NULL
+                BEGIN
+                  ALTER TABLE [dbo].[{tablePrefix}FIRED_TRIGGERS] ADD [RETRY_ATTEMPT] int NULL;
+                END
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
         Func<Task> run = () => MigratedSchemaWorkload.RunAsync(connection, Dialect, connectionString, tablePrefix);
 
         (await run.Should().ThrowAsync<Exception>()).Which.ToString().Should().MatchRegex(
