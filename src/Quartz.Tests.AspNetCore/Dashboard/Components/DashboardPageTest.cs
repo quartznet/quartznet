@@ -714,4 +714,36 @@ public class DashboardPageTest
             state,
             IsCurrentNode: instanceId == TestData.SchedulerInstanceId);
     }
+
+    /// <summary>
+    /// The scheduler's controls are weighted by its state: Start is the page's primary action only while the scheduler
+    /// has never been started or stands by, and Shutdown is outlined in the danger colour rather than filled.
+    /// </summary>
+    [TestCase(SchedulerStatus.Created, true)]
+    [TestCase(SchedulerStatus.Standby, true)]
+    [TestCase(SchedulerStatus.Running, false)]
+    public void StartLeadsOnlyWhileTheSchedulerIsStoppedOrOnStandby(SchedulerStatus status, bool leads)
+    {
+        context.WithScheduler(status: status);
+
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=scheduler-start]").ClassList.Contains("qz-button-primary").Should().Be(leads,
+            "a filled Start while the scheduler runs asks for the one action that does nothing"));
+        page.Find("[data-testid=scheduler-shutdown]").ClassList.Should().Contain("qz-button-danger-outline")
+            .And.NotContain("qz-button-danger", "the page's strongest colour is not for the action it asks about first");
+    }
+
+    /// <summary>
+    /// The seven cards are one grid, which the stylesheet lays out four over three, both rows full.
+    /// </summary>
+    [Test]
+    public void TheSevenCardsAreTheOverviewsGrid()
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=overview-stats]").Children.Should().HaveCount(7));
+        page.Find("[data-testid=overview-stats]").ClassList.Should().Contain("qz-stat-grid-overview",
+            "a grid of four columns left an empty slot under the fourth card");
+    }
 }

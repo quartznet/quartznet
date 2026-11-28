@@ -513,4 +513,19 @@ public class ClusterPageTest
         A.CallTo(() => context.Api.QueryFireInstances(A<string>._, A<DashboardFireInstanceQuery>._, A<CancellationToken>._))
             .Returns(TestData.Dashboard.Page<FireInstanceDto>(firings));
     }
+
+    /// <summary>
+    /// A scheduler that is not clustered says so in an empty state over its one node, not as a bare sentence.
+    /// </summary>
+    [Test]
+    public void AClusterOfOneSaysSoInAnEmptyState()
+    {
+        context.WithScheduler(clustered: false);
+        GivenNodes(new ClusterNodeDto(TestData.SchedulerInstanceId, LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true));
+
+        IRenderedComponent<Cluster> page = context.Render<Cluster>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=cluster-not-clustered] .qz-empty-state-title").TextContent.Should().Be("Not clustered"));
+        page.Find("[data-testid=cluster-not-clustered] .qz-empty-state-text").TextContent.Should().StartWith("This scheduler is not clustered");
+    }
 }

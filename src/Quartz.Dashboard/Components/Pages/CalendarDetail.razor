@@ -14,12 +14,11 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    @* The calendar's name follows the title closely: the header keeps the title where every page has it, and drops
-       the space under it that a page with a section next would need. *@
-    <div class="qz-page-header qz-calendar-detail-header">
-        <h1 tabindex="-1" @ref="_heading">Calendar Detail</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
-    </div>
+    <PageHeader Title="Calendar Detail" HeadingCaptured="heading => _heading = heading">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+        </Actions>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -27,7 +26,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
     }
     else if (_calendar is null)
     {
@@ -35,26 +34,32 @@
     }
     else
     {
-        <h2 class="qz-calendar-name">@CalendarName</h2>
-        <p data-testid="calendar-used-by">
-            @if (_usedBy is 0)
-            {
-                @* Nothing to list, so nothing to link to. *@
-                <span>Not used by any trigger</span>
-            }
-            else if (_usedBy is { } usedBy)
-            {
-                <a href="@TriggersPath">Used by @CalendarReading.Count(usedBy, "trigger")</a>
-            }
-            else
-            {
-                <a href="@TriggersPath">Triggers using it</a>
-                <span class="qz-muted"> — how many could not be read: @_usedByUnreadable</span>
-            }
-        </p>
+        @* Every detail page's summary: the key, here the calendar's name, on the left; where to go from it on the
+           right; the actions under them. *@
+        <div class="qz-detail-summary" data-testid="detail-summary">
+            <div class="qz-detail-key"><h2 class="qz-calendar-name">@CalendarName</h2></div>
+            <div class="qz-detail-meta">
+                <p data-testid="calendar-used-by">
+                    @if (_usedBy is 0)
+                    {
+                        @* Nothing to list, so nothing to link to. *@
+                        <span>Not used by any trigger</span>
+                    }
+                    else if (_usedBy is { } usedBy)
+                    {
+                        <a class="qz-details-link" href="@TriggersPath">Used by @CalendarReading.Count(usedBy, "trigger")</a>
+                    }
+                    else
+                    {
+                        <a class="qz-details-link" href="@TriggersPath">Triggers using it</a>
+                        <span class="qz-muted"> — how many could not be read: @_usedByUnreadable</span>
+                    }
+                </p>
+            </div>
+        </div>
         @if (CanEdit || CanDelete)
         {
-            <div class="qz-actions qz-group-actions">
+            <div class="qz-actions qz-detail-actions">
                 @if (CanEdit && !_editing)
                 {
                     <button type="button" class="qz-button qz-button-primary" data-testid="calendar-edit" @ref="_editButton" @onclick="StartEditing">Edit calendar</button>
@@ -121,6 +126,9 @@
     /// </summary>
     private int _reads;
     private string? _error;
+
+    /// <summary>Whether <see cref="_error" /> says the thing is not there, which a retry cannot change.</summary>
+    private bool _notFound;
     private ICalendar? _calendar;
 
     /// <summary>The calendars the one on screen is layered over, nearest first.</summary>
@@ -246,6 +254,7 @@
         // while the same calendar is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
+        _notFound = false;
         int read = ++_reads;
 
         try
@@ -292,6 +301,7 @@
         {
             ClearCalendar();
             _error = ex.Message;
+            _notFound = ex is KeyNotFoundException;
         }
         finally
         {

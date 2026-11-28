@@ -17,10 +17,11 @@
 <div class="qz-page qz-page-timeline">
     @* Ticks every second and reads when the Jobs or Triggers refresh chosen below is due. *@
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="TickAsync" Resume="ResumeAsync" />
-    <div class="qz-page-header">
-        <h1 tabindex="-1" @ref="_heading">Timeline</h1>
-        <span class="qz-muted qz-timeline-live">@TriggersLiveBadge</span>
-    </div>
+    <PageHeader Title="Timeline" HeadingCaptured="CaptureHeading">
+        <TitleAside>
+            <span class="qz-muted qz-timeline-live">@TriggersLiveBadge</span>
+        </TitleAside>
+    </PageHeader>
 
     @if (State.IsLoading && !State.ChromeReady)
     {

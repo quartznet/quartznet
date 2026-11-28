@@ -640,25 +640,28 @@ public class HistoryPageTest
     }
 
     /// <summary>
-    /// The filter classes History shares with Triggers, Live Logs, Calendars and the trigger editor are styled
-    /// once; the Timeline's floating labels are under its own page class, so its Results checkboxes keep a
-    /// plain label (#4303).
+    /// Every listing's filters are the one filter card, styled once, its labels over its fields: the Timeline's floating
+    /// labels, drawn on their fields' borders under a rule of its own page, are gone with them. The older filter classes,
+    /// which the trigger editor still uses, keep their shared definitions only (#4303).
     /// </summary>
     [Test]
-    public void TheTimelinesFloatingLabelsStayOnTheTimeline()
+    public void EveryFilterCardHasItsLabelsOverItsFields()
     {
         string css = File.ReadAllText(DashboardStylesheet());
 
         List<string> selectors = Regex.Matches(css, @"(?m)^([^\s/*@}][^{]*)\{")
             .Select(match => Regex.Replace(match.Groups[1].Value, @"\s+", " ").Trim())
-            .Where(selector => selector.Contains(".qz-live-filter", StringComparison.Ordinal))
             .ToList();
 
-        selectors.Where(selector => !selector.StartsWith(".qz-page-timeline ", StringComparison.Ordinal)).Should().Equal(
-            [".qz-live-filters", ".qz-live-filter-grid", ".qz-live-filter-item"],
-            "only the shared definitions may style the filter classes on every page");
-        css.Should().MatchRegex(@"\.qz-page-timeline \.qz-live-filter-grid \.qz-form-label \{[^}]*position: absolute;",
-            "the Timeline keeps its labels on the border");
+        selectors.Where(selector => selector.Contains(".qz-live-filter", StringComparison.Ordinal)).Should().Equal(
+            [".qz-live-filter-grid", ".qz-live-filter-item"],
+            "only the shared definitions may style the older filter classes");
+        selectors.Should().NotContain(selector => selector.StartsWith(".qz-page-timeline", StringComparison.Ordinal)
+                && (selector.Contains(".qz-form-label", StringComparison.Ordinal) || selector.Contains(".qz-form-group", StringComparison.Ordinal)),
+            "the Timeline's fields are the filter card's, with no labels of their own");
+        Regex.Matches(css, @"(?m)^[^{}]*\.qz-form-label[^{}]*\{([^}]*)\}").Select(static rule => rule.Groups[1].Value)
+            .Should().NotContain(body => body.Contains("position: absolute;", StringComparison.Ordinal),
+                "a field's label sits over it on every page, never on its border");
     }
 
     internal static string DashboardStylesheet()
@@ -1322,9 +1325,9 @@ public class HistoryPageTest
         IRenderedComponent<History> page = context.Render<History>();
         page.Find("#history-exception-type-filter").Change("System.TimeoutException");
 
-        context.CurrentUri.Should().NotContain("exceptionType", "a typed filter waits for Apply filters, as the job and trigger filters do");
+        context.CurrentUri.Should().NotContain("exceptionType", "a typed filter waits for Apply, as the job and trigger filters do");
 
-        page.FindAll("button").Single(button => button.TextContent.Trim() == "Apply filters").Click();
+        page.Find(".qz-filter-apply").Click();
 
         context.CurrentUri.Should().EndWith("/quartz/history?exceptionType=System.TimeoutException");
         page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryExecutions(

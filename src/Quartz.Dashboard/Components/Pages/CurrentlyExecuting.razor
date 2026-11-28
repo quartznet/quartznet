@@ -13,12 +13,13 @@
 
 <div class="qz-page">
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="RefreshAsync" />
-    <div class="qz-page-header">
-        @* Focusable from code alone: where a closing log dialog gives focus back when its row has gone. *@
-        <h1 tabindex="-1" @ref="_heading">Currently Executing</h1>
-        <span class="qz-muted" style="font-size: var(--qz-font-size-xs);">Auto-refreshes every 1s</span>
-        <LastUpdated At="@_lastUpdatedAt" />
-    </div>
+    @* The heading is where a closing log dialog gives focus back when its row has gone. *@
+    <PageHeader Title="Currently Executing" HeadingCaptured="heading => _heading = heading">
+        <Actions>
+            <span class="qz-muted qz-page-header-note">Auto-refreshes every 1s</span>
+            <LastUpdated At="@_lastUpdatedAt" />
+        </Actions>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -30,6 +31,16 @@
         <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
     }
 
+    @if (_fireInstances.Count == 0)
+    {
+        @* Nothing to list: the sentence that says so, unless the read is still out or failed, which the lines above say. *@
+        @if (!_isLoading && string.IsNullOrWhiteSpace(_error))
+        {
+            <EmptyState Icon="circle-play" Title="Nothing is running" Text="No jobs currently executing. A job shows here, with its progress and its log, while it runs." />
+        }
+    }
+    else
+    {
     <div class="qz-table-scroll qz-executing-scroll">
     @* A fixed layout, every column sized but Job and Trigger, which take the rest and never less than 12rem each:
        below that the table scrolls inside this box, whose width also decides the stylesheet's wider steps. The actions
@@ -49,103 +60,95 @@
             </tr>
         </thead>
         <tbody>
-            @if (_fireInstances.Count == 0)
+            @foreach (FireInstanceDto fireInstance in _fireInstances)
             {
-                <tr>
-                    <td colspan="@TableColumnCount" class="qz-muted">No jobs currently executing.</td>
-                </tr>
-            }
-            else
-            {
-                @foreach (FireInstanceDto fireInstance in _fireInstances)
-                {
-                    @* Keyed by its firing, so a row keeps its elements, and Show log the reference its dialog gives focus
-                       back to, however the listing reorders. *@
-                    <tr @key="fireInstance.FireInstanceId">
-                        <td class="qz-col-key">
-                            @if (fireInstance.JobKey is not null)
-                            {
-                                <KeyBadge GroupName="@fireInstance.JobKey.Group" ItemName="@fireInstance.JobKey.Name" />
-                            }
-                            else
-                            {
-                                <span class="qz-muted">&#8212;</span>
-                            }
-                        </td>
-                        <td class="qz-col-key"><KeyBadge GroupName="@fireInstance.TriggerKey.Group" ItemName="@fireInstance.TriggerKey.Name" /></td>
-                        <td class="qz-col-node">
-                            @fireInstance.SchedulerInstanceId
-                            @if (!string.IsNullOrEmpty(fireInstance.ExecutionGroup))
-                            {
-                                <div class="qz-executing-group-inline qz-muted">@fireInstance.ExecutionGroup</div>
-                            }
-                        </td>
-                        <td class="qz-col-group">@(string.IsNullOrEmpty(fireInstance.ExecutionGroup) ? "—" : fireInstance.ExecutionGroup)</td>
-                        <td class="qz-col-fired"><span class="qz-executing-fired"><span>@FireDate(fireInstance.FireTimeUtc)</span> <span>@FireTimeOfDay(fireInstance.FireTimeUtc)</span></span></td>
-                        <td class="qz-col-runtime">
-                            @FormatRunTime(fireInstance.FireTimeUtc)
-                            @if (fireInstance.InterruptRequestedUtc is { } requestedAt)
-                            {
-                                @* Asked of another node, which acts after its next check-in: until the firing
-                                   ends, the row has been told to stop and may still be running. *@
-                                <div>
-                                    <span class="qz-state-indicator qz-state-paused"
-                                          data-testid="interrupt-requested"
-                                          title="@("Interrupt requested at " + FormatFireTime(requestedAt) + "; the node running it acts after its next check-in")">
-                                        <span class="qz-state-dot"></span>Interrupt requested
-                                    </span>
-                                </div>
-                            }
-                        </td>
-                        <td class="qz-col-progress">
-                            @if (fireInstance.Progress is int percent)
-                            {
-                                <div class="qz-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent" aria-label="Progress">
-                                    <div class="qz-progress-track">
-                                        <div class="qz-progress-fill" style="width: @(percent)%;"></div>
-                                    </div>
-                                    <span class="qz-progress-value">@(percent)%</span>
-                                </div>
-                                @if (!string.IsNullOrEmpty(fireInstance.ProgressMessage))
-                                {
-                                    <div class="qz-progress-message qz-muted">@fireInstance.ProgressMessage</div>
-                                }
-                            }
-                            else
-                            {
-                                <span class="qz-muted">&#8212;</span>
-                            }
-                        </td>
-                        <td class="qz-col-history">
-                            @* A firing's own execution page exists once it has finished and the history has a
-                               row for it, so what a running row links to is its trigger's finished runs, each
-                               of which opens its execution page with the log it captured. *@
-                            <a class="qz-details-link"
-                               data-testid="executing-history-link"
-                               title="This firing gets an execution page of its own once it finishes"
-                               href="@GetHistoryPathForTrigger(fireInstance.TriggerKey)">Past runs</a>
-                        </td>
-                        <td class="qz-col-actions">
-                            <div class="qz-actions">
-                                @* A read, so every visitor who sees the scheduler gets it, read-only too: the lines are
-                                   the ones Execution Detail shows once the run ends. *@
-                                <button type="button"
-                                        class="qz-button"
-                                        data-testid="executing-show-log"
-                                        @ref="_logButtons[fireInstance.FireInstanceId]"
-                                        @onclick="() => OpenLog(fireInstance)">Show log</button>
-                                @if (ShowInterrupt)
-                                {
-                                    <button type="button" class="qz-button qz-button-danger" @onclick="() => InterruptAsync(fireInstance.FireInstanceId)">Interrupt</button>
-                                }
+                @* Keyed by its firing, so a row keeps its elements, and Show log the reference its dialog gives focus
+                   back to, however the listing reorders. *@
+                <tr @key="fireInstance.FireInstanceId">
+                    <td class="qz-col-key">
+                        @if (fireInstance.JobKey is not null)
+                        {
+                            <KeyBadge GroupName="@fireInstance.JobKey.Group" ItemName="@fireInstance.JobKey.Name" />
+                        }
+                        else
+                        {
+                            <span class="qz-muted">&#8212;</span>
+                        }
+                    </td>
+                    <td class="qz-col-key"><KeyBadge GroupName="@fireInstance.TriggerKey.Group" ItemName="@fireInstance.TriggerKey.Name" /></td>
+                    <td class="qz-col-node">
+                        @fireInstance.SchedulerInstanceId
+                        @if (!string.IsNullOrEmpty(fireInstance.ExecutionGroup))
+                        {
+                            <div class="qz-executing-group-inline qz-muted">@fireInstance.ExecutionGroup</div>
+                        }
+                    </td>
+                    <td class="qz-col-group">@(string.IsNullOrEmpty(fireInstance.ExecutionGroup) ? "—" : fireInstance.ExecutionGroup)</td>
+                    <td class="qz-col-fired"><span class="qz-executing-fired"><span>@FireDate(fireInstance.FireTimeUtc)</span> <span>@FireTimeOfDay(fireInstance.FireTimeUtc)</span></span></td>
+                    <td class="qz-col-runtime">
+                        @FormatRunTime(fireInstance.FireTimeUtc)
+                        @if (fireInstance.InterruptRequestedUtc is { } requestedAt)
+                        {
+                            @* Asked of another node, which acts after its next check-in: until the firing
+                               ends, the row has been told to stop and may still be running. *@
+                            <div>
+                                <span class="qz-state-indicator qz-state-paused"
+                                      data-testid="interrupt-requested"
+                                      title="@("Interrupt requested at " + FormatFireTime(requestedAt) + "; the node running it acts after its next check-in")">
+                                    <span class="qz-state-dot"></span>Interrupt requested
+                                </span>
                             </div>
-                        </td>
-                    </tr>
-                }
+                        }
+                    </td>
+                    <td class="qz-col-progress">
+                        @if (fireInstance.Progress is int percent)
+                        {
+                            <div class="qz-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent" aria-label="Progress">
+                                <div class="qz-progress-track">
+                                    <div class="qz-progress-fill" style="width: @(percent)%;"></div>
+                                </div>
+                                <span class="qz-progress-value">@(percent)%</span>
+                            </div>
+                            @if (!string.IsNullOrEmpty(fireInstance.ProgressMessage))
+                            {
+                                <div class="qz-progress-message qz-muted">@fireInstance.ProgressMessage</div>
+                            }
+                        }
+                        else
+                        {
+                            <span class="qz-muted">&#8212;</span>
+                        }
+                    </td>
+                    <td class="qz-col-history">
+                        @* A firing's own execution page exists once it has finished and the history has a
+                           row for it, so what a running row links to is its trigger's finished runs, each
+                           of which opens its execution page with the log it captured. *@
+                        <a class="qz-details-link"
+                           data-testid="executing-history-link"
+                           title="This firing gets an execution page of its own once it finishes"
+                           href="@GetHistoryPathForTrigger(fireInstance.TriggerKey)">Past runs</a>
+                    </td>
+                    <td class="qz-col-actions">
+                        <div class="qz-actions">
+                            @* A read, so every visitor who sees the scheduler gets it, read-only too: the lines are
+                               the ones Execution Detail shows once the run ends. *@
+                            <button type="button"
+                                    class="qz-button"
+                                    data-testid="executing-show-log"
+                                    @ref="_logButtons[fireInstance.FireInstanceId]"
+                                    @onclick="() => OpenLog(fireInstance)">Show log</button>
+                            @if (ShowInterrupt)
+                            {
+                                <button type="button" class="qz-button qz-button-danger" @onclick="() => InterruptAsync(fireInstance.FireInstanceId)">Interrupt</button>
+                            }
+                        </div>
+                    </td>
+                </tr>
             }
         </tbody>
     </table>
     </div>
+    }
 
     @if (_hasMore)
     {
@@ -179,7 +182,6 @@
     /// node running the firing through the firing's row, and says so when that node never reads one.
     /// </summary>
     private bool ShowInterrupt => Authorization.Allows(Scheduler.ActiveSchedulerName, Quartz.HttpApiContract.SchedulerRoutes.InterruptJobInstance);
-    private const int TableColumnCount = 9;
 
     /// <summary>Each row's Show log, which focus goes back to as its dialog closes.</summary>
     private readonly Dictionary<string, ElementReference> _logButtons = new(StringComparer.Ordinal);

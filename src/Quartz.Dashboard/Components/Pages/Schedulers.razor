@@ -13,15 +13,12 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <div class="qz-page-header">
-        <h1>Schedulers</h1>
-        <span class="qz-muted" style="font-size: var(--qz-font-size-xs);">
-            The fleet: every scheduler this process registered, whether or not one has been built, and
-            every scheduler reached through a target — an HTTP target, an agent, a store attached to this
-            dashboard, or the cluster several targets turned out to be
-        </span>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
-    </div>
+    <PageHeader Title="Schedulers"
+                Description="The fleet: every scheduler this process registered, whether or not one has been built, and every scheduler reached through a target — an HTTP target, an agent, a store attached to this dashboard, or the cluster several targets turned out to be.">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+        </Actions>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -33,6 +30,8 @@
         <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
     }
 
+    @* Scrolls inside its own box when its ten columns are wider than the page, never the page sideways. *@
+    <div class="qz-table-scroll">
     <table class="qz-table">
         <thead>
             <tr>
@@ -176,6 +175,7 @@
             }
         </tbody>
     </table>
+    </div>
 </div>
 
 @code {

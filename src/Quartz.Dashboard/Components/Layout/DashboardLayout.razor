@@ -25,35 +25,58 @@
                     <SchedulerSelector />
                     <HeaderSearch />
                 </div>
-                <div class="qz-header-right">
-                    <div class="qz-header-control">
-                        <label class="qz-header-control-label" for="qz-timezone-select">Time zone</label>
-                        <select id="qz-timezone-select"
-                                class="qz-scheduler-select qz-header-select"
-                                value="@SchedulerState.SelectedTimeZoneId"
-                                @onchange="OnTimeZoneChanged">
-                            @foreach (TimeZoneInfo timeZone in _timeZones)
-                            {
-                                string optionLabel = timeZone.Id;
-                                if (string.Equals(timeZone.Id, TimeZoneInfo.Local.Id, StringComparison.Ordinal))
+                @* Time zone and Theme sit in the header where it has room for them, and behind the settings button where it
+                   has not, so the header stays one row at every desktop width and its bottom rule meets the rail's. One
+                   set of controls either way: the stylesheet decides whether they are a row or a popover. The popover is a
+                   disclosure: Escape and a click beside it close it, and focus goes back to the button. *@
+                <div class="@(_settingsOpen ? "qz-header-settings qz-header-settings-open" : "qz-header-settings")"
+                     data-testid="header-settings"
+                     @onkeydown="OnSettingsKeyDownAsync">
+                    <button type="button"
+                            class="qz-button qz-button-ghost qz-header-settings-toggle"
+                            data-testid="header-settings-toggle"
+                            @ref="_settingsToggle"
+                            aria-expanded="@(_settingsOpen ? "true" : "false")"
+                            aria-controls="qz-header-settings-panel"
+                            aria-label="Display settings: time zone and theme"
+                            title="Time zone and theme"
+                            @onclick="ToggleSettings">
+                        <DashboardIcon Name="settings" />
+                    </button>
+                    @if (_settingsOpen)
+                    {
+                        <div class="qz-header-settings-backdrop" data-testid="header-settings-backdrop" @onclick="CloseSettingsAsync"></div>
+                    }
+                    <div class="qz-header-right" id="qz-header-settings-panel" role="group" aria-label="Display settings">
+                        <div class="qz-header-control">
+                            <label class="qz-header-control-label" for="qz-timezone-select">Time zone</label>
+                            <select id="qz-timezone-select"
+                                    class="qz-scheduler-select qz-header-select"
+                                    value="@SchedulerState.SelectedTimeZoneId"
+                                    @onchange="OnTimeZoneChanged">
+                                @foreach (TimeZoneInfo timeZone in _timeZones)
                                 {
-                                    optionLabel += " (Local)";
-                                }
+                                    string optionLabel = timeZone.Id;
+                                    if (string.Equals(timeZone.Id, TimeZoneInfo.Local.Id, StringComparison.Ordinal))
+                                    {
+                                        optionLabel += " (Local)";
+                                    }
 
-                                <option value="@timeZone.Id">@optionLabel</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="qz-header-control">
-                        <label class="qz-header-control-label" for="qz-theme-select">Theme</label>
-                        <select id="qz-theme-select"
-                                class="qz-scheduler-select qz-header-select"
-                                value="@SchedulerState.SelectedTheme"
-                                @onchange="OnThemeChanged">
-                            <option value="system">System</option>
-                            <option value="light">Light</option>
-                            <option value="dark">Dark</option>
-                        </select>
+                                    <option value="@timeZone.Id">@optionLabel</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="qz-header-control">
+                            <label class="qz-header-control-label" for="qz-theme-select">Theme</label>
+                            <select id="qz-theme-select"
+                                    class="qz-scheduler-select qz-header-select"
+                                    value="@SchedulerState.SelectedTheme"
+                                    @onchange="OnThemeChanged">
+                                <option value="system">System</option>
+                                <option value="light">Light</option>
+                                <option value="dark">Dark</option>
+                            </select>
+                        </div>
                     </div>
                 </div>
             </header>
@@ -98,6 +121,10 @@
 
     private SchedulerAccess _access = SchedulerAccess.Unknown;
     private bool _sidebarCollapsed;
+
+    /// <summary>Whether the display settings are open as a popover, where the header is too narrow to show them.</summary>
+    private bool _settingsOpen;
+    private ElementReference _settingsToggle;
     private ElementReference _content;
     private string _lastPath = string.Empty;
 
@@ -256,6 +283,43 @@
         {
             return false;
         }
+    }
+
+    private void ToggleSettings()
+    {
+        _settingsOpen = !_settingsOpen;
+    }
+
+    /// <summary>
+    /// Closes the display settings and gives focus back to their button: focus was in the popover, or on the page
+    /// under the click that closed it, and must not fall to the page's body as the popover goes.
+    /// </summary>
+    private async Task CloseSettingsAsync()
+    {
+        if (!_settingsOpen)
+        {
+            return;
+        }
+
+        _settingsOpen = false;
+        try
+        {
+            await _settingsToggle.FocusAsync();
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private Task OnSettingsKeyDownAsync(KeyboardEventArgs args)
+    {
+        return args.Key == "Escape" ? CloseSettingsAsync() : Task.CompletedTask;
     }
 
     private async Task OnSidebarCollapsedChanged(bool collapsed)

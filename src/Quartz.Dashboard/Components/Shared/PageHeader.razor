@@ -1,0 +1,80 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@* Every page's title row: the title on the left, at one height on every page, and the page's actions on the right
+   (Last updated, Refresh). Under the title, when the page has them, a line that says what the page shows and a way
+   back. The heading is focusable from code only, so the router can focus it as the page opens and a dialog can give
+   focus back to it when the control that opened it has gone; the page is handed it with HeadingCaptured. *@
+<div class="qz-page-header" data-testid="page-header">
+    <div class="qz-page-header-title">
+        <h1 tabindex="-1" @ref="Heading">@Title</h1>
+        @TitleAside
+    </div>
+    @if (Actions is not null)
+    {
+        <div class="qz-page-header-actions">@Actions</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(Description) || ChildContent is not null)
+    {
+        <div class="qz-page-header-below">
+            @if (!string.IsNullOrWhiteSpace(Description))
+            {
+                <p class="qz-page-description">@Description</p>
+            }
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    private ElementReference _heading;
+
+    /// <summary>The page's title.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>What sits right after the title on its line, such as the Timeline's live badge.</summary>
+    [Parameter]
+    public RenderFragment? TitleAside { get; set; }
+
+    /// <summary>The page's own actions, at the right of the title: Last updated and Refresh.</summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+
+    /// <summary>One line under the title that says what the page shows.</summary>
+    [Parameter]
+    public string? Description { get; set; }
+
+    /// <summary>What goes under the title after the description: a detail page's way back.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// Called with the heading as it is first drawn, for a page that gives focus back to it. An element's reference is
+    /// captured once, when the element is inserted.
+    /// </summary>
+    [Parameter]
+    public Action<ElementReference>? HeadingCaptured { get; set; }
+
+    private ElementReference Heading
+    {
+        get => _heading;
+        set
+        {
+            _heading = value;
+            HeadingCaptured?.Invoke(value);
+        }
+    }
+}

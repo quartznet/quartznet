@@ -12,47 +12,53 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <h1>Live Logs</h1>
+    <PageHeader Title="Live Logs">
+        <ChildContent>
+            @* Whether the stream is live, as a state is everywhere: a dot and a word. The scheduler names the stream; the
+               node names the process this page is rendered by. In a cluster that stream is fed by every node running the
+               scheduler, so a reader has to be able to tell an event from here apart from an event from a peer. *@
+            <p class="qz-page-description qz-live-status">
+                @if (_streaming)
+                {
+                    <span class="qz-state-indicator qz-state-success" data-testid="live-status"><span class="qz-state-dot"></span><span class="qz-state-label">Streaming</span></span>
+                }
+                else
+                {
+                    <span class="qz-state-indicator qz-state-error" data-testid="live-status"><span class="qz-state-dot"></span><span class="qz-state-label">Not streaming</span></span>
+                }
+                @if (!string.IsNullOrWhiteSpace(_watchedScheduler))
+                {
+                    <span>Listening to: @_watchedScheduler@(string.IsNullOrWhiteSpace(_thisNode) ? "" : " · this node is " + _thisNode)</span>
+                }
+            </p>
+        </ChildContent>
+    </PageHeader>
 
-    <div class="qz-toolbar">
-        @if (_streaming)
-        {
-            <span class="qz-badge qz-badge-success">● Streaming</span>
-        }
-        else
-        {
-            <span class="qz-badge qz-badge-error">● Not streaming</span>
-        }
-
-        @if (!string.IsNullOrWhiteSpace(_watchedScheduler))
-        {
-            @* The scheduler names the stream; the node names the process this page is rendered by. In a
-               cluster that stream is fed by every node running the scheduler, so a reader has to be able
-               to tell an event from here apart from an event from a peer. *@
-            <span class="qz-muted">Listening to: @_watchedScheduler@(string.IsNullOrWhiteSpace(_thisNode) ? "" : " · this node is " + _thisNode)</span>
-        }
-    </div>
-
-    <div class="qz-live-filters">
-        <span class="qz-muted">Event types:</span>
-        <div class="qz-actions">
+    @* The event types, each a box that applies on its own, with All and None at their right. *@
+    <FilterCard Label="Filter live events" Id="live-filters" TestId="live-filters">
+        <ChildContent>
+            <div class="qz-form-group qz-filter-card-wide">
+                <span class="qz-form-label" id="live-filter-types-label">Event types</span>
+                <div class="qz-segmented qz-segmented-checks qz-segmented-wrap" role="group" aria-labelledby="live-filter-types-label">
+                    @foreach (string eventType in EventTypes)
+                    {
+                        string id = "qz-live-filter-" + eventType;
+                        <label class="qz-segment qz-live-filter-item" for="@id">
+                            <input id="@id"
+                                   type="checkbox"
+                                   checked="@_selectedEventTypes.Contains(eventType)"
+                                   @onchange="args => ToggleEventType(eventType, args)" />
+                            <span>@eventType</span>
+                        </label>
+                    }
+                </div>
+            </div>
+        </ChildContent>
+        <Actions>
             <button type="button" class="qz-button" @onclick="SelectAllEventTypes">All</button>
             <button type="button" class="qz-button" @onclick="ClearEventTypes">None</button>
-        </div>
-        <div class="qz-live-filter-grid">
-            @foreach (string eventType in EventTypes)
-            {
-                string id = "qz-live-filter-" + eventType;
-                <label class="qz-live-filter-item" for="@id">
-                    <input id="@id"
-                           type="checkbox"
-                           checked="@_selectedEventTypes.Contains(eventType)"
-                           @onchange="args => ToggleEventType(eventType, args)" />
-                    <span>@eventType</span>
-                </label>
-            }
-        </div>
-    </div>
+        </Actions>
+    </FilterCard>
 
     @if (!string.IsNullOrWhiteSpace(_error))
     {
@@ -61,11 +67,13 @@
 
     @if (_events.Count == 0)
     {
-        <p class="qz-muted">No events yet. Events will appear when jobs execute, triggers fire, or scheduler state changes.</p>
+        <EmptyState Icon="radio" Title="No events yet" Text="Events will appear when jobs execute, triggers fire, or scheduler state changes." />
     }
     else if (_filteredEvents.Count == 0)
     {
-        <p class="qz-muted">No events match the selected event types.</p>
+        <EmptyState Icon="search-x" Title="No matching events" Text="No events match the selected event types.">
+            <button type="button" class="qz-button" @onclick="SelectAllEventTypes">Show every type</button>
+        </EmptyState>
     }
     else
     {

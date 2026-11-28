@@ -21,10 +21,11 @@
     @* The other tiles every five seconds, as the execution-groups panel: they are a dozen counting reads, one of
        them the history store's misfires. *@
     <AutoRefresh Every="TimeSpan.FromSeconds(5)" Refresh="RefreshAsync" />
-    <div class="qz-page-header">
-        <h1 tabindex="-1" @ref="_heading">Quartz Dashboard</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@(_staleReason ?? _executingStaleReason)" />
-    </div>
+    <PageHeader Title="Quartz Dashboard" HeadingCaptured="heading => _heading = heading">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@(_staleReason ?? _executingStaleReason)" />
+        </Actions>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -85,7 +86,9 @@
                 {
                     @if (Can(Routes.Start))
                     {
-                        <button type="button" class="qz-button qz-button-primary" @onclick="StartSchedulerAsync"><DashboardIcon Name="play" />Start</button>
+                        @* The action the page asks for is the one the scheduler's state calls for: Start leads while the
+                           scheduler is stopped or on standby, and sits with the others while it runs. *@
+                        <button type="button" class="@(StartLeads ? "qz-button qz-button-primary" : "qz-button")" data-testid="scheduler-start" @onclick="StartSchedulerAsync"><DashboardIcon Name="play" />Start</button>
                     }
                     @if (Can(Routes.Standby))
                     {
@@ -102,12 +105,14 @@
                 }
                 @if (!_isWindow && !_isCluster && Can(Routes.Shutdown))
                 {
-                    <button type="button" class="qz-button qz-button-danger" @ref="_shutdownButton" @onclick="PromptShutdown"><DashboardIcon Name="power" />Shutdown</button>
+                    @* Outlined, not filled: the page's strongest colour is not for the one action it asks about first. *@
+                    <button type="button" class="qz-button qz-button-danger-outline" data-testid="scheduler-shutdown" @ref="_shutdownButton" @onclick="PromptShutdown"><DashboardIcon Name="power" />Shutdown</button>
                 }
             </div>
         }
 
-        <div class="qz-grid qz-grid-4">
+        @* Seven cards in two full rows, four over three, rather than four over three and an empty slot. *@
+        <div class="qz-grid qz-grid-4 qz-stat-grid-overview" data-testid="overview-stats">
             <StatCard Title="Total Jobs" Value="@_totalJobs.ToString()" Icon="package" Color="info" />
             <StatCard Title="Total Triggers" Value="@_totalTriggers.ToString()" Icon="zap" Color="info" />
             <StatCard Title="Currently Executing" Value="@_currentlyExecuting.ToString()" Icon="circle-play" Color="success" />
@@ -322,6 +327,12 @@
     private readonly CancellationTokenSource _cancellation = new();
 
     private bool IsReadOnly => Options.Value.ReadOnly;
+
+    /// <summary>
+    /// Whether Start is the page's primary action: while the scheduler has never been started, or stands by. While it
+    /// runs, Start does nothing, and a filled button would ask for it all the same.
+    /// </summary>
+    private bool StartLeads => _schedulerStatus is SchedulerStatus.Created or SchedulerStatus.Standby;
 
     /// <summary>
     /// The clock the page says it read at, so a test can say when a second has passed.

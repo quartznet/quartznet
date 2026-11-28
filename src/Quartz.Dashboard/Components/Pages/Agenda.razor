@@ -20,27 +20,32 @@
 @* Every fire of every trigger in a window, earliest first, grouped by the hours of the header's time zone. It reads
    on load, on a change and on Refresh, never on a timer: one read can compute over thousands of triggers. *@
 <div class="qz-page qz-agenda">
-    <div class="qz-page-header">
-        <h1>Agenda</h1>
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
-    </div>
+    <PageHeader Title="Agenda">
+        <Actions>
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+        </Actions>
+        <ChildContent>
+            <p class="qz-page-description qz-agenda-zone" data-testid="agenda-zone">Times in @ZoneLabel</p>
+        </ChildContent>
+    </PageHeader>
 
-    <p class="qz-muted qz-agenda-zone" data-testid="agenda-zone">Times in @ZoneLabel</p>
-
-    <div class="qz-live-filters" data-testid="agenda-filters">
-        <div class="qz-actions qz-group-actions qz-agenda-presets" role="group" aria-label="Window">
-            @foreach (AgendaPreset preset in Presets)
-            {
-                AgendaPreset chosen = preset;
-                bool pressed = ActivePreset == chosen;
-                <button type="button"
-                        class="@("qz-button qz-agenda-preset " + (pressed ? "qz-button-primary" : string.Empty))"
-                        aria-pressed="@(pressed ? "true" : "false")"
-                        data-preset="@chosen.Id"
-                        @onclick="() => ChoosePresetAsync(chosen)">@chosen.Label</button>
-            }
-        </div>
-        <div class="qz-live-filter-grid">
+    @* The windows most asked for are one press each; a window of its own and a group are the fields, applied together. *@
+    <FilterCard Label="Choose the agenda's window" Id="agenda-filters" TestId="agenda-filters">
+        <QuickFilters>
+            <div class="qz-segmented qz-agenda-presets" role="group" aria-label="Window">
+                @foreach (AgendaPreset preset in Presets)
+                {
+                    AgendaPreset chosen = preset;
+                    bool pressed = ActivePreset == chosen;
+                    <button type="button"
+                            class="qz-segment qz-agenda-preset"
+                            aria-pressed="@(pressed ? "true" : "false")"
+                            data-preset="@chosen.Id"
+                            @onclick="() => ChoosePresetAsync(chosen)">@chosen.Label</button>
+                }
+            </div>
+        </QuickFilters>
+        <ChildContent>
             <div class="qz-form-group">
                 <label class="qz-form-label" for="agenda-from">From</label>
                 <input id="agenda-from" class="qz-input" type="datetime-local" value="@_fromInput" @onchange="OnFromChanged" />
@@ -53,15 +58,17 @@
                 <label class="qz-form-label" for="agenda-group">Trigger group</label>
                 <input id="agenda-group" class="qz-input" placeholder="contains" @bind="_groupInput" />
             </div>
-        </div>
-        @if (_inputError is { } inputError)
-        {
-            <p class="qz-form-errors" role="alert" data-testid="agenda-input-error">@inputError</p>
-        }
-        <div class="qz-actions qz-group-actions">
+        </ChildContent>
+        <Actions>
             <button type="button" class="qz-button qz-button-primary qz-agenda-apply" @onclick="ApplyInputsAsync">Apply</button>
-        </div>
-    </div>
+        </Actions>
+        <Footer>
+            @if (_inputError is { } inputError)
+            {
+                <p class="qz-form-errors" role="alert" data-testid="agenda-input-error">@inputError</p>
+            }
+        </Footer>
+    </FilterCard>
 
     <p class="qz-muted qz-agenda-fidelity">
         The schedules' times, with calendars applied. Misfire handling, jobs that disallow concurrent execution,
@@ -134,13 +141,15 @@
     {
         @if (result.Fires.Count == 0)
         {
-            <p class="qz-muted" data-testid="agenda-empty">Nothing fires between @FormatWhen(result.FromUtc) and @FormatWhen(result.ToUtc)@GroupWords.</p>
-            @if (_view is { Group.Length: > 0 })
-            {
-                <div class="qz-actions qz-group-actions">
+            <EmptyState Icon="calendar-clock"
+                        Title="Nothing fires in this window"
+                        Text="@("Nothing fires between " + FormatWhen(result.FromUtc) + " and " + FormatWhen(result.ToUtc) + GroupWords + ".")"
+                        TestId="agenda-empty">
+                @if (_view is { Group.Length: > 0 })
+                {
                     <button type="button" class="qz-button qz-agenda-clear-group" @onclick="ClearGroupAsync">Clear group</button>
-                </div>
-            }
+                }
+            </EmptyState>
         }
         else
         {

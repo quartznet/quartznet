@@ -17,12 +17,15 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <div class="qz-page-header">
-        <h1 tabindex="-1" @ref="_heading">Trigger Detail</h1>
-        @* Not while the details editor is open: a read hands it a new trigger, which starts its form again. *@
-        <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@(_refreshing || _editing)" />
-    </div>
-    <OriginBackLink />
+    <PageHeader Title="Trigger Detail" HeadingCaptured="heading => _heading = heading">
+        <Actions>
+            @* Not while the details editor is open: a read hands it a new trigger, which starts its form again. *@
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@(_refreshing || _editing)" />
+        </Actions>
+        <ChildContent>
+            <OriginBackLink />
+        </ChildContent>
+    </PageHeader>
 
     @if (_isLoading)
     {
@@ -30,7 +33,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
     }
     else if (_trigger is null)
     {
@@ -38,16 +41,20 @@
     }
     else
     {
-        <div class="qz-row">
-            <KeyBadge GroupName="@Group" ItemName="@Name" />
-            <StateIndicator State="@_triggerState.ToString()" />
-            <PauseNote Pause="@_pause" />
-            <a class="qz-details-link" href="@GetHistoryPathForTrigger(Group, Name)">View execution history</a>
+        @* Every detail page's summary: the key on the left; its state and where to go from it on the right; the
+           actions under them. *@
+        <div class="qz-detail-summary" data-testid="detail-summary">
+            <div class="qz-detail-key"><KeyBadge GroupName="@Group" ItemName="@Name" /></div>
+            <div class="qz-detail-meta">
+                <StateIndicator State="@_triggerState.ToString()" />
+                <PauseNote Pause="@_pause" />
+                <a class="qz-details-link" href="@GetHistoryPathForTrigger(Group, Name)">View execution history</a>
+            </div>
         </div>
 
         @if (CanPause || CanResume || CanReset || CanEdit || CanBackfill || CanSchedule || CanUnschedule)
         {
-            <div class="qz-actions">
+            <div class="qz-actions qz-detail-actions">
                 @if (CanPause)
                 {
                     <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
@@ -291,6 +298,9 @@
     /// </summary>
     private int _reads;
     private string? _error;
+
+    /// <summary>Whether <see cref="_error" /> says the thing is not there, which a retry cannot change.</summary>
+    private bool _notFound;
     private ITrigger? _trigger;
     private TriggerState _triggerState = TriggerState.None;
     private PauseInfo? _pause;
@@ -508,6 +518,7 @@
         // while the same trigger is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepPage);
         _error = null;
+        _notFound = false;
         int read = ++_reads;
 
         try
@@ -587,6 +598,7 @@
         catch (Exception ex)
         {
             _error = ex.Message;
+            _notFound = ex is KeyNotFoundException;
         }
         finally
         {

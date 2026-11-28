@@ -696,6 +696,80 @@
     max-width: 320px;
 }
 
+/* Time zone and Theme, and the button that holds them where the header is too narrow. From 1400 px they sit in the
+   header and the button is not drawn. */
+.qz-header-settings {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+/* Under the settings block, so it outranks .qz-button's display, which comes later. */
+.qz-header-settings > .qz-header-settings-toggle,
+.qz-header-settings > .qz-header-settings-backdrop {
+    display: none;
+}
+
+.qz-header-settings-toggle .qz-icon {
+    width: 18px;
+    height: 18px;
+}
+
+/* Below 1400 px, with the sidebar open, the header held the scheduler, the search, the time zone and the theme in two
+   rows at 1280 and at 1024, and its bottom rule missed the rail's. The two display settings go behind a button, a
+   disclosure whose panel floats under it; a click beside the panel closes it, as Escape does. */
+@media (max-width: 1399px) {
+    .qz-header-settings > .qz-header-settings-toggle {
+        display: inline-flex;
+    }
+
+    .qz-header-settings > .qz-header-right {
+        display: none;
+        position: absolute;
+        top: calc(100% + var(--qz-space-sm));
+        right: 0;
+        z-index: 41;
+        flex-direction: column;
+        align-items: stretch;
+        flex-wrap: nowrap;
+        gap: var(--qz-space-md);
+        width: 18rem;
+        max-width: calc(100vw - 2 * var(--qz-space-md));
+        padding: var(--qz-space-md);
+        background-color: var(--qz-color-surface-raised);
+        border: 1px solid var(--qz-color-border);
+        border-radius: var(--qz-radius-lg);
+        box-shadow: var(--qz-shadow-lg);
+    }
+
+    .qz-header-settings-open > .qz-header-right {
+        display: flex;
+    }
+
+    .qz-header-settings-open > .qz-header-settings-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+    }
+
+    .qz-header-settings > .qz-header-right > .qz-header-control {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .qz-header .qz-header-settings .qz-header-select {
+        width: 100%;
+        max-width: none;
+    }
+
+    .qz-header-settings-open > .qz-header-settings-toggle {
+        background-color: var(--qz-color-surface-hover);
+        color: var(--qz-color-text);
+    }
+}
+
 /* ==========================================================================
    6. MAIN CONTENT
    ========================================================================== */
@@ -792,6 +866,30 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* The Overview's seven cards in two full rows, four over three, where four columns left an empty slot under the
+   fourth; three over two over two where the rail narrows the page. */
+.qz-grid.qz-stat-grid-overview {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.qz-stat-grid-overview > * {
+    grid-column: span 3;
+}
+
+.qz-stat-grid-overview > :nth-child(n+5) {
+    grid-column: span 4;
+}
+
+@media (max-width: 1024px) {
+    .qz-stat-grid-overview > * {
+        grid-column: span 4;
+    }
+
+    .qz-stat-grid-overview > :nth-child(n+4) {
+        grid-column: span 6;
+    }
+}
+
 .qz-section {
     background-color: var(--qz-color-surface);
     border: 1px solid var(--qz-color-border);
@@ -830,41 +928,148 @@
     margin: 0;
 }
 
+/* PageHeader: the title on the left and the page's actions on the right, in a first row of a fixed height with both
+   centred in it, so the title sits at one height on every page whatever its actions; a description and a way back go
+   in the row under the title, never beside it, where a long one pushed the title and the actions apart. */
 .qz-page-header {
-    display: flex;
-    /* On the title's baseline, so the title sits at one height on every page: with a description of three lines beside
-       it, or a Refresh button taller than its line, a centred row moved it down. */
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--qz-space-sm) var(--qz-space-md);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(36px, auto);
+    align-items: center;
+    gap: var(--qz-space-xs) var(--qz-space-md);
     margin-bottom: var(--qz-space-xs);
 }
 
-/* Every page's title sits at the same height, with or without a header row around it: a heading inside the row
-   kept the browser's own margins, 21 px above and below. */
-.qz-page-header > h1 {
+.qz-page-header-title {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    align-items: baseline;
+    gap: var(--qz-space-sm);
+    min-width: 0;
+}
+
+/* A heading inside the row kept the browser's own margins, 21 px above and below. */
+.qz-page-header-title > h1 {
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: var(--qz-font-size-2xl);
     font-weight: var(--qz-font-weight-semibold);
     line-height: var(--qz-line-height-tight);
     letter-spacing: var(--qz-tracking-tight);
 }
 
-/* A description beside the title takes the room between it and the refresh, rather than running into the title. */
-.qz-page-header > .qz-muted {
-    flex: 1 1 20rem;
-    max-width: 72ch;
-    margin-right: auto;
+.qz-page-header-actions {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-md);
+}
+
+.qz-page-header-below {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--qz-space-xs);
+    min-width: 0;
+}
+
+/* A way back that the page was not opened with draws nothing, and leaves no row. */
+.qz-page-header-below:not(:has(> *)) {
+    display: none;
+}
+
+.qz-page-description {
+    margin: 0;
+    max-width: 80ch;
+    color: var(--qz-color-text-secondary);
+    font-size: var(--qz-font-size-sm);
     line-height: var(--qz-line-height);
 }
 
-/* On a phone the title, a page's description and its refresh cannot share a row, so they wrap. Only there: a
-   long description's own width would wrap the row on a wide screen too, where it fits. */
+/* "Auto-refreshes every 5s", beside Last updated. */
+.qz-page-header-note {
+    font-size: var(--qz-font-size-xs);
+    white-space: nowrap;
+}
+
+/* A detail page's way back, under its title: an arrow and the words, in the link colour. */
+.qz-back-link,
+.qz-back-link:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--qz-color-link);
+    font-size: var(--qz-font-size-sm);
+    font-weight: var(--qz-font-weight-medium);
+    text-decoration: none;
+}
+
+.qz-back-link:hover {
+    color: var(--qz-color-link-hover);
+    text-decoration: underline;
+}
+
+.qz-back-link .qz-icon {
+    width: 16px;
+    height: 16px;
+}
+
+/* On a phone the title and the page's actions cannot share a row, so the actions go under the title. Only there: on
+   a wide screen they always fit beside it. */
 @media (max-width: 640px) {
     .qz-page-header {
-        flex-wrap: wrap;
-        gap: var(--qz-space-sm) var(--qz-space-md);
+        grid-template-columns: minmax(0, 1fr);
     }
+
+    .qz-page-header-actions {
+        grid-column: 1;
+        grid-row: 2;
+        justify-content: flex-start;
+    }
+
+    .qz-page-header-below {
+        grid-row: 3;
+    }
+}
+
+/* Every detail page's summary under its title: the key on the left, the state and the links grouped on the right,
+   and the actions in a row of their own under them. */
+.qz-detail-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-md);
+}
+
+.qz-detail-key {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.qz-detail-meta {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--qz-space-xs) var(--qz-space-md);
+    margin-left: auto;
+}
+
+.qz-detail-meta > p {
+    margin: 0;
+}
+
+/* The page's own buttons, in a row of their own under the summary: the actions come after what they act on. */
+.qz-detail-actions {
+    display: flex;
 }
 
 .qz-last-updated {
@@ -1386,9 +1591,26 @@
     background-color: var(--qz-color-surface-alt);
 }
 
+/* A key-value table has no head: its label and its value share a baseline, so a label sits on the line of a key badge
+   or of a long value's first line, where a label at the top of a taller row sat above the badge's text. */
+.qz-table:not(:has(> thead)) > tbody > tr > th,
+.qz-table:not(:has(> thead)) > tbody > tr > td {
+    vertical-align: baseline;
+}
+
 .qz-table td > a {
     color: var(--qz-color-link);
     text-decoration: none;
+}
+
+/* A key badge that is a link, as the Agenda's are: underlined on hover only, where an underline on every mono key in
+   a listing was busy. A link in running prose keeps its underline. */
+.qz-table td a:has(> .qz-key-badge) {
+    text-decoration: none;
+}
+
+.qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value {
+    text-decoration: underline;
 }
 
 .qz-table td > a:hover {
@@ -1892,27 +2114,6 @@
     white-space: nowrap;
 }
 
-/* The History page's result filter: one box per result, in a row. The filter grid gives it a row of its own,
-   since four themed checks and their words are wider than one of its columns. */
-.qz-form-group:has(> .qz-result-filter) {
-    grid-column: 1 / -1;
-}
-
-.qz-result-filter {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--qz-space-sm) var(--qz-space-md);
-    min-height: 36px;
-}
-
-.qz-result-filter-option {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--qz-space-xs);
-    font-size: var(--qz-font-size-sm);
-}
-
 /* ==========================================================================
    13. BUTTONS
    ========================================================================== */
@@ -1959,12 +2160,11 @@
     outline-offset: 2px;
 }
 
-/* A filled button's ring in the page's text colour: a primary-blue ring two pixels off a primary-blue button reads as
-   a halo of the button itself, faintest on the dark theme. */
+/* A filled blue button's ring in the page's text colour: a primary-blue ring two pixels off a primary-blue button reads
+   as a halo of the button itself, faintest on the dark theme. A danger button keeps the focus colour: blue off red is
+   plain to see, and the text colour on the dark theme was a near-white ring that read as part of the button. */
 .qz-btn-primary:focus-visible,
-.qz-button-primary:focus-visible,
-.qz-btn-danger:focus-visible,
-.qz-button-danger:focus-visible {
+.qz-button-primary:focus-visible {
     outline-color: var(--qz-color-text);
 }
 
@@ -2024,15 +2224,32 @@
     box-shadow: none;
 }
 
-.qz-btn-ghost {
+.qz-btn-ghost,
+.qz-button-ghost {
     background-color: transparent;
     border-color: transparent;
+    box-shadow: none;
     color: var(--qz-color-text-secondary);
 }
 
-.qz-btn-ghost:hover {
+.qz-btn-ghost:hover,
+.qz-button-ghost:hover {
     background-color: var(--qz-color-surface-hover);
+    border-color: transparent;
     color: var(--qz-color-text);
+}
+
+/* A danger action the page asks about first, such as Shutdown: outlined in the danger colour, filled on hover. */
+.qz-button-danger-outline {
+    background-color: var(--qz-color-surface);
+    border-color: color-mix(in srgb, var(--qz-color-danger) 45%, transparent);
+    color: var(--qz-color-danger);
+}
+
+.qz-button-danger-outline:hover:not(:disabled) {
+    background-color: var(--qz-color-danger-solid);
+    border-color: var(--qz-color-danger-solid);
+    color: var(--qz-color-text-inverse);
 }
 
 .qz-btn-sm {
@@ -2072,8 +2289,9 @@
 
 .qz-input.qz-search-filter {
     width: min(100%, 360px);
-    min-height: 36px;
-    padding-left: calc(var(--qz-space-xl) + var(--qz-space-sm));
+    /* As tall as every other field, so a search box in a filter card's row lines up with the selects beside it. */
+    min-height: var(--qz-control-height);
+    padding-left: 32px;
     padding-right: var(--qz-space-md);
     appearance: none;
     -webkit-appearance: none;
@@ -2224,25 +2442,37 @@
     }
 }
 
-/* From a 768px window until the 760px table fits its card, the four action buttons stack in a 120px column instead
-   of two rows of two, so the table fits with every column, the key at 234px or more. Below 768px it scrolls in its
-   card. The upper bound leaves room for a classic scrollbar. */
+/* From a 768px window until the 760px table fits its card, the four action buttons sit two by two in a 180px column,
+   in a smaller size, and the last run takes 140px, so the table fits with every column, the key at about 200px. Four
+   buttons stacked one under another made each row about 170px tall. Below 768px it scrolls in its card. The upper
+   bound leaves room for a classic scrollbar. */
 @media (min-width: 768px) and (max-width: 939px) {
     .qz-jobs-table {
         min-width: 0;
     }
 
+    .qz-jobs-table th.qz-col-run,
+    .qz-jobs-table td.qz-col-run {
+        width: 140px;
+    }
+
     .qz-jobs-table th.qz-col-actions,
     .qz-jobs-table td.qz-col-actions {
-        width: 120px;
+        width: 180px;
         padding-left: var(--qz-space-sm);
         padding-right: var(--qz-space-sm);
     }
 
     .qz-jobs-table td.qz-col-actions .qz-actions {
-        flex-direction: column;
-        align-items: stretch;
-        justify-content: flex-start;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--qz-space-xs);
+    }
+
+    .qz-jobs-table td.qz-col-actions .qz-button {
+        min-height: var(--qz-control-height-sm);
+        padding: 3px 6px;
+        font-size: var(--qz-font-size-xs);
     }
 }
 
@@ -3219,14 +3449,16 @@
     margin-top: 0;
 }
 
-/* Side by side, the failing line takes a row of its own, so the failing jobs' table and the runs chart start together. */
+/* Side by side, the failing line takes a row of its own, so the failing jobs' table and the runs chart start together.
+   Only beside a table: with no job failing, "No job is failing." and the chart both start at the top, where the chart
+   used to start a row below the line. */
 @media (min-width: 1280px) {
-    .qz-needs-attention-columns:has(> .qz-needs-attention-failing) {
+    .qz-needs-attention-columns:has(> .qz-needs-attention-failing > .qz-table-scroll) {
         grid-template-rows: auto 1fr;
         row-gap: 0;
     }
 
-    .qz-needs-attention-columns:has(> .qz-needs-attention-failing) > .qz-needs-attention-failing {
+    .qz-needs-attention-columns:has(> .qz-needs-attention-failing > .qz-table-scroll) > .qz-needs-attention-failing {
         display: contents;
     }
 
@@ -3241,7 +3473,7 @@
         align-self: start;
     }
 
-    .qz-needs-attention-columns:has(> .qz-needs-attention-failing) > .qz-needs-attention-runs {
+    .qz-needs-attention-columns:has(> .qz-needs-attention-failing > .qz-table-scroll) > .qz-needs-attention-runs {
         grid-column: 2;
         grid-row: 2;
     }
@@ -3478,6 +3710,11 @@
 .qz-error-alert > span {
     flex: 1;
     min-width: 0;
+}
+
+/* Retry is a way on, not a danger: an outlined button in the text colour, not a second block of red. */
+.qz-error-alert-retry {
+    flex-shrink: 0;
 }
 
 .qz-alert-content {
@@ -3727,6 +3964,63 @@
     max-width: 360px;
 }
 
+/* EmptyState: a card of its own where a listing or a panel has nothing to show, centred: a muted icon tile, a title
+   and one line, and a control that helps when there is one. */
+.qz-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--qz-space-xs);
+    padding: var(--qz-space-xl) var(--qz-space-md);
+    text-align: center;
+    background-color: var(--qz-color-surface);
+    border: 1px solid var(--qz-color-border);
+    border-radius: var(--qz-radius-lg);
+}
+
+.qz-empty-state-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin-bottom: var(--qz-space-xs);
+    border-radius: var(--qz-radius-md);
+    background-color: var(--qz-color-surface-hover);
+    color: var(--qz-color-text-muted);
+}
+
+.qz-empty-state-icon .qz-icon {
+    width: 18px;
+    height: 18px;
+}
+
+.qz-empty-state-title {
+    margin: 0;
+    font-size: var(--qz-font-size-base);
+    font-weight: var(--qz-font-weight-semibold);
+    color: var(--qz-color-text);
+}
+
+.qz-empty-state-text {
+    margin: 0;
+    max-width: 60ch;
+    font-size: var(--qz-font-size-sm);
+    color: var(--qz-color-text-secondary);
+}
+
+.qz-empty-state-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--qz-space-sm);
+    margin-top: var(--qz-space-sm);
+}
+
+.qz-empty-state-actions:empty {
+    display: none;
+}
+
 /* ==========================================================================
    19. TIME AGO
    ========================================================================== */
@@ -3850,11 +4144,12 @@
     color: var(--qz-color-danger);
 }
 
-.qz-live-filters {
+/* Live Logs: whether the stream is live, a dot and a word, with a gap before what it listens to. */
+.qz-live-status {
     display: flex;
-    flex-direction: column;
-    gap: var(--qz-space-sm);
-    margin-bottom: var(--qz-space-md);
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--qz-space-xs) var(--qz-space-md);
 }
 
 .qz-live-filter-grid {
@@ -3869,6 +4164,212 @@
     gap: var(--qz-space-xs);
     font-size: var(--qz-font-size-sm);
     color: var(--qz-color-text-secondary);
+}
+
+/* FilterCard: every listing's filters in one card. The quick filters on top with More filters at their right; the
+   fields used most under them, with Apply and Clear at their right; the rest behind More filters. Each field keeps a
+   width of its own, so the rows line up and a field does not stretch across a wide window. Collapsed, two rows at
+   1440 px. */
+.qz-filter-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-sm);
+    padding: var(--qz-space-md) calc(var(--qz-space-md) + var(--qz-space-xs));
+    background-color: var(--qz-color-surface);
+    border: 1px solid var(--qz-color-border);
+    border-radius: var(--qz-radius-lg);
+    box-shadow: var(--qz-shadow-xs);
+}
+
+.qz-filter-card-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-md);
+}
+
+.qz-filter-card-quick {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-md);
+    min-width: 0;
+}
+
+.qz-filter-card-quick:empty {
+    display: none;
+}
+
+.qz-filter-more-toggle {
+    margin-left: auto;
+}
+
+.qz-filter-more-chevron {
+    transition: transform var(--qz-transition-fast);
+}
+
+.qz-filter-more-toggle[aria-expanded="true"] .qz-filter-more-chevron {
+    transform: rotate(180deg);
+}
+
+/* How many of the filters behind the button narrow the listing, so one applied by a link is never out of sight. */
+.qz-filter-more-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--qz-radius-full);
+    background-color: var(--qz-color-primary-light);
+    color: var(--qz-color-primary-text);
+    font-size: var(--qz-font-size-2xs);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.qz-filter-card-row {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-md);
+}
+
+.qz-filter-card-fields {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-md);
+    min-width: 0;
+}
+
+.qz-filter-card-row > .qz-filter-card-fields {
+    flex: 1 1 0;
+    min-width: min(100%, 24rem);
+}
+
+.qz-filter-card-fields:empty {
+    display: none;
+}
+
+.qz-filter-card-fields > .qz-form-group {
+    flex: 1 1 10rem;
+    min-width: 9rem;
+    max-width: 15rem;
+    margin-bottom: 0;
+}
+
+/* A field as wide as the card, such as the Live Logs' event types. */
+.qz-filter-card-fields > .qz-form-group.qz-filter-card-wide {
+    flex-basis: 100%;
+    max-width: none;
+}
+
+.qz-filter-card-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm);
+    margin-left: auto;
+}
+
+/* The rest, behind More filters: under a hairline, and hidden until asked for. A rule that sets display has to say
+   so for [hidden] too. */
+.qz-filter-card-more {
+    padding-top: var(--qz-space-sm);
+    border-top: 1px solid var(--qz-color-border);
+}
+
+.qz-filter-card-more[hidden] {
+    display: none;
+}
+
+.qz-filter-card .qz-form-errors {
+    margin: 0;
+}
+
+/* What a link from a job or a trigger narrowed the listing to, with the way back to all of them. */
+.qz-filter-card-applied {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm) var(--qz-space-lg);
+}
+
+.qz-filter-applied {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--qz-space-sm);
+}
+
+/* A segmented control: the quick filters, one of which is pressed. The pressed one is on the tint of the selected
+   navigation item, in its colour and in a heavier weight, with an edge: never by colour alone. */
+.qz-segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 2px;
+    padding: 2px;
+    background-color: var(--qz-color-surface-hover);
+    border: 1px solid var(--qz-color-border);
+    border-radius: var(--qz-radius-md);
+}
+
+.qz-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 3px 12px;
+    border: 1px solid transparent;
+    border-radius: calc(var(--qz-radius-md) - 2px);
+    background-color: transparent;
+    color: var(--qz-color-text-secondary);
+    font-family: var(--qz-font-family);
+    font-size: var(--qz-font-size-sm);
+    font-weight: var(--qz-font-weight-medium);
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--qz-transition-fast), border-color var(--qz-transition-fast),
+        color var(--qz-transition-fast);
+}
+
+.qz-segment:hover {
+    background-color: var(--qz-color-surface);
+    color: var(--qz-color-text);
+}
+
+.qz-segment[aria-pressed="true"],
+.qz-segment:has(> input:checked) {
+    background-color: var(--qz-color-primary-light);
+    border-color: color-mix(in srgb, var(--qz-color-primary) 35%, transparent);
+    color: var(--qz-color-primary-text);
+    font-weight: var(--qz-font-weight-semibold);
+}
+
+.qz-segment:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 1px;
+}
+
+/* A group of boxes, each applied on its own: chips that wrap, each with its box, which says whether it is ticked. */
+.qz-segmented-checks {
+    gap: var(--qz-space-xs) var(--qz-space-sm);
+    padding: 0;
+    background-color: transparent;
+    border: none;
+}
+
+.qz-segmented-checks .qz-segment {
+    padding: 3px 10px 3px 8px;
+    border-color: var(--qz-color-border-strong);
+    border-radius: var(--qz-radius-full);
+    background-color: var(--qz-color-surface);
+}
+
+.qz-segmented-checks .qz-segment > input {
+    margin: 0;
 }
 
 /* ==========================================================================
@@ -4471,10 +4972,6 @@
     padding-left: var(--qz-space-md);
 }
 
-.qz-job-filters .qz-search-filter {
-    max-width: 20rem;
-}
-
 /* The Agenda: one table for the whole window, an hour of the header's zone to a row group, so every hour's columns
    line up. It scrolls inside its card, in .qz-table-scroll, never the page. */
 .qz-agenda-zone,
@@ -4795,10 +5292,11 @@
    27. Timeline
    ============================================================ */
 
-/* Top inset here (not on .qz-content) so sticky pins flush under .qz-header. */
+/* Top inset here (not on .qz-content) so sticky pins flush under .qz-header, and as deep as .qz-content's, so the title
+   sits at the height every page's does. */
 .qz-page-timeline {
     gap: var(--qz-space-sm);
-    padding-top: var(--qz-space-sm);
+    padding-top: var(--qz-space-lg);
 }
 
 .qz-page-timeline > .qz-page-header {
@@ -4823,63 +5321,10 @@
     cursor: default;
 }
 
-/* Timeline filter overrides. The shared .qz-live-filters rules are in section 20, and every page that uses
-   those classes keeps them: each rule here is under the Timeline page's own class. */
-.qz-page-timeline .qz-live-filters {
-    margin-bottom: var(--qz-space-sm);
-    padding: 0.9rem 0.85rem 0.7rem;
-    background: var(--qz-color-surface);
-    border: 1px solid var(--qz-color-border);
-    border-radius: var(--qz-radius-md);
-}
-
-.qz-page-timeline .qz-live-filter-grid {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 0.85rem 0.75rem;
-}
-
-.qz-page-timeline .qz-live-filter-grid .qz-form-group {
-    flex: 0 1 11rem;
-    margin-bottom: 0;
-    gap: 0;
-}
-
-.qz-page-timeline .qz-live-filter-grid .qz-form-group:not(.qz-timeline-pan) {
-    position: relative;
-    margin-top: 0.4rem;
-}
-
-/* A label on its field's top border, centred on the line. Its background is the panel's colour above the
-   line and the field's below it, so it breaks the border without cutting into the field. */
-.qz-page-timeline .qz-live-filter-grid .qz-form-label {
-    position: absolute;
-    top: 0;
-    left: 0.5rem;
-    z-index: 1;
-    padding: 0 0.28rem;
-    background: linear-gradient(to bottom, var(--qz-color-surface) 50%, var(--qz-color-bg) 50%);
-    font-size: var(--qz-font-size-xs);
-    font-weight: var(--qz-font-weight-medium);
-    line-height: 1;
-    color: var(--qz-color-text-muted);
-    transform: translateY(-50%);
-}
-
-.qz-page-timeline .qz-live-filters .qz-muted {
+/* The Timeline's controls are the shared filter card's; its summary's figures tick, so they keep their width. */
+.qz-timeline-summary {
+    margin: 0;
     font-variant-numeric: tabular-nums;
-}
-
-.qz-page-timeline .qz-live-filter-grid .qz-select,
-.qz-page-timeline .qz-live-filter-grid .qz-input {
-    width: 100%;
-    background: var(--qz-color-bg);
-}
-
-.qz-page-timeline .qz-live-filter-grid .qz-form-group:has(#timeline-name) {
-    flex: 1 1 14rem;
-    max-width: 18rem;
 }
 
 .qz-timeline-pan {
@@ -5604,17 +6049,13 @@
     margin-top: var(--qz-space-md);
 }
 
-/* Calendar Detail: the calendar's name follows the title, the title staying where every page has it. */
-.qz-page-header.qz-calendar-detail-header {
-    margin-bottom: 0;
-}
-
-.qz-calendar-detail-header h1 {
-    margin-bottom: 0;
-}
-
-.qz-page > h2.qz-calendar-name {
-    margin-top: 0;
+/* Calendar Detail: the calendar's name is the key of the detail summary. */
+.qz-detail-key > h2.qz-calendar-name {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--qz-font-size-lg);
+    font-weight: var(--qz-font-weight-semibold);
+    letter-spacing: var(--qz-tracking-tight);
 }
 
 /* The Replace question's three actions fit on one row from 480 px up; below that they stack. */
