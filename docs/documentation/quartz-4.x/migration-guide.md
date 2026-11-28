@@ -33,19 +33,20 @@ The compiler finds most of the 3.x → 4.0 work.
 
 ## Upgrading from 4.8 to 4.9
 
-An application on 4.8 compiles on 4.9 unchanged. The upgrade has two database migrations, in
+An application on 4.8 compiles on 4.9 unchanged. The upgrade has three database migrations, in
 [`database/migrations/4.9/`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9):
 
 | Migration | Adds, nullable |
 |---|---|
 | `add_fired_trigger_occurrence_<db>.sql` | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` — required |
 | `add_trigger_status_<db>.sql` | The `QRTZ_TRIGGER_STATUS` table — only with `UseExecutionHistory()` |
+| `add_execution_due_delay_origin_<db>.sql` | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY` — only with `UseExecutionHistory()` |
 
 A 4.9 node refuses to start without the required script; a 4.8 node never names it. Run it while the 4.8 nodes are up, then
 roll the nodes. A firing a 4.8 node runs recovers at the time its attempt was due with attempt `0`, as it
-always has; only firings a 4.9 node records recover at the occurrence with the attempt kept. The trigger
-status script runs at any time; a 4.8 node never touches the table. See
-[Version 4.9](../database/schema-changes.md#version-4-9).
+always has; only firings a 4.9 node records recover at the occurrence with the attempt kept. The two
+history scripts run at any time: a 4.8 node never touches the trigger status table, and writes its history
+rows with the four columns `NULL`. See [Version 4.9](../database/schema-changes.md#version-4-9).
 
 | Added | What it is |
 |---|---|
