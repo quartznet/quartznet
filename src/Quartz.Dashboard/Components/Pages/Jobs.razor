@@ -222,12 +222,19 @@
 
 @code {
     private readonly List<JobKeyDto> _jobs = [];
-    private readonly Dictionary<string, string> _groupStates = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, PauseInfo> _groupPauses = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _groupStates = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, PauseInfo> _groupPauses = new(StringComparer.Ordinal);
     private Func<string?, Task>? _pauseAction;
     private string _pauseTitle = string.Empty;
     private string _pauseMessage = string.Empty;
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: an action's read or a
+    /// Refresh that answers after the reader has moved to another page, filter or scheduler, or after a newer read of the
+    /// same listing, is dropped, as the newer read writes the listing.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private int _currentPage = 1;
     private int _totalJobs;
@@ -287,7 +294,7 @@
     /// <summary>
     /// The run status of each job on the page that has one, from one read per page.
     /// </summary>
-    private readonly Dictionary<JobKeyDto, JobRunStatus> _statuses = [];
+    private Dictionary<JobKeyDto, JobRunStatus> _statuses = [];
 
     /// <summary>
     /// Whether the data source keeps per-job run statuses. When it does not, the three columns are left
@@ -411,12 +418,17 @@
     /// Whether the listing on screen stays there until the new one arrives, as on a refresh: after an action, which
     /// reads the same jobs again, rather than after a change of filter or page.
     /// </param>
-    private async Task LoadDataAsync(bool keepListing = false)
+    /// <returns>
+    /// Whether this read wrote the listing: <see langword="false" /> when a newer read started before it answered, as the
+    /// reader moved to another page or filter or read the listing again, and that read writes it and moves focus.
+    /// </returns>
+    private async Task<bool> LoadDataAsync(bool keepListing = false)
     {
         // The spinner is for a page with nothing read to show, or one asked for another listing: the control the
         // reader pressed stays where it was while the same listing is read again.
         _isLoading = _lastUpdatedAt is null || !(_refreshing || keepListing);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -424,7 +436,7 @@
             if (string.IsNullOrWhiteSpace(schedulerName))
             {
                 ClearListing();
-                return;
+                return true;
             }
 
             // What the visitor's role allows here, asked once per scheduler, so the controls below render
@@ -433,34 +445,32 @@
             await Authorization.LoadOperations(schedulerName, cancellationToken);
 
             string? groupFilter = string.IsNullOrWhiteSpace(_filter) ? null : _filter;
-            PagedResult<JobKeyDto> page = await Api.QueryJobs(schedulerName, PageQuery(groupFilter, _currentPage), cancellationToken);
+            int pageNumber = _currentPage;
+            PagedResult<JobKeyDto> page = await Api.QueryJobs(schedulerName, PageQuery(groupFilter, pageNumber), cancellationToken);
 
             int totalCount = page.TotalCount ?? page.Items.Count;
             int totalPages = Math.Max(1, (int) Math.Ceiling((double) totalCount / _pageSize));
-            if (_currentPage > totalPages)
+            if (pageNumber > totalPages)
             {
-                _currentPage = totalPages;
-                page = await Api.QueryJobs(schedulerName, PageQuery(groupFilter, _currentPage), cancellationToken);
+                pageNumber = totalPages;
+                page = await Api.QueryJobs(schedulerName, PageQuery(groupFilter, pageNumber), cancellationToken);
                 totalCount = page.TotalCount ?? page.Items.Count;
             }
 
-            _jobs.Clear();
-            _jobs.AddRange(page.Items);
-            _totalJobs = totalCount;
-
-            await LoadStatusesAsync(schedulerName, cancellationToken);
+            Dictionary<JobKeyDto, JobRunStatus>? statuses = await ReadStatusesAsync(schedulerName, page.Items, cancellationToken);
 
             // Every group, because the page labels each of the ones its current page shows, and it
             // cannot know which those are before it has them. Read a page at a time rather than with one
             // unbounded Take: over HTTP that travels as take=all, which a server with MaxPageSize set
             // answers with that many rows and a hasMore the client refuses to hand back as everything.
+            Dictionary<string, string> groupStates = new(StringComparer.OrdinalIgnoreCase);
             DashboardGroupQuery groupQuery = new() { Take = PagedQuery.DefaultTake };
             while (true)
             {
                 PagedResult<JobGroupDto> groups = await Api.QueryJobGroups(schedulerName, groupQuery, cancellationToken);
                 foreach (JobGroupDto group in groups.Items)
                 {
-                    _groupStates[group.Name] = group.Paused ? "Paused" : "Normal";
+                    groupStates[group.Name] = group.Paused ? "Paused" : "Normal";
                 }
 
                 if (!groups.HasMore || groups.Items.Count == 0)
@@ -472,17 +482,35 @@
             }
 
             // Why each paused group on this page is paused: asked of those alone, which are few.
-            _groupPauses.Clear();
-            foreach (string group in _jobs.Select(job => job.Group).Distinct(StringComparer.Ordinal))
+            Dictionary<string, PauseInfo> groupPauses = new(StringComparer.Ordinal);
+            foreach (string group in page.Items.Select(job => job.Group).Distinct(StringComparer.Ordinal))
             {
-                if (GetGroupState(group) == "Paused" && await Api.GetJobGroupPause(schedulerName, group, cancellationToken) is { } pause)
+                if (groupStates.GetValueOrDefault(group) == "Paused" && await Api.GetJobGroupPause(schedulerName, group, cancellationToken) is { } pause)
                 {
-                    _groupPauses[group] = pause;
+                    groupPauses[group] = pause;
                 }
             }
 
+            // The reader moved to another page or filter, or the listing was read again, while this read was out.
+            if (read != _reads)
+            {
+                return false;
+            }
+
+            _currentPage = pageNumber;
+            _jobs.Clear();
+            _jobs.AddRange(page.Items);
+            _totalJobs = totalCount;
+            _statuses = statuses ?? [];
+            _statusesShown = statuses is not null;
+            _groupStates = groupStates;
+            _groupPauses = groupPauses;
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the listing, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -499,8 +527,13 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
+
+        return read == _reads;
     }
 
     /// <summary>
@@ -553,30 +586,33 @@
     /// scheduler in another process whose host is older than 4.4 — raises
     /// <see cref="NotSupportedException" />, and the columns are left out.
     /// </remarks>
-    private async Task LoadStatusesAsync(string schedulerName, CancellationToken cancellationToken)
+    /// <returns>
+    /// Each job's status by its key, or <see langword="null" /> when the page lists no job or the source keeps none, and
+    /// the columns are left out.
+    /// </returns>
+    private async Task<Dictionary<JobKeyDto, JobRunStatus>?> ReadStatusesAsync(
+        string schedulerName,
+        IReadOnlyList<JobKeyDto> jobs,
+        CancellationToken cancellationToken)
     {
-        if (_jobs.Count == 0)
+        if (jobs.Count == 0)
         {
-            _statuses.Clear();
-            _statusesShown = false;
-            return;
+            return null;
         }
 
         try
         {
-            List<JobRunStatus> statuses = await Api.GetJobRunStatuses(schedulerName, _jobs, cancellationToken);
-            _statuses.Clear();
-            foreach (JobRunStatus status in statuses)
+            Dictionary<JobKeyDto, JobRunStatus> statuses = [];
+            foreach (JobRunStatus status in await Api.GetJobRunStatuses(schedulerName, jobs, cancellationToken))
             {
-                _statuses[new JobKeyDto(status.Job.Group, status.Job.Name)] = status;
+                statuses[new JobKeyDto(status.Job.Group, status.Job.Name)] = status;
             }
 
-            _statusesShown = true;
+            return statuses;
         }
         catch (NotSupportedException)
         {
-            _statuses.Clear();
-            _statusesShown = false;
+            return null;
         }
     }
 
@@ -808,7 +844,7 @@
             return;
         }
 
-        await ExecuteMutatingActionAsync(
+        bool wrote = await ExecuteMutatingActionAsync(
             () => Api.DeleteJob(Scheduler.ActiveSchedulerName!, new JobKeyDto(group, name)),
             "Deleted job " + DisplayValueHelper.FormatKey(group, name) + ".",
             "Job " + DisplayValueHelper.FormatKey(group, name) + " was not deleted - it no longer exists.",
@@ -817,8 +853,9 @@
 
         // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete. The
         // read after the call took the row away, and the button with it: focus goes on to the listing, as the dialog's
-        // fallback sends it when the row has gone before the dialog closes.
-        _focusResults = !_jobs.Contains(new JobKeyDto(group, name));
+        // fallback sends it when the row has gone before the dialog closes. A read a newer one replaced moves no focus: the
+        // reader has moved on, and the newer read writes the listing.
+        _focusResults = wrote && !_jobs.Contains(new JobKeyDto(group, name));
     }
 
     private Task CancelDeleteAsync()
@@ -853,7 +890,11 @@
         }
     }
 
-    private async Task ExecuteMutatingActionAsync(
+    /// <returns>
+    /// Whether the read after the action wrote the listing: <see langword="false" /> when the action was not sent or
+    /// failed, or a newer read replaced the one after it.
+    /// </returns>
+    private async Task<bool> ExecuteMutatingActionAsync(
         Func<ValueTask<bool>> operation,
         string successMessage,
         string noOpMessage,
@@ -864,7 +905,7 @@
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
         {
-            return;
+            return false;
         }
 
         try
@@ -879,12 +920,14 @@
             {
                 Toasts.Info(noOpMessage);
             }
-            await LoadDataAsync(keepListing: true);
+
+            return await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {
             ActionLog.Failed(schedulerName, actionName, target, ex, note);
             Toasts.Error(ex.Message);
+            return false;
         }
     }
 

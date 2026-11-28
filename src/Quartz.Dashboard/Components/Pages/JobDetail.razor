@@ -469,7 +469,8 @@
             // the triggers the group paused and for the ones added to it later.
             PauseInfo? groupPause = await Api.GetJobGroupPause(schedulerName, Group, cancellationToken);
             (JobRunStatus? status, bool statusKept) = await ReadStatusAsync(schedulerName, cancellationToken);
-            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, cancellationToken);
+            RunStatisticsWindow window = _window;
+            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, window, cancellationToken);
 
             // The reader moved to another job, or the page was read again, while this read was out.
             if (read != _reads)
@@ -491,7 +492,14 @@
 
             _status = status;
             _statusKept = statusKept;
-            _statistics = statistics;
+
+            // Only while the window this read charted is still the one chosen: a window chosen since has a read of its own
+            // that writes the chart.
+            if (window == _window)
+            {
+                _statistics = statistics;
+            }
+
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
         }
@@ -591,7 +599,7 @@
     }
 
     /// <summary>
-    /// Reads the job's runs over the chosen window for the chart.
+    /// Reads the job's runs over <paramref name="window" /> for the chart.
     /// </summary>
     /// <remarks>
     /// A data source that cannot count raises <see cref="NotSupportedException" />, and the chart is left out,
@@ -599,15 +607,16 @@
     /// on it.
     /// </remarks>
     /// <param name="schedulerName">The scheduler the page is about.</param>
+    /// <param name="window">The window chosen as the read began.</param>
     /// <param name="cancellationToken">
     /// The page's token, taken before the read that asks for this began: the source behind it is disposed with
     /// the page, so reading it again after an await could throw.
     /// </param>
-    private async Task<RunStatisticsView?> ReadStatisticsAsync(string schedulerName, CancellationToken cancellationToken)
+    private async Task<RunStatisticsView?> ReadStatisticsAsync(string schedulerName, RunStatisticsWindow window, CancellationToken cancellationToken)
     {
         try
         {
-            return await _window.Read(
+            return await window.Read(
                 Api,
                 new ExecutionStatisticsQuery { SchedulerName = schedulerName, Job = new Quartz.JobKey(Name, Group) },
                 Clock.GetUtcNow(),
@@ -619,13 +628,23 @@
         }
     }
 
+    /// <remarks>
+    /// The figures are kept only while the page is still on the job, the scheduler and the window they were read for: a
+    /// window chosen after this one, or another job's page, has a read of its own that writes the chart.
+    /// </remarks>
     private async Task OnWindowChangedAsync(ChangeEventArgs args)
     {
-        _window = RunStatisticsWindow.Parse(args.Value?.ToString());
+        RunStatisticsWindow window = RunStatisticsWindow.Parse(args.Value?.ToString());
+        _window = window;
 
         if (Scheduler.ActiveSchedulerName is { Length: > 0 } schedulerName)
         {
-            _statistics = await ReadStatisticsAsync(schedulerName, _cancellation.Token);
+            JobKeyDto job = JobKey;
+            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, window, _cancellation.Token);
+            if (window == _window && job == JobKey && schedulerName == Scheduler.ActiveSchedulerName)
+            {
+                _statistics = statistics;
+            }
         }
     }
 

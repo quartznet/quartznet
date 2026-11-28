@@ -2,6 +2,8 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components.Web;
+
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
 using Quartz.Impl.Calendar;
@@ -128,6 +130,35 @@ public class RefreshButtonPagesTest
             page.TextOfAll("[data-testid=calendars-table] tbody a").Should().Equal(["holidays", "month-end"], "the names stay until new ones arrive");
             StaleReason(page).Should().Be("The last refresh failed: " + Failure);
         });
+    }
+
+    /// <summary>
+    /// A read that answers after a newer one is dropped. The listing stays on screen while a Refresh is out, so a reader
+    /// can delete a calendar before it answers, and the Refresh, read before the delete, would put the calendar back.
+    /// </summary>
+    [Test]
+    public async Task CalendarsDropsARefreshThatAnswersAfterADeletesRead()
+    {
+        List<string> names = ["holidays", "month-end"];
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._)).ReturnsLazily(() => names.ToList());
+        A.CallTo(() => context.Api.DeleteCalendar(A<string>._, "holidays", A<CancellationToken>._)).Returns(true);
+        IRenderedComponent<Calendars> page = context.Render<Calendars>();
+        page.WaitForAssertion(() => page.TextOfAll("[data-testid=calendars-table] tbody a").Should().Equal(["holidays", "month-end"]));
+        TaskCompletionSource<List<string>> refreshesRead = new();
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._))
+            .Returns(new ValueTask<List<string>>(refreshesRead.Task)).Once();
+        Task refreshed = page.Find("[data-testid=refresh]").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._)).MustHaveHappenedTwiceExactly());
+
+        names.Remove("holidays");
+        page.FindAll("button").First(button => button.TextContent.Trim() == "Delete").Click();
+        page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
+        page.WaitForAssertion(() => page.TextOfAll("[data-testid=calendars-table] tbody a").Should().Equal(["month-end"]));
+
+        refreshesRead.SetResult(["holidays", "month-end"]);
+        await refreshed;
+
+        page.TextOfAll("[data-testid=calendars-table] tbody a").Should().Equal(["month-end"], "the deleted calendar stays off the listing");
     }
 
     [Test]

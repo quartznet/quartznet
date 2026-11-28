@@ -4,6 +4,9 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
@@ -21,6 +24,9 @@ public class RunStatisticsChartTest
     private static readonly DateTimeOffset TwoOClock = new(2026, 10, 5, 14, 0, 0, TimeSpan.Zero);
 
     private static readonly DateTimeOffset Midnight = new(2026, 10, 5, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>A day more than three days back, so a whole history that starts on it is charted by the day.</summary>
+    private static readonly DateTimeOffset LongAgo = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
 
     private DashboardComponentContext context = null!;
 
@@ -577,6 +583,78 @@ public class RunStatisticsChartTest
         page.FindAll("[data-testid=run-statistics]").Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A read of the Job Detail page that took the window before the reader chose another, and answers after that
+    /// window's read, leaves the chosen window's figures: it would otherwise chart the old window under the new one's
+    /// name. The selector stays on screen while a Refresh is out.
+    /// </summary>
+    [Test]
+    public async Task AJobDetailReadThatTookTheOldWindowLeavesTheChosenWindowsFigures()
+    {
+        GivenJob();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == null), A<CancellationToken>._))
+            .Returns(Daily(Bucket(LongAgo, succeeded: 2)));
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom != null), A<CancellationToken>._))
+            .Returns(Daily(Bucket(Midnight, succeeded: 7)));
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("2 runs "));
+        TaskCompletionSource<ExecutionStatistics> refreshesRead = new();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == null), A<CancellationToken>._))
+            .Returns(new ValueTask<ExecutionStatistics>(refreshesRead.Task));
+        Task refreshed = page.Find("[data-testid=refresh]").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryExecutionStatistics(
+                A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == null), A<CancellationToken>._))
+            .MustHaveHappenedTwiceExactly());
+
+        page.Find("[data-testid=job-run-window]").Change("30d");
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("7 runs "));
+
+        refreshesRead.SetResult(Daily(Bucket(LongAgo, succeeded: 2)));
+        await refreshed;
+
+        Summary(page).Should().Be("7 runs · 100.0 % succeeded · 0 failed · last 30 days", "the chart shows the window its selector names");
+    }
+
+    /// <summary>
+    /// A window's read that answers after the read of a window chosen later is dropped: it would chart the first window
+    /// under the second one's name.
+    /// </summary>
+    [Test]
+    public async Task AJobDetailWindowsReadThatAnswersAfterALaterWindowsIsDropped()
+    {
+        GivenJob();
+        TaskCompletionSource<ExecutionStatistics> monthsRead = new();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.BucketSize == TimeSpan.FromDays(1)), A<CancellationToken>._))
+            .Returns(Daily(Bucket(LongAgo, succeeded: 2)));
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom != null && query.BucketSize == TimeSpan.FromDays(1)), A<CancellationToken>._))
+            .Returns(new ValueTask<ExecutionStatistics>(monthsRead.Task));
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.BucketSize == TimeSpan.FromHours(6)), A<CancellationToken>._))
+            .Returns(new ExecutionStatistics { BucketSize = TimeSpan.FromHours(6), Buckets = [Bucket(Midnight, succeeded: 5)] });
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("2 runs "));
+
+        Task monthChosen = page.Find("[data-testid=job-run-window]").ChangeAsync(new ChangeEventArgs { Value = "30d" });
+        page.Find("[data-testid=job-run-window]").Change("7d");
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("5 runs "));
+
+        monthsRead.SetResult(Daily(Bucket(Midnight, succeeded: 7)));
+        await monthChosen;
+
+        Summary(page).Should().Be("5 runs · 100.0 % succeeded · 0 failed · last 7 days", "the chart shows the window its selector names");
+    }
+
+    private IRenderedComponent<JobDetail> RenderJobDetail()
+    {
+        return context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+    }
+
+    private static string Summary(IRenderedComponent<JobDetail> page)
+    {
+        return page.Find("[data-testid=run-statistics-summary]").TextContent.Trim();
+    }
+
     private void GivenOneListedRow()
     {
         A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>._, A<CancellationToken>._))
@@ -604,6 +682,12 @@ public class RunStatisticsChartTest
     private static ExecutionStatistics Hourly(params ExecutionStatisticsBucket[] buckets) => new()
     {
         BucketSize = TimeSpan.FromHours(1),
+        Buckets = [.. buckets]
+    };
+
+    private static ExecutionStatistics Daily(params ExecutionStatisticsBucket[] buckets) => new()
+    {
+        BucketSize = TimeSpan.FromDays(1),
         Buckets = [.. buckets]
     };
 
