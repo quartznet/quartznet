@@ -92,6 +92,17 @@ public static class SchedulerConstants
     public const string FailedJobOriginalTriggerScheduledFireTime = "QRTZ_FAILED_JOB_ORIG_TRIGGER_SCHEDULED_FIRETIME_AS_STRING";
 
     /// <summary>
+    /// The <see cref="JobDataMap" /> key under which a recovery trigger carries when the attempt it runs again
+    /// was due, as round-trip text.
+    /// </summary>
+    /// <remarks>
+    /// The store's own: it reports this as the recovery's due time, so a recovered retry or misfire catch-up is
+    /// late from when that attempt was due rather than from its occurrence. See
+    /// <see cref="Impl.AdoJobStore.RecoveredDueTime" />.
+    /// </remarks>
+    internal const string FailedJobOriginalTriggerDueTime = "QRTZ_FAILED_JOB_ORIG_TRIGGER_DUE_TIME";
+
+    /// <summary>
     /// What the group of a trigger a backfill schedules starts with; the original trigger's group follows
     /// it, so backfilling <c>reports.nightly</c> schedules into <c>backfill:reports</c>.
     /// </summary>

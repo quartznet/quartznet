@@ -1740,7 +1740,9 @@ internal abstract partial class AdoJobStoreBase
             // The time this attempt was due: the trigger's next fire time before the fire moved it on.
             // The fired-trigger row records it in SCHED_TIME and the occurrence in OCCURRENCE_TIME
             // (#4272), so this is what a late start is measured against, not what a recovery serves.
-            DueTimeUtc = scheduledFireTimeUtc,
+            // A recovery starts at the occurrence, so its first fire is due when the attempt it runs
+            // again was, which the recovery carries.
+            DueTimeUtc = RecoveredDueTime.For(trigger, scheduledFireTimeUtc),
             PreviousFireTimeUtc = prevFireTime,
             NextFireTimeUtc = trigger.NextFireTimeUtc,
             SupersededFireInstanceIds = superseded is { Count: > 0 } ? superseded : null,
