@@ -1314,6 +1314,12 @@ partial class Build : FalloutBuild, ICompile, IPack
         .OnlyWhenDynamic(() => Host is not GitHubActions || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         .Executes(() =>
         {
+            // On CI the leg exists to test the newer major: without the version it would test the floor the pull
+            // request legs already cover, and pass. The guard test catches a version asked for and not resolved;
+            // this catches none asked for.
+            Assert.True(Host is not GitHubActions || !string.IsNullOrEmpty(WeaselTestVersion),
+                "WeaselTest on GitHub Actions runs with WeaselTestVersion set; pr-tests-weasel10 passes it");
+
             var database = Database?.ToLowerInvariant();
             Environment.SetEnvironmentVariable("QUARTZ_TEST_DATABASE", database ?? "all");
 
