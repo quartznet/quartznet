@@ -187,6 +187,37 @@ public class ExecutionDetailPageTest
         });
     }
 
+    /// <summary>
+    /// A backfill runs its slot under a trigger of its own, so the page links to the trigger it stands in for, read
+    /// from the slot's key: a row written before 4.9, with no origin, says it too.
+    /// </summary>
+    [Test]
+    public void ABackfilledSlotLinksToTheTriggerItWasBackfilledFor()
+    {
+        GivenExecution(Entry() with { TriggerGroup = "backfill:nightly", TriggerName = "at-midnight@2026-09-01T00:00:00Z" });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            IElement link = page.Find("[data-testid=execution-backfill-of]");
+            link.TextContent.Should().Be("nightly.at-midnight");
+            link.GetAttribute("href").Should().EndWith("triggers/nightly/at-midnight");
+        });
+    }
+
+    [Test]
+    public void ARunOfATriggersOwnHasNoBackfillLink()
+    {
+        GivenExecution(Entry() with { TriggerGroup = "nightly", TriggerName = "at-midnight@noon" });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-origin]"));
+        page.FindAll("[data-testid=execution-backfill-of]").Should().BeEmpty(
+            "an @ in a trigger's own name is no slot: only a backfill's group starts backfill:");
+    }
+
     [Test]
     public void ARunFromBeforeTheHistoryGrewSaysWhatItDoesNotKnow()
     {

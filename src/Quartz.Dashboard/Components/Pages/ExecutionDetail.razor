@@ -84,6 +84,11 @@
             <tbody>
                 <tr><th>Job</th><td><KeyBadge GroupName="@_entry.JobGroup" ItemName="@_entry.JobName" /></td></tr>
                 <tr><th>Trigger</th><td><KeyBadge GroupName="@_entry.TriggerGroup" ItemName="@_entry.TriggerName" /></td></tr>
+                @* A backfill runs its slot under a trigger of its own, keyed after the one it stands in for. *@
+                @if (BackfillSourceOf(_entry) is { } source)
+                {
+                    <tr><th>Backfill of</th><td><a class="qz-details-link" data-testid="execution-backfill-of" href="@TriggerPath(source)" title="The trigger this slot was backfilled for">@DisplayValueHelper.FormatKey(source.Group, source.Name)</a></td></tr>
+                }
                 <tr><th>Node</th><td class="qz-table-cell-mono">@_entry.SchedulerInstanceId</td></tr>
                 <tr><th>Fired</th><td>@Scheduler.FormatInSelectedTimeZone(_entry.FiredAtUtc, "u")</td></tr>
                 @* The stored time is the occurrence the run serves. It reads "Due" only where the run's lateness is
@@ -417,6 +422,15 @@
     }
 
     private static string Target(DashboardHistoryEntry entry) => DisplayValueHelper.FormatKey(entry.JobGroup, entry.JobName);
+
+    /// <summary>
+    /// The trigger a backfill ran this slot for, read from the slot's key, or <see langword="null" /> for a run of a
+    /// trigger's own. The key says it on a row written before 4.9 as well.
+    /// </summary>
+    private static TriggerKey? BackfillSourceOf(DashboardHistoryEntry entry) => Backfilling.BackfilledTrigger(entry.TriggerGroup, entry.TriggerName);
+
+    private string TriggerPath(TriggerKey trigger) =>
+        DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(trigger.Group) + "/" + Uri.EscapeDataString(trigger.Name));
 
     private static string AttemptLabel(DashboardHistoryEntry entry)
     {

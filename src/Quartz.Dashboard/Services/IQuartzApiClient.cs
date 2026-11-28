@@ -1367,6 +1367,15 @@ public sealed record DashboardHistoryQuery : PagedQuery
     public TriggerKeyDto? Trigger { get; init; }
 
     /// <summary>
+    /// Whether <see cref="Trigger" /> also lists the executions of the slots backfilled for it. Ignored when
+    /// <see cref="Trigger" /> is null. Added in 4.9.
+    /// </summary>
+    /// <remarks>
+    /// <inheritdoc cref="ExecutionHistoryQuery.IncludeBackfills" path="/remarks" />
+    /// </remarks>
+    public bool IncludeBackfills { get; init; }
+
+    /// <summary>
     /// Lists only the executions of this firing, matched exactly, or every firing's when null. Added in 4.6.
     /// </summary>
     public string? FireInstanceId { get; init; }
@@ -1434,6 +1443,12 @@ public sealed record DashboardMisfireQuery : PagedQuery
     /// Lists only the misfires of this trigger, matched exactly, or every trigger's when null. Added in 4.6.
     /// </summary>
     public TriggerKeyDto? Trigger { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="Trigger" /> also lists the misfires of the slots backfilled for it. Ignored when
+    /// <see cref="Trigger" /> is null. Added in 4.9.
+    /// </summary>
+    public bool IncludeBackfills { get; init; }
 
     /// <summary>
     /// Lists only the misfires whose <see cref="DashboardMisfireEntry.Reason" /> is one of these, or every

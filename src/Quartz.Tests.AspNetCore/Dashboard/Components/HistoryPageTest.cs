@@ -1441,20 +1441,89 @@ public class HistoryPageTest
         IRenderedComponent<History> page = context.Render<History>();
 
         A.CallTo(() => context.Api.QueryExecutions(
-                A<DashboardHistoryQuery>.That.Matches(query => query.Trigger == trigger && query.TriggerFilter == ""),
+                A<DashboardHistoryQuery>.That.Matches(query => query.Trigger == trigger && query.TriggerFilter == "" && query.IncludeBackfills),
                 A<CancellationToken>._))
             .MustHaveHappened();
         A.CallTo(() => context.Api.QueryMisfires(
-                A<DashboardMisfireQuery>.That.Matches(query => query.Trigger == trigger),
+                A<DashboardMisfireQuery>.That.Matches(query => query.Trigger == trigger && query.IncludeBackfills),
                 A<CancellationToken>._))
             .MustHaveHappened();
         A.CallTo(() => context.Api.QueryExecutionStatistics(
-                A<ExecutionStatisticsQuery>.That.Matches(query => query.Trigger == new TriggerKey("at-midnight", "nightly")),
+                A<ExecutionStatisticsQuery>.That.Matches(query => query.Trigger == new TriggerKey("at-midnight", "nightly") && query.IncludeBackfills),
                 A<CancellationToken>._))
             .MustHaveHappened();
 
         page.Find("[data-testid=history-exact-trigger]").TextContent.Should().Contain("nightly.at-midnight");
+        page.Find("[data-testid=history-exact-trigger-label]").TextContent.Should().Be("This trigger and its backfills",
+            "a backfill runs each slot under a trigger of its own, and the view says it lists them");
+        page.Markup.Should().Contain("Trigger: nightly.at-midnight and its backfills");
+        page.FindAll("[data-testid=history-backfills-refused]").Should().BeEmpty();
+    }
+
+    [Test]
+    public void TheExactTriggerViewListsTheSlotsBackfilledForTheTrigger()
+    {
+        IDashboardHistoryStore store = TestData.Dashboard.HistoryStore();
+        DateTimeOffset firedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        DashboardHistoryEntry own = TestData.Dashboard.HistoryEntry(TimeSpan.FromSeconds(1)) with
+        {
+            TriggerGroup = "nightly",
+            TriggerName = "at-midnight",
+            FiredAtUtc = firedAt,
+            Origin = FiringOrigin.Schedule
+        };
+        store.AddExecution(own).AsTask().GetAwaiter().GetResult();
+        store.AddExecution(own with
+        {
+            TriggerGroup = "backfill:nightly",
+            TriggerName = "at-midnight@2026-09-01T00:00:00Z",
+            FiredAtUtc = firedAt.AddMinutes(1),
+            Origin = FiringOrigin.Backfill
+        }).AsTask().GetAwaiter().GetResult();
+        store.AddExecution(own with { TriggerName = "at-midnight-2", FiredAtUtc = firedAt.AddMinutes(2) }).AsTask().GetAwaiter().GetResult();
+
+        A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>._, A<CancellationToken>._))
+            .ReturnsLazily((DashboardHistoryQuery query, CancellationToken cancellationToken) => store.QueryExecutions(query, cancellationToken));
+
+        context.Navigate("/quartz/history?triggerGroup=nightly&triggerName=at-midnight");
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=history-trigger] .qz-history-key").Select(key => key.GetAttribute("title")).Should().Equal(
+            ["backfill:nightly.at-midnight@2026-09-01T00:00:00Z", "nightly.at-midnight"],
+            "the slot a backfill ran for the trigger is listed with it, and at-midnight-2 is not"));
+        page.FindAll("[data-testid=history-backfill]").Should().ContainSingle("the slot's row carries its Backfill badge");
+    }
+
+    [Test]
+    public void ASourceThatCannotListBackfillsIsReadForTheTriggerAloneAndSaysSo()
+    {
+        static bool AsksForBackfills(FakeItEasy.Core.ICompletedFakeObjectCall call) =>
+            call.Method.Name == nameof(IQuartzApiClient.QueryExecutions) && call.Arguments.Get<DashboardHistoryQuery>(0)!.IncludeBackfills;
+
+        A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>.That.Matches(query => query.IncludeBackfills), A<CancellationToken>._))
+            .Throws(new NotSupportedException("The scheduler 'QuartzScheduler' is reached over HTTP and its host runs Quartz 4.8.0, whose history routes ignore includeBackfills."));
+        A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>.That.Matches(query => !query.IncludeBackfills), A<CancellationToken>._))
+            .Returns(TestData.Dashboard.Page<DashboardHistoryEntry>([Run(JobRunResult.Succeeded)], 1));
+
+        context.Navigate("/quartz/history?triggerGroup=nightly&triggerName=at-midnight");
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.FindAll("[data-testid=history-filter-unsupported]").Should().BeEmpty(
+            "a host older than 4.9 still answers the trigger alone, as it did before, rather than leave the page empty");
+        page.FindAll("[data-testid=history-trigger]").Should().ContainSingle();
+        page.Find("[data-testid=history-exact-trigger-label]").TextContent.Should().Be("This trigger only");
+        page.Find("[data-testid=history-backfills-refused]").GetAttribute("title").Should().Contain("4.8.0", "the source's own words say why");
         page.Markup.Should().Contain("Trigger: nightly.at-midnight only");
+        A.CallTo(() => context.Api.QueryMisfires(A<DashboardMisfireQuery>.That.Matches(query => query.IncludeBackfills), A<CancellationToken>._))
+            .MustNotHaveHappened();
+
+        Fake.GetCalls(context.Api).Count(AsksForBackfills).Should().Be(1);
+        int reads = HistoryReads();
+
+        context.Clock.Advance(TimeSpan.FromSeconds(1));
+        page.WaitForAssertion(() => HistoryReads().Should().Be(reads + 1, "the refresh reads again"));
+        Fake.GetCalls(context.Api).Count(AsksForBackfills).Should().Be(1,
+            "and does not ask a source that refused again, which would ask a host its version every second");
     }
 
     [Test]
