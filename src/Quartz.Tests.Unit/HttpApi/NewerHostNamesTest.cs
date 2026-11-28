@@ -242,6 +242,18 @@ public class NewerHostNamesTest
     }
 
     [Test]
+    public async Task AnExecutionOriginThisClientDoesNotKnowReadsAsARowWithoutOne()
+    {
+        handler.Respond(Page(Execution("Succeeded", succeeded: true).Replace("\"result\"", "\"origin\": \"Replay\", \"result\"", StringComparison.Ordinal)));
+
+        PagedResult<ExecutionHistoryEntry> page = await History().QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote" });
+
+        ExecutionHistoryEntry entry = page.Items.Should().ContainSingle("a run of an origin this client cannot name is still a run").Subject;
+        entry.Origin.Should().BeNull("it is read as a row written before 4.9, which names no origin");
+        entry.Result.Should().Be(JobRunResult.Succeeded);
+    }
+
+    [Test]
     public async Task AMisfireReasonThisClientDoesNotKnowIsLeftOutOfTheListing()
     {
         handler.Respond(Page(Misfire("Throttled"), Misfire("Overlap")));

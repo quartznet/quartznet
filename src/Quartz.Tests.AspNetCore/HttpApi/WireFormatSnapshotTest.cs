@@ -522,6 +522,11 @@ public class WireFormatSnapshotTest : WebApiTest
     /// every one of them, because a cluster's history is several nodes' and a reader has to be able to
     /// tell them apart. The duration goes out as a <see cref="TimeSpan" />, like every other duration on
     /// this wire.
+    /// <para>
+    /// The row carries what 4.9 adds, a backfill's: due at its slot, six hours back, late by two seconds
+    /// from when the backfill started it, and the type of what it threw. The origin goes out as its name,
+    /// as every enum on this wire does.
+    /// </para>
     /// </remarks>
     [Test]
     public async Task ExecutionHistoryBody()
@@ -542,7 +547,11 @@ public class WireFormatSnapshotTest : WebApiTest
             {
                 // Named here so the body is the same on every run; the log is what the listing leaves out.
                 EntryId = "3f2a0e5b7d4f1a9e",
-                Log = "a line the listing does not carry"
+                Log = "a line the listing does not carry",
+                DueTimeUtc = HistoryInstant.AddHours(-6),
+                StartDelay = TimeSpan.FromSeconds(2),
+                Origin = FiringOrigin.Backfill,
+                ExceptionType = "System.InvalidOperationException"
             }));
 
         await VerifyBody(body);
