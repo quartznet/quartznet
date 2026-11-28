@@ -23,7 +23,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_trigger is null)
     {
@@ -144,9 +144,20 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task LoadDataAsync()
+    /// <remarks>
+    /// The trigger on screen is replaced when the new read arrives, so the page stays on screen while an action's
+    /// read is out. A read that fails has the error in the page's place.
+    /// </remarks>
+    /// <param name="keepPage">
+    /// Whether the trigger on screen stays there until the new read arrives: after an action on it, rather than when
+    /// the page opens on another.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        _isLoading = true;
+        // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
+        // while the same trigger is read again.
+        bool showingARead = !_isLoading && string.IsNullOrWhiteSpace(_error);
+        _isLoading = !(keepPage && showingARead);
         _error = null;
 
         try
@@ -160,8 +171,9 @@
             }
 
             TriggerDetailDto detail = await Api.GetTrigger(schedulerName, Group, Name);
+            string triggerState = await Api.GetTriggerState(schedulerName, Group, Name);
             _trigger = detail.Value;
-            _triggerState = await Api.GetTriggerState(schedulerName, Group, Name);
+            _triggerState = triggerState;
             _cronExpression = DisplayValueHelper.GetString(_trigger, "CronExpressionString", "CronExpression");
             _editedCronExpression = _cronExpression ?? string.Empty;
         }
@@ -334,7 +346,7 @@
             await operation();
             ActionLog.Record(schedulerName, actionName, target, succeeded: true);
             Toasts.Success(successMessage);
-            await LoadDataAsync();
+            await LoadDataAsync(keepPage: true);
             return true;
         }
         catch (Exception ex)

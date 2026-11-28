@@ -20,7 +20,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_job is null)
     {
@@ -159,35 +159,53 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task LoadDataAsync()
+    /// <remarks>
+    /// The job on screen is replaced when the new read arrives rather than emptied before it, so the page stays on
+    /// screen while an action's read is out. A read that fails has the error in the page's place.
+    /// </remarks>
+    /// <param name="keepPage">
+    /// Whether the job on screen stays there until the new read arrives: after an action on it, rather than when the
+    /// page opens on another.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        _isLoading = true;
+        // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
+        // while the same job is read again.
+        bool showingARead = !_isLoading && string.IsNullOrWhiteSpace(_error);
+        _isLoading = !(keepPage && showingARead);
         _error = null;
 
         try
         {
-            _job = null;
-            _triggers.Clear();
-            _triggerStates.Clear();
-
             string? schedulerName = Scheduler.ActiveSchedulerName;
             if (string.IsNullOrWhiteSpace(schedulerName))
             {
+                _job = null;
+                _triggers.Clear();
+                _triggerStates.Clear();
                 return;
             }
 
-            _job = await Api.GetJob(schedulerName, Group, Name);
-            _triggerDataMap = CloneJobDataMap(JobDataMap);
+            JobDetailDto job = await Api.GetJob(schedulerName, Group, Name);
             IReadOnlyList<object> triggers = DisplayValueHelper.ToObjectList(await Api.GetJobTriggers(schedulerName, Group, Name));
-            _triggers.AddRange(triggers);
-
-            foreach (object trigger in _triggers)
+            Dictionary<string, string> triggerStates = new(StringComparer.OrdinalIgnoreCase);
+            foreach (object trigger in triggers)
             {
                 string triggerGroup = DisplayValueHelper.GetString(trigger, "Group", "Key.Group");
                 string triggerName = DisplayValueHelper.GetString(trigger, "Name", "Key.Name");
                 string state = await Api.GetTriggerState(schedulerName, triggerGroup, triggerName);
                 string key = DisplayValueHelper.FormatKey(triggerGroup, triggerName);
-                _triggerStates[key] = state;
+                triggerStates[key] = state;
+            }
+
+            _job = job;
+            _triggerDataMap = CloneJobDataMap(JobDataMap);
+            _triggers.Clear();
+            _triggers.AddRange(triggers);
+            _triggerStates.Clear();
+            foreach (KeyValuePair<string, string> triggerState in triggerStates)
+            {
+                _triggerStates[triggerState.Key] = triggerState.Value;
             }
         }
         catch (Exception ex)
@@ -331,7 +349,7 @@
             await operation();
             ActionLog.Record(schedulerName, actionName, target, succeeded: true);
             Toasts.Success(successMessage);
-            await LoadDataAsync();
+            await LoadDataAsync(keepPage: true);
             return true;
         }
         catch (Exception ex)

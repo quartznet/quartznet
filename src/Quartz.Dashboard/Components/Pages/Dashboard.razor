@@ -22,7 +22,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else
     {
@@ -92,12 +92,20 @@
 
 @code {
     private bool _isLoading = true;
+
+    /// <summary>
+    /// Whether a read of the whole page is out, which the once-a-second count of what is executing waits behind:
+    /// the read counts it too, and the spinner is not up while it reads behind the figures on screen.
+    /// </summary>
+    private bool _reading;
+
     private bool _isRefreshingExecuting;
     private string? _error;
 
     /// <summary>
-    /// When the page last read everything it shows, or <see langword="null" /> before it has. Only the count
-    /// of what is executing is read again every second, so this moves on a full read alone.
+    /// When the page last read everything it shows, or <see langword="null" /> before it has read the active
+    /// scheduler. Only the count of what is executing is read again every second, so this moves on a full read
+    /// alone.
     /// </summary>
     private DateTimeOffset? _lastUpdatedAt;
 
@@ -134,15 +142,26 @@
 
     private async void OnSchedulerChanged(object? sender, EventArgs e)
     {
+        // Another scheduler's figures are not ones to keep: the page reads this one with the spinner up.
+        _lastUpdatedAt = null;
+        _staleReason = null;
         await LoadDataAsync();
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task LoadDataAsync()
+    /// <summary>
+    /// Reads the whole page: with the spinner up when it opens and when the scheduler changes, and behind the figures
+    /// on screen after an action, so the control the reader pressed stays where it was.
+    /// </summary>
+    /// <param name="keepPage">
+    /// Whether the figures on screen stay there until the new ones arrive: after an action, unless it moved the page
+    /// to another scheduler, which leaves nothing read to show.
+    /// </param>
+    private async Task LoadDataAsync(bool keepPage = false)
     {
-        _isLoading = true;
+        _isLoading = _lastUpdatedAt is null || !keepPage;
+        _reading = true;
         _error = null;
-        _errorTriggers = 0;
 
         try
         {
@@ -153,24 +172,22 @@
                 _totalJobs = 0;
                 _totalTriggers = 0;
                 _currentlyExecuting = 0;
+                _errorTriggers = 0;
                 _recentActions.Clear();
                 MarkRead();
                 return;
             }
 
+            // Read before any figure on screen is replaced: the page is drawn every second while the read is out,
+            // and a figure of this read beside one of the last would be neither's.
             object scheduler = await Api.GetScheduler(schedulerName);
-            _schedulerStatus = DisplayValueHelper.GetString(scheduler, "Status");
-
             IReadOnlyList<object> jobs = DisplayValueHelper.ToObjectList(await Api.GetJobKeys(schedulerName));
             IReadOnlyList<object> triggers = DisplayValueHelper.ToObjectList(await Api.GetTriggerKeys(schedulerName));
             IReadOnlyList<object> executing = DisplayValueHelper.ToObjectList(await Api.GetCurrentlyExecutingJobs(schedulerName));
 
-            _totalJobs = jobs.Count;
-            _totalTriggers = triggers.Count;
-            _currentlyExecuting = executing.Count;
-
             // Limit state queries to the first page of triggers to avoid N+1 calls on large schedulers.
             const int maxTriggersForErrorCount = 25;
+            int errorTriggers = 0;
             foreach (object trigger in triggers.Take(maxTriggersForErrorCount))
             {
                 string group = DisplayValueHelper.GetString(trigger, "Group", "Key.Group");
@@ -178,10 +195,15 @@
                 string triggerState = await Api.GetTriggerState(schedulerName, group, name);
                 if (string.Equals(triggerState, "Error", StringComparison.OrdinalIgnoreCase))
                 {
-                    _errorTriggers++;
+                    errorTriggers++;
                 }
             }
 
+            _schedulerStatus = DisplayValueHelper.GetString(scheduler, "Status");
+            _totalJobs = jobs.Count;
+            _totalTriggers = triggers.Count;
+            _currentlyExecuting = executing.Count;
+            _errorTriggers = errorTriggers;
             RefreshRecentActions(schedulerName);
             MarkRead();
         }
@@ -192,6 +214,7 @@
         finally
         {
             _isLoading = false;
+            _reading = false;
         }
     }
 
@@ -251,7 +274,7 @@
 
     private async Task RefreshCurrentlyExecutingAsync()
     {
-        if (_isLoading || _isRefreshingExecuting)
+        if (_reading || _isRefreshingExecuting)
         {
             return;
         }
@@ -359,8 +382,12 @@
             ActionLog.Record(schedulerName, actionName, schedulerName, succeeded: true);
             Toasts.Success(successMessage);
             await RefreshSchedulersAsync(preferCurrentScheduler ? schedulerName : null);
-            await LoadDataAsync();
-            Scheduler.NotifyChanged();
+            await LoadDataAsync(keepPage: true);
+
+            // Only the header is told, and reads the status again with the page: telling every page the scheduler
+            // changed would have this one read itself a second time, behind the spinner, and a move to another
+            // scheduler above has already told them.
+            Scheduler.NotifyRefreshed();
         }
         catch (Exception ex)
         {

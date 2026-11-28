@@ -30,7 +30,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_pagedTriggers.Count == 0)
     {
@@ -182,9 +182,15 @@
     /// read that fails keeps it, marked stale beside the time it was read. Only a page with nothing read to
     /// show has the error in its place.
     /// </remarks>
-    private async Task LoadDataAsync()
+    /// <param name="keepListing">
+    /// Whether the listing on screen stays there until the new one arrives: after an action, which reads the same
+    /// triggers again.
+    /// </param>
+    private async Task LoadDataAsync(bool keepListing = false)
     {
-        _isLoading = true;
+        // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
+        // while the same listing is read again.
+        _isLoading = _lastUpdatedAt is null || !keepListing;
         _error = null;
 
         try
@@ -476,7 +482,7 @@
             await operation();
             ActionLog.Record(Scheduler.ActiveSchedulerName, actionName, target, succeeded: true);
             Toasts.Success(successMessage);
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {
@@ -523,7 +529,7 @@
                 succeeded: true,
                 triggersInGroup.Count + " trigger(s)");
             Toasts.Success(actionVerb + " " + triggersInGroup.Count + " trigger(s) in group " + group + ".");
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {

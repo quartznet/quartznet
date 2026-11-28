@@ -55,6 +55,12 @@ internal sealed class SchedulerState
 
     public event EventHandler? OnSchedulerChanged;
 
+    /// <summary>
+    /// Raised when a page has read the active scheduler again, so what else shows its state reads it too:
+    /// the header's status reads the scheduler's status with the page.
+    /// </summary>
+    public event EventHandler? OnRefreshed;
+
     public string? ActiveSchedulerName
     {
         get => activeSchedulerName;
@@ -118,6 +124,14 @@ internal sealed class SchedulerState
     public void NotifyChanged()
     {
         OnSchedulerChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Raises <see cref="OnRefreshed" />, for a page that has read the active scheduler again.
+    /// </summary>
+    public void NotifyRefreshed()
+    {
+        OnRefreshed?.Invoke(this, EventArgs.Empty);
     }
 
     private TimeZoneInfo ResolveSelectedTimeZone()

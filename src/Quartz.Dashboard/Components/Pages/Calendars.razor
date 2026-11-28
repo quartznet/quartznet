@@ -51,7 +51,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_calendarNames.Count == 0)
     {
@@ -114,20 +114,33 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task LoadDataAsync()
+    /// <remarks>
+    /// The names on screen are replaced when the new ones arrive rather than emptied before the read, so the listing
+    /// stays on screen while the read after a save or a delete is out. A read that fails has the error in its place.
+    /// </remarks>
+    /// <param name="keepListing">
+    /// Whether the names on screen stay there until the new ones arrive: after a save or a delete, which reads them
+    /// again.
+    /// </param>
+    private async Task LoadDataAsync(bool keepListing = false)
     {
-        _isLoading = true;
+        // The spinner is for a page with nothing read to show, such as one still on its first read: the control the
+        // reader pressed stays where it was while the names are read again.
+        bool showingARead = !_isLoading && string.IsNullOrWhiteSpace(_error);
+        _isLoading = !(keepListing && showingARead);
         _error = null;
 
         try
         {
-            _calendarNames.Clear();
+            List<string> names = [];
             string? schedulerName = Scheduler.ActiveSchedulerName;
             if (!string.IsNullOrWhiteSpace(schedulerName))
             {
-                IReadOnlyList<string> names = await Api.GetCalendarNames(schedulerName);
-                _calendarNames.AddRange(names);
+                names.AddRange(await Api.GetCalendarNames(schedulerName));
             }
+
+            _calendarNames.Clear();
+            _calendarNames.AddRange(names);
         }
         catch (Exception ex)
         {
@@ -187,7 +200,7 @@
                 succeeded: true,
                 _updateTriggers ? "updateTriggers=true" : null);
             Toasts.Success("Saved calendar " + calendarName + ".");
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {
@@ -239,7 +252,7 @@
             await Api.DeleteCalendar(schedulerName, calendarName);
             ActionLog.Record(schedulerName, "DeleteCalendar", calendarName, succeeded: true);
             Toasts.Success("Deleted calendar " + calendarName + ".");
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {
