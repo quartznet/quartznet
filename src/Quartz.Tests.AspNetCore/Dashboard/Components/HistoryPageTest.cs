@@ -2,13 +2,15 @@ using Bunit;
 
 using FakeItEasy;
 
+using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
 /// <summary>
-/// The Execution History page: what a failed refresh leaves on it, and which part of it names the page.
+/// The Execution History page: what a failed refresh and a change of time zone leave on it, and which part of it
+/// names the page.
 /// </summary>
 public class HistoryPageTest
 {
@@ -81,6 +83,34 @@ public class HistoryPageTest
             .And.NotContain("Page 1 / 2", "one place says which page the reader is on");
     }
 
+    /// <summary>
+    /// Choosing a time zone draws the rows again in it, on the page the reader is on, and reads nothing.
+    /// </summary>
+    /// <remarks>
+    /// The zone picker raised the scheduler-changed event, so every page read everything again and History went
+    /// back to page 1, though only the formatting had changed.
+    /// </remarks>
+    [Test]
+    public void AZoneChangeKeepsThePageAndReadsNothing()
+    {
+        A.CallTo(() => context.Api.GetHistory(A<JobHistoryQueryDto>._))
+            .ReturnsLazily((JobHistoryQueryDto query) => DashboardComponentContext.HistoryPage([Entry(100)], query.Page, totalCount: 60));
+        context.Navigate("/quartz/history?page=3");
+        IRenderedComponent<DashboardLayout> layout = context.RenderInLayout<History>();
+        layout.WaitForAssertion(() => layout.Find(".qz-pagination-info").TextContent.Should().Be("Page 3 of 3"));
+        int reads = HistoryReads();
+
+        layout.Find("#qz-timezone-select").Change(DashboardComponentContext.ZoneNineHoursAhead.Id);
+
+        layout.WaitForAssertion(() =>
+        {
+            layout.FindAll(HistoryRows).Single().TextContent.Should().Contain("+09:00", "the rows are drawn again in the zone chosen");
+            layout.Find(".qz-pagination-info").TextContent.Should().Be("Page 3 of 3",
+                "only the formatting changed, so the reader stays on the page they were reading");
+        });
+        HistoryReads().Should().Be(reads, "nothing about the scheduler changed, so nothing is read again");
+    }
+
     private static HistoryEntry Entry(int durationMilliseconds)
     {
         return new HistoryEntry(
@@ -93,6 +123,12 @@ public class HistoryPageTest
             durationMilliseconds,
             Succeeded: true,
             ExceptionMessage: null);
+    }
+
+    /// <summary>How many times the page has asked for a page of history.</summary>
+    private int HistoryReads()
+    {
+        return Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.GetHistory));
     }
 
     private void GivenHistory(params HistoryEntry[] entries)
