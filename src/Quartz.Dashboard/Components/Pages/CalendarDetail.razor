@@ -57,7 +57,7 @@
             <div class="qz-actions qz-group-actions">
                 @if (CanEdit && !_editing)
                 {
-                    <button type="button" class="qz-button qz-button-primary" data-testid="calendar-edit" @onclick="StartEditing">Edit calendar</button>
+                    <button type="button" class="qz-button qz-button-primary" data-testid="calendar-edit" @ref="_editButton" @onclick="StartEditing">Edit calendar</button>
                 }
                 @if (CanDelete)
                 {
@@ -136,6 +136,12 @@
     // editor's replace question falls back to the heading too, as a replace that saves closes the editor.
     private ElementReference _deleteButton;
     private ElementReference _heading;
+
+    /// <summary>Edit calendar, which takes focus back as the editor it opened closes, saved or not.</summary>
+    private ElementReference _editButton;
+
+    /// <summary>Whether the next render, once the calendar is read, moves focus to <see cref="_editButton" />.</summary>
+    private bool _focusEdit;
 
     /// <summary>
     /// How many triggers name the calendar, counted with the calendar, or <see langword="null" /> when the count
@@ -360,6 +366,7 @@
     private void StopEditing()
     {
         _editing = false;
+        _focusEdit = true;
     }
 
     /// <summary>The calendar was replaced: the editor closes and the page reads what is stored now.</summary>
@@ -367,6 +374,34 @@
     {
         _editing = false;
         await LoadDataAsync(keepPage: true);
+        _focusEdit = true;
+    }
+
+    /// <summary>
+    /// Edit calendar comes back as the editor closes and takes focus, which the editor had, rather than let it fall to
+    /// the page's body; a read that finds the calendar gone leaves no button, and nothing is focused.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusEdit || _isLoading)
+        {
+            return;
+        }
+
+        _focusEdit = false;
+        if (_calendar is null || !CanEdit || _editing)
+        {
+            return;
+        }
+
+        try
+        {
+            await _editButton.FocusAsync(preventScroll: true);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // A circuit that has gone, or a page still prerendering, has nothing to focus.
+        }
     }
 
     private void PromptDelete()

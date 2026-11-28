@@ -558,6 +558,85 @@ public sealed class CalendarEditorTest
         sent.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The form opens in place of New calendar, which leaves the page with it, so focus goes to the form's first field,
+    /// the name, rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void TheFormPutsFocusInTheNameAsItOpens()
+    {
+        IRenderedComponent<Calendars> page = context.Render<Calendars>();
+
+        page.WaitForElement("[data-testid=calendar-new]").Click();
+
+        string name = page.WaitForElement("#calendar-name").ReferenceOf();
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(name));
+    }
+
+    /// <summary>A form closed without a save gives focus back to New calendar, which comes back in its place.</summary>
+    [Test]
+    public void ClosingTheFormGivesFocusBackToNewCalendar()
+    {
+        IRenderedComponent<Calendars> page = RenderListing();
+
+        page.Find("[data-testid=calendar-cancel]").Click();
+
+        string newCalendar = page.WaitForElement("[data-testid=calendar-new]").ReferenceOf();
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(newCalendar));
+    }
+
+    /// <summary>
+    /// A save closes the form, and its Save with it: the saved calendar's row is scrolled to and its link takes focus,
+    /// rather than focus fall to the page's body.
+    /// </summary>
+    [Test]
+    public void ASaveGivesFocusToTheSavedCalendarsLink()
+    {
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._, A<CancellationToken>._))
+            .ReturnsLazily(() => new List<string> { "existing" }.Concat(sent.Select(request => request.CalendarName)).ToList());
+        IRenderedComponent<Calendars> page = RenderListing();
+        Fill(page, "no-fridays", "Weekly");
+
+        Save(page);
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=calendar-editor]").Should().BeEmpty());
+        IElement link = page.FindAll("[data-testid=calendar-row] a").Single(anchor => anchor.TextContent.Trim() == "no-fridays");
+        string saved = link.ReferenceOf();
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(saved));
+    }
+
+    /// <summary>
+    /// On Calendar Detail the editor puts focus in its first field, the zone, as it opens in place of Edit calendar, and
+    /// Edit calendar takes it back as the editor closes, whether it saved or not.
+    /// </summary>
+    [TestCase("cancel")]
+    [TestCase("save")]
+    public void CalendarDetailsEditCalendarTakesFocusBackAsTheEditorCloses(string close)
+    {
+        A.CallTo(() => context.Api.GetCalendar(TestData.SchedulerName, "office", A<CancellationToken>._))
+            .Returns(new WeeklyCalendar { TimeZone = TimeZoneInfo.Utc });
+        GivenUsers("office", 0);
+        IRenderedComponent<CalendarDetail> page = context.Render<CalendarDetail>(parameters => parameters.Add(x => x.CalendarName, "office"));
+
+        page.WaitForElement("[data-testid=calendar-edit]").Click();
+
+        string zone = page.WaitForElement("#calendar-time-zone").ReferenceOf();
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(zone));
+
+        if (close == "cancel")
+        {
+            page.Find("[data-testid=calendar-cancel]").Click();
+        }
+        else
+        {
+            Save(page);
+            page.WaitForElement("[data-testid=calendar-replace-only]").Click();
+        }
+
+        string edit = page.WaitForElement("[data-testid=calendar-edit]").ReferenceOf();
+        page.WaitForAssertion(() => context.LastFocused().Should().Be(edit));
+    }
+
     [Test]
     public void TheDeleteQuestionsButtonSaysWhatItDoes()
     {
