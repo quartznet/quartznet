@@ -252,7 +252,8 @@ public partial class StdAdoDelegate
     /// The caller knows the discriminator from the header it has just read, so the type table is named
     /// rather than tried in turn as <see cref="DeleteTriggerExtension" /> tries them. A discriminator
     /// whose table this delegate cannot name — a persistence delegate of somebody's own — takes the two
-    /// members, once the row is found to be the one read.
+    /// members, once the row is found to be the one read. So does a delegate Quartz does not ship, a
+    /// subclass of one included, whose members may be overridden (#4454).
     /// </para>
     /// <para>
     /// <b>The row deleted is the row that was read, and no other.</b> A lock-free completion holds no
@@ -300,10 +301,11 @@ public partial class StdAdoDelegate
 
         SqlStatement lockRow = KeyedStatement(StdAdoConstants.SqlLockTriggerAsRead.For(nextFireTimeUtc), triggerKey, asRead);
 
-        if (TypeTableDeleteAsRead(storedTriggerType) is not { } typeTableDelete)
+        if (!IsShipped || TypeTableDeleteAsRead(storedTriggerType) is not { } typeTableDelete)
         {
-            // A persistence delegate of somebody's own deletes its rows by key, which cannot be held to the
-            // row as read: the row is taken first, and deleted only while it is that row.
+            // A persistence delegate of somebody's own, or a delegate's override, deletes its rows by key,
+            // which cannot be held to the row as read: the row is taken first, and deleted only while it is
+            // that row.
             if (await ExecuteStatement(conn, lockRow, cancellationToken).ConfigureAwait(false) == 0)
             {
                 return false;
