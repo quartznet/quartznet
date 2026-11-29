@@ -274,6 +274,13 @@ public partial class StdAdoDelegate
     /// wait for the other (#4399). A replace that comes after it waits for the deletion and stores the trigger
     /// as new; one that came before it has moved the fire time, so nothing here matches its row.
     /// </para>
+    /// <para>
+    /// <b>Where the row is already gone, the two ways differ.</b> One by one, nothing is sent after a lock that
+    /// matched no row, so the fired-row sweep does not run. As a batch, the sweep runs anyway and takes the
+    /// key's fired rows if no row of it is there. Both are correct: a deletion of the row swept its fired rows
+    /// itself, and a reschedule to another key leaves the old key's fired rows to their own completions, which
+    /// delete each by its entry id, as this completion deletes its own.
+    /// </para>
     /// </remarks>
     /// <param name="conn">The transaction.</param>
     /// <param name="triggerKey">The trigger to delete.</param>
