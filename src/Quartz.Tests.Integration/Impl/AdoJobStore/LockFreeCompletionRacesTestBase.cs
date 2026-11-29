@@ -96,7 +96,7 @@ public abstract class LockFreeCompletionRacesTestBase : ClusteredJobStoreTestBas
             storeOptions: TestJobStores.StoreOptions("default", "QRTZ_", options => options.UseDbLocks = true),
             clusteringOptions: TestJobStores.ClusteringOptions(options => options.Enabled = false),
             dbProvider: new DbProvider(Database.Provider, Database.ConnectionString),
-            driverDelegate: Database.CreateDriverDelegate(),
+            driverDelegate: CreateDriverDelegate(),
             loggerFactory: LoggerFactory.Create(builder => builder.AddProvider(logs))) with
         {
             LockHandler = null,
@@ -105,6 +105,9 @@ public abstract class LockFreeCompletionRacesTestBase : ClusteredJobStoreTestBas
         await store.Initialize(TestJobStores.Identity(SchedulerName, "node"));
         await store.AddJob(JobBuilder.Create<NoOpJob>().WithIdentity(JobKey).StoreDurably().Build());
     }
+
+    /// <summary>The store's driver delegate: the one Quartz ships for the database, unless a fixture says otherwise.</summary>
+    protected virtual IDriverDelegate CreateDriverDelegate() => Database.CreateDriverDelegate();
 
     [TearDown]
     public async Task ShutDownStore()
