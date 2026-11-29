@@ -83,10 +83,14 @@ public abstract class LockFreeCompletionRacesTestBase : ClusteredJobStoreTestBas
     protected abstract string HoldScheduleRowSql { get; }
 
     /// <summary>
-    /// The number of sessions of the database waiting on a lock, or <see langword="null" /> where the test's
-    /// login cannot read it: the test then gives each statement a fixed time to reach its wait.
+    /// The number of sessions of the database waiting on a lock, other than the one that asks; where the test's
+    /// login cannot read lock waits, the number of its own sessions running a statement.
     /// </summary>
-    protected virtual string LockWaitersSql => null;
+    /// <remarks>
+    /// A count is taken as reached only once it has held for five reads in a row, about 100 ms, so that a
+    /// statement passing through on its way to the wait is not counted as waiting.
+    /// </remarks>
+    protected abstract string LockWaitersSql { get; }
 
     [SetUp]
     public async Task CreateStore()
@@ -325,29 +329,24 @@ public abstract class LockFreeCompletionRacesTestBase : ClusteredJobStoreTestBas
 
     private sealed class SideTransaction(LockFreeCompletionRacesTestBase test, DbConnection connection, DbTransaction transaction) : IAsyncDisposable
     {
-        private static readonly TimeSpan WaitsOnTheRow = TimeSpan.FromMilliseconds(1500);
+        private const int ReadsInARow = 5;
 
         /// <summary>
-        /// Waits until <paramref name="count" /> sessions of the database wait on a lock, or, where that
-        /// cannot be read, long enough for the statement just started to reach its wait.
+        /// Waits until <paramref name="count" /> sessions wait on a lock (<see cref="LockWaitersSql" />).
         /// </summary>
         public async Task WaitForWaiters(int count, string what)
         {
-            if (test.LockWaitersSql is not { } sql)
-            {
-                await Task.Delay(WaitsOnTheRow);
-                return;
-            }
-
             await using DbConnection probe = test.Database.CreateConnection();
             await probe.OpenAsync();
             await using DbCommand command = probe.CreateCommand();
-            command.CommandText = sql;
+            command.CommandText = test.LockWaitersSql;
 
             DateTimeOffset deadline = DateTimeOffset.UtcNow.Add(Timeout);
-            while (Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) < count)
+            int held = 0;
+            while (held < ReadsInARow)
             {
                 DateTimeOffset.UtcNow.Should().BeBefore(deadline, "waiting for " + what);
+                held = Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) >= count ? held + 1 : 0;
                 await Task.Delay(20);
             }
         }
