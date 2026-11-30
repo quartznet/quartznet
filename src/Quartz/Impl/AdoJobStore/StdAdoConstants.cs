@@ -1885,6 +1885,58 @@ internal static class StdAdoConstants
     public static readonly string SqlCountExecutionHistory =
         Invariant($"SELECT COUNT(*) FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
 
+    /// <summary>
+    /// A trigger's history with its backfills, read as the two branches of a <c>UNION ALL</c>: the trigger's own
+    /// rows, then its slots' rows. The statement is this head, a branch,
+    /// <see cref="SqlExecutionHistoryBetweenBranches" />, the other branch and
+    /// <see cref="SqlExecutionHistoryAfterBranches" />, then the listing's order and page.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With the two halves ORed in one predicate, no index hands the rows over in fire-time order. A database
+    /// either reads every match of both halves and sorts it, or walks every trigger's rows by fire time. SQL
+    /// Server then keeps whichever of the two it compiled for the first trigger it was asked about. Here, each
+    /// branch seeks <c>IDX_QRTZ_EH_TRIG_TIME</c> in fire-time order and stops at the outer page's last row.
+    /// </para>
+    /// <para>
+    /// Each branch is a derived table, because SQLite and SQL Server order and page a subquery but not one arm
+    /// of a union. The union is a derived table as well, which the listing's order and page then apply to as
+    /// they apply to the table.
+    /// </para>
+    /// </remarks>
+    public static readonly string SqlSelectExecutionHistoryBranches =
+        Invariant($"SELECT {ExecutionHistoryColumns} FROM (SELECT {ExecutionHistoryColumns} FROM (");
+
+    /// <summary>Closes the first branch of <see cref="SqlSelectExecutionHistoryBranches" /> and opens the second.</summary>
+    public static readonly string SqlExecutionHistoryBetweenBranches =
+        Invariant($") EH_OWN UNION ALL SELECT {ExecutionHistoryColumns} FROM (");
+
+    /// <summary>Closes the second branch of <see cref="SqlSelectExecutionHistoryBranches" /> and the union.</summary>
+    public static readonly string SqlExecutionHistoryAfterBranches = ") EH_SLOTS) EH_BOTH";
+
+    /// <summary>
+    /// The count of a trigger's history with its backfills: the two branches of
+    /// <see cref="SqlSelectExecutionHistoryBranches" />, each a range of <c>IDX_QRTZ_EH_TRIG_TIME</c>, counted
+    /// together. The statement is this head, a branch,
+    /// <see cref="SqlCountExecutionHistoryBetweenBranches" />, the other branch and
+    /// <see cref="SqlCountExecutionHistoryAfterBranches" />.
+    /// </summary>
+    /// <remarks>
+    /// A <c>COUNT</c> of the rows rather than a <c>SUM</c> of two counts. Firebird 4 hands back a <c>SUM</c> of
+    /// <c>BIGINT</c>s as an <c>INT128</c>, which the count's reader cannot convert.
+    /// </remarks>
+    public static readonly string SqlCountExecutionHistoryBranches = "SELECT COUNT(*) FROM (";
+
+    /// <summary>One branch of <see cref="SqlCountExecutionHistoryBranches" />, which its predicates follow.</summary>
+    public static readonly string SqlCountExecutionHistoryBranch =
+        Invariant($"SELECT 1 AS HISTORY_ROW FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
+
+    /// <summary>Between the two branches of <see cref="SqlCountExecutionHistoryBranches" />.</summary>
+    public static readonly string SqlCountExecutionHistoryBetweenBranches = " UNION ALL ";
+
+    /// <summary>Closes the union of <see cref="SqlCountExecutionHistoryBranches" />.</summary>
+    public static readonly string SqlCountExecutionHistoryAfterBranches = ") EH_BOTH";
+
     public static readonly string SqlSelectMisfireHistory =
         Invariant($"SELECT {AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnMisfireTime}, {AdoConstants.ColumnScheduledTime}, {AdoConstants.ColumnMisfireReason} FROM {TablePrefixSubst}{AdoConstants.TableMisfireHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
 
@@ -1938,6 +1990,20 @@ internal static class StdAdoConstants
 
     public static readonly string SqlOrderByExecutionHistory =
         Invariant($" ORDER BY {AdoConstants.ColumnFiredTime} DESC, {AdoConstants.ColumnEntryId} DESC");
+
+    /// <summary>
+    /// <see cref="SqlOrderByExecutionHistory" /> for the slots' branch of
+    /// <see cref="SqlSelectExecutionHistoryBranches" />: the same order, on <c>FIRED_TIME + 0</c>, which no index
+    /// hands over.
+    /// </summary>
+    /// <remarks>
+    /// An order an index gives lets a planner walk <c>IDX_QRTZ_EH_FIRED_TIME</c> until it has a page's rows, which
+    /// SQLite does for a branch that stops at a page, with or without <c>ANALYZE</c>. For a slot it walks every
+    /// trigger's rows. <see cref="SqlBackfillSlotsNotBefore" /> says why the trigger index answers the slots'
+    /// branch instead.
+    /// </remarks>
+    public static readonly string SqlOrderByBackfillSlots =
+        Invariant($" ORDER BY {AdoConstants.ColumnFiredTime} + 0 DESC, {AdoConstants.ColumnEntryId} DESC");
 
     public static readonly string SqlOrderByMisfireHistory =
         Invariant($" ORDER BY {AdoConstants.ColumnMisfireTime} DESC, {AdoConstants.ColumnEntryId} DESC");
@@ -2011,12 +2077,26 @@ internal static class StdAdoConstants
     /// patterns are bound with the name's wildcards escaped, and each is a parameter of its own, for a dialect
     /// that binds by position. The database's collation decides case, as it does for the exact match; SQLite's
     /// <c>LIKE</c> ignores ASCII case.
+    /// <para>
+    /// The run statistics and the misfire feed read this. The execution listing and its count read the two
+    /// halves as the branches of <see cref="SqlSelectExecutionHistoryBranches" /> instead.
+    /// </para>
     /// </remarks>
     public static readonly string SqlHistoryTriggerWithBackfillsPredicate =
         Invariant($" AND (({AdoConstants.ColumnTriggerGroup} = @{SqlParameters.TriggerGroup} AND {AdoConstants.ColumnTriggerName} = @{SqlParameters.TriggerName})")
         + Invariant($" OR ({AdoConstants.ColumnTriggerGroup} = @{SqlParameters.HistoryBackfillGroup}")
         + Invariant($" AND {AdoConstants.ColumnTriggerName} LIKE @{SqlParameters.HistoryBackfillSlot}{SqlLikeEscapeClause}")
         + Invariant($" AND {AdoConstants.ColumnTriggerName} NOT LIKE @{SqlParameters.HistoryBackfillNestedSlot}{SqlLikeEscapeClause}))");
+
+    /// <summary>
+    /// The rows of the slots a backfill of one trigger scheduled, without the trigger's own: the second half of
+    /// <see cref="SqlHistoryTriggerWithBackfillsPredicate" />, which the second branch of
+    /// <see cref="SqlSelectExecutionHistoryBranches" /> reads.
+    /// </summary>
+    public static readonly string SqlHistoryBackfillSlotsPredicate =
+        Invariant($" AND {AdoConstants.ColumnTriggerGroup} = @{SqlParameters.HistoryBackfillGroup}")
+        + Invariant($" AND {AdoConstants.ColumnTriggerName} LIKE @{SqlParameters.HistoryBackfillSlot}{SqlLikeEscapeClause}")
+        + Invariant($" AND {AdoConstants.ColumnTriggerName} NOT LIKE @{SqlParameters.HistoryBackfillNestedSlot}{SqlLikeEscapeClause}");
 
     /// <summary>One firing's executions, matched exactly: the read <c>IDX_QRTZ_EH_FIRE_INST</c> answers.</summary>
     public static readonly string SqlExecutionHistoryFireInstancePredicate =
@@ -2037,6 +2117,35 @@ internal static class StdAdoConstants
     /// <summary>The rows that fired before an instant.</summary>
     public static readonly string SqlExecutionHistoryFiredBefore =
         Invariant($" AND {AdoConstants.ColumnFiredTime} < @{SqlParameters.HistoryFiredBefore}");
+
+    /// <summary>
+    /// <see cref="SqlExecutionHistoryNotBefore" /> for the slots' branch of
+    /// <see cref="SqlSelectExecutionHistoryBranches" />, on <c>FIRED_TIME + 0</c>, which no index answers.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A slot is a trigger of its own name, so <c>IDX_QRTZ_EH_TRIG_TIME</c> holds a backfill group's rows by
+    /// name and then fire time, never by fire time alone. The branch reads that range of the group in any case.
+    /// Comparing the column itself would offer <c>IDX_QRTZ_EH_FIRED_TIME</c> instead, which walks every
+    /// trigger's rows by fire time.
+    /// </para>
+    /// <para>
+    /// SQLite without <c>ANALYZE</c> takes that walk: an equality and a range of one index look cheaper to it
+    /// than an equality on two columns of another. With 1.2 million rows, it counted a trigger's 130 rows and
+    /// its slots' in 300 ms that way, and in 1 ms through the trigger index. Applying the bound to the rows the
+    /// trigger index found costs nothing, because that index cannot seek on fire time behind a name pattern.
+    /// </para>
+    /// </remarks>
+    public static readonly string SqlBackfillSlotsNotBefore =
+        Invariant($" AND {AdoConstants.ColumnFiredTime} + 0 >= @{SqlParameters.HistoryCutoff}");
+
+    /// <summary><see cref="SqlExecutionHistoryFiredFrom" /> for the slots' branch, as <see cref="SqlBackfillSlotsNotBefore" />.</summary>
+    public static readonly string SqlBackfillSlotsFiredFrom =
+        Invariant($" AND {AdoConstants.ColumnFiredTime} + 0 >= @{SqlParameters.HistoryFiredFrom}");
+
+    /// <summary><see cref="SqlExecutionHistoryFiredBefore" /> for the slots' branch, as <see cref="SqlBackfillSlotsNotBefore" />.</summary>
+    public static readonly string SqlBackfillSlotsFiredBefore =
+        Invariant($" AND {AdoConstants.ColumnFiredTime} + 0 < @{SqlParameters.HistoryFiredBefore}");
 
     /// <summary>The rows whose effective result is <see cref="JobRunResult.Succeeded" />.</summary>
     public static readonly string SqlExecutionHistoryResultSucceeded =

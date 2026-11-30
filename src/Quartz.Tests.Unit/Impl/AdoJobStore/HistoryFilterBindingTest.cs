@@ -43,6 +43,12 @@ namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 /// </remarks>
 public sealed partial class HistoryFilterBindingTest
 {
+    /// <summary>The suffix the trigger's own branch of a read with its backfills gives its placeholders.</summary>
+    private const string OwnBranch = "Own";
+
+    /// <summary>The suffix the slots' branch gives its placeholders.</summary>
+    private const string SlotBranch = "Slot";
+
     private StdAdoDelegate adoDelegate = null!;
     private FakeCommand command = null!;
     private ConnectionAndTransactionHolder conn = null!;
@@ -150,35 +156,138 @@ public sealed partial class HistoryFilterBindingTest
         AssertBoundInStatementOrder(SqlParameters.TriggerGroup, SqlParameters.TriggerName, SqlParameters.HistoryFireInstanceId);
     }
 
+    /// <summary>
+    /// A trigger with its backfills is read as two branches of a <c>UNION ALL</c>, the trigger's own rows and its
+    /// slots' rows, never as the two halves ORed. Each branch carries every filter, is paged to the outer page's
+    /// end and the row after it, and suffixes its placeholders, so the statement names each parameter once.
+    /// </summary>
     [Test]
-    public async Task ATriggerWithItsBackfillsBindsItsSlotPatternsEscapedAndInStatementOrder()
+    public async Task ATriggerWithItsBackfillsIsReadAsTwoBranchesThatEachNameEveryFilterOnce()
     {
         await Read(new ExecutionHistoryQuery
         {
             SchedulerName = "TESTSCHED",
+            SchedulerInstanceId = "node-a",
             JobContains = "night",
+            TriggerContains = "off",
+            FailedFinally = false,
+            Job = new JobKey("nightly-report", "reports"),
             Trigger = new TriggerKey("50%_off![x]", "nightly"),
             IncludeBackfills = true,
             FireInstanceId = "node-a-17",
-            Origin = FiringOrigin.Backfill
+            Origin = FiringOrigin.Backfill,
+            ExceptionType = "System.TimeoutException",
+            FiredFrom = DateTimeOffset.UnixEpoch,
+            FiredBefore = DateTimeOffset.UnixEpoch.AddDays(1),
+            Results = [JobRunResult.Failed, JobRunResult.Cancelled],
+            Skip = 50,
+            Take = 25
         });
 
-        command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate)
-            .And.NotContain(StdAdoConstants.SqlHistoryTriggerPredicate, "the exact match is the first half of the wider one, not a filter beside it");
+        command.CommandText.Should().Contain(" UNION ALL ")
+            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+                "with the halves ORed, no index hands a database the rows in fire-time order, so it reads and sorts them all");
+        command.CommandText.Should().Contain($" AND {AdoConstants.ColumnFiredTime} >= @{SqlParameters.HistoryCutoff}{OwnBranch}",
+                "the trigger's own branch bounds the column IDX_QRTZ_EH_TRIG_TIME seeks on")
+            .And.Contain($" AND {AdoConstants.ColumnFiredTime} + 0 >= @{SqlParameters.HistoryCutoff}{SlotBranch}",
+                "the slots' branch bounds an expression, so that no planner walks IDX_QRTZ_EH_FIRED_TIME for it")
+            .And.Contain($" ORDER BY {AdoConstants.ColumnFiredTime} + 0 DESC, {AdoConstants.ColumnEntryId} DESC",
+                "and orders by one, for the same reason");
+
         Bound().Should().Contain([
-            (SqlParameters.TriggerGroup, "nightly"),
-            (SqlParameters.TriggerName, "50%_off![x]"),
-            (SqlParameters.HistoryBackfillGroup, "backfill:nightly"),
-            (SqlParameters.HistoryBackfillSlot, "50!%!_off!![x]@%"),
-            (SqlParameters.HistoryBackfillNestedSlot, "50!%!_off!![x]@%@%")
-        ], "the name's %, _ and ! are escaped, and [ is no wildcard outside the T-SQL family");
-        AssertBoundInStatementOrder(
-            SqlParameters.TriggerGroup,
-            SqlParameters.TriggerName,
-            SqlParameters.HistoryBackfillGroup,
-            SqlParameters.HistoryBackfillSlot,
-            SqlParameters.HistoryBackfillNestedSlot,
-            SqlParameters.HistoryFireInstanceId);
+            (SqlParameters.TriggerGroup + OwnBranch, "nightly"),
+            (SqlParameters.TriggerName + OwnBranch, "50%_off![x]"),
+            (SqlParameters.HistoryBackfillGroup + SlotBranch, "backfill:nightly"),
+            (SqlParameters.HistoryBackfillSlot + SlotBranch, "50!%!_off!![x]@%"),
+            (SqlParameters.HistoryBackfillNestedSlot + SlotBranch, "50!%!_off!![x]@%@%"),
+            (SqlParameters.PageSkip + OwnBranch, 0),
+            (SqlParameters.PageTake + OwnBranch, 76),
+            (SqlParameters.PageSkip + SlotBranch, 0),
+            (SqlParameters.PageTake + SlotBranch, 76),
+            (SqlParameters.PageSkip, 50),
+            (SqlParameters.PageTake, 26)
+        ], "each branch reads up to the page's last row and the one after it, which the page itself reads");
+
+        List<string> names = Bound().Select(parameter => parameter.Name).ToList();
+        names.Should().NotContain(SqlParameters.HistoryBackfillGroup + OwnBranch, "the trigger's own branch is the exact match")
+            .And.NotContain(SqlParameters.TriggerName + SlotBranch, "the slots' branch is the slot patterns");
+        foreach (string filter in (string[])
+                 [
+                     SqlParameters.SchedulerName, SqlParameters.HistoryCutoff, SqlParameters.HistoryNode, SqlParameters.HistoryJobContains,
+                     SqlParameters.HistoryTriggerContains, SqlParameters.Succeeded, SqlParameters.HistoryRetryScheduled, SqlParameters.JobGroup,
+                     SqlParameters.JobName, SqlParameters.HistoryFireInstanceId, SqlParameters.HistoryOrigin, SqlParameters.HistoryExceptionType,
+                     SqlParameters.HistoryFiredFrom, SqlParameters.HistoryFiredBefore, SqlParameters.HistoryLegacyFailed
+                 ])
+        {
+            names.Should().Contain([filter + OwnBranch, filter + SlotBranch], "both branches apply {0}", filter);
+        }
+
+        AssertBoundInStatementOrder(SqlParameters.TriggerGroup + OwnBranch, SqlParameters.HistoryBackfillSlot + SlotBranch);
+    }
+
+    [Test]
+    public async Task SqliteBindsTheBranchesPagesInTheOrderItsPagingNamesThem()
+    {
+        adoDelegate = Initialized(new SQLiteDelegate());
+
+        await Read(new ExecutionHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Skip = 10,
+            Take = 5
+        });
+
+        command.CommandText.Should().Contain($" LIMIT @{SqlParameters.PageTake}{OwnBranch} OFFSET @{SqlParameters.PageSkip}{OwnBranch}",
+            "a branch is paged by the dialect's own clause, its names suffixed");
+        AssertBoundInStatementOrder(SqlParameters.PageTake + OwnBranch, SqlParameters.PageSkip + SlotBranch, SqlParameters.PageTake);
+    }
+
+    [Test]
+    public async Task APageWithNoEndReadsBothBranchesWhole()
+    {
+        await Read(new ExecutionHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Skip = 3,
+            Take = PagedQuery.All
+        });
+
+        command.CommandText.Should().Contain(" UNION ALL ")
+            .And.NotContain(SqlParameters.PageTake, "nothing bounds the page, so nothing bounds a branch")
+            .And.NotContain(SqlParameters.PageSkip + OwnBranch);
+        Bound().Should().Contain((SqlParameters.PageSkip, 3));
+        AssertBoundInStatementOrder(SqlParameters.TriggerGroup + OwnBranch, SqlParameters.HistoryBackfillGroup + SlotBranch, SqlParameters.PageSkip);
+    }
+
+    [Test]
+    public async Task TheCountOfATriggerWithItsBackfillsCountsTheTwoBranches()
+    {
+        Func<Task> count = async () => await Read(new ExecutionHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Results = [JobRunResult.Failed],
+            Take = 0,
+            IncludeTotalCount = true
+        });
+
+        // The fake command has no scalar to give; the statement is what is asked about.
+        await count.Should().ThrowAsync<NotSupportedException>();
+
+        command.CommandText.Should().StartWith("SELECT COUNT(*) FROM (")
+            .And.Contain(" UNION ALL ")
+            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate, "the count reads the two ranges the page reads")
+            .And.NotContain(" ORDER BY ");
+        Bound().Should().Contain([
+            (SqlParameters.TriggerName + OwnBranch, "at-midnight"),
+            (SqlParameters.HistoryBackfillSlot + SlotBranch, "at-midnight@%")
+        ]);
+        AssertBoundInStatementOrder(SqlParameters.HistoryLegacyFailed + OwnBranch, SqlParameters.HistoryLegacyFailed + SlotBranch);
     }
 
     [Test]
@@ -194,8 +303,8 @@ public sealed partial class HistoryFilterBindingTest
         });
 
         Bound().Should().Contain([
-            (SqlParameters.HistoryBackfillSlot, "![ab]c@%"),
-            (SqlParameters.HistoryBackfillNestedSlot, "![ab]c@%@%")
+            (SqlParameters.HistoryBackfillSlot + SlotBranch, "![ab]c@%"),
+            (SqlParameters.HistoryBackfillNestedSlot + SlotBranch, "![ab]c@%@%")
         ], "T-SQL reads [ as the start of a character class, so [ab]c@% would match ac@ and a slot");
     }
 
