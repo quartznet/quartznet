@@ -396,13 +396,17 @@
     }
 
     /// <remarks>
+    /// <para>
     /// It walks the page's rows as they were when it started: an action, another page or a switch of scheduler draws
     /// the listing again while a state is out. It stops once a read of the listing starts after it, as that read reads
     /// the states the page shows, and a scheduler switched to has states of its own. It takes no number of its own: it
     /// does not read the listing, and taking one would drop an action's read still out.
-    /// A state that cannot be read is kept as a failed read of the listing keeps its states: the rows stay, the states
-    /// read so far with them, the rest Unknown, and the listing is marked stale beside the time it was read. An
-    /// exception here would reach the renderer, which ends the circuit.
+    /// </para>
+    /// <para>
+    /// A state that cannot be read leaves the page as a failed read of the listing does: the rows stay with the states
+    /// read so far, the rest say Unknown, and the listing is marked stale beside the time it was read. An exception here
+    /// would reach the renderer, which ends the circuit.
+    /// </para>
     /// </remarks>
     private async Task LoadStatesForCurrentPageAsync()
     {
