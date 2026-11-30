@@ -247,6 +247,74 @@ public class TriggersPageTest
         context.Focused().Should().HaveCount(focusedSoFar, "the reader has moved on, and the Unschedule's read wrote nothing");
     }
 
+    /// <summary>
+    /// The states another page reads stop once a read of the listing starts after them, as a switch to another scheduler
+    /// starts one. The read walked the page's rows while the switch emptied them, which threw and took the circuit down,
+    /// and the first scheduler's state would label the second's trigger of the same key.
+    /// </summary>
+    [Test]
+    public async Task AnotherPagesStateReadThatAnswersAfterASchedulerSwitchIsDropped()
+    {
+        GivenTriggers(DashboardComponentContext.TriggerKeys("nightly", 30));
+        A.CallTo(() => context.Api.GetTriggerState("other", A<string>._, A<string>._)).Returns("Paused");
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+        TaskCompletionSource<string> firstSchedulersState = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .Returns(firstSchedulersState.Task);
+
+        // The page change is done once the states it reads are.
+        Task paged = PagerButton(page, "2").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .MustHaveHappenedOnceExactly());
+        await page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "other");
+        page.WaitForAssertion(() => page.TextOfAll(".qz-col-state .qz-state-label").Should().HaveCount(25).And.OnlyContain(state => state == "Paused"));
+
+        firstSchedulersState.SetResult("Normal");
+        await paged;
+        await PagerButton(page, "2").ClickAsync(new MouseEventArgs());
+
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(
+            DashboardComponentContext.TriggerKeys("nightly", 5, firstIndex: 26).Select(trigger => trigger.Group + "." + trigger.Name));
+        page.TextOfAll(".qz-col-state .qz-state-label").Should().OnlyContain(state => state == "Paused", "the states are the scheduler's the page is on");
+    }
+
+    /// <summary>
+    /// The states a page reads keep to the rows they started with when the reader moves to another page before they
+    /// answer. Walking the rows the move had drawn again threw, and an exception in a handler takes the circuit down.
+    /// </summary>
+    [Test]
+    public async Task APagesStateReadThatAnswersAfterAnotherPageIsChosenFinishesItsPage()
+    {
+        GivenTriggers(DashboardComponentContext.TriggerKeys("nightly", 30));
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+        TaskCompletionSource<string> pageTwosState = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .Returns(pageTwosState.Task).Once();
+
+        // The page change is done once the states it reads are.
+        Task paged = PagerButton(page, "2").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .MustHaveHappenedOnceExactly());
+        await PagerButton(page, "1").ClickAsync(new MouseEventArgs());
+
+        pageTwosState.SetResult("Paused");
+        await paged;
+
+        context.Renderer.UnhandledException.IsCompleted.Should().BeFalse("the read went on over the rows it started with");
+        await PagerButton(page, "2").ClickAsync(new MouseEventArgs());
+        page.TextOfAll(".qz-col-state .qz-state-label").First().Should().Be("Paused", "trigger-26's state was read once and kept");
+        A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    /// <summary>The pager's button for that page.</summary>
+    private static IElement PagerButton(IRenderedComponent<TriggersPage> page, string label)
+    {
+        return page.FindAll(".qz-pagination button").First(button => button.TextContent.Trim() == label);
+    }
+
     /// <summary>The button of that label in the row of the trigger with that key.</summary>
     private static IElement RowButton(IRenderedComponent<TriggersPage> page, string trigger, string label)
     {

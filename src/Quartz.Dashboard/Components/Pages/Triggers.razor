@@ -395,6 +395,12 @@
         await LoadStatesForCurrentPageAsync();
     }
 
+    /// <remarks>
+    /// It walks the page's rows as they were when it started: an action, another page or a switch of scheduler draws
+    /// the listing again while a state is out. It stops once a read of the listing starts after it, as that read reads
+    /// the states the page shows, and a scheduler switched to has states of its own. It takes no number of its own: it
+    /// does not read the listing, and taking one would drop an action's read still out.
+    /// </remarks>
     private async Task LoadStatesForCurrentPageAsync()
     {
         if (_showErrorOnly)
@@ -408,7 +414,8 @@
             return;
         }
 
-        foreach (object trigger in _pagedTriggers)
+        int read = _reads;
+        foreach (object trigger in _pagedTriggers.ToList())
         {
             string group = DisplayValueHelper.GetString(trigger, "Group", "Key.Group");
             string name = DisplayValueHelper.GetString(trigger, "Name", "Key.Name");
@@ -416,6 +423,11 @@
             if (!_states.ContainsKey(key))
             {
                 string state = await Api.GetTriggerState(schedulerName, group, name);
+                if (read != _reads)
+                {
+                    return;
+                }
+
                 _states[key] = state;
             }
         }
@@ -529,8 +541,11 @@
         // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Unschedule.
         // The read after the call took the row away, and the button with it: focus goes on to the listing, as the
         // dialog's fallback sends it when the row has gone before the dialog closes. A read a newer one replaced moves no
-        // focus: the reader has moved on, and the newer read writes the listing.
-        _focusResults = wrote && !IsListed(group, name);
+        // focus, and clears none another action asked for: the reader has moved on, and the newer read writes the listing.
+        if (wrote && !IsListed(group, name))
+        {
+            _focusResults = true;
+        }
     }
 
     /// <summary>Whether the page's listing draws a row for the trigger.</summary>
