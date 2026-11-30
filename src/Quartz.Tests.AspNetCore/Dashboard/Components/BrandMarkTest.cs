@@ -30,8 +30,7 @@ namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
 /// <summary>
 /// The Quartz.NET mark, the Q-clock whose tail is the green hand: drawn inline in the sidebar, where it follows the theme,
-/// and as the two SVG files in the dashboard's assets, the mark the standalone shell links as its icon and the mark with
-/// the name beside it. One drawing in all three, in the theme's own colours.
+/// and as the SVG file the standalone shell links as its icon. One drawing in both, in the theme's own colours.
 /// </summary>
 public class BrandMarkTest
 {
@@ -76,13 +75,13 @@ public class BrandMarkTest
     }
 
     /// <summary>
-    /// The favicon and the mark with the name draw exactly the sidebar's paths, and colour them as the stylesheet's light
-    /// and dark themes colour the sidebar's: the text colour for the ring, the brand green for the hand.
+    /// The favicon draws exactly the sidebar's paths, and colours them as the stylesheet's light and dark themes colour
+    /// the sidebar's: the text colour for the ring, the brand green for the hand.
     /// </summary>
-    [TestCase("quartz-mark.svg")]
-    [TestCase("quartz-logo.svg")]
-    public void TheFileDrawsTheSidebarsMarkInTheThemesColours(string file)
+    [Test]
+    public void TheFaviconDrawsTheSidebarsMarkInTheThemesColours()
     {
+        const string file = "quartz-mark.svg";
         IRenderedComponent<NavMenu> menu = context.Render<NavMenu>();
         List<string> inline = menu.Find("svg.qz-brand-mark").QuerySelectorAll("path")
             .Select(static path => Describe(path.ParentElement!.LocalName == "g" ? path.ParentElement.GetAttribute("class") : null, path.GetAttribute))
@@ -127,15 +126,33 @@ public class BrandMarkTest
             .Should().Be(2, "the arrow and the ticks are the detail; the ring and the hand stay at every size");
     }
 
-    /// <summary>The mark with the name sets the name as text in the dashboard's own face, not as outlines.</summary>
+    /// <summary>
+    /// On the rail the brand row shows the mark, and the toggle that expands the menu lies over it unseen. Its hit area is
+    /// the whole row, so a pointer resting anywhere on the mark gets the hand and the toggle's title before it is pressed,
+    /// and a click anywhere on the row expands the menu, where it used to take the toggle's 32 px centre.
+    /// </summary>
     [Test]
-    public void TheLockupSetsTheNameAsText()
+    public void OnTheRailTheWholeBrandRowExpandsTheMenu()
     {
-        XElement text = XDocument.Load(AssetPath("quartz-logo.svg")).Root!.Element(Svg + "text")!;
+        bool? expanded = null;
+        IRenderedComponent<NavMenu> menu = context.Render<NavMenu>(parameters => parameters
+            .Add(x => x.Collapsed, true)
+            .Add(x => x.CollapsedChanged, collapsed => expanded = !collapsed));
 
-        text.Value.Should().Be("Quartz.NET");
-        ((string?) text.Attribute("fill")).Should().Be("currentColor");
-        ((string?) text.Attribute("font-family")).Should().StartWith("system-ui, ", "the dashboard's --qz-font-family leads with the platform's UI face");
+        IElement toggle = menu.Find(".qz-sidebar-brand .qz-sidebar-toggle");
+        toggle.GetAttribute("title").Should().Be("Expand navigation", "a pointer resting on the rail's mark rests on the toggle");
+        toggle.GetAttribute("aria-expanded").Should().Be("false");
+        toggle.Click();
+        expanded.Should().BeTrue();
+
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+        int row = int.Parse(Regex.Match(css, @"--qz-header-height:\s*(\d+)px;").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        int button = int.Parse(Regex.Match(Rules(css, ".qz-btn-icon").Single(), @"width:\s*(\d+)px;").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Rules(css, ".qz-sidebar-collapsed .qz-sidebar-toggle::before").Should().ContainSingle().Which.Should()
+            .Contain("content: \"\";").And.Contain("position: absolute;").And.Contain($"inset: -{(row - button) / 2}px;",
+                "the toggle's hit area reaches the edges of the brand row it is centred in");
+        Rules(css, ".qz-button").Should().ContainSingle().Which.Should().Contain("cursor: pointer;",
+            "the whole row shows the hand a button does");
     }
 
     /// <summary>
@@ -157,6 +174,13 @@ public class BrandMarkTest
     {
         return string.Join("|", group, attribute("class"), attribute("fill"), attribute("stroke"), attribute("stroke-width"),
             attribute("stroke-linecap"), attribute("stroke-linejoin"), attribute("d"));
+    }
+
+    private static List<string> Rules(string css, string selector)
+    {
+        return Regex.Matches(css, "(?m)^" + Regex.Escape(selector) + @" \{([^}]*)\}")
+            .Select(static match => match.Groups[1].Value)
+            .ToList();
     }
 
     private static string ThemeBlock(string css, string theme)

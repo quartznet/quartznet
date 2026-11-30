@@ -542,7 +542,7 @@
 }
 
 /* On the rail the toggle lies over the mark, unseen until the pointer reaches the brand row or the keyboard reaches the
-   toggle, and the mark gives way to it then. Tab still reaches it, and a click anywhere on it expands the menu. */
+   toggle, and the mark gives way to it then. Tab still reaches it. */
 .qz-sidebar-collapsed .qz-sidebar-toggle {
     position: absolute;
     inset: 0;
@@ -550,6 +550,15 @@
     opacity: 0;
     transition: opacity var(--qz-transition-fast), background-color var(--qz-transition-fast), border-color var(--qz-transition-fast),
         color var(--qz-transition-fast), box-shadow var(--qz-transition-fast);
+}
+
+/* The toggle's hit area is the whole brand row: 12 px round its 32 px reach the 56 px row's edges. A pointer resting
+   anywhere on the mark gets the hand and the toggle's title, "Expand navigation", before it is pressed, and a click
+   anywhere on the row expands the menu. Below 1024 px the rail has no toggle, so the row promises nothing there. */
+.qz-sidebar-collapsed .qz-sidebar-toggle::before {
+    content: "";
+    position: absolute;
+    inset: -12px;
 }
 
 .qz-sidebar-collapsed .qz-sidebar-brand:hover .qz-sidebar-toggle,
