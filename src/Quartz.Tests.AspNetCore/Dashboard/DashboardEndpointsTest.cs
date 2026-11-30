@@ -1,5 +1,5 @@
 using System.Net;
-
+using System.Text.RegularExpressions;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -334,6 +334,39 @@ public class DashboardEndpointsTest
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             string body = await response.Content.ReadAsStringAsync();
             body.Should().Contain("<base href=\"/\"");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Test]
+    public async Task ThePrerenderedPageIsPaintedWithThePreferencesTheRequestsCookiesCarry()
+    {
+        // The first frame the browser paints is this markup, before any script has run: a theme or a zone that arrived
+        // only with the circuit would switch in front of the reader. The zone is taken from the machine's own list, which
+        // differs by platform, so the picker has an option for it, and by an id that HTML encoding leaves as it is.
+        string zoneId = TimeZoneInfo.GetSystemTimeZones()
+            .First(zone => !string.Equals(zone.Id, TimeZoneInfo.Local.Id, StringComparison.Ordinal)
+                && Regex.IsMatch(zone.Id, "^[A-Za-z_/ ]+$"))
+            .Id;
+        await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard();
+        await app.StartAsync();
+        try
+        {
+            using System.Net.Http.HttpClient client = app.GetTestClient();
+            using HttpRequestMessage request = new(HttpMethod.Get, "/quartz");
+            request.Headers.Add("Cookie", "qz_theme=dark; qz_tz=" + Uri.EscapeDataString(zoneId));
+
+            using HttpResponseMessage response = await client.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            string body = await response.Content.ReadAsStringAsync();
+            body.Should().MatchRegex("<div class=\"qz-dashboard\"[^>]* data-theme=\"dark\"");
+            body.Should().MatchRegex("<option value=\"" + Regex.Escape(zoneId) + "\"[^>]* selected>");
         }
         finally
         {
