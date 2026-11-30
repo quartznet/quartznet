@@ -192,10 +192,17 @@ database's catalog does. A database created by `database/tables/`, by `Provision
 migrations therefore reads as unchanged. The execution history tables and `QRTZ_JOB_STATUS` are always part of
 it, as they are of a fresh install.
 
-On a 4.3 database an apply only adds: five nullable columns and `IDX_QRTZ_EH_JOB_TIME` on
-`QRTZ_EXECUTION_HISTORY`, and the `QRTZ_JOB_STATUS` table. From 4.6 it also adds `IDX_QRTZ_EH_FIRE_INST` and
-`IDX_QRTZ_EH_TRIG_TIME` on `QRTZ_EXECUTION_HISTORY`, which is all it adds to a 4.4 or 4.5 database. Nothing is
-rebuilt.
+On a database from 4.3 or later an apply only adds, and rebuilds nothing: the nullable columns, the
+`QRTZ_JOB_STATUS` (4.4) and `QRTZ_TRIGGER_STATUS` (4.9) tables, and the history indexes. It adds the indexes the
+optional migrations add too, so a database that skipped one gets it.
+
+| Index | Table | Since |
+|---|---|---|
+| `IDX_QRTZ_EH_JOB_TIME` | `QRTZ_EXECUTION_HISTORY` | 4.4 |
+| `IDX_QRTZ_EH_FIRE_INST`, `IDX_QRTZ_EH_TRIG_TIME` | `QRTZ_EXECUTION_HISTORY` | 4.6 |
+| `IDX_QRTZ_MH_TRIG_TIME` | `QRTZ_MISFIRE_HISTORY` | 4.9 |
+
+[Database Schema Changes](../../database/schema-changes.md) lists each release's columns.
 
 ## PostgreSQL
 
