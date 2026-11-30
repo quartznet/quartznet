@@ -67,9 +67,6 @@ public sealed partial class HistoryFilterBindingTest
     /// <summary>The misfire history as a statement with the tests' prefix names it.</summary>
     private const string MisfireHistoryTable = $"QRTZ_{AdoConstants.TableMisfireHistory}";
 
-    /// <summary>The optimizer hint MySQL opens each block of a page of one trigger's executions with.</summary>
-    private const string ExecutionsPageHint = $"/*+ NO_ORDER_INDEX({ExecutionHistoryTable} IDX_QRTZ_EH_FIRED_TIME) */ ";
-
     /// <summary>The optimizer hint MySQL opens each block of a count or the run statistics of one trigger's executions with.</summary>
     private const string ExecutionsTriggerIndexHint = $"/*+ INDEX({ExecutionHistoryTable} IDX_QRTZ_EH_TRIG_TIME) */ ";
 
@@ -593,18 +590,18 @@ public sealed partial class HistoryFilterBindingTest
     }
 
     /// <summary>
-    /// MySQL reads one trigger's history through the trigger indexes. Every query block that reads the execution or
-    /// the misfire history of one trigger opens with an optimizer hint for that table, each branch of a read with its
-    /// backfills and each read of rows of the run statistics included. A page's keeps the time index from ordering it,
-    /// and a count's and the statistics' name the trigger index. The hint names the table as the block names it. No
-    /// other dialect's statement carries a hint.
+    /// MySQL reads one trigger's history through the trigger indexes. Every query block of a count, a misfire page or
+    /// the run statistics of one trigger opens with an optimizer hint for the table it reads, each branch of a read
+    /// with its backfills and each read of rows of the statistics included. A misfire page's keeps the time index from
+    /// ordering it, and a count's and the statistics' name the trigger index. An execution page carries none, which
+    /// without the optional trigger index would leave it no ordered read. The hint names the table as the block names
+    /// it. No other dialect's statement carries a hint.
     /// </summary>
     [TestCaseSource(nameof(Dialects))]
     public async Task OnlyMySqlHintsEveryBlockThatReadsATriggersHistoryToTheTriggerIndex(Func<StdAdoDelegate> dialect)
     {
         adoDelegate = Initialized(dialect());
         bool mySql = adoDelegate is MySQLDelegate;
-        string? executionsPage = mySql ? ExecutionsPageHint : null;
         string? executions = mySql ? ExecutionsTriggerIndexHint : null;
         string? misfiresPage = mySql ? MisfiresPageHint : null;
         string? misfires = mySql ? MisfiresTriggerIndexHint : null;
@@ -621,7 +618,7 @@ public sealed partial class HistoryFilterBindingTest
 
             command.Parameters.Clear();
             await Read(page);
-            AssertEveryBlockHinted(ExecutionHistoryTable, executionsPage, blocks);
+            AssertEveryBlockHinted(ExecutionHistoryTable, hint: null, blocks);
             AssertBoundInStatementOrder(SqlParameters.TriggerGroup + (includeBackfills ? OwnBranch : string.Empty));
 
             await CountOf(() => Read(page with { Take = 0, IncludeTotalCount = true }));
@@ -711,8 +708,12 @@ public sealed partial class HistoryFilterBindingTest
         adoDelegate = Initialized(new MySQLDelegate(), tablePrefix: "quartz.QRTZ_");
         TriggerKey trigger = new("at-midnight", "nightly");
 
-        await Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = true, Take = 25 });
-        AssertEveryBlockHinted("quartz." + ExecutionHistoryTable, ExecutionsPageHint, blocks: 2);
+        await CountOf(() => Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = true, Take = 0, IncludeTotalCount = true }));
+        AssertEveryBlockHinted("quartz." + ExecutionHistoryTable, ExecutionsTriggerIndexHint, blocks: 2);
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = true, Take = 25 }, DateTimeOffset.UnixEpoch);
+        AssertEveryBlockHinted("quartz." + MisfireHistoryTable, MisfiresPageHint, blocks: 2);
 
         await CountOf(() => adoDelegate.SelectMisfireHistory(
             conn, new MisfireHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, Take = 0, IncludeTotalCount = true }, DateTimeOffset.UnixEpoch));

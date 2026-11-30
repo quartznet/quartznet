@@ -767,10 +767,9 @@ before. Interrupting across the cluster needs every node on 4.6.
 
 - No store probes for them. Without them each lookup scans the scheduler's rows: on PostgreSQL over
   1,000,000 rows, 60 ms for a firing and 261 ms for a rarely firing trigger, against under 0.2 ms with them.
-- On MySQL, 4.9 names `IDX_QRTZ_EH_TRIG_TIME` in an optimizer hint for a trigger's count and run statistics, and
-  keeps a page off `IDX_QRTZ_EH_FIRED_TIME`. For a trigger with many runs, MySQL 8.0 otherwise reads the primary key:
-  a count of 200,000 runs among 1.2 million took 437 ms, and 82 ms hinted. Without the index, the hint is ignored
-  with a warning.
+- On MySQL, 4.9 names `IDX_QRTZ_EH_TRIG_TIME` in an optimizer hint for a trigger's count and run statistics. For a
+  trigger with many runs, MySQL 8.0 otherwise reads the primary key: a count of 200,000 runs among 1.2 million took
+  437 ms, and 82 ms hinted. Without the index, the hint is ignored with a warning.
 - On a database without `QRTZ_EXECUTION_HISTORY` the script changes nothing. SQLite cannot check for the
   table first, so run it there only on a database that has one.
 - A history created before 4.4 needs `4.4/add_execution_outcome_<db>.sql` first: `FIRE_INSTANCE_ID` is one of
@@ -892,7 +891,9 @@ optimizer hints. A page is kept off the time index and reads this one backwards:
 100,000. A count names this one: 296 to 41 ms. Without the index, the count's hint is ignored with a warning.
 
 - No store probes for it. Run it with `UseExecutionHistory()` all the same: the History page reads a trigger's misfires
-  with its backfills, and without the index that read is slower than 4.8's.
+  with its backfills, and without the index that read is slower than 4.8's. On MySQL, a page kept off the time index
+  without this index reads every misfire of the scheduler and sorts them: 0.5 ms in 4.8 became 275 ms for a trigger
+  misfiring now.
 - With `IncludeBackfills`, the trigger's misfires and its slots' are read as two branches of a `UNION ALL`, each a
   range of the index, as its executions are.
 - On a database without `QRTZ_MISFIRE_HISTORY` the script changes nothing. SQLite cannot check for the table first,
