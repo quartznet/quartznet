@@ -439,6 +439,38 @@ public class DashboardEndpointsTest
         }
     }
 
+    /// <summary>
+    /// On .NET 10 the framework script is a static web asset, so a host that serves static files with
+    /// <c>UseStaticFiles</c> has it in its web root and nowhere else: no embedded manifest, no endpoint.
+    /// The web root comes before the manifest .NET 8 and 9 still embed, so this sees its copy on every runtime.
+    /// </summary>
+    [Test]
+    public async Task CustomDashboardPathShouldServeFrameworkScriptFromTheWebRoot()
+    {
+        byte[] script = "// blazor.web.js from the web root"u8.ToArray();
+        await using WebApplication app = CreateApp(
+            options => options.DashboardPath = "/my-api/quartz",
+            builder => builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
+            {
+                ["_framework/blazor.web.js"] = script,
+            }));
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage response = await client.GetAsync("/my-api/quartz/_framework/blazor.web.js");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Content.Headers.ContentType!.MediaType.Should().Be("text/javascript");
+            (await response.Content.ReadAsByteArrayAsync()).Should().Equal(script);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
     [Test]
     public async Task CustomDashboardPathScriptShouldSupportHeadAndConditionalRequests()
     {
