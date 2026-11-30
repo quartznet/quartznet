@@ -317,6 +317,13 @@
     private RunStatisticsView? _statistics;
 
     /// <summary>
+    /// How many reads of the chart the page has started: one in each read of the page, and one for each window chosen.
+    /// The chart takes the figures of the newest alone, so an older read answers into nothing, a read of the same window
+    /// included. Emptying the page counts as one: a read still out is for a job or a scheduler the page no longer shows.
+    /// </summary>
+    private int _statisticsReads;
+
+    /// <summary>
     /// Cancelled when the reader leaves the page, which stops the read in flight: its answer would be thrown away.
     /// </summary>
     private readonly CancellationTokenSource _cancellation = new();
@@ -469,8 +476,8 @@
             // the triggers the group paused and for the ones added to it later.
             PauseInfo? groupPause = await Api.GetJobGroupPause(schedulerName, Group, cancellationToken);
             (JobRunStatus? status, bool statusKept) = await ReadStatusAsync(schedulerName, cancellationToken);
-            RunStatisticsWindow window = _window;
-            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, window, cancellationToken);
+            int statisticsRead = ++_statisticsReads;
+            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, cancellationToken);
 
             // The reader moved to another job, or the page was read again, while this read was out.
             if (read != _reads)
@@ -493,9 +500,8 @@
             _status = status;
             _statusKept = statusKept;
 
-            // Only while the window this read charted is still the one chosen: a window chosen since has a read of its own
-            // that writes the chart.
-            if (window == _window)
+            // A window chosen since this read reached the chart has a read of its own that writes it.
+            if (statisticsRead == _statisticsReads)
             {
                 _statistics = statistics;
             }
@@ -569,6 +575,7 @@
         _status = null;
         _statusKept = false;
         _statistics = null;
+        _statisticsReads++;
         _triggers.Clear();
         _lastUpdatedAt = null;
         _staleReason = null;
@@ -599,7 +606,7 @@
     }
 
     /// <summary>
-    /// Reads the job's runs over <paramref name="window" /> for the chart.
+    /// Reads the job's runs over the chosen window for the chart.
     /// </summary>
     /// <remarks>
     /// A data source that cannot count raises <see cref="NotSupportedException" />, and the chart is left out,
@@ -607,16 +614,15 @@
     /// on it.
     /// </remarks>
     /// <param name="schedulerName">The scheduler the page is about.</param>
-    /// <param name="window">The window chosen as the read began.</param>
     /// <param name="cancellationToken">
     /// The page's token, taken before the read that asks for this began: the source behind it is disposed with
     /// the page, so reading it again after an await could throw.
     /// </param>
-    private async Task<RunStatisticsView?> ReadStatisticsAsync(string schedulerName, RunStatisticsWindow window, CancellationToken cancellationToken)
+    private async Task<RunStatisticsView?> ReadStatisticsAsync(string schedulerName, CancellationToken cancellationToken)
     {
         try
         {
-            return await window.Read(
+            return await _window.Read(
                 Api,
                 new ExecutionStatisticsQuery { SchedulerName = schedulerName, Job = new Quartz.JobKey(Name, Group) },
                 Clock.GetUtcNow(),
@@ -629,19 +635,18 @@
     }
 
     /// <remarks>
-    /// The figures are kept only while the page is still on the job, the scheduler and the window they were read for: a
-    /// window chosen after this one, or another job's page, has a read of its own that writes the chart.
+    /// The figures are kept only while this is the newest read of the chart: another window chosen, a read of the page
+    /// that reaches the chart after this one, or the page moving to another job or scheduler, starts a newer one.
     /// </remarks>
     private async Task OnWindowChangedAsync(ChangeEventArgs args)
     {
-        RunStatisticsWindow window = RunStatisticsWindow.Parse(args.Value?.ToString());
-        _window = window;
+        _window = RunStatisticsWindow.Parse(args.Value?.ToString());
 
         if (Scheduler.ActiveSchedulerName is { Length: > 0 } schedulerName)
         {
-            JobKeyDto job = JobKey;
-            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, window, _cancellation.Token);
-            if (window == _window && job == JobKey && schedulerName == Scheduler.ActiveSchedulerName)
+            int statisticsRead = ++_statisticsReads;
+            RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, _cancellation.Token);
+            if (statisticsRead == _statisticsReads)
             {
                 _statistics = statistics;
             }

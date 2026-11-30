@@ -482,6 +482,67 @@ public class RunStatisticsChartTest
         Summary(page).Should().Be("5 runs · 100.0 % succeeded · 0 failed · last 7 days", "the chart shows the window its selector names");
     }
 
+    /// <summary>
+    /// A window's read that answers after a newer read of the same window is dropped: a Refresh pressed while the window
+    /// loads reads it again, and the older figures would leave out the runs between the two.
+    /// </summary>
+    [Test]
+    public async Task AJobDetailWindowsReadThatAnswersAfterARefreshOfTheSameWindowIsDropped()
+    {
+        GivenJob();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == null), A<CancellationToken>._))
+            .Returns(Daily(Bucket(LongAgo, succeeded: 2)));
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom != null), A<CancellationToken>._))
+            .Returns(Daily(Bucket(Midnight, succeeded: 7)));
+        TaskCompletionSource<ExecutionStatistics> monthsRead = new();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom != null), A<CancellationToken>._))
+            .Returns(new ValueTask<ExecutionStatistics>(monthsRead.Task)).Once();
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("2 runs "));
+
+        Task monthChosen = page.Find("[data-testid=job-run-window]").ChangeAsync(new ChangeEventArgs { Value = "30d" });
+        await page.Find("[data-testid=refresh]").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("7 runs "));
+
+        monthsRead.SetResult(Daily(Bucket(Midnight, succeeded: 3)));
+        await monthChosen;
+
+        Summary(page).Should().Be("7 runs · 100.0 % succeeded · 0 failed · last 30 days", "the Refresh read the window after the first read did");
+    }
+
+    /// <summary>
+    /// A window's read still out as the page moves to another job is dropped when it answers: its figures are the first
+    /// job's.
+    /// </summary>
+    [Test]
+    public async Task AJobDetailWindowsReadThatAnswersAfterThePageMovedToAnotherJobIsDropped()
+    {
+        GivenJob();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == null), A<CancellationToken>._))
+            .Returns(Daily(Bucket(LongAgo, succeeded: 2)));
+        A.CallTo(() => context.Api.QueryExecutionStatistics(
+                A<ExecutionStatisticsQuery>.That.Matches(query => new JobKey("close-books", "billing").Equals(query.Job)), A<CancellationToken>._))
+            .Returns(Daily(Bucket(Midnight, succeeded: 4)));
+        TaskCompletionSource<ExecutionStatistics> firstJobsMonth = new();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(
+                A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom != null && new JobKey("release-stale", "billing").Equals(query.Job)),
+                A<CancellationToken>._))
+            .Returns(new ValueTask<ExecutionStatistics>(firstJobsMonth.Task));
+        IRenderedComponent<JobDetail> page = RenderJobDetail();
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("2 runs "));
+
+        Task monthChosen = page.Find("[data-testid=job-run-window]").ChangeAsync(new ChangeEventArgs { Value = "30d" });
+        page.Render(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "close-books"));
+        page.WaitForAssertion(() => Summary(page).Should().StartWith("4 runs "));
+
+        firstJobsMonth.SetResult(Daily(Bucket(Midnight, succeeded: 9)));
+        await monthChosen;
+
+        Summary(page).Should().Be("4 runs · 100.0 % succeeded · 0 failed · last 30 days", "the chart shows the job the page is on");
+    }
+
     private IRenderedComponent<JobDetail> RenderJobDetail()
     {
         return context.Render<JobDetail>(parameters => parameters
