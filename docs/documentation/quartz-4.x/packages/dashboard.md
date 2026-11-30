@@ -766,9 +766,9 @@ most recent activity. **Older** / **Newer** shift the visible range; a panned vi
 (seconds) to the URL.
 
 **Filters.** Job group, rows per page, window, and pan are query parameters; rows per page is behind *More
-filters* from 4.9. The name filter is not in the URL. It matches job names locally. Trigger names use one `QueryTriggers` with `NameContains`, capped at 500
-results. When the cap is hit, some trigger-name matches may be absent; job-name matching still runs over all
-visible rows.
+filters* from 4.9. The name filter is not in the URL. It matches job names locally. Trigger names use one
+`QueryTriggers` with `NameContains`, capped at 500 results. When the cap is hit, some trigger-name matches may be
+absent; job-name matching still runs over all visible rows.
 
 **Jobs refresh / Triggers refresh.** Two independent refresh intervals, behind *More filters* from 4.9 and stored
 per browser in localStorage, control how often the page reloads:
@@ -1473,8 +1473,8 @@ job's summary and metrics, and the error if any.
   titled *(page)*.
 - **The chart**, from 4.4: runs per bucket stacked by result, and beneath it the median and 95th percentile
   duration. It follows every filter and the window. Hover a column for its figures, or, from 4.9, *Tab* to the
-  chart and move along it with *←* and *→*; a screen reader reads each column's figures. *Show as a table* lists
-  them. See [Run statistics](#run-statistics).
+  chart and move along it with the arrow keys, *Home* and *End*; *Escape* puts the figures away, and a screen
+  reader reads each column's. *Show as a table* lists them. See [Run statistics](#run-statistics).
 - **Filters**: window, job, trigger, node, outcome and, from 4.4, results and one job exactly, and, from 4.9,
   origin and exception type.
 - **The node filter** narrows to one machine, and the stat card titles then say so, so one node's success rate

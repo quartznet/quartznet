@@ -118,11 +118,11 @@
     --qz-color-awaiting-bg: #e3f4f1;
 
     /* The chart fills, of the run chart and the Timeline's runs: steps of their own, checked for colour-blind separation
-       pair by pair, since any two results touch in a column when the ones between them have no run. The status text
-       steps above are not separable there. */
+       pair by pair, since any two results touch in a column when the ones between them have no run, and at 3:1 on the
+       surface and on every Timeline lane. The status text steps above are not separable there. */
     --qz-chart-succeeded: #047857;
     --qz-chart-skipped: #2f6fdb;
-    --qz-chart-cancelled: #ae8e18;
+    --qz-chart-cancelled: #a38414;
     --qz-chart-failed: #b91c1c;
     --qz-chart-p50: #0d9488;
     --qz-chart-p95: #7c3aed;
@@ -193,7 +193,7 @@
         --qz-chart-succeeded: #05ab75;
         --qz-chart-skipped: #3d84d8;
         --qz-chart-cancelled: #b8881a;
-        --qz-chart-failed: #c4383a;
+        --qz-chart-failed: #c9403f;
         --qz-chart-p50: #2bb3a3;
         --qz-chart-p95: #9b7cf4;
 
@@ -264,11 +264,11 @@
     --qz-color-awaiting-bg: #e3f4f1;
 
     /* The chart fills, of the run chart and the Timeline's runs: steps of their own, checked for colour-blind separation
-       pair by pair, since any two results touch in a column when the ones between them have no run. The status text
-       steps above are not separable there. */
+       pair by pair, since any two results touch in a column when the ones between them have no run, and at 3:1 on the
+       surface and on every Timeline lane. The status text steps above are not separable there. */
     --qz-chart-succeeded: #047857;
     --qz-chart-skipped: #2f6fdb;
-    --qz-chart-cancelled: #ae8e18;
+    --qz-chart-cancelled: #a38414;
     --qz-chart-failed: #b91c1c;
     --qz-chart-p50: #0d9488;
     --qz-chart-p95: #7c3aed;
@@ -337,7 +337,7 @@
     --qz-chart-succeeded: #05ab75;
     --qz-chart-skipped: #3d84d8;
     --qz-chart-cancelled: #b8881a;
-    --qz-chart-failed: #c4383a;
+    --qz-chart-failed: #c9403f;
     --qz-chart-p50: #2bb3a3;
     --qz-chart-p95: #9b7cf4;
 
@@ -3102,17 +3102,19 @@
     border-radius: 4px 4px 0 0;
 }
 
-/* A column's figures: beside its slot at the plot's top (at its bottom under the lines), on the side with room, so they
-   never cover the column they describe or leave the chart. Values lead, in the text colour; each result is keyed by a
-   short stroke of its fill. */
+/* A column's figures: beside its bar at the plot's top (at its bottom under the lines), on the side with room, so they
+   never cover the column they describe or leave the chart. They are anchored to the bar, at most 24 px wide and centred
+   in its slot, 6 px clear of it: anchored to the slot, a slot as wide as the plot opened them past the card. Half the
+   chart less 20 px is the most room there is beside a bar at the plot's centre, so they never pass the card's edge.
+   Values lead, in the text colour; each result is keyed by a short stroke of its fill. */
 .qz-run-chart-tip {
     display: none;
     position: absolute;
     top: 0;
-    left: calc(100% + 6px);
+    left: calc(50% + 18px);
     z-index: 1;
     width: max-content;
-    max-width: min(15rem, 45cqw);
+    max-width: min(15rem, calc(50cqw - 20px));
     padding: var(--qz-space-sm) var(--qz-space-md);
     background-color: var(--qz-color-surface-raised);
     border: 1px solid var(--qz-color-border);
@@ -3126,7 +3128,7 @@
 
 .qz-run-chart-bucket-late .qz-run-chart-tip {
     left: auto;
-    right: calc(100% + 6px);
+    right: calc(50% + 18px);
 }
 
 .qz-run-chart-panel-durations .qz-run-chart-tip {
@@ -3137,6 +3139,11 @@
 .qz-run-chart-bucket:hover .qz-run-chart-tip,
 .qz-run-chart-bucket:focus-visible .qz-run-chart-tip {
     display: block;
+}
+
+/* Escape put the focused column's figures away; focus or a key moving brings them back. */
+.qz-run-chart-bucket-quiet:focus .qz-run-chart-tip {
+    display: none;
 }
 
 .qz-run-chart-tip-head {
@@ -5764,9 +5771,9 @@ a.qz-timeline-chip:hover {
     background: var(--qz-color-surface);
 }
 
-/* A trigger's lane: the surface the run fills were checked on, with a minute grid. A lane whose trigger is in a state of
-   note takes that state's colour at 8 % over it, a wash that never becomes a band of colour; the state dot and its title
-   say the state in words. */
+/* A trigger's lane: the surface, with a minute grid. A lane whose trigger is in a state of note takes that state's colour
+   at 8 % over it, a wash that never becomes a band of colour; the run fills are checked at 3:1 on every such lane. The
+   state dot says the state, to a screen reader in words. */
 .qz-timeline-trigger-track {
     --qz-timeline-lane-tint: var(--qz-color-surface);
     position: relative;

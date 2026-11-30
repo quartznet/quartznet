@@ -2,6 +2,7 @@
 @using Quartz
 @using Quartz.Dashboard.Services
 @inject SchedulerState Scheduler
+@inject IJSRuntime JS
 
 @* Runs per bucket stacked by result, and beneath them the median and 95th percentile durations on an axis
    of their own: two measures, two scales, one time axis. RunStatisticsLayout works out every coordinate:
@@ -37,27 +38,29 @@
                 <li><span class="qz-run-chart-line-key qz-run-chart-key-p95" aria-hidden="true"></span>95th percentile duration</li>
             </ul>
 
-            @* A group, not an image: its columns are marks a keyboard reaches. Tab enters at one column and the arrow keys
-               move along them; each says its figures, and shows them as a hover does. *@
+            @* A group, not an image: its columns are marks a keyboard reaches. Tab enters at one column and the arrow keys,
+               Home and End move along them; each says its figures, and shows them as a hover does, until Escape. The axis
+               labels are for the eye: a screen reader has every figure from the columns' names. *@
             <div class="qz-run-chart-panel"
                  role="group"
-                 aria-labelledby="@(HeadingId + "-runs-title " + HeadingId + "-runs-desc")"
+                 aria-labelledby="@(HeadingId + "-runs-title")"
+                 aria-describedby="@(HeadingId + "-runs-desc")"
                  data-testid="run-statistics-runs">
                 <span class="qz-sr-only" id="@(HeadingId + "-runs-title")">Runs per @BucketWord(), by result</span>
-                <span class="qz-sr-only" id="@(HeadingId + "-runs-desc")">@RunsDescription() The left and right arrow keys move from column to column.</span>
-                <span class="qz-run-chart-panel-label" data-testid="run-statistics-label">Runs</span>
-                <div class="qz-run-chart-plot" style="height: @Px(RunStatisticsLayout.RunsPlotHeight)">
+                <span class="qz-sr-only" id="@(HeadingId + "-runs-desc")">@RunsDescription() The arrow keys, Home and End move from column to column.</span>
+                <span class="qz-run-chart-panel-label" data-testid="run-statistics-label" aria-hidden="true">Runs</span>
+                <div class="qz-run-chart-plot" style="height: @Px(RunStatisticsLayout.RunsPlotHeight)" @ref="_runsPlot">
                     @foreach (RunStatisticsLayout.Tick tick in _layout.RunTicks)
                     {
                         <span class="qz-run-chart-grid" style="top: @Px(tick.Y)"></span>
-                        <span class="qz-run-chart-tick qz-run-chart-value" data-testid="run-statistics-label" style="top: @Px(tick.Y)">@tick.Label</span>
+                        <span class="qz-run-chart-tick qz-run-chart-value" data-testid="run-statistics-label" style="top: @Px(tick.Y)" aria-hidden="true">@tick.Label</span>
                     }
                     @for (int i = 0; i < _layout.Columns.Count; i++)
                     {
                         int index = i;
                         RunStatisticsLayout.Column column = _layout.Columns[index];
                         ExecutionStatisticsBucket bucket = column.Bucket;
-                        <div class="@BucketClass(column)"
+                        <div class="@BucketClass(column, index)"
                              data-testid="run-statistics-bucket"
                              data-start="@bucket.StartUtc.ToString("O", CultureInfo.InvariantCulture)"
                              data-runs="@bucket.RunCount"
@@ -107,7 +110,7 @@
                        keyboard and a screen reader. *@
                     @foreach (RunStatisticsLayout.Column column in _layout.Columns)
                     {
-                        <div class="@BucketClass(column)"
+                        <div class="@BucketClass(column, -1)"
                              data-testid="run-statistics-duration-bucket"
                              style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)">
                             <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
@@ -208,6 +211,15 @@
     /// <summary>The column Tab enters the runs panel at: the first, or the one focus was last on.</summary>
     private int _activeColumn;
 
+    /// <summary>The focused column whose figures Escape put away, until focus or a key moves; none is -1.</summary>
+    private int _quietColumn = -1;
+
+    /// <summary>The runs plot, whose keys move focus here and so must not scroll the page too.</summary>
+    private ElementReference _runsPlot;
+
+    /// <summary>The runs plot the keys were last held on: it is drawn anew when a window with no run gets one.</summary>
+    private string? _heldPlot;
+
     /// <summary>
     /// What to chart; nothing is rendered without it.
     /// </summary>
@@ -245,25 +257,59 @@
         _activeColumn = Math.Clamp(_activeColumn, 0, Math.Max(0, _layout.Columns.Count - 1));
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The arrow keys, Home and End move focus along the columns, so they must not scroll the page as well. Blazor
+        // cannot prevent the default for some keys and not others, so the plot does it for those keys alone.
+        if (_layout.Columns.Count > 0 && _runsPlot.Id is { } plot && plot != _heldPlot)
+        {
+            _heldPlot = plot;
+            try
+            {
+                await JS.InvokeVoidAsync("quartzDashboardKeys.holdArrowKeys", _runsPlot);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
     /// <summary>
-    /// A column's hit area. One in the plot's right half shows its figures to the left of its slot, the others to the
-    /// right, so they open over the plot rather than past its edge.
+    /// A column's hit area. One in the plot's right half shows its figures to the left of its bar, the others to the
+    /// right, so they open over the plot rather than past its edge. The focused column whose figures Escape put away is
+    /// quiet.
     /// </summary>
-    private static string BucketClass(RunStatisticsLayout.Column column) =>
-        column.Centre > 50 ? "qz-run-chart-bucket qz-run-chart-bucket-late" : "qz-run-chart-bucket";
+    private string BucketClass(RunStatisticsLayout.Column column, int index)
+    {
+        string late = column.Centre > 50 ? " qz-run-chart-bucket-late" : string.Empty;
+        string quiet = index >= 0 && index == _quietColumn ? " qz-run-chart-bucket-quiet" : string.Empty;
+        return "qz-run-chart-bucket" + late + quiet;
+    }
 
     private void OnBucketFocused(int index)
     {
         _activeColumn = index;
+        _quietColumn = -1;
     }
 
-    /// <summary>The left and right arrow keys move focus to the column beside, and the panel's tab stop with it.</summary>
+    /// <summary>
+    /// The arrow keys move focus to the column beside, Home and End to the first and the last, and the panel's tab stop
+    /// goes with it. Escape puts the focused column's figures away, as a tooltip has to be dismissible without moving.
+    /// </summary>
     private async Task OnBucketKeyDownAsync(KeyboardEventArgs args, int index)
     {
+        if (args.Key == "Escape")
+        {
+            _quietColumn = index;
+            return;
+        }
+
         int next = args.Key switch
         {
-            "ArrowLeft" => index - 1,
-            "ArrowRight" => index + 1,
+            "ArrowLeft" or "ArrowUp" => index - 1,
+            "ArrowRight" or "ArrowDown" => index + 1,
+            "Home" => 0,
+            "End" => _layout.Columns.Count - 1,
             _ => index
         };
 
@@ -273,6 +319,7 @@
         }
 
         _activeColumn = next;
+        _quietColumn = -1;
         await target.FocusAsync();
     }
 

@@ -501,6 +501,25 @@ public class TimelinePageTest
     }
 
     /// <summary>
+    /// A trigger's state dot on the Timeline has no visible word beside it, so a screen reader gets the word: the dot and
+    /// the 8 % lane wash under it are colour alone, and a title on a span is no reliable name.
+    /// </summary>
+    [Test]
+    public void ATriggersStateDotSaysItsStateToAScreenReader()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5), state: TriggerState.Paused));
+
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=timeline-trigger-row] .qz-state-indicator").Should().NotBeNull());
+        IElement dot = page.Find("[data-testid=timeline-trigger-row] .qz-state-indicator");
+        dot.QuerySelector(".qz-sr-only")!.TextContent.Should().Be("Paused");
+        dot.QuerySelectorAll(".qz-state-label").Should().BeEmpty("the Timeline's row shows the dot without a visible word");
+    }
+
+    /// <summary>
     /// The rows on a page are behind More filters with the two refreshes, so the card is the fields and the summary, two
     /// rows, at 1024 px too; and a page size other than the default opens it, as any applied choice there does.
     /// </summary>
