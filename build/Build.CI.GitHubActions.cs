@@ -161,7 +161,11 @@ using Quartz.Build;
     PublishArtifacts = true,
     InvokedTargets = [nameof(VerifyMigrations), nameof(VerifySchema), nameof(ICompile.Compile), nameof(UnitTest), nameof(IPack.Pack), nameof(Publish), nameof(DraftRelease)],
     CacheKeyFiles = [],
-    TimeoutMinutes = 20,
+    // Forty-five, not twenty: 4.8.0 and 4.8.1 finished at 17:23 and 18:11, Publish taking 15 seconds of it,
+    // and v4.9.0 was cancelled at twenty minutes in Publish, after 3:39 of pushes nuget.org answered slowly.
+    // A cancelled release is only half pushed, and its rerun pays the whole build again before it pushes
+    // the rest, so the limit covers a slow nuget.org rather than the build alone.
+    TimeoutMinutes = 45,
     EnvironmentName = "nuget",
     EnableGitHubToken = true,
     // Contents is write here, so it is not repeated as a read: a permission key can only appear once.
