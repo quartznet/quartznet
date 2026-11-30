@@ -436,7 +436,7 @@ internal static class Backfilling
     /// <remarks>
     /// The slot is after the last <c>@</c>, because the slot text never holds one. So <c>a@b@2026-09-01T02:00:00Z</c>
     /// is a slot of <c>a@b</c>, never of <c>a</c>. The ADO.NET store's
-    /// <c>StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate</c> matches the same keys.
+    /// <c>StdAdoConstants.SqlHistoryBackfillSlotsPredicate</c> matches the same keys.
     /// </remarks>
     internal static bool IsSlotOf(string group, string name, TriggerKey trigger)
     {

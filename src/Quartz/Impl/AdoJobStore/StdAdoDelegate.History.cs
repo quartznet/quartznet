@@ -743,7 +743,8 @@ public partial class StdAdoDelegate
         StringBuilder predicateBuilder = new();
         List<KeyValuePair<string, object?>> parameters = [];
 
-        AppendExecutionHistoryPredicates(predicateBuilder, parameters, query, notBefore, TriggerMatch(query.IncludeBackfills));
+        // A trigger with its backfills went to the branches above; without a trigger, IncludeBackfills widens nothing.
+        AppendExecutionHistoryPredicates(predicateBuilder, parameters, query, notBefore, HistoryTriggerMatch.Exact);
 
         string predicate = predicateBuilder.ToString();
         string schedulerName = query.SchedulerName;
@@ -1049,21 +1050,18 @@ public partial class StdAdoDelegate
         }
     }
 
-    /// <summary>How a history read matches its trigger.</summary>
+    /// <summary>
+    /// How a history read matches its trigger. A read with its backfills is two branches, one of each, never the
+    /// two ORed in one predicate.
+    /// </summary>
     private enum HistoryTriggerMatch
     {
         /// <summary>The trigger's key, exactly.</summary>
         Exact,
 
-        /// <summary>The trigger's key, or a slot a backfill of it scheduled.</summary>
-        WithBackfills,
-
         /// <summary>A slot a backfill of the trigger scheduled, and not the trigger's own rows.</summary>
         BackfillsOnly
     }
-
-    private static HistoryTriggerMatch TriggerMatch(bool includeBackfills) =>
-        includeBackfills ? HistoryTriggerMatch.WithBackfills : HistoryTriggerMatch.Exact;
 
     /// <summary>One branch of a trigger's history with its backfills: its filters, and their values in order.</summary>
     private readonly record struct HistoryBranch(string Predicate, List<KeyValuePair<string, object?>> Parameters)
@@ -1311,7 +1309,8 @@ public partial class StdAdoDelegate
         StringBuilder predicateBuilder = new();
         List<KeyValuePair<string, object?>> parameters = [];
 
-        AppendMisfireHistoryPredicates(predicateBuilder, parameters, query, notBefore, TriggerMatch(query.IncludeBackfills));
+        // As SelectExecutionHistory: a trigger with its backfills went to the branches above.
+        AppendMisfireHistoryPredicates(predicateBuilder, parameters, query, notBefore, HistoryTriggerMatch.Exact);
 
         string predicate = predicateBuilder.ToString();
 
@@ -1789,8 +1788,8 @@ public partial class StdAdoDelegate
     }
 
     /// <summary>
-    /// Narrows a history read to one trigger, matched exactly, to the slots a backfill of it scheduled, or to
-    /// both, as <paramref name="match" /> says.
+    /// Narrows a history read to one trigger, matched exactly, or to the slots a backfill of it scheduled, as
+    /// <paramref name="match" /> says.
     /// </summary>
     private void AppendTriggerPredicate(
         StringBuilder predicate,
@@ -1803,28 +1802,21 @@ public partial class StdAdoDelegate
             return;
         }
 
-        predicate.Append(match switch
+        if (match == HistoryTriggerMatch.Exact)
         {
-            HistoryTriggerMatch.Exact => StdAdoConstants.SqlHistoryTriggerPredicate,
-            HistoryTriggerMatch.WithBackfills => StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
-            _ => StdAdoConstants.SqlHistoryBackfillSlotsPredicate
-        });
-
-        if (match != HistoryTriggerMatch.BackfillsOnly)
-        {
+            predicate.Append(StdAdoConstants.SqlHistoryTriggerPredicate);
             parameters.Add(new KeyValuePair<string, object?>(SqlParameters.TriggerGroup, trigger.Group));
             parameters.Add(new KeyValuePair<string, object?>(SqlParameters.TriggerName, trigger.Name));
+            return;
         }
 
-        if (match != HistoryTriggerMatch.Exact)
-        {
-            // The name is matched literally: %, _, the escape character and the dialect's own wildcards in it
-            // are escaped. "@" is no wildcard anywhere.
-            string slot = EscapeSqlLikeWildcards(trigger.Name, AdditionalLikeWildcards) + "@%";
-            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillGroup, SchedulerConstants.BackfillGroupPrefix + trigger.Group));
-            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillSlot, slot));
-            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillNestedSlot, slot + "@%"));
-        }
+        // The name is matched literally: %, _, the escape character and the dialect's own wildcards in it are
+        // escaped. "@" is no wildcard anywhere.
+        string slot = EscapeSqlLikeWildcards(trigger.Name, AdditionalLikeWildcards) + "@%";
+        predicate.Append(StdAdoConstants.SqlHistoryBackfillSlotsPredicate);
+        parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillGroup, SchedulerConstants.BackfillGroupPrefix + trigger.Group));
+        parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillSlot, slot));
+        parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryBackfillNestedSlot, slot + "@%"));
     }
 
     /// <summary>Narrows an execution read to one firing, matched exactly.</summary>

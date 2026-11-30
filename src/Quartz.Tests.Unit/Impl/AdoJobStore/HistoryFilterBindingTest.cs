@@ -49,6 +49,12 @@ public sealed partial class HistoryFilterBindingTest
     /// <summary>The suffix the slots' branch gives its placeholders.</summary>
     private const string SlotBranch = "Slot";
 
+    /// <summary>
+    /// A trigger and its slots ORed in one predicate, the slots' half opened after the OR: what a read with
+    /// backfills must never issue.
+    /// </summary>
+    private const string OrForm = $" OR ({AdoConstants.ColumnTriggerGroup} = ";
+
     private StdAdoDelegate adoDelegate = null!;
     private FakeCommand command = null!;
     private ConnectionAndTransactionHolder conn = null!;
@@ -186,7 +192,7 @@ public sealed partial class HistoryFilterBindingTest
         });
 
         command.CommandText.Should().Contain(" UNION ALL ")
-            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+            .And.NotContain(OrForm,
                 "with the halves ORed, no index hands a database the rows in fire-time order, so it reads and sorts them all");
         command.CommandText.Should().Contain($" AND {AdoConstants.ColumnFiredTime} >= @{SqlParameters.HistoryCutoff}{OwnBranch}",
                 "the trigger's own branch bounds the column IDX_QRTZ_EH_TRIG_TIME seeks on")
@@ -282,7 +288,7 @@ public sealed partial class HistoryFilterBindingTest
 
         command.CommandText.Should().StartWith("SELECT COUNT(*) FROM (")
             .And.Contain(" UNION ALL ")
-            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate, "the count reads the two ranges the page reads")
+            .And.NotContain(OrForm, "the count reads the two ranges the page reads")
             .And.NotContain(" ORDER BY ");
         Bound().Should().Contain([
             (SqlParameters.TriggerName + OwnBranch, "at-midnight"),
@@ -331,7 +337,7 @@ public sealed partial class HistoryFilterBindingTest
         }, DateTimeOffset.UnixEpoch);
 
         command.CommandText.Should().Contain(" UNION ALL ")
-            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+            .And.NotContain(OrForm,
                 "with the halves ORed, no index hands a database the misfires in time order, so it reads and sorts them all");
         command.CommandText.Should().Contain($" AND {AdoConstants.ColumnMisfireTime} >= @{SqlParameters.HistoryCutoff}{OwnBranch}",
                 "the trigger's own branch bounds the column IDX_QRTZ_MH_TRIG_TIME seeks on")
@@ -411,7 +417,7 @@ public sealed partial class HistoryFilterBindingTest
         command.CommandText.Should().StartWith("SELECT COUNT(*) FROM (")
             .And.Contain($" FROM QRTZ_{AdoConstants.TableMisfireHistory} WHERE ")
             .And.Contain(" UNION ALL ")
-            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate, "the count reads the two ranges the page reads")
+            .And.NotContain(OrForm, "the count reads the two ranges the page reads")
             .And.NotContain(" ORDER BY ");
         Bound().Should().Contain([
             (SqlParameters.TriggerName + OwnBranch, "at-midnight"),
@@ -457,7 +463,7 @@ public sealed partial class HistoryFilterBindingTest
                          + adoDelegate.HistoryTriggerStatisticsHint,
                 "the union is the rows the head's derived table holds, which the tail reads as it reads one read's")
             .And.Contain(StdAdoConstants.SqlExecutionStatisticsBetweenBranches)
-            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+            .And.NotContain(OrForm,
                 "with the halves ORed, SQLite walks every trigger's rows by fire time, a rarely firing trigger's included");
         command.CommandText.Should().Contain($" AND {AdoConstants.ColumnFiredTime} >= @{SqlParameters.HistoryCutoff}{OwnBranch}",
                 "the trigger's own branch bounds the column IDX_QRTZ_EH_TRIG_TIME seeks on")
