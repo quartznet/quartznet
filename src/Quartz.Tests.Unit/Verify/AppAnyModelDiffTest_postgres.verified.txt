@@ -4,6 +4,7 @@ repaired: AppAny's schema has it wrong, and the move changes it
   CreateIndex idx_qrtz_eh_fire_inst on quartz.qrtz_execution_history (sched_name, fire_instance_id)
   CreateIndex idx_qrtz_eh_job_time on quartz.qrtz_execution_history (sched_name, job_group, job_name, fired_time)
   CreateIndex idx_qrtz_eh_trig_time on quartz.qrtz_execution_history (sched_name, trigger_group, trigger_name, fired_time)
+  CreateIndex idx_qrtz_mh_trig_time on quartz.qrtz_misfire_history (sched_name, trigger_group, trigger_name, misfire_time)
   CreateTable quartz.qrtz_trigger_status
 
 converged: harmless, changed in place with no table rebuilt and no column narrowed

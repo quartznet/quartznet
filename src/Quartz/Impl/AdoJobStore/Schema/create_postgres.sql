@@ -328,3 +328,6 @@ CREATE INDEX IF NOT EXISTS idx_{1}eh_fire_inst ON {0}execution_history (sched_na
 --;;
 -- IDX_{1}EH_TRIG_TIME
 CREATE INDEX IF NOT EXISTS idx_{1}eh_trig_time ON {0}execution_history (sched_name, trigger_group, trigger_name, fired_time);
+--;;
+-- IDX_{1}MH_TRIG_TIME
+CREATE INDEX IF NOT EXISTS idx_{1}mh_trig_time ON {0}misfire_history (sched_name, trigger_group, trigger_name, misfire_time);

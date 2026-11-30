@@ -496,6 +496,9 @@ partial class Build
 
             // --- 4.9: when a run was due, how late it started and why it ran, which only UseExecutionHistory() needs ---
             files.Add(($"4.9/add_execution_due_delay_origin_{d}.sql", Build49ExecutionHistoryScript(d)));
+
+            // --- 4.9: the index a read of one trigger's misfires seeks on, on the optional misfire-history table ---
+            files.Add(($"4.9/add_misfire_history_trigger_index_{d}.sql", Build49MisfireHistoryTriggerIndexScript(d)));
         }
 
         return files;
@@ -653,6 +656,68 @@ partial class Build
                + string.Join("\n\n", columns.Select(
                    c => AddColumn(dialect, c.Table, c.Column.Name, ModelColumn(dialect, c.Table, c.Column.Name))));
     }
+
+    /// <summary>
+    /// The index a read of one trigger's misfires seeks on, on the optional misfire-history table: the twin of the
+    /// trigger index 4.6 added to the execution history.
+    /// </summary>
+    /// <remarks>
+    /// Whatever the model marks as 4.9's among the history indexes, as the 4.6 script reads its own, and guarded on
+    /// the table as that one is, through <see cref="CreateIndexIfTableExists" />.
+    /// </remarks>
+    static string Build49MisfireHistoryTriggerIndexScript(string dialect)
+    {
+        const string version = "4.9";
+
+        IndexDef[] indexes = [.. ExecutionHistoryIndexes.Where(i => i.AddedBy == version)];
+
+        List<string> extra =
+        [
+            "IDX_QRTZ_MH_TRIG_TIME is (SCHED_NAME, TRIGGER_GROUP, TRIGGER_NAME, MISFIRE_TIME), the twin of",
+            "IDX_QRTZ_EH_TRIG_TIME: MisfireHistoryQuery.Trigger, read newest first, with or without the",
+            "trigger's backfills. Without it a page of one trigger's misfires reads the scheduler's",
+            "misfires by time until the page is full, and its count reads every one of them.",
+            "",
+            "The misfire history is bounded by its retention, and the index costs one more write per",
+            "recorded misfire. On a large table, SQL Server builds it offline, so writes to the table",
+            "wait until it is built, unless you add WITH (ONLINE = ON) on an edition that has it;",
+            "MySQL builds it in place and lets writes through.",
+        ];
+
+        string[] onAMissingTable = dialect == "sqlite"
+            ?
+            [
+                "     SQLite cannot check for a table before it creates an index: run this only on a",
+                "     database that has QRTZ_MISFIRE_HISTORY. On one without it the statement fails,",
+                "     and nothing is changed.",
+            ]
+            :
+            [
+                "     Safe on a database without QRTZ_MISFIRE_HISTORY: the statement checks for the",
+                "     table, and for the index, before it creates anything, and changes nothing there.",
+            ];
+
+        string header = Header(dialect, "add the misfire history trigger index", "4.9.0", MisfireHistoryTriggerIndexPullRequest,
+            [
+                "4.9  OPTIONAL, performance only. A store configured with",
+                "     UsePersistentStore(s => s.UseExecutionHistory()) runs without it; it turns a",
+                "     read of one trigger's misfires from a walk of the scheduler's into a seek.",
+                "",
+                .. onAMissingTable,
+                "",
+                "     Safe under a mixed cluster: an index changes a statement's plan, never its result.",
+                "",
+                "3.x  Not applicable.",
+            ],
+            extra);
+
+        return header + "\n\n"
+               + "-- === The index a read of one trigger's misfires seeks on ===\n\n"
+               + string.Join("\n\n", indexes.Select(i => CreateIndexIfTableExists(dialect, i.Name, i.Table, i.Columns)));
+    }
+
+    /// <summary>The pull request that added <c>IDX_QRTZ_MH_TRIG_TIME</c>, which its migration's header names.</summary>
+    const string MisfireHistoryTriggerIndexPullRequest = "#4479";
 
     /// <summary>
     /// The column that says a simple trigger measures its interval from the previous run's completion,

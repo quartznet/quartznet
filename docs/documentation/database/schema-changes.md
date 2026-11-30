@@ -52,7 +52,7 @@ editing.
 | 4.3 | 4.4 / 4.5 | Nothing mandatory. [4.4](#version-4-4) only with `UseExecutionHistory()` |
 | 4.3 / 4.4 / 4.5 | 4.6+ | [4.6](#version-4-6): the version, interrupt and misfire threshold columns **mandatory**, the history indexes optional; [4.4](#version-4-4) only with `UseExecutionHistory()`; then [4.7](#version-4-7) for 4.7+; then [4.9](#version-4-9) for 4.9+ |
 | 4.6 | 4.7+ | [4.7](#version-4-7): the fixed-delay column, **mandatory**; then [4.9](#version-4-9) for 4.9+ |
-| 4.7 / 4.8 | 4.9+ | [4.9](#version-4-9): the occurrence columns, **mandatory**; the trigger status table only with `UseExecutionHistory()` |
+| 4.7 / 4.8 | 4.9+ | [4.9](#version-4-9): the occurrence columns, **mandatory**; the trigger status table only with `UseExecutionHistory()`; the misfire history's trigger index optional |
 
 ## Upgrading to 4.x is mandatory
 
@@ -807,15 +807,17 @@ completion.
 
 ## Version 4.9
 
-Three scripts: one mandatory ([#4272](https://github.com/quartznet/quartznet/issues/4272)) and two optional, only
+Four scripts: one mandatory ([#4272](https://github.com/quartznet/quartznet/issues/4272)), two optional, only
 for a store configured with `UseExecutionHistory()` ([#4243](https://github.com/quartznet/quartznet/issues/4243),
-[#4333](https://github.com/quartznet/quartznet/issues/4333)). 4.8 changed no schema.
+[#4333](https://github.com/quartznet/quartznet/issues/4333)), and one optional and performance only
+([#4479](https://github.com/quartznet/quartznet/pull/4479)). 4.8 changed no schema.
 
 | Script | Status | Adds |
 |---|---|---|
 | [`migrations/4.9/add_fired_trigger_occurrence_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | **Mandatory** for 4.9 and later | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` |
 | [`migrations/4.9/add_trigger_status_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | The `QRTZ_TRIGGER_STATUS` table |
 | [`migrations/4.9/add_execution_due_delay_origin_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY` |
+| [`migrations/4.9/add_misfire_history_trigger_index_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: performance only | `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY` |
 
 On MySQL, a fresh install also declares the binary columns `MEDIUMBLOB`. An existing database keeps `BLOB`
 unless you [widen it](#wider-binary-columns-on-mysql).
@@ -870,6 +872,27 @@ not have, and the message alone for a failure whose type it does not have.
   column and the script. No other store probes for them.
 - It adds four nullable columns and alters nothing, so it runs in any order beside 4.9's other scripts.
 
+### The misfire history's trigger index
+
+| Index | Columns | Serves |
+|---|---|---|
+| `IDX_QRTZ_MH_TRIG_TIME` | `SCHED_NAME, TRIGGER_GROUP, TRIGGER_NAME, MISFIRE_TIME` | `MisfireHistoryQuery.Trigger`: one trigger's misfires, newest first, with or without its backfills |
+
+The twin of 4.6's [`IDX_QRTZ_EH_TRIG_TIME`](#the-history-lookup-indexes). Without it, a page of one trigger's misfires
+reads the scheduler's misfires by time until the page is full, and its count reads all of them.
+
+Over 1.1 million misfires, the first page of a trigger with 100,000 of them took 62 to 852 ms without it, and under
+1 ms with it, on SQLite, PostgreSQL and SQL Server. MySQL 8.0 uses it for a trigger with few misfires: 388 ms to 1 ms.
+For the trigger with 100,000, MySQL estimates the time index or the primary key cheaper, and reads them as before.
+
+- No store probes for it.
+- On a database without `QRTZ_MISFIRE_HISTORY` the script changes nothing. SQLite cannot check for the table first,
+  so run it there only on a database that has one.
+- On a large table, SQL Server builds the index offline, so writes to the table wait until it is built, unless you add
+  `WITH (ONLINE = ON)` on an edition that has it. MySQL builds it in place and lets writes through. The misfire
+  history is bounded by its retention.
+- Safe under a mixed cluster: an index changes plans, not results.
+
 ### Rolling 4.8 → 4.9
 
 Run the occurrence script while 4.8 nodes are still up: the columns are nullable with no default, and a 4.8 node never
@@ -885,7 +908,9 @@ Run the history columns script at any time too. A 4.8 node writes history rows t
 leave the four `NULL`, and never reads them; a 4.9 node's History page reads them as dashes until every node
 is 4.9.
 
-A fresh install from `database/tables/`, and `ProvisionSchema()`, create every column and the table.
+Run the index script at any time, or not at all.
+
+A fresh install from `database/tables/`, and `ProvisionSchema()`, create every column, the table and the index.
 
 ### Wider binary columns on MySQL
 

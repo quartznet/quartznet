@@ -293,6 +293,9 @@ CREATE INDEX idx_qrtz_mh_inst ON qrtz_misfire_history (sched_name, instance_name
 CREATE INDEX idx_qrtz_mh_misfire_time ON qrtz_misfire_history (sched_name, misfire_time);
 
 
+CREATE INDEX idx_qrtz_mh_trig_time ON qrtz_misfire_history (sched_name, trigger_group, trigger_name, misfire_time);
+
+
 CREATE INDEX idx_qrtz_t_c ON qrtz_triggers (sched_name, calendar_name);
 
 

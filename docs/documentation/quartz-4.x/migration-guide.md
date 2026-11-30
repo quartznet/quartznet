@@ -18,7 +18,7 @@ If you are a new user starting with the latest version, you don't need to follow
 | An application's code from 3.x | [Package Changes](#package-changes): the first error a mixed 3.x/4.x project shows is a package problem. Then [The road from 3.x, phase by phase](#the-road-from-3-x-phase-by-phase) |
 | An F# application | [Upgrading an F# project](#upgrading-an-f-project) first. F# reports the same upgrade as more errors than it has causes |
 | From a 4.0 alpha or beta | [Appendix: if you ran a 4.0 pre-release](#appendix-if-you-ran-a-4-0-pre-release) |
-| From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the other only with the database execution history |
+| From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the others only with the database execution history |
 | From 4.7 | [Upgrading from 4.7 to 4.8](#upgrading-from-4-7-to-4-8). Then 4.8 to 4.9 |
 | From 4.6 | [Upgrading from 4.6 to 4.7](#upgrading-from-4-6-to-4-7). It has a database migration. Then 4.7 to 4.8 |
 | From 4.5 | [Upgrading from 4.5 to 4.6](#upgrading-from-4-5-to-4-6). It has a database migration. Then 4.6 to 4.7 |
@@ -33,7 +33,7 @@ The compiler finds most of the 3.x → 4.0 work.
 
 ## Upgrading from 4.8 to 4.9
 
-An application on 4.8 compiles on 4.9 unchanged. The upgrade has three database migrations, in
+An application on 4.8 compiles on 4.9 unchanged. The upgrade has four database migrations, in
 [`database/migrations/4.9/`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9):
 
 | Migration | Adds, nullable |
@@ -41,12 +41,13 @@ An application on 4.8 compiles on 4.9 unchanged. The upgrade has three database 
 | `add_fired_trigger_occurrence_<db>.sql` | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` — required |
 | `add_trigger_status_<db>.sql` | The `QRTZ_TRIGGER_STATUS` table — only with `UseExecutionHistory()` |
 | `add_execution_due_delay_origin_<db>.sql` | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY` — only with `UseExecutionHistory()` |
+| `add_misfire_history_trigger_index_<db>.sql` | The index `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY` — optional, performance only |
 
 A 4.9 node refuses to start without the required script; a 4.8 node never names it. Run it while the 4.8 nodes are up, then
 roll the nodes. A firing a 4.8 node runs recovers at the time its attempt was due with attempt `0`, as it
-always has; only firings a 4.9 node records recover at the occurrence with the attempt kept. The two
+always has; only firings a 4.9 node records recover at the occurrence with the attempt kept. The three
 history scripts run at any time: a 4.8 node never touches the trigger status table, and writes its history
-rows with the four columns `NULL`. See [Version 4.9](../database/schema-changes.md#version-4-9).
+rows with the four columns `NULL`. No store probes for the index. See [Version 4.9](../database/schema-changes.md#version-4-9).
 
 | Added | What it is |
 |---|---|
@@ -96,6 +97,7 @@ rows with the four columns `NULL`. See [Version 4.9](../database/schema-changes.
 | HTTP API: an execution on `…/history/executions` and `…/history/executions/{entryId}` | Carries `dueTimeUtc`, `startDelay`, `origin` and `exceptionType`. `origin` is a name, `Schedule`, `Manual` or `Backfill`, as every enum on the wire; `Quartz.HttpClient` reads one it does not know as `null`. A host older than 4.9 sends none. See [Execution history](packages/http-api.md#execution-history) |
 | HTTP API `GET …/history/executions` | `?origin=` and `?exceptionType=` query parameters, from 4.9; an unknown origin is refused with `400`. `HttpExecutionHistoryStore` raises `NotSupportedException` for either against a host older than 4.9, before sending it. See [Execution history](packages/http-api.md#execution-history) |
 | `ExecutionHistoryQuery.IncludeBackfills`, `MisfireHistoryQuery.IncludeBackfills`, `ExecutionStatisticsQuery.IncludeBackfills` | `bool`, `init`, `false`: `Trigger` also lists, or counts, the slots backfilled for it, which run under triggers of their own. Matched on the key, so rows written before 4.9 match too. Ignored without `Trigger`, which stays an exact match. See [In the history](how-tos/backfill.md#in-the-history) |
+| `IDX_QRTZ_MH_TRIG_TIME` | On `QRTZ_MISFIRE_HISTORY`, in a fresh install, `ProvisionSchema()`, the Weasel and EF Core models and the AppAny move; optional migration for an existing database. One trigger's misfires, with or without its backfills, read by seek. See [Version 4.9](../database/schema-changes.md#the-misfire-history-s-trigger-index) |
 | `DashboardHistoryQuery.IncludeBackfills`, `DashboardMisfireQuery.IncludeBackfills` | `Quartz.Dashboard`, the same, carried over |
 | HTTP API `?includeBackfills=true` on `…/history/executions`, `…/history/misfires` and `…/history/statistics` | With `triggerGroup` and `triggerName`, from 4.9. `HttpExecutionHistoryStore` raises `NotSupportedException` for it against a host older than 4.9, before sending it. MCP's `query_history` takes `includeBackfills` too. See [Filtering by job, time and result](packages/http-api.md#filtering-by-job-time-and-result) |
 | Dashboard: History's exact trigger | Lists the trigger's backfilled slots with it, *This trigger and its backfills*, and the chart counts them; against a host older than 4.9 it reads the trigger alone and says so. A slot's Execution page links to its trigger as *Backfill of*. See [Execution history and misfires](packages/dashboard.md#execution-history-and-misfires) |
