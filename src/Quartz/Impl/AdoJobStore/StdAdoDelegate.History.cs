@@ -1045,6 +1045,12 @@ public partial class StdAdoDelegate
     /// </remarks>
     internal virtual bool HistoryHasPercentileAggregate => false;
 
+    /// <summary>
+    /// What the dialect appends to the run statistics of one trigger, so that they are planned for that trigger
+    /// rather than for whichever trigger compiled the cached plan. Empty: only SQL Server overrides it.
+    /// </summary>
+    internal virtual string HistoryTriggerStatisticsHint => string.Empty;
+
     /// <summary>Counts and times the recorded executions in buckets of fire time.</summary>
     /// <param name="conn">The unit of work, which is the history store's own connection.</param>
     /// <param name="query">Which executions to count, and the bucket size.</param>
@@ -1086,6 +1092,10 @@ public partial class StdAdoDelegate
         }
 
         sql.Append(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail);
+        if (query.Trigger is not null)
+        {
+            sql.Append(HistoryTriggerStatisticsHint);
+        }
 
         using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(sql.ToString()));
         BindHistoryBranches(cmd, bound);
