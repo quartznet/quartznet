@@ -120,6 +120,28 @@ public class SqlServerDelegate : StdAdoDelegate
         return "LOWER(" + groupColumn + " + '.' + " + nameColumn + ")";
     }
 
+    /// <summary>The hint that compiles a statement for the values it is run with, and does not cache the plan.</summary>
+    private const string SqlOptionRecompile = " OPTION (RECOMPILE)";
+
+    /// <summary>
+    /// <c>OPTION (RECOMPILE)</c>: a trigger's run statistics are planned for that trigger's rows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// SQL Server caches one plan per statement text, and every trigger's statistics share one, sized for the
+    /// rows of whichever trigger compiled it. With 200,000 rows of one trigger and 100 of another, a plan
+    /// fitted to the busy one read the rare one's in 105-130 ms, and a plan fitted to the rare one read the
+    /// busy one's in up to 935 ms. Compiled for each read, the busy trigger's took 70-165 ms and the rare
+    /// one's 7-46 ms. The compile costs 4-13 ms of CPU, which a read whose cached plan already fitted pays too.
+    /// </para>
+    /// <para>
+    /// <c>OPTIMIZE FOR UNKNOWN</c> fitted neither: 400-450 ms for the busy trigger's whole history, and 45-105
+    /// ms for every read of the rare one. The history page and its count need no hint: they read a range of
+    /// the index in its order, and took the same time whichever trigger compiled them.
+    /// </para>
+    /// </remarks>
+    internal override string HistoryTriggerStatisticsHint => SqlOptionRecompile;
+
     /// <inheritdoc />
     public override void AddCommandParameter(
         DbCommand cmd,

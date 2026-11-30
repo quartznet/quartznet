@@ -358,7 +358,8 @@ public sealed partial class HistoryFilterBindingTest
         bool aggregate = adoDelegate.HistoryHasPercentileAggregate;
         command.CommandText.Should()
             .StartWith(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregate : StdAdoConstants.SqlSelectExecutionStatisticsRanked)
-            .And.EndWith(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail,
+            .And.EndWith((aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail)
+                         + adoDelegate.HistoryTriggerStatisticsHint,
                 "the union is the rows the head's derived table holds, which the tail reads as it reads one read's")
             .And.Contain(StdAdoConstants.SqlExecutionStatisticsBetweenBranches)
             .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
@@ -404,6 +405,66 @@ public sealed partial class HistoryFilterBindingTest
             SqlParameters.HistoryBackfillSlot + SlotBranch);
         names.IndexOf(SqlParameters.HistoryJobGroup + OwnBranch).Should().BeLessThan(names.IndexOf(SqlParameters.HistoryBucketSize + SlotBranch),
             "the trigger's own branch, its job group last, comes before the slots' branch");
+    }
+
+    /// <summary>
+    /// SQL Server compiles a trigger's run statistics for that trigger, with and without its backfills: their
+    /// statement ends with <c>OPTION (RECOMPILE)</c>. Every other dialect's ends with the tail, as before. A whole
+    /// scheduler's statistics, and a trigger's history page and count, carry no hint on any dialect.
+    /// </summary>
+    [TestCaseSource(nameof(Dialects))]
+    public async Task OnlySqlServerCompilesATriggersRunStatisticsForThatTrigger(Func<StdAdoDelegate> dialect)
+    {
+        adoDelegate = Initialized(dialect());
+        string tail = adoDelegate.HistoryHasPercentileAggregate
+            ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail
+            : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail;
+        bool sqlServer = adoDelegate is SqlServerDelegate;
+        TriggerKey trigger = new("at-midnight", "nightly");
+
+        foreach (bool includeBackfills in (bool[]) [false, true])
+        {
+            command.Parameters.Clear();
+            await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery
+            {
+                SchedulerName = "TESTSCHED",
+                Trigger = trigger,
+                IncludeBackfills = includeBackfills
+            }, DateTimeOffset.UnixEpoch);
+
+            if (sqlServer)
+            {
+                command.CommandText.Should().EndWith(tail + " OPTION (RECOMPILE)",
+                    "SQL Server caches one plan for every trigger's statistics, sized for whichever trigger compiled it");
+            }
+            else
+            {
+                command.CommandText.Should().EndWith(tail).And.NotContain(" OPTION (", "no other dialect's statement changes");
+            }
+
+            AssertBoundInStatementOrder(SqlParameters.HistoryBucketSize + (includeBackfills ? OwnBranch : string.Empty));
+        }
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery { SchedulerName = "TESTSCHED" }, DateTimeOffset.UnixEpoch);
+        command.CommandText.Should().EndWith(tail, "a whole scheduler's statistics have no trigger to be planned for");
+
+        foreach (bool includeBackfills in (bool[]) [false, true])
+        {
+            command.Parameters.Clear();
+            await Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = includeBackfills, Take = 25 });
+            command.CommandText.Should().NotContain(" OPTION (", "a page reads a range of the index in its order, whichever trigger compiled it");
+
+            command.Parameters.Clear();
+            Func<Task> count = async () => await Read(new ExecutionHistoryQuery
+            {
+                SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = includeBackfills, Take = 0, IncludeTotalCount = true
+            });
+
+            // The fake command has no scalar to give; the statement is what is asked about.
+            await count.Should().ThrowAsync<NotSupportedException>();
+            command.CommandText.Should().StartWith("SELECT COUNT(*) FROM ").And.NotContain(" OPTION (", "so does a count");
+        }
     }
 
     [Test]
