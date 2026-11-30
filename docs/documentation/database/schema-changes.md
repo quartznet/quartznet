@@ -809,7 +809,7 @@ completion.
 
 Four scripts: one mandatory ([#4272](https://github.com/quartznet/quartznet/issues/4272)), two optional, only
 for a store configured with `UseExecutionHistory()` ([#4243](https://github.com/quartznet/quartznet/issues/4243),
-[#4333](https://github.com/quartznet/quartznet/issues/4333)), and one optional and performance only
+[#4333](https://github.com/quartznet/quartznet/issues/4333)), and one optional and recommended with `UseExecutionHistory()`
 ([#4479](https://github.com/quartznet/quartznet/pull/4479)). 4.8 changed no schema.
 
 | Script | Status | Adds |
@@ -817,7 +817,7 @@ for a store configured with `UseExecutionHistory()` ([#4243](https://github.com/
 | [`migrations/4.9/add_fired_trigger_occurrence_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | **Mandatory** for 4.9 and later | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` |
 | [`migrations/4.9/add_trigger_status_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | The `QRTZ_TRIGGER_STATUS` table |
 | [`migrations/4.9/add_execution_due_delay_origin_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: only with `UseExecutionHistory()` | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY` |
-| [`migrations/4.9/add_misfire_history_trigger_index_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional: performance only | `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY` |
+| [`migrations/4.9/add_misfire_history_trigger_index_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.9) | Optional, recommended with `UseExecutionHistory()` | `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY` |
 
 On MySQL, a fresh install also declares the binary columns `MEDIUMBLOB`. An existing database keeps `BLOB`
 unless you [widen it](#wider-binary-columns-on-mysql).
@@ -885,7 +885,8 @@ Over 1.1 million misfires, the first page of a trigger with 100,000 of them took
 1 ms with it, on SQLite, PostgreSQL and SQL Server. MySQL 8.0 uses it for a trigger with few misfires: 388 ms to 1 ms.
 For the trigger with 100,000, MySQL estimates the time index or the primary key cheaper, and reads them as before.
 
-- No store probes for it.
+- No store probes for it. Run it with `UseExecutionHistory()` all the same: the History page reads a trigger's misfires
+  with its backfills, and without the index that read is slower than 4.8's.
 - With `IncludeBackfills`, the trigger's misfires and its slots' are read as two branches of a `UNION ALL`, each a
   range of the index, as its executions are.
 - On a database without `QRTZ_MISFIRE_HISTORY` the script changes nothing. SQLite cannot check for the table first,
@@ -910,7 +911,10 @@ Run the history columns script at any time too. A 4.8 node writes history rows t
 leave the four `NULL`, and never reads them; a 4.9 node's History page reads them as dashes until every node
 is 4.9.
 
-Run the index script at any time, or not at all.
+Run the index script at any time, and with `UseExecutionHistory()` do run it. The History page reads an exact
+trigger's misfires with its backfills, as two branches whose slots' branch scans without the index. Over 1.1 million
+misfires, that first page took 299 ms on SQLite, against 139 ms for 4.8's exact read; 94 against 62 ms on PostgreSQL;
+1,511 against 844 ms on MySQL, whose count took 623 against 311 ms.
 
 A fresh install from `database/tables/`, and `ProvisionSchema()`, create every column, the table and the index.
 
