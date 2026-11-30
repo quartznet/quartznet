@@ -57,6 +57,7 @@ public class WireFormatSourceGenerationTest
         typeof(InvalidRequestException),
         typeof(NotFoundException),
         typeof(NotServedException),
+        typeof(OlderHostException),
         typeof(ForbiddenException),
         typeof(TargetFaultException),
         typeof(TargetFault),
