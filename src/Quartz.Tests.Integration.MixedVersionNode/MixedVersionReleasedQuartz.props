@@ -6,7 +6,7 @@
     reads it. This is the one place that names it. When it moves is in maintainers/branches-and-releases.md.
   -->
   <PropertyGroup>
-    <MixedVersionReleasedQuartz>4.7.3</MixedVersionReleasedQuartz>
+    <MixedVersionReleasedQuartz>4.8.1</MixedVersionReleasedQuartz>
   </PropertyGroup>
 
 </Project>
