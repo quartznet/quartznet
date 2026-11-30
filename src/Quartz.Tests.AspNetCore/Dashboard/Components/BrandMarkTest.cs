@@ -156,6 +156,40 @@ public class BrandMarkTest
     }
 
     /// <summary>
+    /// Every logo file <c>brand/render.mjs</c> composes from the mark draws the dashboard's paths, in its theme's colours:
+    /// the docs' navigation bar and home page, the NuGet icon's source and the GitHub images' sources. The script is run
+    /// by hand, so this is what notices a change to the mark it was not run after.
+    /// </summary>
+    [TestCase("docs/.vuepress/public/quartz-mark.svg", "light")]
+    [TestCase("docs/.vuepress/public/quartz-mark-dark.svg", "dark")]
+    [TestCase("docs/.vuepress/public/quartz-logo.svg", "light")]
+    [TestCase("docs/.vuepress/public/quartz-logo-dark.svg", "dark")]
+    [TestCase("brand/nuget-icon.svg", "light")]
+    [TestCase("brand/github-avatar.svg", "light")]
+    [TestCase("brand/github-social-preview.svg", "light")]
+    public void ALogoFileDrawsTheMarkInItsThemesColours(string file, string theme)
+    {
+        XElement mark = XDocument.Load(RepositoryPath(file)).Descendants()
+            .First(static element => (string?) element.Attribute("class") == "qz-brand-mark");
+
+        mark.Descendants(Svg + "path").Select(static path => (string?) path.Attribute("d")).Should().Equal(
+            MarkPaths(XDocument.Load(AssetPath("quartz-mark.svg")).Root!), $"{file} draws the dashboard's mark");
+
+        string colours = ThemeBlock(File.ReadAllText(HistoryPageTest.DashboardStylesheet()), theme);
+        ((string?) mark.Attribute("color")).Should().Be(Token(colours, "--qz-color-text"), "the ring is the theme's text colour");
+        ((string?) mark.Descendants(Svg + "g").Single(static group => (string?) group.Attribute("class") == "qz-brand-mark-hand").Attribute("color"))
+            .Should().Be(Token(colours, "--qz-color-brand"), "the hand is the theme's brand green");
+    }
+
+    /// <summary>The docs' SVG favicon is the dashboard's, which follows the browser's light or dark theme.</summary>
+    [Test]
+    public void TheDocsFaviconIsTheDashboardsMark()
+    {
+        File.ReadAllText(RepositoryPath("docs/.vuepress/public/favicon.svg")).ReplaceLineEndings("\n").Should()
+            .Be(File.ReadAllText(AssetPath("quartz-mark.svg")).ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
     /// The icon is the standalone shell's alone. A host that maps the dashboard into a Blazor app of its own renders the
     /// dashboard's layout inside its own document, and keeps its own icon.
     /// </summary>
@@ -195,6 +229,16 @@ public class BrandMarkTest
         Match token = Regex.Match(body, Regex.Escape(name) + @":\s*(#[0-9a-fA-F]{6})\s*;");
         token.Success.Should().BeTrue($"the theme sets {name} as a six-digit colour");
         return token.Groups[1].Value;
+    }
+
+    private static List<string?> MarkPaths(XElement mark)
+    {
+        return mark.Descendants(Svg + "path").Select(static path => (string?) path.Attribute("d")).ToList();
+    }
+
+    private static string RepositoryPath(string file)
+    {
+        return Path.Combine([Directory.GetParent(ProjectDirectory())!.Parent!.FullName, .. file.Split('/')]);
     }
 
     private static string AssetPath(string file)
