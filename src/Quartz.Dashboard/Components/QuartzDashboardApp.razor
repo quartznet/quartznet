@@ -7,6 +7,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Quartz.NET Dashboard</title>
     <base href="@BaseHref" />
+    @* The dashboard's own document carries the Quartz.NET mark as its icon. A host that maps the dashboard into a Blazor
+       app of its own keeps its own icon: the dashboard's layout adds none. *@
+    <link rel="icon" type="image/svg+xml" href="_content/Quartz.Dashboard/img/quartz-mark.svg" />
     <HeadOutlet @rendermode="RenderMode.InteractiveServer" />
 </head>
 <body>
