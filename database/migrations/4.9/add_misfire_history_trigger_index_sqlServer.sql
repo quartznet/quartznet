@@ -7,9 +7,10 @@
 -- alongside this one in the same folder.
 --
 -- STATUS
---   4.9  OPTIONAL, performance only. A store configured with
---        UsePersistentStore(s => s.UseExecutionHistory()) runs without it; it turns a
---        read of one trigger's misfires from a walk of the scheduler's into a seek.
+--   4.9  OPTIONAL, and RECOMMENDED with UsePersistentStore(s => s.UseExecutionHistory()).
+--        Such a store runs without it, and it turns a read of one trigger's misfires from
+--        a walk of the scheduler's into a seek. The History page reads a trigger's misfires
+--        with its backfills, and without the index that read is slower than 4.8's.
 --
 --        Safe on a database without QRTZ_MISFIRE_HISTORY: the statement checks for the
 --        table, and for the index, before it creates anything, and changes nothing there.

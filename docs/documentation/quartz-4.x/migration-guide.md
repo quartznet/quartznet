@@ -41,7 +41,7 @@ An application on 4.8 compiles on 4.9 unchanged. The upgrade has four database m
 | `add_fired_trigger_occurrence_<db>.sql` | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS` — required |
 | `add_trigger_status_<db>.sql` | The `QRTZ_TRIGGER_STATUS` table — only with `UseExecutionHistory()` |
 | `add_execution_due_delay_origin_<db>.sql` | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY` — only with `UseExecutionHistory()` |
-| `add_misfire_history_trigger_index_<db>.sql` | The index `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY` — optional, performance only |
+| `add_misfire_history_trigger_index_<db>.sql` | The index `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY` — recommended with `UseExecutionHistory()`: without it, the History page's misfires of one trigger read slower than 4.8's |
 
 A 4.9 node refuses to start without the required script; a 4.8 node never names it. Run it while the 4.8 nodes are up, then
 roll the nodes. A firing a 4.8 node runs recovers at the time its attempt was due with attempt `0`, as it
