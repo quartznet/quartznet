@@ -997,6 +997,55 @@
     outline-offset: 2px;
 }
 
+/* A table that scrolls inside its card fades out at each edge that has more past it, and only while there is more.
+   The fade is a mask, so it needs no colour of either theme. It is on the table, not on its scroller: a masked
+   scroller fades its own scrollbar too. Two scroll-driven animations measure, up to 10000px, how far the table is
+   scrolled past at the start and how far is left at the end. A fade sits at each of those edges and grows to its
+   width over the first or last 2rem of scroll; no script runs. While the keyboard is on a control inside, there is
+   no fade. A browser does not scroll a control already in view, so a fade could cover its ring. A browser without
+   scroll-driven animations shows the cut alone, as before. */
+@property --qz-table-scroll-before {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --qz-table-scroll-after {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes qz-table-scroll-before {
+    to {
+        --qz-table-scroll-before: 10000px;
+    }
+}
+
+@keyframes qz-table-scroll-after {
+    from {
+        --qz-table-scroll-after: 10000px;
+    }
+}
+
+@supports (animation-timeline: scroll()) {
+    .qz-table-scroll > table {
+        --qz-table-scroll-fade: 2rem;
+        mask-image: linear-gradient(to right,
+            transparent var(--qz-table-scroll-before),
+            #000 calc(var(--qz-table-scroll-before) + min(var(--qz-table-scroll-before), var(--qz-table-scroll-fade))),
+            #000 calc(100% - var(--qz-table-scroll-after) - min(var(--qz-table-scroll-after), var(--qz-table-scroll-fade))),
+            transparent calc(100% - var(--qz-table-scroll-after)));
+        animation: qz-table-scroll-before linear both, qz-table-scroll-after linear both;
+        animation-timeline: scroll(nearest inline);
+        animation-range: 0 10000px, calc(100% - 10000px) 100%;
+    }
+
+    .qz-table-scroll > table:has(:focus-visible) {
+        mask-image: none;
+    }
+}
+
 /* ==========================================================================
    11. PAGINATION
    ========================================================================== */
