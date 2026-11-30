@@ -1,0 +1,44 @@
+--
+-- Quartz.NET schema migration -- add the misfire history trigger index
+--
+-- Introduced in Quartz.NET 4.9.0 (#4479)
+--
+-- SQL Server only. Run the file matching your database; the other dialects live
+-- alongside this one in the same folder.
+--
+-- STATUS
+--   4.9  OPTIONAL, performance only. A store configured with
+--        UsePersistentStore(s => s.UseExecutionHistory()) runs without it; it turns a
+--        read of one trigger's misfires from a walk of the scheduler's into a seek.
+--
+--        Safe on a database without QRTZ_MISFIRE_HISTORY: the statement checks for the
+--        table, and for the index, before it creates anything, and changes nothing there.
+--
+--        Safe under a mixed cluster: an index changes a statement's plan, never its result.
+--
+--   3.x  Not applicable.
+--
+-- IDX_QRTZ_MH_TRIG_TIME is (SCHED_NAME, TRIGGER_GROUP, TRIGGER_NAME, MISFIRE_TIME), the twin of
+-- IDX_QRTZ_EH_TRIG_TIME: MisfireHistoryQuery.Trigger, read newest first, with or without the
+-- trigger's backfills. Without it a page of one trigger's misfires reads the scheduler's
+-- misfires by time until the page is full, and its count reads every one of them.
+--
+-- The misfire history is bounded by its retention, and the index costs one more write per
+-- recorded misfire. On a large table, SQL Server builds it offline, so writes to the table
+-- wait until it is built, unless you add WITH (ONLINE = ON) on an edition that has it;
+-- MySQL builds it in place and lets writes through.
+--
+-- Replace 'QRTZ_' with your configured table prefix if different.
+-- Every statement checks first, so this script is safe to run more than once.
+--
+-- !! FIRST RUN IN TEST ENVIRONMENT AGAINST A COPY OF YOUR PRODUCTION DATABASE !!
+--
+
+-- === The index a read of one trigger's misfires seeks on ===
+
+IF OBJECT_ID(N'[dbo].[QRTZ_MISFIRE_HISTORY]', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IDX_QRTZ_MH_TRIG_TIME' AND object_id = OBJECT_ID('dbo.QRTZ_MISFIRE_HISTORY'))
+BEGIN
+  CREATE INDEX [IDX_QRTZ_MH_TRIG_TIME] ON [dbo].[QRTZ_MISFIRE_HISTORY](SCHED_NAME, TRIGGER_GROUP, TRIGGER_NAME, MISFIRE_TIME);
+END
+GO

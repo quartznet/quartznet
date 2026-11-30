@@ -204,8 +204,8 @@ public sealed class MySqlWeaselSchemaTest
             List<ISchemaObjectDelta> changed = [.. planned.Deltas.Where(x => x.Difference != SchemaPatchDifference.None)];
 
             changed.Select(x => (x.SchemaObject.Identifier.Name.ToUpperInvariant(), x.Difference)).Should().BeEquivalentTo(
-                [("QRTZ_EXECUTION_HISTORY", SchemaPatchDifference.Update), ("QRTZ_JOB_STATUS", SchemaPatchDifference.Create), ("QRTZ_SCHEDULER_STATE", SchemaPatchDifference.Update), ("QRTZ_FIRED_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGER_STATUS", SchemaPatchDifference.Create)],
-                "4.4 changes nothing a 4.3 schema has but the history table and adds the rollup, and 4.6 adds the version column to the state table, the interrupt column to the fired-trigger table and the misfire threshold to the triggers table, 4.7 the fixed-delay column to it, and 4.9 the occurrence columns to the fired-trigger table, the trigger rollup and the four history columns: " + Describe(planned));
+                [("QRTZ_EXECUTION_HISTORY", SchemaPatchDifference.Update), ("QRTZ_JOB_STATUS", SchemaPatchDifference.Create), ("QRTZ_SCHEDULER_STATE", SchemaPatchDifference.Update), ("QRTZ_FIRED_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGER_STATUS", SchemaPatchDifference.Create), ("QRTZ_MISFIRE_HISTORY", SchemaPatchDifference.Update)],
+                "4.4 changes nothing a 4.3 schema has but the history table and adds the rollup, and 4.6 adds the version column to the state table, the interrupt column to the fired-trigger table and the misfire threshold to the triggers table, 4.7 the fixed-delay column to it, and 4.9 the occurrence columns to the fired-trigger table, the trigger rollup, the four history columns and the misfire history's trigger index: " + Describe(planned));
 
             TableDelta history = changed.OfType<TableDelta>().Single(x => x.SchemaObject.Identifier.Name.Equals("QRTZ_EXECUTION_HISTORY", StringComparison.OrdinalIgnoreCase));
             history.Columns!.Missing.Select(x => x.Name).Should().BeEquivalentTo(["RESULT", "SUMMARY", "METRICS", "MANUAL", "FIRE_INSTANCE_ID", "JOB_INPUT", "JOB_INPUT_TOO_LARGE", "DUE_TIME", "START_DELAY", "ORIGIN", "EXCEPTION_TYPE"],
@@ -216,6 +216,14 @@ public sealed class MySqlWeaselSchemaTest
                 ["IDX_QRTZ_EH_JOB_TIME", "IDX_QRTZ_EH_FIRE_INST", "IDX_QRTZ_EH_TRIG_TIME"], "4.4's job index and 4.6's two lookup indexes");
             history.Indexes.Different.Should().BeEmpty();
             history.Indexes.Extras.Should().BeEmpty();
+
+            TableDelta misfires = changed.OfType<TableDelta>().Single(x => x.SchemaObject.Identifier.Name.Equals("QRTZ_MISFIRE_HISTORY", StringComparison.OrdinalIgnoreCase));
+            misfires.Indexes!.Missing.Select(x => x.Name).Should().Equal(["IDX_QRTZ_MH_TRIG_TIME"],
+                "the one thing 4.9 adds to the misfire history is the index a trigger's misfires seek on");
+            misfires.Indexes.Different.Should().BeEmpty();
+            misfires.Indexes.Extras.Should().BeEmpty();
+            misfires.Columns!.Missing.Should().BeEmpty("no release after 4.3 adds a misfire history column");
+            misfires.Columns.Different.Should().BeEmpty("no column a 4.3 schema has is altered");
 
             TableDelta state = changed.OfType<TableDelta>().Single(x => x.SchemaObject.Identifier.Name.Equals("QRTZ_SCHEDULER_STATE", StringComparison.OrdinalIgnoreCase));
             state.Columns!.Missing.Select(x => x.Name.ToUpperInvariant()).Should().Equal(["QUARTZ_VERSION"],

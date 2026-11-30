@@ -279,20 +279,20 @@ public class MigrationScriptTest
     }
 
     /// <summary>
-    /// The 4.6 lookup-index script changes nothing on a database that keeps no history, however often it
-    /// is run.
+    /// The history index scripts, 4.6's lookup indexes and 4.9's misfire trigger index, change nothing on a
+    /// database that keeps no history, however often they are run.
     /// </summary>
     /// <remarks>
-    /// Run under a prefix nothing was created with, so the history table it names is absent: the database
+    /// Run under a prefix nothing was created with, so the history tables they name are absent: the database
     /// of a scheduler that never turned the history on. SQLite is not asked, because it cannot check for a
-    /// table before it creates an index, and its script's header says so.
+    /// table before it creates an index, and its scripts' headers say so.
     /// </remarks>
     [TestCase("sqlServer", "MSSQL_CONNECTION_STRING", Category = "db-sqlserver")]
     [TestCase("postgres", "PG_CONNECTION_STRING", Category = "db-postgres")]
     [TestCase("mysql_innodb", "MYSQL_CONNECTION_STRING", Category = "db-mysql")]
     [TestCase("oracle", "ORACLE_CONNECTION_STRING", Category = "db-oracle")]
     [TestCase("firebird", "FIREBIRD_CONNECTION_STRING", Category = "db-firebird")]
-    public async Task TheLookupIndexScriptChangesNothingWithoutTheHistoryTable(string dialect, string connectionStringVariable)
+    public async Task TheHistoryIndexScriptsChangeNothingWithoutTheHistoryTables(string dialect, string connectionStringVariable)
     {
         string connectionString = RequireConnectionString(connectionStringVariable);
         await using DbConnection connection = dialect switch
@@ -305,12 +305,15 @@ public class MigrationScriptTest
         };
         await connection.OpenAsync();
 
-        string script = MigrationScript("4.6", "add_execution_history_lookup_indexes", dialect, NoHistoryPrefix);
-        await ExecuteScriptAsync(connection, script, dialect);
-        await ExecuteScriptAsync(connection, script, dialect);
+        foreach ((string version, string name) in new[] { ("4.6", "add_execution_history_lookup_indexes"), ("4.9", "add_misfire_history_trigger_index") })
+        {
+            string script = MigrationScript(version, name, dialect, NoHistoryPrefix);
+            await ExecuteScriptAsync(connection, script, dialect);
+            await ExecuteScriptAsync(connection, script, dialect);
+        }
 
         SchemaSnapshot schema = await SchemaSnapshot.ReadAsync(connection, dialect, NoHistoryPrefix);
-        schema.Tables.Should().BeEmpty("the script creates an index on the history table only where the table is");
+        schema.Tables.Should().BeEmpty("each script creates an index on a history table only where the table is");
         schema.Indexes.Should().BeEmpty("and so creates no index at all on a database without it");
     }
 

@@ -243,6 +243,7 @@ internal static partial class QuartzTables
         naming.PrimaryKey(misfireHistory, "MISFIRE_HISTORY");
         naming.Index(misfireHistory, "MH_MISFIRE_TIME", ["SCHED_NAME", "MISFIRE_TIME"]);
         naming.Index(misfireHistory, "MH_INST", ["SCHED_NAME", "INSTANCE_NAME"]);
+        naming.Index(misfireHistory, "MH_TRIG_TIME", ["SCHED_NAME", "TRIGGER_GROUP", "TRIGGER_NAME", "MISFIRE_TIME"]);
         objects.Add(misfireHistory);
 
         Table jobStatus = naming.Table("JOB_STATUS");

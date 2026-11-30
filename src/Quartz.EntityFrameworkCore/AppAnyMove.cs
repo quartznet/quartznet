@@ -57,8 +57,12 @@ namespace Quartz.EntityFrameworkCore;
 /// </remarks>
 internal static class AppAnyMove
 {
-    /// <summary>The execution-history indexes AppAny 0.6.3 does not create, on every dialect.</summary>
-    internal static readonly string[] MissingIndexes = ["EH_JOB_TIME", "EH_FIRE_INST", "EH_TRIG_TIME"];
+    /// <summary>
+    /// The history indexes AppAny 0.6.3 does not create, on every dialect: 4.4's and 4.6's on the execution history,
+    /// and 4.9's trigger index on the misfire history.
+    /// </summary>
+    /// <remarks>Named, not derived, for the reason <see cref="MissingTables" /> gives.</remarks>
+    internal static readonly string[] MissingIndexes = ["EH_JOB_TIME", "EH_FIRE_INST", "EH_TRIG_TIME", "MH_TRIG_TIME"];
 
     /// <summary>
     /// The tables AppAny 0.6.3 does not create, on every dialect: each is created as this package models it, with its

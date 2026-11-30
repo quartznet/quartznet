@@ -285,6 +285,7 @@ internal static partial class QuartzSchema
             [
                 new("MH_MISFIRE_TIME", ["SCHED_NAME", "MISFIRE_TIME"]),
                 new("MH_INST", ["SCHED_NAME", "INSTANCE_NAME"]),
+                new("MH_TRIG_TIME", ["SCHED_NAME", "TRIGGER_GROUP", "TRIGGER_NAME", "MISFIRE_TIME"], AddedBy: "4.9"),
             ],
             AddedBy: "4.2"),
 

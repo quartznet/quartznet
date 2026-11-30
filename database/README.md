@@ -116,6 +116,7 @@ file whose suffix matches your database: `_sqlServer`, `_postgres`, `_mysql_inno
 | [`4.9`](migrations/4.9) | `add_trigger_status_<db>.sql`: the `QRTZ_TRIGGER_STATUS` table, each trigger's rollup of its own firings beside each job's (#4243) | **Optional**: needed only with `UseExecutionHistory()`; safe under a mixed cluster, since a 4.8 node never touches it | all | `main` only |
 | [`4.9`](migrations/4.9) | `add_fired_trigger_occurrence_<db>.sql`: `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS`, the occurrence a firing serves and which attempt at it this is (#4272) | **Required on 4.9+**, safe during a mixed 4.8/4.9 window; a 4.8 node never names the columns, so its firings recover at the time the attempt was due with attempt `0` | all | `main` only |
 | [`4.9`](migrations/4.9) | `add_execution_due_delay_origin_<db>.sql`: `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY`, when a run was due, how late it started, why it ran and the type of what it threw (#4333) | **Optional**: needed only with `UseExecutionHistory()`; safe under a mixed cluster, since a 4.8 node writes its rows without them and never reads them | all | `main` only |
+| [`4.9`](migrations/4.9) | `add_misfire_history_trigger_index_<db>.sql`: `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY`, a trigger's misfires read by seek rather than by walking the scheduler's (#4479) | **Optional**, performance only; changes nothing on a database without the misfire history table, except on SQLite; safe under a mixed cluster | all | `main` only |
 
 ### Upgrading 3.x → 4.x is mandatory
 
@@ -276,28 +277,32 @@ them. Run it when you want a cluster-wide execution history, at any time, or nev
 
 ### Upgrading 4.8 → 4.9
 
-[`migrations/4.9`](migrations/4.9) holds two files: one required, one optional. 4.8 changed no schema, so a 4.7 database takes the same step.
+[`migrations/4.9`](migrations/4.9) holds four files: one required, three optional. 4.8 changed no schema, so a 4.7 database takes the same step.
 
 | File | Status | What |
 |---|---|---|
 | `add_fired_trigger_occurrence_<db>.sql` | **Required** | `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS`: the occurrence a firing serves and which attempt at it this is, `NULL` on a row a 4.8 node wrote. A 4.9 node writes both when a firing starts and reads them when it recovers one, and refuses to start without them. |
 | `add_trigger_status_<db>.sql` | Optional | The `QRTZ_TRIGGER_STATUS` table: one row per trigger, with `QRTZ_JOB_STATUS`'s columns, folded from that trigger's own firings. Needed only with `UseExecutionHistory()`, which refuses to start without it. |
 | `add_execution_due_delay_origin_<db>.sql` | Optional | `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY`: when a run was due, how late it started, why it ran and the type of what it threw. Needed only with `UseExecutionHistory()`, which refuses to start without it. |
+| `add_misfire_history_trigger_index_<db>.sql` | Optional, performance only | `IDX_QRTZ_MH_TRIG_TIME` on `(SCHED_NAME, TRIGGER_GROUP, TRIGGER_NAME, MISFIRE_TIME)`: one trigger's misfires, with or without its backfills, read by seek. A store with `UseExecutionHistory()` runs without it. |
 
 - **Run the required script while 4.8 nodes are still up.** The columns are nullable with no default, and a 4.8 node never
   names them, so its rows read `NULL`.
 - **A recovery serves the occurrence only for firings a 4.9 node recorded.** A firing a 4.8 node runs
   recovers at the time its attempt was due with attempt `0`, as it always has.
-- **Run the two optional scripts at any time.** The trigger status script creates a table and alters nothing, and
-  the history columns script adds four nullable columns with no default. A history created before 4.4 needs
-  `4.4/add_execution_outcome_<db>.sql` as well.
+- **Run the three optional scripts at any time.** The trigger status script creates a table and alters nothing,
+  the history columns script adds four nullable columns with no default, and the index script adds an index. A
+  history created before 4.4 needs `4.4/add_execution_outcome_<db>.sql` as well.
 - **Safe under a mixed cluster.** A 4.8 node never touches the trigger status table, so the trigger rollup counts only 4.9
   nodes' firings until every node is 4.9. Until then a trigger's last run can be older than its previous
   fire time, and a 4.8 node's success does not clear its failing count.
 - **The four history columns are nullable with no default.** A 4.8 node writes history rows that leave them `NULL`,
   and never reads them; a 4.9 node's History page shows a dash for a due time and a delay it does not have,
   no badge for an origin it does not have, and the message alone for a failure whose type it does not have.
-- A fresh install from [`tables/`](tables), and `ProvisionSchema()`, already have every column and the table.
+- **The index script changes nothing on a database without `QRTZ_MISFIRE_HISTORY`.** SQLite cannot check for the
+  table, so run it there only on a database that has one. On a large table SQL Server builds it offline unless you
+  add `WITH (ONLINE = ON)`, and MySQL builds it in place; the misfire history is bounded by its retention.
+- A fresh install from [`tables/`](tables), and `ProvisionSchema()`, already have every column, the table and the index.
 
 ## Where these files moved
 

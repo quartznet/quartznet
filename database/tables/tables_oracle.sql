@@ -329,5 +329,6 @@ create index idx_qrtz_eh_fire_inst on qrtz_execution_history(SCHED_NAME,FIRE_INS
 create index idx_qrtz_eh_trig_time on qrtz_execution_history(SCHED_NAME,TRIGGER_GROUP,TRIGGER_NAME,FIRED_TIME);
 create index idx_qrtz_mh_misfire_time on qrtz_misfire_history(SCHED_NAME,MISFIRE_TIME);
 create index idx_qrtz_mh_inst on qrtz_misfire_history(SCHED_NAME,INSTANCE_NAME);
+create index idx_qrtz_mh_trig_time on qrtz_misfire_history(SCHED_NAME,TRIGGER_GROUP,TRIGGER_NAME,MISFIRE_TIME);
 
 
