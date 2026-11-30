@@ -23,6 +23,8 @@
 
 using System.Globalization;
 
+using Microsoft.Data.Sqlite;
+
 using Quartz.Extensibility;
 using Quartz.Impl;
 
@@ -218,6 +220,123 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
             .OrderByDescending(row => row.FiredAtUtc)
             .ThenByDescending(row => row.EntryId, StringComparer.Ordinal)
             .ToList();
+    }
+
+    /// <summary>
+    /// A trigger's misfires with its backfills, read as two branches as its executions are, page as the one
+    /// listing the two halves ORed would: the rows the table holds for the trigger and its slots, in the order
+    /// <c>MISFIRE_TIME DESC, ENTRY_ID DESC</c> reads them from the whole table, ties broken by the entry the store
+    /// minted.
+    /// </summary>
+    [Test]
+    public async Task ATriggersMisfiresWithItsBackfillsPageAsTheOneListingTheyAre()
+    {
+        IExecutionHistoryStore store = await CreateStore(_ => { });
+        HashSet<string> overlaps = await AddMisfiresWithTiedSlots(store);
+        List<string> listing = await MisfireListingInTableOrder();
+        listing.Should().HaveCount(30, "the trigger's own misfires and its slots', and none of the rows beside them");
+
+        MisfireHistoryQuery query = new()
+        {
+            SchedulerName = SchedulerName,
+            Trigger = new TriggerKey("t", "g"),
+            IncludeBackfills = true,
+            IncludeTotalCount = true
+        };
+
+        await AssertMisfiresPagedAsOneListing(store, query, listing);
+
+        List<string> overlapped = listing.Where(overlaps.Contains).ToList();
+        overlapped.Should().Contain(label => label.EndsWith("own", StringComparison.Ordinal))
+            .And.Contain(label => label.EndsWith("slot", StringComparison.Ordinal));
+        await AssertMisfiresPagedAsOneListing(store, query with { Reasons = [MisfireReason.Overlap] }, overlapped);
+
+        (await store.QueryMisfires(query with { Take = 0 })).TotalCount.Should().Be(listing.Count, "the count reads the two branches the page reads");
+        (await store.QueryMisfires(query with { Skip = 5, Take = PagedQuery.All })).Items.Select(row => row.SchedulerInstanceId)
+            .Should().Equal(listing.Skip(5), "a page with no end reads both branches whole");
+
+        PagedResult<MisfireHistoryEntry> past = await store.QueryMisfires(query with { Skip = int.MaxValue - 1, Take = 5 });
+        past.Items.Should().BeEmpty("a branch the page's end would take past int.MaxValue is read whole");
+        past.HasMore.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Every page of <paramref name="query" />, at several sizes, is the matching slice of <paramref name="expected" />,
+    /// each row known by the node label it was written with.
+    /// </summary>
+    private static async Task AssertMisfiresPagedAsOneListing(IExecutionHistoryStore store, MisfireHistoryQuery query, List<string> expected)
+    {
+        foreach (int take in (int[]) [1, 2, 4, 7, expected.Count])
+        {
+            for (int skip = 0; skip <= expected.Count + 1; skip++)
+            {
+                PagedResult<MisfireHistoryEntry> page = await store.QueryMisfires(query with { Skip = skip, Take = take });
+
+                page.Items.Select(row => row.SchedulerInstanceId).Should().Equal(expected.Skip(skip).Take(take),
+                    "the page at {0} of {1} is the listing's, newest first and the later entry first on a tie", skip, take);
+                page.HasMore.Should().Be(skip + take < expected.Count, "at {0} of {1}", skip, take);
+                page.TotalCount.Should().Be(expected.Count);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Thirty misfires of <c>g.t</c> and its slots, three to each instant, the trigger's own and a slot's on every
+    /// tie, each with a node label of its own, and the misfires beside them that the listing leaves out. Answers the
+    /// labels of the ones whose reason is <see cref="MisfireReason.Overlap" />.
+    /// </summary>
+    private static async Task<HashSet<string>> AddMisfiresWithTiedSlots(IExecutionHistoryStore store)
+    {
+        HashSet<string> overlaps = [];
+        for (int i = 0; i < 30; i++)
+        {
+            bool slot = i % 3 == 1;
+            string label = "m" + i.ToString("D2", CultureInfo.InvariantCulture) + (slot ? "slot" : "own");
+            MisfireReason reason = i % 4 == 0 ? MisfireReason.Overlap : MisfireReason.Missed;
+            if (reason == MisfireReason.Overlap)
+            {
+                overlaps.Add(label);
+            }
+
+            await store.AddMisfire(Misfire(Start.AddMinutes(-(i / 3)), slot ? "t@2026-09-19T" + i.ToString("D2", CultureInfo.InvariantCulture) + ":00:00Z" : "t", label) with
+            {
+                TriggerGroup = slot ? SlotGroup : "g",
+                Reason = reason
+            });
+        }
+
+        // Tied with the listing's rows, and none of them its, as AddTriggerWithTiedSlots writes beside the executions.
+        await store.AddMisfire(Misfire(Start, "t@x", "x1") with { TriggerGroup = "g" });
+        await store.AddMisfire(Misfire(Start, "t@x@2026-09-19T00:00:00Z", "x2") with { TriggerGroup = SlotGroup });
+        await store.AddMisfire(Misfire(Start.AddMinutes(-1), "t", "x3") with { TriggerGroup = "other" });
+        await store.AddMisfire(Misfire(Start.AddMinutes(-1), "t@2026-09-19T00:00:00Z", "x4") with { TriggerGroup = SchedulerConstants.BackfillGroupPrefix + "other" });
+        await store.AddMisfire(Misfire(Start.AddMinutes(-2), "tt@2026-09-19T00:00:00Z", "x5") with { TriggerGroup = SlotGroup });
+        await store.AddMisfire(Misfire(Start.AddDays(-2), "t", "x6") with { TriggerGroup = "g" });
+        await store.AddMisfire(Misfire(Start.AddDays(-2), "t@2026-09-17T00:00:00Z", "x7") with { TriggerGroup = SlotGroup });
+
+        return overlaps;
+    }
+
+    /// <summary>
+    /// The labels of the listing's misfires in the order the whole table gives them, read past the store: the
+    /// entries are minted at random, so only the table knows how a tie falls.
+    /// </summary>
+    private async Task<List<string>> MisfireListingInTableOrder()
+    {
+        await using SqliteConnection connection = new(database.ConnectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = new(
+            "SELECT INSTANCE_NAME FROM QRTZ_MISFIRE_HISTORY WHERE INSTANCE_NAME LIKE 'm%' ORDER BY MISFIRE_TIME DESC, ENTRY_ID DESC",
+            connection);
+
+        List<string> labels = [];
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            labels.Add(reader.GetString(0));
+        }
+
+        return labels;
     }
 
     private static async Task<List<string?>> EntryIds(IExecutionHistoryStore store, ExecutionHistoryQuery query)

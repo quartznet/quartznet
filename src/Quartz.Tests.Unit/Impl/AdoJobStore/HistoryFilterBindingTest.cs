@@ -309,20 +309,115 @@ public sealed partial class HistoryFilterBindingTest
         ], "T-SQL reads [ as the start of a character class, so [ab]c@% would match ac@ and a slot");
     }
 
+    /// <summary>
+    /// A trigger's misfires with its backfills are read as its executions are: two branches of a <c>UNION ALL</c>,
+    /// each with every filter of the listing, paged to the outer page's end and the row after it, its placeholders
+    /// suffixed. Each selects <c>ENTRY_ID</c> as well, which the union is ordered by on a tie.
+    /// </summary>
     [Test]
-    public async Task TheMisfireListingBindsATriggerWithItsBackfillsInStatementOrder()
+    public async Task ATriggersMisfiresWithItsBackfillsAreReadAsTwoBranchesThatEachNameEveryFilterOnce()
     {
         await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery
         {
             SchedulerName = "TESTSCHED",
-            TriggerContains = "mid",
-            Trigger = new TriggerKey("at-midnight", "nightly"),
+            SchedulerInstanceId = "node-a",
+            TriggerContains = "off",
+            Job = new JobKey("nightly-report", "reports"),
+            Trigger = new TriggerKey("50%_off![x]", "nightly"),
             IncludeBackfills = true,
-            Reasons = [MisfireReason.Missed]
+            Reasons = [MisfireReason.Missed, MisfireReason.Vetoed],
+            Skip = 50,
+            Take = 25
         }, DateTimeOffset.UnixEpoch);
 
-        command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate);
-        AssertBoundInStatementOrder(SqlParameters.HistoryBackfillGroup, SqlParameters.HistoryBackfillSlot, SqlParameters.HistoryBackfillNestedSlot);
+        command.CommandText.Should().Contain(" UNION ALL ")
+            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+                "with the halves ORed, no index hands a database the misfires in time order, so it reads and sorts them all");
+        command.CommandText.Should().Contain($" AND {AdoConstants.ColumnMisfireTime} >= @{SqlParameters.HistoryCutoff}{OwnBranch}",
+                "the trigger's own branch bounds the column IDX_QRTZ_MH_TRIG_TIME seeks on")
+            .And.Contain($" AND {AdoConstants.ColumnMisfireTime} + 0 >= @{SqlParameters.HistoryCutoff}{SlotBranch}",
+                "the slots' branch bounds an expression, so that no planner walks IDX_QRTZ_MH_MISFIRE_TIME for it")
+            .And.Contain($" ORDER BY {AdoConstants.ColumnMisfireTime} + 0 DESC, {AdoConstants.ColumnEntryId} DESC",
+                "and orders by one, for the same reason")
+            .And.EndWith($"{StdAdoConstants.SqlMisfireHistoryAfterBranches}{StdAdoConstants.SqlOrderByMisfireHistory} OFFSET @{SqlParameters.PageSkip} ROWS FETCH NEXT @{SqlParameters.PageTake} ROWS ONLY",
+                "the union is ordered and paged once, in the listing's order");
+
+        Bound().Should().Contain([
+            (SqlParameters.TriggerGroup + OwnBranch, "nightly"),
+            (SqlParameters.TriggerName + OwnBranch, "50%_off![x]"),
+            (SqlParameters.HistoryBackfillGroup + SlotBranch, "backfill:nightly"),
+            (SqlParameters.HistoryBackfillSlot + SlotBranch, "50!%!_off!![x]@%"),
+            (SqlParameters.HistoryBackfillNestedSlot + SlotBranch, "50!%!_off!![x]@%@%"),
+            (SqlParameters.PageSkip + OwnBranch, 0),
+            (SqlParameters.PageTake + OwnBranch, 76),
+            (SqlParameters.PageSkip + SlotBranch, 0),
+            (SqlParameters.PageTake + SlotBranch, 76),
+            (SqlParameters.PageSkip, 50),
+            (SqlParameters.PageTake, 26)
+        ], "each branch reads up to the page's last row and the one after it, which the page itself reads");
+
+        List<string> names = Bound().Select(parameter => parameter.Name).ToList();
+        names.Should().NotContain(SqlParameters.HistoryBackfillGroup + OwnBranch, "the trigger's own branch is the exact match")
+            .And.NotContain(SqlParameters.TriggerName + SlotBranch, "the slots' branch is the slot patterns");
+        foreach (string filter in (string[])
+                 [
+                     SqlParameters.SchedulerName, SqlParameters.HistoryCutoff, SqlParameters.HistoryNode, SqlParameters.HistoryTriggerContains,
+                     SqlParameters.JobGroup, SqlParameters.JobName, SqlParameters.HistoryReasonMissed, SqlParameters.HistoryReasonVetoed
+                 ])
+        {
+            names.Should().Contain([filter + OwnBranch, filter + SlotBranch], "both branches apply {0}", filter);
+        }
+
+        AssertBoundInStatementOrder(SqlParameters.TriggerGroup + OwnBranch, SqlParameters.HistoryBackfillSlot + SlotBranch);
+    }
+
+    [Test]
+    public async Task APageOfMisfiresWithNoEndReadsBothBranchesWhole()
+    {
+        adoDelegate = Initialized(new SQLiteDelegate());
+
+        await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Skip = 3,
+            Take = PagedQuery.All
+        }, DateTimeOffset.UnixEpoch);
+
+        command.CommandText.Should().Contain(" UNION ALL ")
+            .And.NotContain(SqlParameters.PageTake, "nothing bounds the page, so nothing bounds a branch")
+            .And.NotContain(SqlParameters.PageSkip + OwnBranch);
+        Bound().Should().Contain((SqlParameters.PageSkip, 3));
+        AssertBoundInStatementOrder(SqlParameters.TriggerGroup + OwnBranch, SqlParameters.HistoryBackfillGroup + SlotBranch, SqlParameters.PageSkip);
+    }
+
+    [Test]
+    public async Task TheCountOfATriggersMisfiresWithItsBackfillsCountsTheTwoBranches()
+    {
+        Func<Task> count = async () => await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Trigger = new TriggerKey("at-midnight", "nightly"),
+            IncludeBackfills = true,
+            Reasons = [MisfireReason.Overlap],
+            Take = 0,
+            IncludeTotalCount = true
+        }, DateTimeOffset.UnixEpoch);
+
+        // The fake command has no scalar to give; the statement is what is asked about.
+        await count.Should().ThrowAsync<NotSupportedException>();
+
+        command.CommandText.Should().StartWith("SELECT COUNT(*) FROM (")
+            .And.Contain($" FROM QRTZ_{AdoConstants.TableMisfireHistory} WHERE ")
+            .And.Contain(" UNION ALL ")
+            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate, "the count reads the two ranges the page reads")
+            .And.NotContain(" ORDER BY ");
+        Bound().Should().Contain([
+            (SqlParameters.TriggerName + OwnBranch, "at-midnight"),
+            (SqlParameters.HistoryBackfillSlot + SlotBranch, "at-midnight@%")
+        ]);
+        AssertBoundInStatementOrder(SqlParameters.HistoryReasonOverlap + OwnBranch, SqlParameters.HistoryReasonOverlap + SlotBranch);
     }
 
     /// <summary>
