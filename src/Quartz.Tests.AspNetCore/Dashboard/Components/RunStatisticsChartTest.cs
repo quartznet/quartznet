@@ -64,7 +64,10 @@ public class RunStatisticsChartTest
 
         IElement runs = chart.Find("[data-testid=run-statistics-runs]");
         runs.GetAttribute("role").Should().Be("group", "its columns are marks a keyboard reaches, which an image's children cannot be");
-        runs.GetAttribute("aria-labelledby").Should().Be("run-statistics-runs-title run-statistics-runs-desc");
+        runs.GetAttribute("aria-labelledby").Should().Be("run-statistics-runs-title", "the group's name is short");
+        runs.GetAttribute("aria-describedby").Should().Be("run-statistics-runs-desc", "and the long account of it a description");
+        runs.QuerySelectorAll("[data-testid=run-statistics-label]").Should().OnlyContain(label => label.GetAttribute("aria-hidden") == "true",
+            "the axis labels are for the eye; read out, they were \"Runs 0 30 60\" before every column");
         chart.Find("#run-statistics-runs-title").TextContent.Should().Be("Runs per hour, by result");
         chart.Find("#run-statistics-runs-desc").TextContent.Should().StartWith("61 runs from 2026-10-05 11:00: 53 succeeded, 5 skipped, 1 cancelled, 2 failed.");
         chart.Find("#run-statistics-durations-desc").TextContent.Should().Contain("The 95th percentile was highest, 450 ms");
@@ -192,7 +195,9 @@ public class RunStatisticsChartTest
         IReadOnlyList<IElement> buckets = chart.FindAll("[data-testid=run-statistics-bucket]");
         buckets.Select(bucket => bucket.GetAttribute("tabindex")).Should().Equal(["0", "-1", "-1"], "the panel is one tab stop");
         buckets.Should().OnlyContain(bucket => bucket.GetAttribute("role") == "img" && bucket.GetAttribute("aria-label")!.Contains(" runs: "));
-        chart.Find("#run-statistics-runs-desc").TextContent.Should().EndWith("The left and right arrow keys move from column to column.");
+        chart.Find("#run-statistics-runs-desc").TextContent.Should().EndWith("The arrow keys, Home and End move from column to column.");
+        context.JSInterop.Invocations.Should().Contain(invocation => invocation.Identifier == "quartzDashboardKeys.holdArrowKeys",
+            "the keys that move focus along the columns must not scroll the page too");
 
         IElement tip = buckets[0].QuerySelector(".qz-run-chart-tip")!;
         tip.GetAttribute("aria-hidden").Should().Be("true", "a screen reader has the figures from the column's name");
@@ -218,6 +223,73 @@ public class RunStatisticsChartTest
         chart.FindAll("[data-testid=run-statistics-bucket]")[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowLeft" });
         chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.GetAttribute("tabindex"))
             .Should().Equal(["0", "-1", "-1"], "the first column has none before it");
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "End" });
+        chart.WaitForAssertion(() => chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.GetAttribute("tabindex"))
+            .Should().Equal(["-1", "-1", "0"], "End goes to the last column"));
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[2].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Home" });
+        chart.WaitForAssertion(() => chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.GetAttribute("tabindex"))
+            .Should().Equal(["0", "-1", "-1"], "and Home to the first"));
+    }
+
+    /// <summary>
+    /// Escape puts a focused column's figures away without moving focus, as a tooltip that covers its neighbours has to
+    /// be dismissible (WCAG 1.4.13); they come back when focus or a key moves.
+    /// </summary>
+    [Test]
+    public void EscapePutsAFocusedColumnsFiguresAwayUntilFocusMoves()
+    {
+        IRenderedComponent<RunStatisticsChart> chart = context.Render<RunStatisticsChart>(parameters => parameters
+            .Add(x => x.Statistics, Hourly(
+                Bucket(TwoOClock.AddHours(-1), succeeded: 4, p50: 100, p95: 100, max: 100),
+                Bucket(TwoOClock, succeeded: 3, p50: 100, p95: 100, max: 100)))
+            .Add(x => x.From, TwoOClock.AddHours(-1))
+            .Add(x => x.Before, TwoOClock.AddMinutes(23))
+            .Add(x => x.Scope, "last hour"));
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        chart.WaitForAssertion(() => chart.FindAll("[data-testid=run-statistics-bucket]").Select(bucket => bucket.ClassList.Contains("qz-run-chart-bucket-quiet"))
+            .Should().Equal([true, false], "the focused column's figures are put away, and it keeps the focus and the tab stop"));
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].GetAttribute("tabindex").Should().Be("0");
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].Focus();
+        chart.WaitForAssertion(() => chart.FindAll(".qz-run-chart-bucket-quiet").Should().BeEmpty("focus coming back brings them back"));
+
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        chart.WaitForAssertion(() => chart.FindAll(".qz-run-chart-bucket-quiet").Should().ContainSingle());
+        chart.FindAll("[data-testid=run-statistics-bucket]")[0].KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowRight" });
+        chart.WaitForAssertion(() => chart.FindAll(".qz-run-chart-bucket-quiet").Should().BeEmpty("the next column shows its figures"));
+
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+        css.Should().MatchRegex(@"\.qz-run-chart-bucket-quiet:focus \.qz-run-chart-tip \{\s*display: none;",
+            "the quiet column's figures stay away while it keeps the focus");
+        css.IndexOf(".qz-run-chart-bucket-quiet:focus .qz-run-chart-tip", StringComparison.Ordinal).Should().BeGreaterThan(
+            css.IndexOf(".qz-run-chart-bucket:focus-visible .qz-run-chart-tip", StringComparison.Ordinal),
+            "as specific as the rule that shows them, it comes after it");
+    }
+
+    /// <summary>
+    /// The figures open beside the bar, which is at most 24 px wide and centred in its slot, not beside the slot: a slot can
+    /// be the whole plot, as History's "All retained" is when every run fired this hour, and the figures opened past the
+    /// card and scrolled the page sideways. Their width is capped at half the chart less the room beside a centred bar.
+    /// </summary>
+    [Test]
+    public void TheFiguresOpenBesideTheBarSoAWideSlotKeepsThemInTheCard()
+    {
+        IRenderedComponent<RunStatisticsChart> chart = context.Render<RunStatisticsChart>(parameters => parameters
+            .Add(x => x.Statistics, Hourly(Bucket(TwoOClock, succeeded: 3, p50: 100, p95: 100, max: 100)))
+            .Add(x => x.Before, TwoOClock.AddMinutes(23))
+            .Add(x => x.Scope, "all retained"));
+
+        IElement bucket = chart.Find("[data-testid=run-statistics-bucket]");
+        bucket.QuerySelector(".qz-run-chart-slot")!.GetAttribute("style").Should().Be("left: 0%; width: 100%", "one slot is the whole plot");
+        bucket.ClassList.Should().NotContain("qz-run-chart-bucket-late", "its centre is the plot's, so its figures open to the right");
+
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+        css.Should().MatchRegex(@"(?m)^\.qz-run-chart-tip \{[^}]*left: calc\(50% \+ 18px\);[^}]*max-width: min\(15rem, calc\(50cqw - 20px\)\);",
+            "12 px of half a bar and 6 px of air from the slot's centre");
+        css.Should().MatchRegex(@"\.qz-run-chart-bucket-late \.qz-run-chart-tip \{\s*left: auto;\s*right: calc\(50% \+ 18px\);");
     }
 
     /// <summary>

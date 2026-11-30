@@ -362,13 +362,21 @@ public class DashboardStylesheetTest
     /// The four result fills of the run chart and the Timeline stay apart for every reader, in every theme, pair by pair:
     /// any two results touch in a column when the ones between them have no run. Measured as the dataviz validator does:
     /// OKLab distance ×100 under Machado et al.'s protanopia and deuteranopia at full severity (8 or more), under normal
-    /// vision (15 or more), and 3:1 against the surface. Succeeded on cancelled was 3.6 for protanopia in light.
+    /// vision (15 or more), and 3:1 against the surface and every Timeline lane: the surface with 8 % of a state's colour,
+    /// as the lane rule mixes it. Succeeded on cancelled was 3.6 for protanopia in light; light's cancelled was 2.78:1 on the
+    /// tinted lanes and dark's failed 2.94:1.
     /// </summary>
     [Test]
     public void TheResultFillsStayApartForColourBlindReaders()
     {
         string css = Stylesheet();
         string[] results = ["failed", "cancelled", "skipped", "succeeded"];
+        string[] laneTints = [.. Regex.Matches(css, @"--qz-timeline-lane-tint: var\((--qz-color-[a-z-]+)\);")
+            .Select(static match => match.Groups[1].Value).Distinct()];
+        laneTints.Should().BeEquivalentTo(["--qz-color-surface", "--qz-color-warning", "--qz-color-danger", "--qz-color-text-muted",
+            "--qz-color-awaiting", "--qz-color-executing"], "the plain lane and the five states' tints");
+        Rules(css, ".qz-timeline-trigger-track").Single().Should().Contain(
+            "color-mix(in srgb, var(--qz-timeline-lane-tint) 8%, var(--qz-color-surface))", "the mix the lanes below are worked out as");
 
         int themes = 0;
         foreach (Match block in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
@@ -386,7 +394,12 @@ public class DashboardStylesheetTest
 
             for (int i = 0; i < fills.Length; i++)
             {
-                Contrast(fills[i], surface).Should().BeGreaterThanOrEqualTo(3, $"{results[i]} is a mark on the surface in {theme}");
+                foreach (string tint in laneTints)
+                {
+                    string lane = Mix(Token(body, tint), 0.08, surface);
+                    Contrast(fills[i], lane).Should().BeGreaterThanOrEqualTo(3, $"{results[i]} is a run on the lane tinted {tint} ({lane}) in {theme}");
+                }
+
                 for (int j = i + 1; j < fills.Length; j++)
                 {
                     string pair = $"{results[i]} and {results[j]} in {theme}";
@@ -572,6 +585,18 @@ public class DashboardStylesheetTest
                 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
                 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
             ];
+        }
+    }
+
+    /// <summary>CSS's <c>color-mix(in srgb, first share, second)</c>: each encoded channel weighted, rounded to a byte.</summary>
+    private static string Mix(string first, double share, string second)
+    {
+        return "#" + Channel(1) + Channel(3) + Channel(5);
+
+        string Channel(int offset)
+        {
+            double value = Convert.ToInt32(first.Substring(offset, 2), 16) * share + Convert.ToInt32(second.Substring(offset, 2), 16) * (1 - share);
+            return ((int) Math.Round(value)).ToString("x2", System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 

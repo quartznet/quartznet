@@ -4,6 +4,11 @@
     {
         <span class="qz-state-label">@DisplayState</span>
     }
+    else
+    {
+        @* A dot alone is colour alone, and a title on a span is no reliable name: a screen reader gets the word. *@
+        <span class="qz-sr-only">@DisplayState</span>
+    }
 </span>
 
 @code {
