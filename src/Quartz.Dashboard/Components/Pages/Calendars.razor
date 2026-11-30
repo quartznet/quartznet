@@ -496,8 +496,12 @@
             // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete.
             // The read after the call took the row away, and the button with it: focus goes on to the listing, as the
             // dialog's fallback sends it when the row has gone before the dialog closes. A read a newer one replaced
-            // moves no focus: the reader has moved on, and the newer read writes the listing.
-            _focusResults = wrote && !_calendarNames.Contains(calendarName);
+            // moves no focus, and clears none another action asked for: the reader has moved on, and the newer read
+            // writes the listing.
+            if (wrote && !_calendarNames.Contains(calendarName))
+            {
+                _focusResults = true;
+            }
         }
         catch (Exception ex)
         {
