@@ -46,6 +46,9 @@
     --qz-color-danger-hover: #b91c1c;
     --qz-color-info: #0b68b5;
     --qz-color-info-bg: #dbeafe;
+    /* The green of the Quartz.NET mark's hand, and nothing else: the logo's #00a652 a step deeper, so the hand holds 3:1
+       on every surface (#00a652 is 2.91:1 on surface-hover). */
+    --qz-color-brand: #009c49;
 
     /* --- Spacing (4px increments) --- */
     --qz-space-xs: 4px;
@@ -134,6 +137,8 @@
         --qz-color-danger-hover: #f87171;
         --qz-color-info: #62b3ef;
         --qz-color-info-bg: #1e3a5f;
+        /* The mark's green, a step lighter on the dark surfaces. */
+        --qz-color-brand: #2eb964;
 
         --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
         --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4),
@@ -180,6 +185,9 @@
     --qz-color-danger-hover: #b91c1c;
     --qz-color-info: #0b68b5;
     --qz-color-info-bg: #dbeafe;
+    /* The green of the Quartz.NET mark's hand, and nothing else: the logo's #00a652 a step deeper, so the hand holds 3:1
+       on every surface (#00a652 is 2.91:1 on surface-hover). */
+    --qz-color-brand: #009c49;
 
     --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
     --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
@@ -224,6 +232,8 @@
     --qz-color-danger-hover: #f87171;
     --qz-color-info: #62b3ef;
     --qz-color-info-bg: #1e3a5f;
+    /* The mark's green, a step lighter on the dark surfaces. */
+    --qz-color-brand: #2eb964;
 
     --qz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --qz-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4),
@@ -305,10 +315,17 @@
     white-space: nowrap;
 }
 
+/* The Quartz.NET mark: the ring, the Q and the return arrow in the text colour, the hand and the ticks in the brand green.
+   At 28 px its ring is 25 px across. */
 .qz-sidebar-brand-logo {
     width: 28px;
     height: 28px;
     flex-shrink: 0;
+    color: var(--qz-color-text);
+}
+
+.qz-brand-mark-hand {
+    color: var(--qz-color-brand);
 }
 
 .qz-sidebar-nav {
