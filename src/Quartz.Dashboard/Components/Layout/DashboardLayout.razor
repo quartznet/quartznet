@@ -1,14 +1,20 @@
 @inherits LayoutComponentBase
 @using Quartz.Dashboard.Components.Shared
+@using Quartz.Dashboard.Services
 @using Microsoft.JSInterop
+@implements IDisposable
 @inject Quartz.Dashboard.Services.SchedulerState SchedulerState
 @inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject PersistentComponentState ApplicationState
 
 <HeadContent>
     <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
 </HeadContent>
 
-<div class="qz-dashboard" data-theme="@SchedulerState.SelectedTheme">
+@* qz-settling holds every transition for the one frame that switches to preferences the page was not painted with. *@
+<div class="@(_settling ? "qz-dashboard qz-settling" : "qz-dashboard")"
+     data-theme="@SchedulerState.SelectedTheme"
+     @ref="_root">
     <div class="qz-layout">
         <aside class="qz-sidebar" role="navigation" aria-label="Dashboard navigation">
             <NavMenu />
@@ -61,17 +67,56 @@
 </div>
 
 @code {
-    private const string themePreferenceKey = "qz_theme";
-    private const string timeZonePreferenceKey = "qz_tz";
+    /// <summary>
+    /// The key the display preferences cross from the prerender into the circuit under, as persisted component state.
+    /// </summary>
+    internal const string DisplayPreferencesStateKey = "Quartz.Dashboard.DisplayPreferences";
 
     private readonly IReadOnlyList<TimeZoneInfo> _timeZones = TimeZoneInfo
         .GetSystemTimeZones()
         .OrderBy(static tz => tz.Id, StringComparer.Ordinal)
         .ToList();
     private bool _preferencesLoaded;
+    private PersistingComponentStateSubscription _persistingSubscription;
+
+    /// <summary>Whether this render switches to the stored preferences, with the transitions held.</summary>
+    private bool _settling;
+    private ElementReference _root;
+
+    protected override void OnInitialized()
+    {
+        // The prerender painted the page with the preferences the request's cookies carry. The circuit starts from the
+        // same ones, so its first render is the page already in the browser: Blazor gives an interactive render no
+        // request it may rely on for them. Without a prerender there is nothing to take, and SchedulerState's own
+        // reading stands.
+        if (ApplicationState.TryTakeFromJson(DisplayPreferencesStateKey, out DisplayPreferences? restored) && restored is not null)
+        {
+            SchedulerState.Apply(restored);
+        }
+
+        _persistingSubscription = ApplicationState.RegisterOnPersisting(PersistPrerenderedState);
+    }
+
+    private Task PersistPrerenderedState()
+    {
+        ApplicationState.PersistAsJson(DisplayPreferencesStateKey, SchedulerState.DisplayPreferences);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _persistingSubscription.Dispose();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_settling)
+        {
+            // The frame that switched to the stored preferences is in the browser: the transitions go again.
+            _settling = false;
+            await ReleaseTransitionsAsync();
+        }
+
         if (!firstRender || _preferencesLoaded)
         {
             return;
@@ -80,15 +125,23 @@
         _preferencesLoaded = await LoadPreferencesAsync();
     }
 
+    /// <summary>
+    /// Reads the preferences local storage holds, and applies any that differ from those the page was painted with.
+    /// </summary>
+    /// <remarks>
+    /// Local storage is the record of the choice and the cookies are its copy for the prerender, so the two differ only
+    /// when a cookie has gone: cleared, expired, or never written by an earlier version. The switch happens in one
+    /// frame with the transitions held, so nothing animates into place, and each preference that differed is written
+    /// again, so the next page load is painted with it.
+    /// </remarks>
     private async Task<bool> LoadPreferencesAsync()
     {
         try
         {
-            string previousTheme = SchedulerState.SelectedTheme;
-            string previousTimeZoneId = SchedulerState.SelectedTimeZoneId;
+            DisplayPreferences rendered = SchedulerState.DisplayPreferences;
 
-            string? storedTheme = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { themePreferenceKey });
-            string? storedTimeZoneId = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { timeZonePreferenceKey });
+            string? storedTheme = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.ThemePreferenceKey });
+            string? storedTimeZoneId = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
 
             if (!string.IsNullOrWhiteSpace(storedTheme))
             {
@@ -100,17 +153,30 @@
                 SchedulerState.SelectedTimeZoneId = storedTimeZoneId;
             }
 
-            bool timeZoneChanged = !string.Equals(previousTimeZoneId, SchedulerState.SelectedTimeZoneId, StringComparison.Ordinal);
-            bool themeChanged = !string.Equals(previousTheme, SchedulerState.SelectedTheme, StringComparison.Ordinal);
+            DisplayPreferences stored = SchedulerState.DisplayPreferences;
+            if (stored == rendered)
+            {
+                return true;
+            }
+
+            bool timeZoneChanged = !string.Equals(rendered.TimeZoneId, stored.TimeZoneId, StringComparison.Ordinal);
             if (timeZoneChanged)
             {
                 // Only how times are shown changed: the page draws again and reads nothing.
                 SchedulerState.NotifyDisplayChanged();
             }
 
-            if (timeZoneChanged || themeChanged)
+            _settling = true;
+            await InvokeAsync(StateHasChanged);
+
+            if (!string.Equals(rendered.Theme, stored.Theme, StringComparison.Ordinal))
             {
-                await InvokeAsync(StateHasChanged);
+                await PersistPreferenceAsync(SchedulerState.ThemePreferenceKey, stored.Theme);
+            }
+
+            if (timeZoneChanged)
+            {
+                await PersistPreferenceAsync(SchedulerState.TimeZonePreferenceKey, stored.TimeZoneId);
             }
 
             return true;
@@ -129,6 +195,29 @@
         }
     }
 
+    /// <summary>Lets the transitions go once the frame they were held for has been laid out.</summary>
+    private async Task ReleaseTransitionsAsync()
+    {
+        try
+        {
+            await JsRuntime.InvokeVoidAsync("quartzDashboardDom.releaseTransitions", _root);
+            return;
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+
+        // The script did not take the class off, so a render does: the class is no longer in what this component
+        // renders, and a transition held past its one frame would leave every later change unanimated.
+        StateHasChanged();
+    }
+
     private async Task OnTimeZoneChanged(ChangeEventArgs args)
     {
         string? selectedTimeZoneId = args.Value?.ToString();
@@ -141,7 +230,7 @@
                 // Only how times are shown changed: the page draws again and reads nothing, so History keeps
                 // its page and no page reads its scheduler again.
                 SchedulerState.NotifyDisplayChanged();
-                await PersistPreferenceAsync(timeZonePreferenceKey, SchedulerState.SelectedTimeZoneId);
+                await PersistPreferenceAsync(SchedulerState.TimeZonePreferenceKey, SchedulerState.SelectedTimeZoneId);
             }
         }
     }
@@ -153,7 +242,7 @@
         SchedulerState.SelectedTheme = selectedTheme ?? "system";
         if (!string.Equals(previousTheme, SchedulerState.SelectedTheme, StringComparison.Ordinal))
         {
-            await PersistPreferenceAsync(themePreferenceKey, SchedulerState.SelectedTheme);
+            await PersistPreferenceAsync(SchedulerState.ThemePreferenceKey, SchedulerState.SelectedTheme);
             await InvokeAsync(StateHasChanged);
         }
     }

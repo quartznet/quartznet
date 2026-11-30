@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 
 using Bunit;
+using Bunit.TestDoubles;
 
 using FakeItEasy;
 
@@ -47,7 +48,11 @@ internal sealed class DashboardComponentContext : BunitContext
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public DashboardComponentContext()
+    /// <param name="requestCookies">
+    /// The request's <c>Cookie</c> header, as the browser sends it, for a case about the display preferences a page is
+    /// painted with. A context given some leaves the time zone to them rather than pinning it to UTC.
+    /// </param>
+    public DashboardComponentContext(string? requestCookies = null)
     {
         IQuartzApiClient api = DispatchProxy.Create<IQuartzApiClient, EmptySchedulerApiClient>();
         Executing = ((EmptySchedulerApiClient) (object) api).Executing;
@@ -58,13 +63,34 @@ internal sealed class DashboardComponentContext : BunitContext
         Services.AddSingleton(Api);
         Services.AddSingleton<TimeProvider>(Clock);
         Services.AddSingleton(Options.Create(new QuartzDashboardOptions()));
-        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
+
+        // The request the page was rendered for, which is where the cookies come from. A case about the display
+        // preferences supplies one carrying them; every other case renders with no request.
+        if (requestCookies is null)
+        {
+            Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
+        }
+        else
+        {
+            DefaultHttpContext request = new();
+            request.Request.Headers.Cookie = requestCookies;
+            Services.AddSingleton<IHttpContextAccessor>(new FixedHttpContextAccessor(request));
+        }
+
+        // What a prerender hands the circuit, which the layout takes its display preferences from. Added before
+        // anything is resolved, since that freezes the container.
+        PersistentState = AddBunitPersistentComponentState();
+
         Services.AddSingleton<SchedulerState>();
         Services.AddSingleton<ToastService>();
         Services.AddSingleton<DashboardActionLogService>();
 
         SchedulerState = Services.GetRequiredService<SchedulerState>();
-        SchedulerState.SelectedTimeZoneId = TimeZoneInfo.Utc.Id;
+        if (requestCookies is null)
+        {
+            SchedulerState.SelectedTimeZoneId = TimeZoneInfo.Utc.Id;
+        }
+
         SchedulerState.ActiveSchedulerName = SchedulerName;
         Toasts = Services.GetRequiredService<ToastService>();
         ActionLog = Services.GetRequiredService<DashboardActionLogService>();
@@ -82,6 +108,12 @@ internal sealed class DashboardComponentContext : BunitContext
     /// The firings the scheduler reports as executing. Set before the page is rendered.
     /// </summary>
     public List<CurrentlyExecutingJobDto> Executing { get; }
+
+    /// <summary>
+    /// The persisted component state: what a case persists here before rendering is what a circuit starts from, and
+    /// what the components persist when it is triggered is what a prerender would hand on.
+    /// </summary>
+    public BunitPersistentComponentState PersistentState { get; }
 
     public SchedulerState SchedulerState { get; }
 
@@ -190,6 +222,14 @@ internal sealed class DashboardComponentContext : BunitContext
     /// The ids of the elements a dialog gives focus to as it closes, <see langword="null" /> for one it was not handed.
     /// </summary>
     public sealed record DialogFocus(string? ReturnFocus, string? ReturnFocusFallback);
+
+    /// <summary>
+    /// An accessor that answers one request, for a case about what the request's cookies said.
+    /// </summary>
+    private sealed class FixedHttpContextAccessor(HttpContext context) : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; } = context;
+    }
 
     /// <summary>
     /// A page of execution history in the shape the in-process client answers with, all of it on one page.

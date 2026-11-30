@@ -23,10 +23,20 @@ using Microsoft.AspNetCore.Http;
 
 namespace Quartz.Dashboard.Services;
 
+/// <remarks>
+/// The display preferences, the theme and the time zone, are kept in the browser under the names below, each in local
+/// storage and in a cookie of the same name (<c>quartzDashboardPrefs</c> in the script module writes both). Local
+/// storage is the record of the choice; the cookie is its copy for the server, which reads it here while the page
+/// prerenders, so the page arrives painted with the choice rather than switching to it once the circuit has read local
+/// storage. A value that is not one of the theme's three, or a zone this machine does not know, is ignored.
+/// </remarks>
 internal sealed class SchedulerState
 {
-    private const string themeCookieName = "qz_theme";
-    private const string timeZoneCookieName = "qz_tz";
+    /// <summary>The theme: <c>system</c>, <c>light</c> or <c>dark</c>.</summary>
+    internal const string ThemePreferenceKey = "qz_theme";
+
+    /// <summary>The time zone times are shown in, by its id.</summary>
+    internal const string TimeZonePreferenceKey = "qz_tz";
 
     private string? activeSchedulerName;
     private string selectedTimeZoneId = TimeZoneInfo.Local.Id;
@@ -40,13 +50,13 @@ internal sealed class SchedulerState
             return;
         }
 
-        string? themeCookie = httpContext.Request.Cookies[themeCookieName];
+        string? themeCookie = httpContext.Request.Cookies[ThemePreferenceKey];
         if (!string.IsNullOrWhiteSpace(themeCookie))
         {
             selectedTheme = NormalizeTheme(themeCookie);
         }
 
-        string? timeZoneCookie = httpContext.Request.Cookies[timeZoneCookieName];
+        string? timeZoneCookie = httpContext.Request.Cookies[TimeZonePreferenceKey];
         if (!string.IsNullOrWhiteSpace(timeZoneCookie))
         {
             selectedTimeZoneId = NormalizeTimeZoneId(timeZoneCookie);
@@ -100,6 +110,18 @@ internal sealed class SchedulerState
             string normalized = NormalizeTheme(value);
             selectedTheme = normalized;
         }
+    }
+
+    /// <summary>The theme and the time zone as they stand.</summary>
+    public DisplayPreferences DisplayPreferences => new(SelectedTheme, SelectedTimeZoneId);
+
+    /// <summary>
+    /// Takes the theme and the time zone from <paramref name="preferences" />, each checked as a cookie's would be.
+    /// </summary>
+    public void Apply(DisplayPreferences preferences)
+    {
+        SelectedTheme = preferences.Theme;
+        SelectedTimeZoneId = preferences.TimeZoneId;
     }
 
     public DateTimeOffset ConvertToSelectedTimeZone(DateTimeOffset value)
