@@ -128,6 +128,13 @@
     private readonly List<object> _pagedJobs = [];
     private readonly Dictionary<string, string> _groupStates = new(StringComparer.OrdinalIgnoreCase);
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: an action's read that
+    /// answers after the reader has switched to another scheduler, or after a newer read of the same listing, is dropped,
+    /// as the newer read writes the listing.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private int _currentPage = 1;
     private readonly int _pageSize = 25;
@@ -213,12 +220,17 @@
     /// Whether the listing on screen stays there until the new one arrives: after an action, which reads the same
     /// jobs again.
     /// </param>
-    private async Task LoadDataAsync(bool keepListing = false)
+    /// <returns>
+    /// Whether this read wrote the listing: <see langword="false" /> when a newer read started before it answered, as the
+    /// reader switched scheduler or took another action, and that read writes it and moves focus.
+    /// </returns>
+    private async Task<bool> LoadDataAsync(bool keepListing = false)
     {
         // The spinner is for a page with nothing read to show: the control the reader pressed stays where it was
         // while the same listing is read again.
         _isLoading = _lastUpdatedAt is null || !keepListing;
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -226,7 +238,7 @@
             if (string.IsNullOrWhiteSpace(schedulerName))
             {
                 ClearListing();
-                return;
+                return true;
             }
 
             IReadOnlyList<object> jobs = DisplayValueHelper.ToObjectList(await Api.GetJobKeys(schedulerName));
@@ -248,6 +260,12 @@
                 groupStates[group] = isPaused ? "Paused" : "Normal";
             }
 
+            // The reader switched scheduler, or the listing was read again, while this read was out.
+            if (read != _reads)
+            {
+                return false;
+            }
+
             _allJobs.Clear();
             _allJobs.AddRange(jobs);
             _groupStates.Clear();
@@ -260,6 +278,10 @@
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
         }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the listing, and says what went wrong with it.
+        }
         catch (Exception ex) when (_lastUpdatedAt is not null)
         {
             _staleReason = ex.Message;
@@ -271,8 +293,13 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
+
+        return read == _reads;
     }
 
     /// <summary>
@@ -464,7 +491,7 @@
             return;
         }
 
-        await ExecuteMutatingActionAsync(
+        bool wrote = await ExecuteMutatingActionAsync(
             () => Api.DeleteJob(Scheduler.ActiveSchedulerName!, group, name),
             "Deleted job " + DisplayValueHelper.FormatKey(group, name) + ".",
             actionName: "DeleteJob",
@@ -472,8 +499,9 @@
 
         // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete. The
         // read after the call took the row away, and the button with it: focus goes on to the listing, as the dialog's
-        // fallback sends it when the row has gone before the dialog closes.
-        _focusResults = !IsListed(group, name);
+        // fallback sends it when the row has gone before the dialog closes. A read a newer one replaced moves no focus: the
+        // reader has moved on, and the newer read writes the listing.
+        _focusResults = wrote && !IsListed(group, name);
     }
 
     /// <summary>Whether the page's listing draws a row for the job.</summary>
@@ -490,7 +518,11 @@
         return Task.CompletedTask;
     }
 
-    private async Task ExecuteMutatingActionAsync(
+    /// <returns>
+    /// Whether the read after the action wrote the listing: <see langword="false" /> when the action was not sent or
+    /// failed, or a newer read replaced the one after it.
+    /// </returns>
+    private async Task<bool> ExecuteMutatingActionAsync(
         Func<Task> operation,
         string successMessage,
         string actionName,
@@ -499,7 +531,7 @@
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
         {
-            return;
+            return false;
         }
 
         try
@@ -507,12 +539,14 @@
             await operation();
             ActionLog.Record(schedulerName, actionName, target, succeeded: true);
             Toasts.Success(successMessage);
-            await LoadDataAsync(keepListing: true);
+
+            return await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)
         {
             ActionLog.Record(schedulerName, actionName, target, succeeded: false, ex.Message);
             Toasts.Error(ex.Message);
+            return false;
         }
     }
 

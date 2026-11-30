@@ -7,6 +7,8 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components.Web;
+
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
 
@@ -377,6 +379,43 @@ public class RemainingPagesTest
         page.WaitForAssertion(() => page.Markup.Should().Contain("the store is not answering"));
         page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
         context.LastFocused().Should().Be(listing);
+    }
+
+    /// <summary>
+    /// A read that answers after a newer one is dropped. The listing and the form stay on screen while a delete's read is
+    /// out, so a reader can save a calendar before it answers, and the delete's read, the older, would take the saved
+    /// calendar off the listing and move focus to it.
+    /// </summary>
+    [Test]
+    public async Task ADeletesReadThatAnswersAfterASavesReadIsDropped()
+    {
+        List<string> listed = ["holidays", "weekends"];
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).ReturnsLazily(() => Task.FromResult<List<string>>([.. listed]));
+        A.CallTo(() => context.Api.DeleteCalendar(A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.AddCalendar(A<string>._, A<AddCalendarRequest>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<CalendarsPage> page = context.Render<CalendarsPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-list-item-main a").Should().Equal(["holidays", "weekends"]));
+        TaskCompletionSource<List<string>> deletesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).Returns(deletesRead.Task).Once();
+        CalendarRowDelete(page, "holidays").Click();
+
+        // The dialog's Confirm is done once the delete and the read after it are.
+        Task deleted = page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetCalendarNames(A<string>._)).MustHaveHappenedTwiceExactly());
+        int focusedSoFar = context.Focused().Count;
+
+        listed.Remove("holidays");
+        listed.Insert(0, "month-end");
+        page.Find("#calendar-name").Change("month-end");
+        await page.FindAll("button").First(button => button.TextContent.Trim() == "Save calendar").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => page.TextOfAll(".qz-list-item-main a").Should().Equal(["month-end", "weekends"]));
+
+        deletesRead.SetResult(["weekends"]);
+        await deleted;
+
+        page.TextOfAll(".qz-list-item-main a").Should().Equal(["month-end", "weekends"],
+            "the delete's read was taken before the save's, which wrote the listing");
+        context.Focused().Should().HaveCount(focusedSoFar, "the reader has moved on to the form, and the delete's read wrote nothing");
     }
 
     /// <summary>

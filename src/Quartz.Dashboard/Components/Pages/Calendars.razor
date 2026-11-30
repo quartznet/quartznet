@@ -100,6 +100,13 @@
     };
     private readonly List<string> _calendarNames = [];
     private bool _isLoading = true;
+
+    /// <summary>
+    /// How many reads the page has started. A read writes what it read only while it is the newest: a save's or a
+    /// delete's read that answers after a newer one has read the names again, or a read of a scheduler the reader has
+    /// switched away from, is dropped, as the newer read writes the listing.
+    /// </summary>
+    private int _reads;
     private string? _error;
     private bool _showDeleteConfirm;
     private string _pendingCalendarName = string.Empty;
@@ -158,13 +165,18 @@
     /// Whether the names on screen stay there until the new ones arrive: after a save or a delete, which reads them
     /// again.
     /// </param>
-    private async Task LoadDataAsync(bool keepListing = false)
+    /// <returns>
+    /// Whether this read wrote the listing: <see langword="false" /> when a newer read started before it answered, and
+    /// that read writes it and moves focus.
+    /// </returns>
+    private async Task<bool> LoadDataAsync(bool keepListing = false)
     {
         // The spinner is for a page with nothing read to show, such as one still on its first read: the control the
         // reader pressed stays where it was while the names are read again.
         bool showingARead = !_isLoading && string.IsNullOrWhiteSpace(_error);
         _isLoading = !(keepListing && showingARead);
         _error = null;
+        int read = ++_reads;
 
         try
         {
@@ -175,8 +187,18 @@
                 names.AddRange(await Api.GetCalendarNames(schedulerName));
             }
 
+            // The listing was read again, or the scheduler changed, while this read was out.
+            if (read != _reads)
+            {
+                return false;
+            }
+
             _calendarNames.Clear();
             _calendarNames.AddRange(names);
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the listing, and says what went wrong with it.
         }
         catch (Exception ex)
         {
@@ -184,8 +206,13 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
+
+        return read == _reads;
     }
 
     private string GetCalendarPath(string name)
@@ -289,13 +316,15 @@
             await Api.DeleteCalendar(schedulerName, calendarName);
             ActionLog.Record(schedulerName, "DeleteCalendar", calendarName, succeeded: true);
             Toasts.Success("Deleted calendar " + calendarName + ".");
-            await LoadDataAsync(keepListing: true);
+            bool wrote = await LoadDataAsync(keepListing: true);
 
             // The dialog closed before the call, while the row was listed, so it gave focus back to the row's Delete.
             // The read after the call took the row away, and the button with it: focus goes on to the listing, as the
             // dialog's fallback sends it when the row has gone before the dialog closes. A read that fails puts its
-            // error in the listing's place, which takes the button away too.
-            _focusResults = !string.IsNullOrWhiteSpace(_error) || !_calendarNames.Contains(calendarName, StringComparer.Ordinal);
+            // error in the listing's place, which takes the button away too. A read a newer one replaced moves no
+            // focus: the reader has moved on, and the newer read writes the listing.
+            _focusResults = wrote
+                && (!string.IsNullOrWhiteSpace(_error) || !_calendarNames.Contains(calendarName, StringComparer.Ordinal));
         }
         catch (Exception ex)
         {

@@ -4,6 +4,8 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components.Web;
+
 using Quartz.Dashboard.Services;
 
 using TriggersPage = Quartz.Dashboard.Components.Pages.Triggers;
@@ -206,6 +208,43 @@ public class TriggersPageTest
         page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         page.Find(".qz-confirm-dialog p").TextContent.Should().Contain("nightly.trigger-1");
         context.LastDialogOpened().ReturnFocus.Should().Be(newRowsUnschedule);
+    }
+
+    /// <summary>
+    /// A read that answers after a newer one is dropped. The listing stays on screen while an action's read is out, so a
+    /// reader can take another action before the read an Unschedule started answers, and that read, the older, would
+    /// write the triggers as they were before the newer read's, and move focus to the listing.
+    /// </summary>
+    [Test]
+    public async Task AnUnschedulesReadThatAnswersAfterANewerActionsReadIsDropped()
+    {
+        List<TriggerKeyDto> listed = DashboardComponentContext.TriggerKeys("nightly", 3);
+        A.CallTo(() => context.Api.GetTriggerKeys(A<string>._, A<string?>._)).ReturnsLazily(() => Task.FromResult<List<TriggerKeyDto>>([.. listed]));
+        A.CallTo(() => context.Api.UnscheduleJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.PauseTrigger(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-2", "nightly.trigger-3"]));
+        TaskCompletionSource<List<TriggerKeyDto>> unschedulesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetTriggerKeys(A<string>._, A<string?>._)).Returns(unschedulesRead.Task).Once();
+        RowButton(page, "nightly.trigger-2", "Unschedule").Click();
+
+        // The dialog's Confirm is done once the Unschedule and the read after it are.
+        Task unscheduled = page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetTriggerKeys(A<string>._, A<string?>._)).MustHaveHappenedTwiceExactly());
+        int focusedSoFar = context.Focused().Count;
+
+        // The Unschedule took trigger-2 away, and another reader has scheduled trigger-4 since: the Pause's read lists both.
+        listed.RemoveAt(1);
+        listed.AddRange(DashboardComponentContext.TriggerKeys("nightly", 1, firstIndex: 4));
+        await RowButton(page, "nightly.trigger-1", "Pause").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-3", "nightly.trigger-4"]));
+
+        unschedulesRead.SetResult([.. DashboardComponentContext.TriggerKeys("nightly", 1), .. DashboardComponentContext.TriggerKeys("nightly", 1, firstIndex: 3)]);
+        await unscheduled;
+
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["nightly.trigger-1", "nightly.trigger-3", "nightly.trigger-4"],
+            "the Unschedule's read was taken before the Pause's, which wrote the listing");
+        context.Focused().Should().HaveCount(focusedSoFar, "the reader has moved on, and the Unschedule's read wrote nothing");
     }
 
     /// <summary>The button of that label in the row of the trigger with that key.</summary>

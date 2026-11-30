@@ -4,6 +4,8 @@ using Bunit;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Components.Web;
+
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
@@ -310,6 +312,71 @@ public class JobsPageTest
         page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         page.Find(".qz-confirm-dialog p").TextContent.Should().Contain("reports.job-1");
         context.LastDialogOpened().ReturnFocus.Should().Be(newRowsDelete);
+    }
+
+    /// <summary>
+    /// A read that answers after a newer one is dropped. The listing stays on screen while an action's read is out, so a
+    /// reader can take another action before the read a Pause started answers, and that read, the older, would write the
+    /// jobs as they were before the newer read's.
+    /// </summary>
+    [Test]
+    public async Task AnActionsReadThatAnswersAfterANewerActionsReadIsDropped()
+    {
+        List<JobKeyDto> listed = DashboardComponentContext.JobKeys("reports", 3);
+        A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).ReturnsLazily(() => Task.FromResult<List<JobKeyDto>>([.. listed]));
+        A.CallTo(() => context.Api.PauseJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.ResumeJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2", "reports.job-3"]));
+        TaskCompletionSource<List<JobKeyDto>> pausesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).Returns(pausesRead.Task).Once();
+
+        // The Pause's handler is done once the Pause and the read after it are.
+        Task paused = RowButton(page, "reports.job-1", "Pause").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetJobKeys(A<string>._, A<string?>._)).MustHaveHappenedTwiceExactly());
+
+        // Another reader deletes job-2, and this reader's Resume reads the listing without it.
+        listed.RemoveAt(1);
+        await RowButton(page, "reports.job-3", "Resume").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-3"]));
+
+        pausesRead.SetResult(DashboardComponentContext.JobKeys("reports", 3));
+        await paused;
+
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-3"],
+            "the Pause's read was taken before the Resume's, which wrote the listing");
+    }
+
+    /// <summary>
+    /// A read still out as the reader switches scheduler is dropped when it answers: a Delete's read wrote the jobs of the
+    /// scheduler left under the one switched to, and moved focus to that listing.
+    /// </summary>
+    [Test]
+    public async Task ADeletesReadThatAnswersAfterASchedulerSwitchIsDropped()
+    {
+        GivenJobs(DashboardComponentContext.JobKeys("reports", 3));
+        A.CallTo(() => context.Api.DeleteJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.GetJobKeys("other", A<string?>._)).Returns(DashboardComponentContext.JobKeys("billing", 1));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(3));
+        TaskCompletionSource<List<JobKeyDto>> deletesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetJobKeys(DashboardComponentContext.SchedulerName, A<string?>._)).Returns(deletesRead.Task).Once();
+        RowButton(page, "reports.job-2", "Delete").Click();
+
+        // The dialog's Confirm is done once the Delete and the read after it are.
+        Task deleted = page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetJobKeys(DashboardComponentContext.SchedulerName, A<string?>._))
+            .MustHaveHappenedTwiceExactly());
+
+        await page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "other");
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["billing.job-1"]));
+        int focusedSoFar = context.Focused().Count;
+
+        deletesRead.SetResult([.. DashboardComponentContext.JobKeys("reports", 1), .. DashboardComponentContext.JobKeys("reports", 1, firstIndex: 3)]);
+        await deleted;
+
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(["billing.job-1"], "the page shows the jobs of the scheduler it is on");
+        context.Focused().Should().HaveCount(focusedSoFar, "the reader has moved on to another scheduler, and the Delete's read wrote nothing");
     }
 
     /// <summary>The button of that label in the row of the job with that key.</summary>
