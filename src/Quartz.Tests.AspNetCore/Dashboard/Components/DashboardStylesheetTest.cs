@@ -62,7 +62,7 @@ public class DashboardStylesheetTest
     /// <summary>
     /// The default theme, dark by preference and the header's two explicit choices each set every colour token, and
     /// every pair a page draws passes WCAG AA in each: text at 4.5:1 (12 and 13 px text is normal text to WCAG), and a
-    /// field's edge and the focus ring at 3:1 against what they sit on.
+    /// field's edge, the focus ring and the green of the Quartz.NET mark at 3:1 against what they sit on.
     /// </summary>
     [Test]
     public void ThemeTokensPassAA()
@@ -116,6 +116,14 @@ public class DashboardStylesheetTest
                 Contrast(Token(body, "--qz-color-primary"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
                     $"a checked box and a filled button are --qz-color-primary on {background} in {theme}");
             }
+
+            // The Quartz.NET mark's hand and ticks are the brand green, a graphic beside the text-coloured ring that has to
+            // stand out from whatever it is drawn on at 3:1: the sidebar's surface, and any other a page gives it.
+            foreach (string background in Backgrounds)
+            {
+                Contrast(Token(body, "--qz-color-brand"), Token(body, background)).Should().BeGreaterThanOrEqualTo(3,
+                    $"the mark's green hand is --qz-color-brand on {background} in {theme}");
+            }
         }
 
         themes.Should().HaveCount(4, "light, dark by preference, and the two explicit theme choices each set the colours");
@@ -124,6 +132,8 @@ public class DashboardStylesheetTest
         Rules(css, ".qz-run-badge").Should().ContainSingle().Which.Should()
             .Contain("background-color: var(--qz-color-info-bg);").And.Contain("color: var(--qz-color-info);",
                 "History's run badges are 12 px text on the info tint, the pair checked above; on the old tokens they were 4.24:1 in light and 3.13:1 in dark");
+        Rules(css, ".qz-brand-mark-hand").Should().ContainSingle().Which.Should().Contain("color: var(--qz-color-brand);",
+            "the mark's hand and ticks take the brand green checked above");
     }
 
     /// <summary>
