@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="qz-brand-mark" width="48" height="48" viewBox="0 0 48 48">
+  <title>Quartz.NET</title>
+  <style>
+    .qz-brand-mark { color: #101828; }
+    .qz-brand-mark-hand { color: #009c49; }
+    @media (prefers-color-scheme: dark) {
+      .qz-brand-mark { color: #e7eaef; }
+      .qz-brand-mark-hand { color: #2eb964; }
+    }
+    /* Drawn as small as a favicon, the arrow and the ticks would blur into the ring: the Q and the hand say it. */
+    @media (max-width: 23px) {
+      .qz-brand-mark-detail { display: none; }
+    }
+  </style>
+  <path fill="currentColor" d="M36.51 40.61A21.5 21.5 0 1 1 41.11 35.84L37.85 31.64A16.5 16.5 0 1 0 32.42 37.38Z"/>
+  <path class="qz-brand-mark-detail" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M29.12 33.24A11.25 11.25 0 1 1 18.57 13.39M15.91 12.33L19.11 13.13L17.77 16.14"/>
+  <g class="qz-brand-mark-hand">
+    <path class="qz-brand-mark-detail" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M23.5 13.25L23.5 10.25M30.75 16.25L32.87 14.13M33.75 23.5L36.75 23.5"/>
+    <path fill="currentColor" d="M19.1 24.7L30.58 10.73L25.9 22.9Q35 28.1 46.5 46.5Q31 34.5 19.1 24.7Z"/>
+  </g>
+</svg>
