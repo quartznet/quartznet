@@ -309,6 +309,57 @@ public class TriggersPageTest
             .MustHaveHappenedOnceExactly();
     }
 
+    /// <summary>
+    /// A state that cannot be read on another page keeps the listing and marks it stale, as a failed read of the listing
+    /// does, rather than reaching the renderer, which ends the circuit.
+    /// </summary>
+    [Test]
+    public async Task AStateReadThatFailsOnAPageChangeKeepsTheListingAndMarksItStale()
+    {
+        GivenTriggers(DashboardComponentContext.TriggerKeys("nightly", 30));
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+        A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .ThrowsAsync(new InvalidOperationException("the store is not answering"));
+
+        await PagerButton(page, "2").ClickAsync(new MouseEventArgs());
+
+        context.Renderer.UnhandledException.IsCompleted.Should().BeFalse("a state the page could not read is not a fault of the page");
+        page.TextOfAll(".qz-key-badge-value").Should().Equal(
+            DashboardComponentContext.TriggerKeys("nightly", 5, firstIndex: 26).Select(trigger => trigger.Group + "." + trigger.Name),
+            "the rows stay");
+        page.FindAll(".qz-error-alert").Should().BeEmpty("a page with a listing to show is not a page that failed to load");
+        page.Find("[data-testid=stale-marker]").GetAttribute("title").Should().Be("The last refresh failed: the store is not answering");
+    }
+
+    /// <summary>
+    /// A state read that fails after a read of the listing started since, as a switch to another scheduler starts one,
+    /// marks nothing: the newer read writes the listing, and it answered.
+    /// </summary>
+    [Test]
+    public async Task AStateReadThatFailsAfterASchedulerSwitchMarksNothing()
+    {
+        GivenTriggers(DashboardComponentContext.TriggerKeys("nightly", 30));
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+        TaskCompletionSource<string> firstSchedulersState = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .Returns(firstSchedulersState.Task);
+
+        // The page change is done once the states it reads are.
+        Task paged = PagerButton(page, "2").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetTriggerState(DashboardComponentContext.SchedulerName, "nightly", "trigger-26"))
+            .MustHaveHappenedOnceExactly());
+        await page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "other");
+        page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().HaveCount(25));
+
+        firstSchedulersState.SetException(new InvalidOperationException("the first scheduler is not answering"));
+        await paged;
+
+        context.Renderer.UnhandledException.IsCompleted.Should().BeFalse();
+        page.FindAll("[data-testid=stale-marker]").Should().BeEmpty("the switch's read answered, and it writes the listing");
+    }
+
     /// <summary>The pager's button for that page.</summary>
     private static IElement PagerButton(IRenderedComponent<TriggersPage> page, string label)
     {
