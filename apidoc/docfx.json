@@ -66,9 +66,11 @@
       "_appTitle": "Quartz.NET 4.x API reference",
       "_appFooter": "<span>Quartz.NET 4.x API reference &middot; <a href=\"https://www.quartz-scheduler.net/documentation/\">Documentation</a> &middot; <a href=\"https://github.com/quartznet/quartznet\">GitHub</a></span>",
       // Root-relative, so they resolve against whichever host serves the deployed site. Both files
-      // come from docs/.vuepress/public and land at the root of the same `dist`.
-      "_appLogoPath": "/quartz-logo-small.png",
-      "_appFaviconPath": "/favicon.ico",
+      // come from docs/.vuepress/public and land at the root of the same `dist`. The mark is the one
+      // that follows the reader's light or dark preference, which is what the template's Auto theme
+      // follows too; brand/render.mjs draws it.
+      "_appLogoPath": "/favicon.svg",
+      "_appFaviconPath": "/favicon.svg",
       "_enableSearch": true
     }
     // No `xref` entry: the documentation site publishes no xrefmap to resolve against, and docfx
