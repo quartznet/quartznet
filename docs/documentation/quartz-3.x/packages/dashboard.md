@@ -231,7 +231,7 @@ Also enable static files in the request pipeline:
 
 ```csharp
 app.UseRouting();
-app.Antiforgery();
+app.UseAntiforgery();
 app.UseStaticFiles();
 ```
 
