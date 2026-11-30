@@ -440,6 +440,53 @@ public class DashboardEndpointsTest
     }
 
     /// <summary>
+    /// The standalone shell links the Quartz.NET mark as the document's icon, relative to its base as the stylesheet is,
+    /// so the browser asks for it under a custom dashboard path too, and the asset endpoint serves it there as an SVG.
+    /// </summary>
+    [TestCase(null, "/quartz", "/_content/Quartz.Dashboard/img/quartz-mark.svg")]
+    [TestCase("/my-api/quartz", "/my-api/quartz", "/my-api/quartz/_content/Quartz.Dashboard/img/quartz-mark.svg")]
+    public async Task StandaloneShellShouldLinkTheMarkAsItsIcon(string? dashboardPath, string page, string icon)
+    {
+        string mark = Path.Combine(Path.GetDirectoryName(Components.SharedComponentsTest.DashboardStylesheet())!, "..", "img", "quartz-mark.svg");
+        await using WebApplication app = CreateApp(
+            options => options.DashboardPath = dashboardPath ?? options.DashboardPath,
+            builder =>
+            {
+                builder.Services.AddQuartz();
+                builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
+                {
+                    ["_content/Quartz.Dashboard/img/quartz-mark.svg"] = File.ReadAllBytes(mark),
+                });
+            });
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage pageResponse = await client.GetAsync(page);
+            pageResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            string body = await pageResponse.Content.ReadAsStringAsync();
+            Match link = Regex.Match(body, "<link rel=\"icon\" type=\"image/svg\\+xml\" href=\"([^\"]+)\"");
+            link.Success.Should().BeTrue("the shell names an SVG icon, which a browser prefers to /favicon.ico");
+            string baseHref = Regex.Match(body, "<base href=\"([^\"]+)\"").Groups[1].Value;
+            new Uri(new Uri("http://localhost" + baseHref), link.Groups[1].Value).AbsolutePath.Should().Be(icon,
+                "the icon resolves against the shell's base, as the stylesheet and the framework script do");
+
+            using HttpResponseMessage iconResponse = await client.GetAsync(icon);
+            iconResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            iconResponse.Content.Headers.ContentType!.MediaType.Should().Be("image/svg+xml");
+            (await iconResponse.Content.ReadAsStringAsync()).Should().StartWith("<svg ");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
     /// On .NET 10 the framework script is a static web asset, so a host that serves static files with
     /// <c>UseStaticFiles</c> has it in its web root and nowhere else: no embedded manifest, no endpoint.
     /// The web root comes before the manifest .NET 8 and 9 still embed, so this sees its copy on every runtime.

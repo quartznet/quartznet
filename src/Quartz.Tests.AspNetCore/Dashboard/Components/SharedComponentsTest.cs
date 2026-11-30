@@ -110,7 +110,7 @@ public class SharedComponentsTest
         return rule.Groups[1].Value;
     }
 
-    private static string DashboardStylesheet()
+    internal static string DashboardStylesheet()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null)
