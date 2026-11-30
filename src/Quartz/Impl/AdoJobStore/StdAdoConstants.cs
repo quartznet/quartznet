@@ -2126,32 +2126,23 @@ internal static class StdAdoConstants
         Invariant($" AND {AdoConstants.ColumnTriggerGroup} = @{SqlParameters.TriggerGroup} AND {AdoConstants.ColumnTriggerName} = @{SqlParameters.TriggerName}");
 
     /// <summary>
-    /// One trigger's rows and the rows of the slots a backfill of it scheduled: group <c>backfill:</c> and its
-    /// group, name its name, <c>@</c> and a slot that holds no <c>@</c>. <c>Backfilling.IsSlotOf</c>
-    /// is the same match.
+    /// The rows of the slots a backfill of one trigger scheduled, without the trigger's own: group <c>backfill:</c>
+    /// and its group, name its name, <c>@</c> and a slot that holds no <c>@</c>. <c>Backfilling.IsSlotOf</c> is the
+    /// same match.
     /// </summary>
     /// <remarks>
-    /// Both halves start with an equality on the group, so each half can seek <c>IDX_QRTZ_EH_TRIG_TIME</c>. The
-    /// patterns are bound with the name's wildcards escaped, and each is a parameter of its own, for a dialect
-    /// that binds by position. The database's collation decides case, as it does for the exact match; SQLite's
-    /// <c>LIKE</c> ignores ASCII case.
     /// <para>
-    /// The execution and misfire listings, their counts and the run statistics read the two halves as the
-    /// branches of <see cref="SqlSelectExecutionHistoryBranches" />, <see cref="SqlSelectMisfireHistoryBranches" />
-    /// and <see cref="SqlExecutionStatisticsBetweenBranches" /> instead, so no read issues this one predicate.
+    /// A read with the trigger's backfills reads this and <see cref="SqlHistoryTriggerPredicate" /> as two branches,
+    /// those of <see cref="SqlSelectExecutionHistoryBranches" />, <see cref="SqlSelectMisfireHistoryBranches" /> and
+    /// <see cref="SqlExecutionStatisticsBetweenBranches" />, never the two ORed in one predicate. With them ORed, no
+    /// index hands a database the rows in time order, so it reads and sorts them all, or walks every trigger's.
+    /// </para>
+    /// <para>
+    /// It starts with an equality on the group, so it can seek the trigger index. The patterns are bound with the
+    /// name's wildcards escaped, and each is a parameter of its own, for a dialect that binds by position. The
+    /// database's collation decides case, as it does for the exact match; SQLite's <c>LIKE</c> ignores ASCII case.
     /// </para>
     /// </remarks>
-    public static readonly string SqlHistoryTriggerWithBackfillsPredicate =
-        Invariant($" AND (({AdoConstants.ColumnTriggerGroup} = @{SqlParameters.TriggerGroup} AND {AdoConstants.ColumnTriggerName} = @{SqlParameters.TriggerName})")
-        + Invariant($" OR ({AdoConstants.ColumnTriggerGroup} = @{SqlParameters.HistoryBackfillGroup}")
-        + Invariant($" AND {AdoConstants.ColumnTriggerName} LIKE @{SqlParameters.HistoryBackfillSlot}{SqlLikeEscapeClause}")
-        + Invariant($" AND {AdoConstants.ColumnTriggerName} NOT LIKE @{SqlParameters.HistoryBackfillNestedSlot}{SqlLikeEscapeClause}))");
-
-    /// <summary>
-    /// The rows of the slots a backfill of one trigger scheduled, without the trigger's own: the second half of
-    /// <see cref="SqlHistoryTriggerWithBackfillsPredicate" />, which the second branch of
-    /// <see cref="SqlSelectExecutionHistoryBranches" /> reads.
-    /// </summary>
     public static readonly string SqlHistoryBackfillSlotsPredicate =
         Invariant($" AND {AdoConstants.ColumnTriggerGroup} = @{SqlParameters.HistoryBackfillGroup}")
         + Invariant($" AND {AdoConstants.ColumnTriggerName} LIKE @{SqlParameters.HistoryBackfillSlot}{SqlLikeEscapeClause}")
