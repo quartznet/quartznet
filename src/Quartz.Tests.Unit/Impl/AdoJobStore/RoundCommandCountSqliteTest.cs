@@ -92,12 +92,18 @@ public sealed class RoundCommandCountSqliteTest
 
         provider = new CountingDbProvider(new DbProvider("SQLite-Microsoft", database.ConnectionString), batches);
         clock = new FakeTimeProvider(epoch);
+        await CreateStore(new SQLiteDelegate());
+    }
+
+    /// <summary>The store under test, over <paramref name="driverDelegate" />.</summary>
+    private async Task CreateStore(IDriverDelegate driverDelegate)
+    {
         store = new LocalTransactionJobStore(TestJobStores.Dependencies(
             timeProvider: clock,
             schedulerOptions: TestJobStores.SchedulerOptions(instanceName: SchedulerName, instanceId: InstanceId),
             storeOptions: TestJobStores.StoreOptions(DataSourceName),
             dbProvider: provider,
-            driverDelegate: new SQLiteDelegate()));
+            driverDelegate: driverDelegate));
 
         // Initialized but deliberately not started, so no misfire loop races an assertion.
         await store.Initialize(TestJobStores.Identity(instanceName: SchedulerName, instanceId: InstanceId));
@@ -449,6 +455,76 @@ public sealed class RoundCommandCountSqliteTest
         kinds.Should().Contain("lock-trigger-as-read");
         kinds.Should().NotContain(["lock-trigger", "delete-trigger"], "the deletion by key is not called once the lock found the row moved");
     }
+
+    /// <summary>
+    /// A subclass of a delegate Quartz ships is not one Quartz ships, and its members may be overridden: a
+    /// spent one-off's completion takes the row as it read it first, and then deletes through the delegate's
+    /// own members (#4454).
+    /// </summary>
+    [Test]
+    public async Task ASpentOneOffOfASubclassedDelegateIsDeletedThroughItsMembersOnceItsRowIsTakenAsRead()
+    {
+        await UseSubclassedDelegate();
+        IJobDetail job = await Schedule("one-off", nonConcurrent: false, oneOff: true);
+        TriggerFiredBundle firing = await FireOne();
+
+        provider.Reset();
+        await Complete(firing, SchedulerInstruction.DeleteTrigger);
+        List<string> kinds = Kinds();
+
+        kinds.Should().ContainInOrder(["lock-trigger-as-read", "lock-trigger", "delete-trigger"],
+            "the row as read is taken first, and the delegate's own deletion follows");
+        kinds.Should().NotContain(["delete-simple-as-read", "delete-trigger-as-read"], "the held statements are for a delegate Quartz ships");
+        (await store.GetTrigger(firing.Trigger.Key)).Should().BeNull("the trigger has nothing left to fire");
+        (await Count("QRTZ_SIMPLE_TRIGGERS")).Should().Be(0, "its schedule row goes with it");
+        (await Count("QRTZ_FIRED_TRIGGERS")).Should().Be(0, "and its fired row");
+        (await store.GetJob(job.Key)).Should().NotBeNull("a durable job outlives its triggers");
+    }
+
+    /// <summary>
+    /// The same one-off replaced by one of the same type between the completion's read and its first write:
+    /// the lock finds the row moved, and the subclass's deletion by key is not called (#4454).
+    /// </summary>
+    [Test]
+    public async Task AOneOffOfASubclassedDelegateReplacedBetweenTheReadAndTheDeleteIsLeftAlone()
+    {
+        await UseSubclassedDelegate();
+        await Schedule("one-off", nonConcurrent: false, oneOff: true);
+        TriggerFiredBundle firing = await FireOne();
+        TriggerKey key = firing.Trigger.Key;
+
+        bool replaced = false;
+        provider.BeforeCommand = async (sql, connection, transaction) =>
+        {
+            if (Kind(sql) != "lock-trigger-as-read" || replaced)
+            {
+                return;
+            }
+
+            replaced = true;
+            await Execute(connection, transaction, "UPDATE QRTZ_TRIGGERS SET TRIGGER_STATE = 'WAITING', NEXT_FIRE_TIME = @t WHERE SCHED_NAME = @s AND TRIGGER_NAME = @n AND TRIGGER_GROUP = @g", key, ("@t", epoch.AddHours(1).UtcTicks));
+        };
+
+        provider.Reset();
+        await Complete(firing, SchedulerInstruction.DeleteTrigger);
+        List<string> kinds = Kinds();
+
+        replaced.Should().BeTrue("the premise: the row was replaced between the read and the delete");
+        (await Column("NEXT_FIRE_TIME", key.Name)).Should().Be(epoch.AddHours(1).UtcTicks, "the replacement is not the spent row the completion read, and is left alone");
+        (await Count("QRTZ_SIMPLE_TRIGGERS")).Should().Be(1, "with its schedule row");
+        kinds.Should().Contain("lock-trigger-as-read");
+        kinds.Should().NotContain(["lock-trigger", "delete-trigger"], "the delegate's deletion is not called once the lock found the row moved");
+    }
+
+    /// <summary>The store again, over a subclass of the SQLite delegate that overrides nothing.</summary>
+    private async Task UseSubclassedDelegate()
+    {
+        await store.Shutdown();
+        await CreateStore(new SubclassedSQLiteDelegate());
+    }
+
+    /// <summary>A delegate of somebody's own: what it inherits is what is under test.</summary>
+    private sealed class SubclassedSQLiteDelegate : SQLiteDelegate;
 
     //---------------------------------------------------------------------------
     // The store, driven by hand

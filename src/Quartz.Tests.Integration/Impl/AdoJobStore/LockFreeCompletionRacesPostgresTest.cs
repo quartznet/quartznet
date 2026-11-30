@@ -26,7 +26,7 @@ namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 /// </summary>
 [Category("db-postgres")]
 [NonParallelizable]
-public sealed class LockFreeCompletionRacesPostgresTest : LockFreeCompletionRacesTestBase
+public class LockFreeCompletionRacesPostgresTest : LockFreeCompletionRacesTestBase
 {
     public LockFreeCompletionRacesPostgresTest() : base(TestConstants.PostgresProvider)
     {

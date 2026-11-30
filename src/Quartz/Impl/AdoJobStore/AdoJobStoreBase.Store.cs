@@ -786,10 +786,10 @@ internal abstract partial class AdoJobStoreBase
     /// Every other caller deletes a trigger that has not fired and passes <see langword="true" />.
     /// </param>
     /// <param name="readHeader">
-    /// The trigger's header, when the caller has just read it; a shipped delegate then deletes the trigger,
-    /// its type-table row and its fired rows as one batch, and only while the row still holds the
-    /// discriminator and the fire time the header read (#4066, #4399). <see langword="null" /> when the
-    /// caller has not, which deletes them by key.
+    /// The trigger's header, when the caller has just read it; a <see cref="StdAdoDelegate" /> then deletes
+    /// the trigger, its type-table row and its fired rows only while the row still holds the discriminator
+    /// and the fire time the header read (#4066, #4399), a subclass of one through its own members (#4454).
+    /// <see langword="null" /> when the caller has not, which deletes them by key.
     /// </param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
     private async ValueTask<bool> DeleteTriggerAndChildren(
@@ -808,9 +808,9 @@ internal abstract partial class AdoJobStoreBase
             await SettleContinuationsOfDeletedParent(conn, key, cancellationToken).ConfigureAwait(false);
         }
 
-        if (readHeader is not null && ShippedDelegate is { } shipped)
+        if (readHeader is not null && Delegate is StdAdoDelegate std)
         {
-            return await shipped.DeleteTriggerAndFiredRows(conn, key, readHeader.TriggerType, readHeader.NextFireTimeUtc, cancellationToken).ConfigureAwait(false);
+            return await std.DeleteTriggerAndFiredRows(conn, key, readHeader.TriggerType, readHeader.NextFireTimeUtc, cancellationToken).ConfigureAwait(false);
         }
 
         bool deleted = await Delegate.DeleteTrigger(conn, key, cancellationToken).ConfigureAwait(false) > 0;
