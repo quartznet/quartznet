@@ -55,6 +55,12 @@ public sealed partial class HistoryFilterBindingTest
     /// </summary>
     private const string OrForm = $" OR ({AdoConstants.ColumnTriggerGroup} = ";
 
+    /// <summary>
+    /// The longest name Oracle binds: 30 bytes, and every name here is ASCII. The longest the store binds is
+    /// <c>historyStatisticsSucceededSlot</c>, at exactly 30.
+    /// </summary>
+    private const int OracleBindNameLimit = 30;
+
     private StdAdoDelegate adoDelegate = null!;
     private FakeCommand command = null!;
     private ConnectionAndTransactionHolder conn = null!;
@@ -610,14 +616,16 @@ public sealed partial class HistoryFilterBindingTest
     }
 
     /// <summary>
-    /// The bound parameters carry <paramref name="expected" />, and are bound one per placeholder in the
-    /// order the statement names them.
+    /// The bound parameters carry <paramref name="expected" />, are bound one per placeholder in the order the
+    /// statement names them, and each has a name Oracle can bind.
     /// </summary>
     private void AssertBoundInStatementOrder(params string[] expected)
     {
         List<string> bound = Bound().Select(parameter => parameter.Name).ToList();
 
         bound.Should().Contain(expected, "the trigger and the firing are filters of their own");
+        bound.Should().OnlyContain(name => name.Length <= OracleBindNameLimit,
+            "Oracle binds a name of at most 30 bytes, and a branch's suffix lengthens every name it binds");
         bound.Should().Equal(Placeholder().Matches(command.CommandText).Select(match => match.Groups[1].Value),
             "a provider that binds by position takes one value per placeholder, in the statement's order");
     }
