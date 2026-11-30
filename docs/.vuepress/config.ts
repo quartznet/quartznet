@@ -81,7 +81,9 @@ export default defineUserConfig({
             activeHeaderLinks: true,
             backToTop: true,
         },
-        logo: '/quartz-logo-small.png',
+        // The mark in each colour mode: the theme switches by its own toggle, so each file has fixed colours.
+        logo: '/quartz-mark.svg',
+        logoDark: '/quartz-mark-dark.svg',
         locales: {
             '/': {
                 navbar: navbarEn,

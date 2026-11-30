@@ -1,15 +1,13 @@
 import type { HeadConfig } from '@vuepress/core'
 
+// The icons brand/render.mjs draws. A browser with SVG favicons takes favicon.svg, which follows its light or dark
+// theme; one without takes the .ico, whose tile reads on either. The .ico says sizes="32x32" so that Chrome does not
+// prefer it to the SVG. iOS takes the apple-touch-icon, and Android the manifest's icons.
 export const head: HeadConfig[] = [
-    ['link', {rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png"}],
-    ['link', {rel: "icon", type: "image/png", sizes: "192x192", href: "/android-icon-192x192.png"}],
-    ['link', {rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png"}],
-    ['link', {rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon-96x96.png"}],
-    ['link', {rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png"}],
+    ['link', {rel: "icon", href: "/favicon.ico", sizes: "32x32"}],
+    ['link', {rel: "icon", href: "/favicon.svg", type: "image/svg+xml"}],
+    ['link', {rel: "apple-touch-icon", href: "/apple-touch-icon.png"}],
     ['link', {rel: "manifest", href: "/manifest.json"}],
-    ['link', {rel: "shortcut icon", href: "/favicon.ico"}],
-    ['meta', {name: "msapplication-TileColor", content: "#ffffff"}],
-    ['meta', {name: "msapplication-TileImage", content: "/ms-icon-144x144.png"}],
     ['meta', {name: "theme-color", content: "#ffffff"}],
     ["script",
         {

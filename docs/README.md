@@ -1,7 +1,9 @@
 ---
 home: true
 title: Home
-heroImage: quartz-logo-large.png
+heroImage: /quartz-logo.svg
+heroImageDark: /quartz-logo-dark.svg
+heroHeight: 160
 tagline: Open-source job scheduling system for .NET
 
 actions:
