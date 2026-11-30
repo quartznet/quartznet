@@ -24,6 +24,7 @@
 using System.Globalization;
 
 using Quartz.Extensibility;
+using Quartz.Impl;
 
 namespace Quartz.Tests.Unit.Impl;
 
@@ -89,6 +90,67 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
     }
 
     /// <summary>
+    /// The run statistics of a trigger with its backfills count and time, bucket by bucket, the rows its listing
+    /// lists, which the two halves ORed counted: every bucket mixes the trigger's own rows and a slot's, and
+    /// their durations tie.
+    /// </summary>
+    [Test]
+    public async Task ATriggersRunStatisticsWithItsBackfillsCountTheRowsItsListingLists()
+    {
+        IExecutionHistoryStore store = await CreateStore(_ => { });
+        List<ExecutionHistoryEntry> listing = await AddTriggerWithTiedSlots(store);
+
+        listing.GroupBy(row => row.FiredAtUtc).Should().OnlyContain(
+            instant => instant.Any(row => row.TriggerGroup == "g") && instant.Any(row => row.TriggerGroup == SlotGroup),
+            "a slot's run falls in the same bucket as the trigger's own, at every bucket size");
+
+        ExecutionStatisticsQuery query = new()
+        {
+            SchedulerName = SchedulerName,
+            Trigger = new TriggerKey("t", "g"),
+            IncludeBackfills = true
+        };
+
+        foreach (TimeSpan bucketSize in (TimeSpan[]) [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromDays(1)])
+        {
+            await AssertCountedAsOneListing(store, query with { BucketSize = bucketSize }, listing);
+        }
+
+        query = query with { BucketSize = TimeSpan.FromMinutes(5) };
+
+        List<ExecutionHistoryEntry> failed = listing.Where(row => row.Result == JobRunResult.Failed).ToList();
+        failed.Should().Contain(row => row.TriggerGroup == "g").And.Contain(row => row.TriggerGroup == SlotGroup);
+        await AssertCountedAsOneListing(store, query with { Results = [JobRunResult.Failed] }, failed);
+
+        DateTimeOffset from = Start.AddMinutes(-7);
+        DateTimeOffset before = Start.AddMinutes(-2);
+        List<ExecutionHistoryEntry> window = listing.Where(row => row.FiredAtUtc >= from && row.FiredAtUtc < before).ToList();
+        await AssertCountedAsOneListing(store, query with { FiredFrom = from, FiredBefore = before }, window);
+
+        List<ExecutionHistoryEntry> inGroup = listing.Where(row => row.JobGroup == JobGroup).ToList();
+        listing.Except(inGroup).Should().Contain(row => row.TriggerGroup == "g").And.Contain(row => row.TriggerGroup == SlotGroup,
+            "the job group leaves out rows of both branches");
+        await AssertCountedAsOneListing(store, query with { JobGroup = JobGroup }, inGroup);
+    }
+
+    /// <summary>
+    /// The buckets of <paramref name="query" /> are those the in-memory store's arithmetic gives
+    /// <paramref name="expected" />: the counts by result, the longest run and both percentiles.
+    /// </summary>
+    private static async Task AssertCountedAsOneListing(IExecutionHistoryStore store, ExecutionStatisticsQuery query, List<ExecutionHistoryEntry> expected)
+    {
+        ExecutionStatisticsBuilder oracle = new(query.BucketSize);
+        foreach (ExecutionHistoryEntry row in expected)
+        {
+            oracle.Add(row);
+        }
+
+        ExecutionStatistics statistics = await store.QueryExecutionStatistics(query);
+        statistics.Buckets.Should().Equal(oracle.Build(truncated: false).Buckets,
+            "the {0} buckets count the {1} rows the listing lists", query.BucketSize, expected.Count);
+    }
+
+    /// <summary>
     /// Every page of <paramref name="query" />, at several sizes, is the matching slice of
     /// <paramref name="expected" />, and says whether more follow.
     /// </summary>
@@ -118,7 +180,8 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
     /// </summary>
     /// <remarks>
     /// The entries are a permutation of <c>r00</c> to <c>r29</c>, which every collation orders alike, so the order
-    /// of a tie owes nothing to the order the rows were written in.
+    /// of a tie owes nothing to the order the rows were written in. Six durations repeat across the rows, and
+    /// one row in five, of both kinds, belongs to another job group.
     /// </remarks>
     private static async Task<List<ExecutionHistoryEntry>> AddTriggerWithTiedSlots(IExecutionHistoryStore store)
     {
@@ -131,6 +194,8 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
                 EntryId = "r" + (i * 7 % 30).ToString("D2", CultureInfo.InvariantCulture),
                 TriggerGroup = slot ? SlotGroup : "g",
                 TriggerName = slot ? "t@2026-09-19T" + i.ToString("D2", CultureInfo.InvariantCulture) + ":00:00Z" : "t",
+                JobGroup = i % 5 == 2 ? "elsewhere" : JobGroup,
+                Duration = TimeSpan.FromMilliseconds(10 * (i % 6)),
                 Result = i % 4 == 0 ? JobRunResult.Failed : JobRunResult.Succeeded,
                 Succeeded = i % 4 != 0
             };

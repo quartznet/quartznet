@@ -152,7 +152,8 @@ public sealed partial class HistoryFilterBindingTest
         }, DateTimeOffset.UnixEpoch);
 
         command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerPredicate)
-            .And.Contain(StdAdoConstants.SqlExecutionHistoryFireInstancePredicate);
+            .And.Contain(StdAdoConstants.SqlExecutionHistoryFireInstancePredicate)
+            .And.NotContain(StdAdoConstants.SqlExecutionStatisticsBetweenBranches, "an exact trigger is one range of the index");
         AssertBoundInStatementOrder(SqlParameters.TriggerGroup, SqlParameters.TriggerName, SqlParameters.HistoryFireInstanceId);
     }
 
@@ -309,7 +310,7 @@ public sealed partial class HistoryFilterBindingTest
     }
 
     [Test]
-    public async Task TheMisfireListingAndTheRunStatisticsBindATriggerWithItsBackfillsInStatementOrder()
+    public async Task TheMisfireListingBindsATriggerWithItsBackfillsInStatementOrder()
     {
         await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery
         {
@@ -322,19 +323,87 @@ public sealed partial class HistoryFilterBindingTest
 
         command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate);
         AssertBoundInStatementOrder(SqlParameters.HistoryBackfillGroup, SqlParameters.HistoryBackfillSlot, SqlParameters.HistoryBackfillNestedSlot);
+    }
 
-        command.Parameters.Clear();
+    /// <summary>
+    /// The run statistics of a trigger with its backfills read the rows the listing reads, the trigger's own and
+    /// its slots', as two branches of a <c>UNION ALL</c> inside the head's derived table, never as the two halves
+    /// ORed. Each branch carries every filter and the job group, and suffixes its placeholders, those of its
+    /// SELECT list too, so the statement names each parameter once, on every dialect's bucket expression.
+    /// </summary>
+    [TestCaseSource(nameof(Dialects))]
+    public async Task TheRunStatisticsOfATriggerWithItsBackfillsReadTwoBranchesThatEachNameEveryFilterOnce(Func<StdAdoDelegate> dialect)
+    {
+        adoDelegate = Initialized(dialect());
+        TimeSpan bucketSize = TimeSpan.FromMinutes(5);
+
         await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery
         {
             SchedulerName = "TESTSCHED",
-            Trigger = new TriggerKey("at-midnight", "nightly"),
+            SchedulerInstanceId = "node-a",
+            JobContains = "night",
+            TriggerContains = "off",
+            FailedFinally = false,
+            Job = new JobKey("nightly-report", "reports"),
+            Trigger = new TriggerKey("50%_off!", "nightly"),
             IncludeBackfills = true,
-            Results = [JobRunResult.Failed]
+            FireInstanceId = "node-a-17",
+            JobGroup = "reports",
+            FiredFrom = DateTimeOffset.UnixEpoch,
+            FiredBefore = DateTimeOffset.UnixEpoch.AddDays(1),
+            Results = [JobRunResult.Failed, JobRunResult.Cancelled],
+            BucketSize = bucketSize
         }, DateTimeOffset.UnixEpoch);
 
-        command.CommandText.Should().Contain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
-            "the chart counts the rows the listing lists");
-        AssertBoundInStatementOrder(SqlParameters.HistoryBackfillGroup, SqlParameters.HistoryBackfillSlot, SqlParameters.HistoryBackfillNestedSlot);
+        bool aggregate = adoDelegate.HistoryHasPercentileAggregate;
+        command.CommandText.Should()
+            .StartWith(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregate : StdAdoConstants.SqlSelectExecutionStatisticsRanked)
+            .And.EndWith(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail,
+                "the union is the rows the head's derived table holds, which the tail reads as it reads one read's")
+            .And.Contain(StdAdoConstants.SqlExecutionStatisticsBetweenBranches)
+            .And.NotContain(StdAdoConstants.SqlHistoryTriggerWithBackfillsPredicate,
+                "with the halves ORed, SQLite walks every trigger's rows by fire time, a rarely firing trigger's included");
+        command.CommandText.Should().Contain($" AND {AdoConstants.ColumnFiredTime} >= @{SqlParameters.HistoryCutoff}{OwnBranch}",
+                "the trigger's own branch bounds the column IDX_QRTZ_EH_TRIG_TIME seeks on")
+            .And.Contain($" AND {AdoConstants.ColumnFiredTime} + 0 >= @{SqlParameters.HistoryCutoff}{SlotBranch}",
+                "the slots' branch bounds an expression, so that no planner walks IDX_QRTZ_EH_FIRED_TIME for it");
+
+        Bound().Should().Contain([
+            (SqlParameters.HistoryBucketSize + OwnBranch, bucketSize.Ticks),
+            (SqlParameters.TriggerGroup + OwnBranch, "nightly"),
+            (SqlParameters.TriggerName + OwnBranch, "50%_off!"),
+            (SqlParameters.HistoryJobGroup + OwnBranch, "reports"),
+            (SqlParameters.HistoryBucketSize + SlotBranch, bucketSize.Ticks),
+            (SqlParameters.HistoryBackfillGroup + SlotBranch, "backfill:nightly"),
+            (SqlParameters.HistoryBackfillSlot + SlotBranch, "50!%!_off!!@%"),
+            (SqlParameters.HistoryBackfillNestedSlot + SlotBranch, "50!%!_off!!@%@%"),
+            (SqlParameters.HistoryJobGroup + SlotBranch, "reports")
+        ], "each branch's SELECT list names the bucket size as its WHERE names its filters");
+
+        List<string> names = Bound().Select(parameter => parameter.Name).ToList();
+        names.Should().OnlyHaveUniqueItems("a provider that binds by name takes one value per name");
+        names.Should().NotContain(SqlParameters.HistoryBackfillGroup + OwnBranch, "the trigger's own branch is the exact match")
+            .And.NotContain(SqlParameters.TriggerName + SlotBranch, "the slots' branch is the slot patterns");
+        foreach (string filter in (string[])
+                 [
+                     SqlParameters.SchedulerName, SqlParameters.HistoryCutoff, SqlParameters.HistoryNode, SqlParameters.HistoryJobContains,
+                     SqlParameters.HistoryTriggerContains, SqlParameters.Succeeded, SqlParameters.HistoryRetryScheduled, SqlParameters.JobGroup,
+                     SqlParameters.JobName, SqlParameters.HistoryFireInstanceId, SqlParameters.HistoryFiredFrom, SqlParameters.HistoryFiredBefore,
+                     SqlParameters.HistoryLegacyFailed, SqlParameters.HistoryJobGroup, SqlParameters.HistoryBucketSize,
+                     SqlParameters.HistoryStatisticsSucceeded
+                 ])
+        {
+            names.Should().Contain([filter + OwnBranch, filter + SlotBranch], "both branches apply {0}", filter);
+        }
+
+        AssertBoundInStatementOrder(
+            SqlParameters.HistoryBucketSize + OwnBranch,
+            SqlParameters.HistoryStatisticsSucceeded + OwnBranch,
+            SqlParameters.SchedulerName + OwnBranch,
+            SqlParameters.HistoryBucketSize + SlotBranch,
+            SqlParameters.HistoryBackfillSlot + SlotBranch);
+        names.IndexOf(SqlParameters.HistoryJobGroup + OwnBranch).Should().BeLessThan(names.IndexOf(SqlParameters.HistoryBucketSize + SlotBranch),
+            "the trigger's own branch, its job group last, comes before the slots' branch");
     }
 
     [Test]
@@ -344,6 +413,24 @@ public sealed partial class HistoryFilterBindingTest
 
         command.CommandText.Should().NotContain("@" + SqlParameters.HistoryBackfillGroup, "with no trigger there is nothing to widen")
             .And.NotContain("@" + SqlParameters.TriggerName);
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery { SchedulerName = "TESTSCHED", IncludeBackfills = true }, DateTimeOffset.UnixEpoch);
+
+        command.CommandText.Should().NotContain(StdAdoConstants.SqlExecutionStatisticsBetweenBranches, "the run statistics read their rows once")
+            .And.NotContain("@" + SqlParameters.HistoryBackfillGroup);
+        AssertBoundInStatementOrder(SqlParameters.HistoryBucketSize, SqlParameters.HistoryStatisticsSucceeded, SqlParameters.SchedulerName);
+    }
+
+    /// <summary>Each shipped dialect, whose bucket expression and head differ.</summary>
+    private static IEnumerable<TestCaseData> Dialects()
+    {
+        yield return new TestCaseData((Func<StdAdoDelegate>) (() => new SQLiteDelegate())).SetArgDisplayNames("SQLite");
+        yield return new TestCaseData((Func<StdAdoDelegate>) (() => new SqlServerDelegate())).SetArgDisplayNames("SqlServer");
+        yield return new TestCaseData((Func<StdAdoDelegate>) (() => new PostgreSQLDelegate())).SetArgDisplayNames("PostgreSQL");
+        yield return new TestCaseData((Func<StdAdoDelegate>) (() => new MySQLDelegate())).SetArgDisplayNames("MySQL");
+        yield return new TestCaseData((Func<StdAdoDelegate>) (() => new OracleDelegate())).SetArgDisplayNames("Oracle");
+        yield return new TestCaseData((Func<StdAdoDelegate>) (() => new FirebirdDelegate())).SetArgDisplayNames("Firebird");
     }
 
     private StdAdoDelegate Initialized(StdAdoDelegate driverDelegate)
