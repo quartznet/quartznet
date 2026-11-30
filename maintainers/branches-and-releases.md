@@ -36,7 +36,7 @@ source stays identical.
 
 `MixedVersionClusterPostgresTest` runs a released node beside a working-tree node through a rolling
 upgrade, and a clean stop of each beside the other. **At each minor release, the gate moves to the newest
-patch of the previous minor, whether or not there is a migration since it**: 4.8.0's gate runs 4.7.3.
+patch of the previous minor, whether or not there is a migration since it**: 4.9.0's gate runs 4.8.1.
 The version is named once, as `MixedVersionReleasedQuartz` in
 [`MixedVersionReleasedQuartz.props`](../src/Quartz.Tests.Integration.MixedVersionNode/MixedVersionReleasedQuartz.props).
 Moving it also means re-reading every assertion the test makes about what the released node does: one
