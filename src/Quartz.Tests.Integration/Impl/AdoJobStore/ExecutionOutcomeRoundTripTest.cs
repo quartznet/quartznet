@@ -20,6 +20,7 @@
 #endregion
 
 using System.Data.Common;
+using System.Globalization;
 using System.Text;
 
 using Microsoft.Data.Sqlite;
@@ -234,6 +235,69 @@ public abstract class ExecutionOutcomeRoundTripTest
         await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "node-a", BackfillGroup, "50abcoff[x]" + Slot, null, Now, null));
         (await store.QueryMisfires(new MisfireHistoryQuery { SchedulerName = schedulerName, Trigger = trigger, IncludeBackfills = true, IncludeTotalCount = true }))
             .TotalCount.Should().Be(2, "the misfire feed reads the same predicate");
+    }
+
+    /// <summary>
+    /// A trigger's history with its backfills on this dialect: two branches of a <c>UNION ALL</c>, each paged by
+    /// the dialect's own clause inside a derived table, then ordered and paged once. Every page is the listing's
+    /// slice, ties on the fire time broken by the entry, and every filter applies to both branches.
+    /// </summary>
+    [Test]
+    public async Task ATriggersHistoryWithItsBackfillsPagesAsTheOneListingItIs()
+    {
+        using AdoExecutionHistoryStore store = await CreateStore(_ => { });
+
+        const string SlotGroup = SchedulerConstants.BackfillGroupPrefix + "outcome";
+
+        // Three rows to each instant, the trigger's own and a slot's on every tie, in an entry order that is not
+        // the order they were written in: 5 and 18 are coprime, so r00 to r17 each appear once.
+        List<ExecutionHistoryEntry> listing = [];
+        for (int i = 0; i < 18; i++)
+        {
+            bool slot = i % 3 == 1;
+            string entryId = "r" + (i * 5 % 18).ToString("D2", CultureInfo.InvariantCulture);
+            ExecutionHistoryEntry row = Run("nightly", entryId, Now.AddMinutes(-(i / 3)), i % 4 == 0 ? JobRunResult.Failed : JobRunResult.Succeeded) with
+            {
+                TriggerGroup = slot ? SlotGroup : "outcome",
+                TriggerName = slot ? "nightly@2026-09-01T" + i.ToString("D2", CultureInfo.InvariantCulture) + ":00:00Z" : "nightly"
+            };
+
+            listing.Add(row);
+            await store.AddExecution(row);
+        }
+
+        await store.AddExecution(Run("nightly", "x1", Now, JobRunResult.Succeeded) with { TriggerName = "nightly@x" });
+        await store.AddExecution(Run("nightly", "x2", Now, JobRunResult.Succeeded) with { TriggerGroup = SlotGroup, TriggerName = "nightly@x@2026-09-01T00:00:00Z" });
+        await store.AddExecution(Run("nightly", "x3", Now.AddMinutes(-1), JobRunResult.Failed) with { TriggerGroup = SlotGroup, TriggerName = "nightlyX@2026-09-01T00:00:00Z" });
+
+        listing = listing.OrderByDescending(row => row.FiredAtUtc).ThenByDescending(row => row.EntryId, StringComparer.Ordinal).ToList();
+        ExecutionHistoryQuery query = Query() with { Trigger = new TriggerKey("nightly", "outcome"), IncludeBackfills = true };
+
+        foreach (int take in (int[]) [1, 4, 7])
+        {
+            for (int skip = 0; skip <= listing.Count; skip++)
+            {
+                PagedResult<ExecutionHistoryEntry> page = await store.QueryExecutions(query with { Skip = skip, Take = take });
+                page.Items.Select(row => row.EntryId).Should().Equal(listing.Skip(skip).Take(take).Select(row => row.EntryId),
+                    "the page at {0} of {1} is the listing's, newest first and the later entry first on a tie", skip, take);
+                page.HasMore.Should().Be(skip + take < listing.Count, "at {0} of {1}", skip, take);
+            }
+        }
+
+        (await store.QueryExecutions(query with { Take = 0, IncludeTotalCount = true })).TotalCount.Should().Be(listing.Count);
+        (await store.QueryExecutions(query with { Skip = 2, Take = PagedQuery.All })).Items.Select(row => row.EntryId)
+            .Should().Equal(listing.Skip(2).Select(row => row.EntryId), "a page with no end reads both branches whole");
+
+        List<ExecutionHistoryEntry> failed = listing.Where(row => row.Result == JobRunResult.Failed).ToList();
+        PagedResult<ExecutionHistoryEntry> failures = await store.QueryExecutions(query with { Results = [JobRunResult.Failed], Skip = 1, Take = 2, IncludeTotalCount = true });
+        failures.Items.Select(row => row.EntryId).Should().Equal(failed.Skip(1).Take(2).Select(row => row.EntryId), "the result filter applies to both branches");
+        failures.TotalCount.Should().Be(failed.Count);
+
+        DateTimeOffset from = Now.AddMinutes(-4);
+        DateTimeOffset before = Now.AddMinutes(-1);
+        (await store.QueryExecutions(query with { FiredFrom = from, FiredBefore = before, Take = 4 })).Items.Select(row => row.EntryId)
+            .Should().Equal(listing.Where(row => row.FiredAtUtc >= from && row.FiredAtUtc < before).Take(4).Select(row => row.EntryId),
+                "and so does the window, on both branches' spelling of the fire time");
     }
 
     [TestCaseSource(typeof(MultibyteTexts), nameof(MultibyteTexts.Kinds))]
