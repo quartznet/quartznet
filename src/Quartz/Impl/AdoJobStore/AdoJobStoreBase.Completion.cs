@@ -276,10 +276,11 @@ internal abstract partial class AdoJobStoreBase
     /// its trigger's rows when the trigger is spent, clears a retry count and writes its job's data. Each
     /// writes only rows that no other path decides from. A concurrent editor of the same trigger key is
     /// answered by the trigger's row, which the deletion takes first, as every other write of a trigger's
-    /// rows does, and deletes only while it holds the discriminator and the fire time the completion read
-    /// (#4399): an editor that comes after it waits for it and finds the row gone — a replace whose
-    /// <c>UPDATE</c> finds it gone inserts, a reschedule whose <c>DELETE</c> finds it gone says so — and
-    /// one that came before it has moved the fire time, so the deletion leaves its row alone.
+    /// rows does, and, for a <see cref="StdAdoDelegate" />, deletes only while it holds the discriminator
+    /// and the fire time the completion read (#4399): an editor that comes after it waits for it and finds
+    /// the row gone — a replace whose <c>UPDATE</c> finds it gone inserts, a reschedule whose
+    /// <c>DELETE</c> finds it gone says so — and one that came before it has moved the fire time, so the
+    /// deletion leaves its row alone.
     /// </para>
     /// <para>
     /// Everything else stays under the lock, each for a read it would otherwise race:
@@ -302,6 +303,10 @@ internal abstract partial class AdoJobStoreBase
     /// <item>A trigger of a job that is not durable, when this completion deletes it: the job goes with
     /// its last trigger, and "last" is a count of the job's triggers. Two lock-free completions of the
     /// job's last two triggers would each count the other's row and neither would delete the job.</item>
+    /// <item>A spent trigger, when this completion deletes it, through a delegate that is not a
+    /// <see cref="StdAdoDelegate" />: it deletes the trigger by key, without the read the deletion holds
+    /// to (#4399), so a trigger replaced since the completion read it could be deleted. The deletion
+    /// stays under the lock.</item>
     /// </list>
     /// <para>
     /// A firing with continuations awaiting it is not on this list because the completion cannot know
@@ -336,6 +341,12 @@ internal abstract partial class AdoJobStoreBase
 
         if (MayDeleteTrigger(context))
         {
+            // Only a StdAdoDelegate deletes the row as read (#4399); any other deletes by key.
+            if (Delegate is not StdAdoDelegate)
+            {
+                return true;
+            }
+
             return !context.JobDetail.Durable;
         }
 
