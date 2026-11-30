@@ -748,18 +748,22 @@ public partial class StdAdoDelegate
 
         string predicate = predicateBuilder.ToString();
         string schedulerName = query.SchedulerName;
+        string count = WithHint(
+            StdAdoConstants.SqlCountExecutionHistory,
+            TriggerReadHint(HistoryTriggerRead.ExecutionCount, query.Trigger, query.FireInstanceId)) + predicate;
 
         if (IsCountOnly(query))
         {
             return CountOnlyResult<ExecutionHistoryEntry>(query, await CountHistory(
-                conn, StdAdoConstants.SqlCountExecutionHistory + predicate, schedulerName, parameters, cancellationToken).ConfigureAwait(false));
+                conn, count, schedulerName, parameters, cancellationToken).ConfigureAwait(false));
         }
 
         List<ExecutionHistoryEntry> items;
         bool hasMore;
 
         using (DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(BuildPagedSql(
-                   StdAdoConstants.SqlSelectExecutionHistory + predicate + StdAdoConstants.SqlOrderByExecutionHistory, query))))
+                   WithHint(StdAdoConstants.SqlSelectExecutionHistory, TriggerReadHint(HistoryTriggerRead.ExecutionPage, query.Trigger, query.FireInstanceId))
+                   + predicate + StdAdoConstants.SqlOrderByExecutionHistory, query))))
         {
             BindHistoryParameters(cmd, schedulerName, parameters);
             BindPaging(cmd, query);
@@ -776,8 +780,7 @@ public partial class StdAdoDelegate
         int? totalCount = null;
         if (query.IncludeTotalCount)
         {
-            totalCount = await CountHistory(
-                conn, StdAdoConstants.SqlCountExecutionHistory + predicate, schedulerName, parameters, cancellationToken).ConfigureAwait(false);
+            totalCount = await CountHistory(conn, count, schedulerName, parameters, cancellationToken).ConfigureAwait(false);
         }
 
         return new PagedResult<ExecutionHistoryEntry>(items, hasMore, totalCount);
@@ -814,6 +817,8 @@ public partial class StdAdoDelegate
             query,
             schedulerName,
             HistoryBranchShape.Executions,
+            TriggerReadHint(HistoryTriggerRead.ExecutionPage, query.Trigger, query.FireInstanceId),
+            TriggerReadHint(HistoryTriggerRead.ExecutionCount, query.Trigger, query.FireInstanceId),
             DescribeHistoryBranch(query, notBefore, HistoryTriggerMatch.Exact),
             DescribeHistoryBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly),
             reader => ReadExecutionHistoryEntry(reader, schedulerName, ordinals ??= ExecutionHistoryOrdinals.Of(reader)),
@@ -822,13 +827,17 @@ public partial class StdAdoDelegate
 
     /// <summary>
     /// A trigger's listing with its backfills, of executions or of misfires as <paramref name="shape" /> says: its own
-    /// rows and its slots' rows read as the two branches of a <c>UNION ALL</c>, and the count of both.
+    /// rows and its slots' rows read as the two branches of a <c>UNION ALL</c>, and the count of both. Each branch of
+    /// the page carries <paramref name="pageHint" /> after its <c>SELECT</c>, and each branch of the count
+    /// <paramref name="countHint" />, because each branch is the query block that reads the table.
     /// </summary>
     private async ValueTask<PagedResult<T>> SelectHistoryWithBackfills<T>(
         ConnectionAndTransactionHolder conn,
         PagedQuery query,
         string schedulerName,
         HistoryBranchShape shape,
+        string pageHint,
+        string countHint,
         HistoryBranch own,
         HistoryBranch slots,
         Func<DbDataReader, T> read,
@@ -837,7 +846,7 @@ public partial class StdAdoDelegate
         if (IsCountOnly(query))
         {
             return CountOnlyResult<T>(query, await CountHistoryBranches(
-                conn, shape, schedulerName, own, slots, cancellationToken).ConfigureAwait(false));
+                conn, shape, countHint, schedulerName, own, slots, cancellationToken).ConfigureAwait(false));
         }
 
         // The rows up to the page's end and the one after it. Past int.MaxValue, or with no end, a branch is
@@ -845,13 +854,14 @@ public partial class StdAdoDelegate
         long reach = (long) query.Skip + query.Take + 1;
         int? branchTake = query.Take != int.MaxValue && reach <= int.MaxValue ? (int) reach : null;
 
+        string branch = WithHint(shape.Branch, pageHint);
         List<KeyValuePair<string, object?>> bound = [];
         StringBuilder sql = new(shape.Head);
         AppendHistoryBranch(
-            sql, bound, PagedHistoryBranch(shape.Branch, own.Predicate, shape.OrderBy, branchTake), OwnBranchSuffix, own.Values(schedulerName, branchTake));
+            sql, bound, PagedHistoryBranch(branch, own.Predicate, shape.OrderBy, branchTake), OwnBranchSuffix, own.Values(schedulerName, branchTake));
         sql.Append(shape.BetweenBranches);
         AppendHistoryBranch(
-            sql, bound, PagedHistoryBranch(shape.Branch, slots.Predicate, shape.SlotsOrderBy, branchTake), SlotBranchSuffix, slots.Values(schedulerName, branchTake));
+            sql, bound, PagedHistoryBranch(branch, slots.Predicate, shape.SlotsOrderBy, branchTake), SlotBranchSuffix, slots.Values(schedulerName, branchTake));
         sql.Append(shape.AfterBranches).Append(shape.OrderBy);
 
         List<T> items;
@@ -868,7 +878,7 @@ public partial class StdAdoDelegate
         int? totalCount = null;
         if (query.IncludeTotalCount)
         {
-            totalCount = await CountHistoryBranches(conn, shape, schedulerName, own, slots, cancellationToken).ConfigureAwait(false);
+            totalCount = await CountHistoryBranches(conn, shape, countHint, schedulerName, own, slots, cancellationToken).ConfigureAwait(false);
         }
 
         return new PagedResult<T>(items, hasMore, totalCount);
@@ -876,21 +886,24 @@ public partial class StdAdoDelegate
 
     /// <summary>
     /// Counts a trigger's listing with its backfills as <see cref="StdAdoConstants.SqlCountExecutionHistoryBranches" />
-    /// does: two ranges of the trigger index rather than one walk of every trigger's rows.
+    /// does: two ranges of the trigger index rather than one walk of every trigger's rows. <paramref name="hint" />
+    /// goes in each branch, which reads the table, and not in the count around them.
     /// </summary>
     private async ValueTask<int> CountHistoryBranches(
         ConnectionAndTransactionHolder conn,
         HistoryBranchShape shape,
+        string hint,
         string schedulerName,
         HistoryBranch own,
         HistoryBranch slots,
         CancellationToken cancellationToken)
     {
+        string branch = WithHint(shape.CountBranch, hint);
         List<KeyValuePair<string, object?>> bound = [];
         StringBuilder sql = new(StdAdoConstants.SqlCountExecutionHistoryBranches);
-        AppendHistoryBranch(sql, bound, shape.CountBranch + own.Predicate, OwnBranchSuffix, own.Values(schedulerName, take: null));
+        AppendHistoryBranch(sql, bound, branch + own.Predicate, OwnBranchSuffix, own.Values(schedulerName, take: null));
         sql.Append(StdAdoConstants.SqlCountExecutionHistoryBetweenBranches);
-        AppendHistoryBranch(sql, bound, shape.CountBranch + slots.Predicate, SlotBranchSuffix, slots.Values(schedulerName, take: null));
+        AppendHistoryBranch(sql, bound, branch + slots.Predicate, SlotBranchSuffix, slots.Values(schedulerName, take: null));
         sql.Append(StdAdoConstants.SqlCountExecutionHistoryAfterBranches);
 
         using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(sql.ToString()));
@@ -1120,6 +1133,64 @@ public partial class StdAdoDelegate
     /// </summary>
     internal virtual string HistoryTriggerStatisticsHint => string.Empty;
 
+    /// <summary>A read of one trigger's history that a dialect can hint: which table it reads, and what for.</summary>
+    internal enum HistoryTriggerRead
+    {
+        /// <summary>A page of the trigger's executions, newest first.</summary>
+        ExecutionPage,
+
+        /// <summary>The count of the trigger's executions.</summary>
+        ExecutionCount,
+
+        /// <summary>The rows of the trigger's run statistics.</summary>
+        ExecutionStatistics,
+
+        /// <summary>A page of the trigger's misfires, newest first.</summary>
+        MisfirePage,
+
+        /// <summary>The count of the trigger's misfires.</summary>
+        MisfireCount
+    }
+
+    /// <summary>
+    /// What the dialect writes right after the <c>SELECT</c> of each query block that makes <paramref name="read" />
+    /// of one trigger's history. Empty: only MySQL overrides it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A read with the trigger's backfills carries it in both branches, and the run statistics in each read of rows.
+    /// It goes through the table prefix substitution with the rest of the statement, so it names the table and the
+    /// index with <c>{1}</c>, the prefix without its schema.
+    /// </para>
+    /// <para>
+    /// A read that names a firing is not asked: <c>IDX_QRTZ_EH_FIRE_INST</c> finds that firing's rows without walking
+    /// the trigger's.
+    /// </para>
+    /// </remarks>
+    internal virtual string HistoryTriggerReadHint(HistoryTriggerRead read) => string.Empty;
+
+    /// <summary>
+    /// <see cref="HistoryTriggerReadHint" /> for <paramref name="read" /> of <paramref name="trigger" />'s history, or
+    /// nothing when the read names no trigger, or names a firing.
+    /// </summary>
+    private string TriggerReadHint(HistoryTriggerRead read, TriggerKey? trigger, string? fireInstanceId = null)
+    {
+        return trigger is null || !string.IsNullOrWhiteSpace(fireInstanceId) ? string.Empty : HistoryTriggerReadHint(read);
+    }
+
+    /// <summary>The keyword every statement <see cref="WithHint" /> is given starts with.</summary>
+    private const string SelectKeyword = "SELECT ";
+
+    /// <summary>
+    /// <paramref name="select" />, a statement that starts with <c>SELECT </c>, with <paramref name="hint" /> right
+    /// after the keyword, which is where MySQL reads an optimizer hint; <paramref name="select" /> itself, the same
+    /// string, when there is no hint, so every other dialect issues the statement it issued before.
+    /// </summary>
+    private static string WithHint(string select, string hint)
+    {
+        return hint.Length == 0 ? select : string.Concat(SelectKeyword, hint, select.AsSpan(SelectKeyword.Length));
+    }
+
     /// <summary>Counts and times the recorded executions in buckets of fire time.</summary>
     /// <param name="conn">The unit of work, which is the history store's own connection.</param>
     /// <param name="query">Which executions to count, and the bucket size.</param>
@@ -1140,8 +1211,11 @@ public partial class StdAdoDelegate
     {
         bool aggregate = HistoryHasPercentileAggregate;
 
-        // The rows the head reads: the bucket and the effective result in their SELECT list, then their WHERE.
-        string rows = HistoryStatisticsBucketExpression + StdAdoConstants.SqlSelectExecutionStatisticsRows;
+        // The rows the head reads: the bucket and the effective result in their SELECT list, then their WHERE. The
+        // head and the separator end with each read's SELECT, so the hint opens each read's list.
+        string rows = TriggerReadHint(HistoryTriggerRead.ExecutionStatistics, query.Trigger, query.FireInstanceId)
+                      + HistoryStatisticsBucketExpression
+                      + StdAdoConstants.SqlSelectExecutionStatisticsRows;
 
         List<KeyValuePair<string, object?>> bound = [];
         StringBuilder sql = new(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregate : StdAdoConstants.SqlSelectExecutionStatisticsRanked);
@@ -1300,6 +1374,8 @@ public partial class StdAdoDelegate
                 query,
                 schedulerName,
                 HistoryBranchShape.Misfires,
+                HistoryTriggerReadHint(HistoryTriggerRead.MisfirePage),
+                HistoryTriggerReadHint(HistoryTriggerRead.MisfireCount),
                 DescribeMisfireHistoryBranch(query, notBefore, HistoryTriggerMatch.Exact),
                 DescribeMisfireHistoryBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly),
                 reader => ReadMisfireHistoryEntry(reader, schedulerName),
@@ -1313,18 +1389,20 @@ public partial class StdAdoDelegate
         AppendMisfireHistoryPredicates(predicateBuilder, parameters, query, notBefore, HistoryTriggerMatch.Exact);
 
         string predicate = predicateBuilder.ToString();
+        string count = WithHint(StdAdoConstants.SqlCountMisfireHistory, TriggerReadHint(HistoryTriggerRead.MisfireCount, query.Trigger)) + predicate;
 
         if (IsCountOnly(query))
         {
             return CountOnlyResult<MisfireHistoryEntry>(query, await CountHistory(
-                conn, StdAdoConstants.SqlCountMisfireHistory + predicate, schedulerName, parameters, cancellationToken).ConfigureAwait(false));
+                conn, count, schedulerName, parameters, cancellationToken).ConfigureAwait(false));
         }
 
         List<MisfireHistoryEntry> items;
         bool hasMore;
 
         using (DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(BuildPagedSql(
-                   StdAdoConstants.SqlSelectMisfireHistory + predicate + StdAdoConstants.SqlOrderByMisfireHistory, query))))
+                   WithHint(StdAdoConstants.SqlSelectMisfireHistory, TriggerReadHint(HistoryTriggerRead.MisfirePage, query.Trigger))
+                   + predicate + StdAdoConstants.SqlOrderByMisfireHistory, query))))
         {
             BindHistoryParameters(cmd, schedulerName, parameters);
             BindPaging(cmd, query);
@@ -1336,8 +1414,7 @@ public partial class StdAdoDelegate
         int? totalCount = null;
         if (query.IncludeTotalCount)
         {
-            totalCount = await CountHistory(
-                conn, StdAdoConstants.SqlCountMisfireHistory + predicate, schedulerName, parameters, cancellationToken).ConfigureAwait(false);
+            totalCount = await CountHistory(conn, count, schedulerName, parameters, cancellationToken).ConfigureAwait(false);
         }
 
         return new PagedResult<MisfireHistoryEntry>(items, hasMore, totalCount);

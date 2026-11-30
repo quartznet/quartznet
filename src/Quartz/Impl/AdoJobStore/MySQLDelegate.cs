@@ -79,6 +79,73 @@ public class MySQLDelegate : StdAdoDelegate
     internal override string HistoryStatisticsBucketExpression => StdAdoConstants.SqlStatisticsBucketByIntegerDivide;
 
     /// <summary>
+    /// The optimizer hint a page of one trigger's executions carries: <c>IDX_*_EH_FIRED_TIME</c> does not order it.
+    /// </summary>
+    /// <remarks>
+    /// A hint names the table as the query block names it, which is unaliased here, and takes the prefix without its
+    /// schema, as the index names do: MySQL takes no schema in a hint's table name.
+    /// </remarks>
+    private const string SqlExecutionHistoryPageHint =
+        "/*+ NO_ORDER_INDEX({1}" + AdoConstants.TableExecutionHistory + " IDX_{1}EH_FIRED_TIME) */ ";
+
+    /// <summary>
+    /// The optimizer hint a count of one trigger's executions and each read of rows of its run statistics carry: they
+    /// read <c>IDX_*_EH_TRIG_TIME</c>.
+    /// </summary>
+    private const string SqlExecutionHistoryTriggerIndexHint =
+        "/*+ INDEX({1}" + AdoConstants.TableExecutionHistory + " IDX_{1}EH_TRIG_TIME) */ ";
+
+    /// <summary>
+    /// The optimizer hint a page of one trigger's misfires carries: <c>IDX_*_MH_MISFIRE_TIME</c> does not order it.
+    /// </summary>
+    private const string SqlMisfireHistoryPageHint =
+        "/*+ NO_ORDER_INDEX({1}" + AdoConstants.TableMisfireHistory + " IDX_{1}MH_MISFIRE_TIME) */ ";
+
+    /// <summary>The optimizer hint a count of one trigger's misfires carries: it reads <c>IDX_*_MH_TRIG_TIME</c>.</summary>
+    private const string SqlMisfireHistoryTriggerIndexHint =
+        "/*+ INDEX({1}" + AdoConstants.TableMisfireHistory + " IDX_{1}MH_TRIG_TIME) */ ";
+
+    /// <summary>
+    /// Optimizer hints that read one trigger's history through the trigger indexes: a page is not ordered by the time
+    /// index, and a count and the run statistics read the trigger index.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// MySQL 8.0 prices a read of the primary key by pages and a range of a secondary index by rows, so for a trigger
+    /// with many rows it reads the whole scheduler's. A page it read by walking the time index backwards until the
+    /// trigger's rows filled it, and a count and the statistics through the primary key. Over 1.2 million executions
+    /// and 1.1 million misfires, for a trigger with 200,000 executions and 100,000 misfires, MySQL 8.0.46 took:
+    /// </para>
+    /// <list type="bullet">
+    /// <item>a misfire page 753 ms, and 1.1 ms hinted; one 10,000 rows deep 889 ms, and 27 ms;</item>
+    /// <item>an execution page 10,000 rows deep 91 ms, and 19 ms; the first took 1.6 and 1.4 ms;</item>
+    /// <item>a misfire count 296 ms, and 41 ms; an execution count 437 ms, and 82 ms;</item>
+    /// <item>the run statistics of 30 days 1,307 ms, and 777 ms.</item>
+    /// </list>
+    /// <para>
+    /// The reads with the trigger's backfills gained as much, and a trigger with a few hundred rows read the same in
+    /// about a millisecond either way. A page is not hinted <c>INDEX</c>: with it, MySQL read the trigger's whole range
+    /// and sorted it, 365 ms for the execution page it read in 1.6 ms. Kept off the time index, it reads the trigger
+    /// index backwards, already in the page's order, and stops at the page.
+    /// </para>
+    /// <para>
+    /// A hint that names an index the database lacks, the optional 4.9 misfire index on an upgraded database, is
+    /// ignored with a warning, where <c>FORCE INDEX</c> fails the statement. Without that index a misfire count reads
+    /// as 4.8's did, and a page, still kept off the time index, reads the primary key and sorts: 685 ms became 390 ms.
+    /// MySQL before 8.0.20 has none of these hints and ignores them with a warning, as 5.7 does. MariaDB applies them
+    /// from 12.1, and before 12.0 reads them as a comment.
+    /// </para>
+    /// </remarks>
+    internal override string HistoryTriggerReadHint(HistoryTriggerRead read) => read switch
+    {
+        HistoryTriggerRead.ExecutionPage => SqlExecutionHistoryPageHint,
+        HistoryTriggerRead.ExecutionCount or HistoryTriggerRead.ExecutionStatistics => SqlExecutionHistoryTriggerIndexHint,
+        HistoryTriggerRead.MisfirePage => SqlMisfireHistoryPageHint,
+        HistoryTriggerRead.MisfireCount => SqlMisfireHistoryTriggerIndexHint,
+        _ => string.Empty
+    };
+
+    /// <summary>
     /// The acquisition statement carries a FORCE INDEX hint pointing at IDX_*_T_NFT_ST.
     /// </summary>
     protected override string GetSelectNextTriggerToAcquireSql(TriggerAcquisitionSqlShape shape)

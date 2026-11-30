@@ -61,6 +61,24 @@ public sealed partial class HistoryFilterBindingTest
     /// </summary>
     private const int OracleBindNameLimit = 30;
 
+    /// <summary>The execution history as a statement with the tests' prefix names it.</summary>
+    private const string ExecutionHistoryTable = $"QRTZ_{AdoConstants.TableExecutionHistory}";
+
+    /// <summary>The misfire history as a statement with the tests' prefix names it.</summary>
+    private const string MisfireHistoryTable = $"QRTZ_{AdoConstants.TableMisfireHistory}";
+
+    /// <summary>The optimizer hint MySQL opens each block of a page of one trigger's executions with.</summary>
+    private const string ExecutionsPageHint = $"/*+ NO_ORDER_INDEX({ExecutionHistoryTable} IDX_QRTZ_EH_FIRED_TIME) */ ";
+
+    /// <summary>The optimizer hint MySQL opens each block of a count or the run statistics of one trigger's executions with.</summary>
+    private const string ExecutionsTriggerIndexHint = $"/*+ INDEX({ExecutionHistoryTable} IDX_QRTZ_EH_TRIG_TIME) */ ";
+
+    /// <summary>The optimizer hint MySQL opens each block of a page of one trigger's misfires with.</summary>
+    private const string MisfiresPageHint = $"/*+ NO_ORDER_INDEX({MisfireHistoryTable} IDX_QRTZ_MH_MISFIRE_TIME) */ ";
+
+    /// <summary>The optimizer hint MySQL opens each block of a count of one trigger's misfires with.</summary>
+    private const string MisfiresTriggerIndexHint = $"/*+ INDEX({MisfireHistoryTable} IDX_QRTZ_MH_TRIG_TIME) */ ";
+
     private StdAdoDelegate adoDelegate = null!;
     private FakeCommand command = null!;
     private ConnectionAndTransactionHolder conn = null!;
@@ -570,8 +588,135 @@ public sealed partial class HistoryFilterBindingTest
 
             // The fake command has no scalar to give; the statement is what is asked about.
             await count.Should().ThrowAsync<NotSupportedException>();
-            command.CommandText.Should().StartWith("SELECT COUNT(*) FROM ").And.NotContain(" OPTION (", "so does a count");
+            command.CommandText.Should().Contain(" COUNT(*) FROM ").And.NotContain(" OPTION (", "so does a count");
         }
+    }
+
+    /// <summary>
+    /// MySQL reads one trigger's history through the trigger indexes. Every query block that reads the execution or
+    /// the misfire history of one trigger opens with an optimizer hint for that table, each branch of a read with its
+    /// backfills and each read of rows of the run statistics included. A page's keeps the time index from ordering it,
+    /// and a count's and the statistics' name the trigger index. The hint names the table as the block names it. No
+    /// other dialect's statement carries a hint.
+    /// </summary>
+    [TestCaseSource(nameof(Dialects))]
+    public async Task OnlyMySqlHintsEveryBlockThatReadsATriggersHistoryToTheTriggerIndex(Func<StdAdoDelegate> dialect)
+    {
+        adoDelegate = Initialized(dialect());
+        bool mySql = adoDelegate is MySQLDelegate;
+        string? executionsPage = mySql ? ExecutionsPageHint : null;
+        string? executions = mySql ? ExecutionsTriggerIndexHint : null;
+        string? misfiresPage = mySql ? MisfiresPageHint : null;
+        string? misfires = mySql ? MisfiresTriggerIndexHint : null;
+        TriggerKey trigger = new("at-midnight", "nightly");
+
+        foreach (bool includeBackfills in (bool[]) [false, true])
+        {
+            int blocks = includeBackfills ? 2 : 1;
+            ExecutionHistoryQuery page = new()
+            {
+                SchedulerName = "TESTSCHED", SchedulerInstanceId = "node-a", Trigger = trigger, IncludeBackfills = includeBackfills,
+                Results = [JobRunResult.Failed], Skip = 50, Take = 25
+            };
+
+            command.Parameters.Clear();
+            await Read(page);
+            AssertEveryBlockHinted(ExecutionHistoryTable, executionsPage, blocks);
+            AssertBoundInStatementOrder(SqlParameters.TriggerGroup + (includeBackfills ? OwnBranch : string.Empty));
+
+            await CountOf(() => Read(page with { Take = 0, IncludeTotalCount = true }));
+            AssertEveryBlockHinted(ExecutionHistoryTable, executions, blocks);
+
+            MisfireHistoryQuery misfirePage = new()
+            {
+                SchedulerName = "TESTSCHED", SchedulerInstanceId = "node-a", Trigger = trigger, IncludeBackfills = includeBackfills,
+                Reasons = [MisfireReason.Missed], Skip = 50, Take = 25
+            };
+
+            command.Parameters.Clear();
+            await adoDelegate.SelectMisfireHistory(conn, misfirePage, DateTimeOffset.UnixEpoch);
+            AssertEveryBlockHinted(MisfireHistoryTable, misfiresPage, blocks);
+            AssertBoundInStatementOrder(SqlParameters.TriggerGroup + (includeBackfills ? OwnBranch : string.Empty));
+
+            await CountOf(() => adoDelegate.SelectMisfireHistory(conn, misfirePage with { Take = 0, IncludeTotalCount = true }, DateTimeOffset.UnixEpoch));
+            AssertEveryBlockHinted(MisfireHistoryTable, misfires, blocks);
+
+            command.Parameters.Clear();
+            await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery
+            {
+                SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = includeBackfills, JobGroup = "reports"
+            }, DateTimeOffset.UnixEpoch);
+            AssertEveryBlockHinted(ExecutionHistoryTable, executions, blocks);
+            AssertBoundInStatementOrder(SqlParameters.HistoryBucketSize + (includeBackfills ? OwnBranch : string.Empty));
+        }
+    }
+
+    /// <summary>
+    /// A read that names no trigger carries no hint, and neither does a read that names a firing:
+    /// <c>IDX_QRTZ_EH_FIRE_INST</c> finds that firing's rows, which the trigger index would find only by walking
+    /// every row of a busy trigger.
+    /// </summary>
+    [Test]
+    public async Task MySqlHintsNoReadThatNamesNoTriggerOrNamesAFiring()
+    {
+        adoDelegate = Initialized(new MySQLDelegate());
+        TriggerKey trigger = new("at-midnight", "nightly");
+
+        foreach (bool includeBackfills in (bool[]) [false, true])
+        {
+            ExecutionHistoryQuery firing = new()
+            {
+                SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = includeBackfills, FireInstanceId = "node-a-17", Take = 25
+            };
+
+            command.Parameters.Clear();
+            await Read(firing);
+            command.CommandText.Should().Contain(StdAdoConstants.SqlExecutionHistoryFireInstancePredicate)
+                .And.NotContain("/*+", "the firing index answers a read of one firing");
+
+            await CountOf(() => Read(firing with { Take = 0, IncludeTotalCount = true }));
+            command.CommandText.Should().NotContain("/*+", "and its count");
+
+            command.Parameters.Clear();
+            await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery
+            {
+                SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = includeBackfills, FireInstanceId = "node-a-17"
+            }, DateTimeOffset.UnixEpoch);
+            command.CommandText.Should().NotContain("/*+", "and the statistics of its runs");
+        }
+
+        command.Parameters.Clear();
+        await Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", Job = new JobKey("nightly-report", "reports"), IncludeBackfills = true, Take = 25 });
+        command.CommandText.Should().NotContain("/*+", "a job's executions are not one trigger's");
+
+        await CountOf(() => Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", Take = 0, IncludeTotalCount = true }));
+        command.CommandText.Should().NotContain("/*+", "nor are a whole scheduler's");
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectMisfireHistory(conn, new MisfireHistoryQuery { SchedulerName = "TESTSCHED", IncludeBackfills = true, Take = 25 }, DateTimeOffset.UnixEpoch);
+        command.CommandText.Should().NotContain("/*+", "a whole scheduler's misfires are not one trigger's");
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectExecutionStatistics(conn, new ExecutionStatisticsQuery { SchedulerName = "TESTSCHED" }, DateTimeOffset.UnixEpoch);
+        command.CommandText.Should().NotContain("/*+", "nor are a whole scheduler's run statistics");
+    }
+
+    /// <summary>
+    /// A table prefix qualified with a database: the statement reads the qualified table, and the hint names the table
+    /// and the index without the database, because MySQL takes no schema in a hint's table name.
+    /// </summary>
+    [Test]
+    public async Task MySqlHintsNameTheTableWithoutTheDatabaseOfAQualifiedPrefix()
+    {
+        adoDelegate = Initialized(new MySQLDelegate(), tablePrefix: "quartz.QRTZ_");
+        TriggerKey trigger = new("at-midnight", "nightly");
+
+        await Read(new ExecutionHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, IncludeBackfills = true, Take = 25 });
+        AssertEveryBlockHinted("quartz." + ExecutionHistoryTable, ExecutionsPageHint, blocks: 2);
+
+        await CountOf(() => adoDelegate.SelectMisfireHistory(
+            conn, new MisfireHistoryQuery { SchedulerName = "TESTSCHED", Trigger = trigger, Take = 0, IncludeTotalCount = true }, DateTimeOffset.UnixEpoch));
+        AssertEveryBlockHinted("quartz." + MisfireHistoryTable, MisfiresTriggerIndexHint, blocks: 1);
     }
 
     [Test]
@@ -601,11 +746,11 @@ public sealed partial class HistoryFilterBindingTest
         yield return new TestCaseData((Func<StdAdoDelegate>) (() => new FirebirdDelegate())).SetArgDisplayNames("Firebird");
     }
 
-    private StdAdoDelegate Initialized(StdAdoDelegate driverDelegate)
+    private StdAdoDelegate Initialized(StdAdoDelegate driverDelegate, string tablePrefix = "QRTZ_")
     {
         driverDelegate.Initialize(new DriverDelegateContext
         {
-            TablePrefix = "QRTZ_",
+            TablePrefix = tablePrefix,
             SchedulerName = "TESTSCHED",
             InstanceId = "node-1",
             TypeLoader = new SimpleTypeLoader(),
@@ -628,6 +773,52 @@ public sealed partial class HistoryFilterBindingTest
             "Oracle binds a name of at most 30 bytes, and a branch's suffix lengthens every name it binds");
         bound.Should().Equal(Placeholder().Matches(command.CommandText).Select(match => match.Groups[1].Value),
             "a provider that binds by position takes one value per placeholder, in the statement's order");
+    }
+
+    /// <summary>
+    /// The statement's every query block that reads <paramref name="table" />, <paramref name="blocks" /> of them, opens
+    /// with <paramref name="hint" /> right after its <c>SELECT</c>, and no other block carries one; with no
+    /// <paramref name="hint" />, the statement carries none at all.
+    /// </summary>
+    private void AssertEveryBlockHinted(string table, string? hint, int blocks)
+    {
+        string statement = command.CommandText;
+        List<int> reads = Occurrences(statement, " FROM " + table + " WHERE ");
+        reads.Should().HaveCount(blocks, "the statement reads {0} in {1} query block(s)", table, blocks);
+
+        if (hint is null)
+        {
+            statement.Should().NotContain("/*+", "no other dialect's statement changes");
+            return;
+        }
+
+        foreach (int read in reads)
+        {
+            int select = statement.LastIndexOf("SELECT ", read, StringComparison.Ordinal);
+            statement.Substring(select).Should().StartWith("SELECT " + hint,
+                "MySQL reads a hint right after the SELECT of the query block whose table it names");
+        }
+
+        Occurrences(statement, "/*+").Should().HaveCount(blocks, "a block that reads no history table, a union's or a count's, carries none");
+    }
+
+    private static List<int> Occurrences(string text, string value)
+    {
+        List<int> found = [];
+        for (int at = text.IndexOf(value, StringComparison.Ordinal); at >= 0; at = text.IndexOf(value, at + value.Length, StringComparison.Ordinal))
+        {
+            found.Add(at);
+        }
+
+        return found;
+    }
+
+    /// <summary>Issues a count, which the fake command cannot answer: the statement is what is asked about.</summary>
+    private async Task CountOf<T>(Func<ValueTask<T>> count)
+    {
+        command.Parameters.Clear();
+        Func<Task> read = async () => await count();
+        await read.Should().ThrowAsync<NotSupportedException>();
     }
 
     private ValueTask<PagedResult<ExecutionHistoryEntry>> Read(ExecutionHistoryQuery query)
