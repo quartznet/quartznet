@@ -11,8 +11,11 @@
     <Authors>Marko Lahma, Quartz.NET</Authors>
     <WarningsAsErrors>True</WarningsAsErrors>
 
+    <!--
+      The icon ships inside the package. There is no PackageIconUrl beside it: NuGet deprecated that property, and the
+      URL that used to be here named a 'master' branch this repository does not have.
+    -->
     <PackageIcon>quartz-logo-small.png</PackageIcon>
-    <PackageIconUrl>https://raw.githubusercontent.com/quartznet/quartznet/master/src/quartz-logo-small.png</PackageIconUrl>
     <PackageTags>scheduling;tasks;jobs;triggers;scheduler;threading</PackageTags>
     <PackageProjectUrl>https://www.quartz-scheduler.net/</PackageProjectUrl>
     <PackageReleaseNotes>https://github.com/quartznet/quartznet/releases</PackageReleaseNotes>
