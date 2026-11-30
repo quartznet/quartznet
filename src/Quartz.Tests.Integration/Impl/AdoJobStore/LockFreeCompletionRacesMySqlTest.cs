@@ -25,7 +25,8 @@ namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 
 /// <summary>
 /// <see cref="LockFreeCompletionRacesTestBase" /> on MySQL. The test's login cannot read InnoDB's lock waits,
-/// so each statement gets a fixed time to reach its wait.
+/// but <c>information_schema.PROCESSLIST</c> shows each login its own sessions: a statement blocked on a row lock
+/// keeps running until the lock is free, while the side transaction and the store's idle connections sleep.
 /// </summary>
 [Category("db-mysql")]
 [NonParallelizable]
@@ -37,4 +38,7 @@ public sealed class LockFreeCompletionRacesMySqlTest : LockFreeCompletionRacesTe
 
     protected override string HoldScheduleRowSql =>
         "SELECT 1 FROM QRTZ_SIMPLE_TRIGGERS WHERE SCHED_NAME = @schedulerName AND TRIGGER_NAME = @name AND TRIGGER_GROUP = @group FOR UPDATE";
+
+    protected override string LockWaitersSql =>
+        "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AND ID <> CONNECTION_ID() AND COMMAND = 'Query'";
 }
