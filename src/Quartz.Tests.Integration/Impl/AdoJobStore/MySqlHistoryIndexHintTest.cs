@@ -33,7 +33,7 @@ namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 
 /// <summary>
 /// The optimizer hints MySQL's reads of one trigger's history carry name tables and indexes the server resolves, with
-/// the plain prefix and with one qualified by the database.
+/// the plain prefix and with one qualified by the database. An execution page carries none.
 /// </summary>
 /// <remarks>
 /// A hint that names a table or an index the server cannot resolve is dropped with a warning, and the read still returns
@@ -103,7 +103,8 @@ public sealed class MySqlHistoryIndexHintTest
                 MisfireHistoryQuery misfires = new() { SchedulerName = schedulerName, Trigger = trigger, IncludeBackfills = includeBackfills, Take = 25 };
 
                 (await Issue(() => store.QueryExecutions(executions))).Items.Should().HaveCount(rows);
-                await AssertResolved($"the execution page {what}", "NO_ORDER_INDEX", ExecutionHistory, readsIndex: null);
+                issued.Should().NotContain(command => command.CommandText.Contains("/*+ ", StringComparison.Ordinal),
+                    "the execution page {0} carries no hint, which without the optional trigger index would leave it no ordered read", what);
 
                 (await Issue(() => store.QueryExecutions(executions with { Take = 0, IncludeTotalCount = true }))).TotalCount.Should().Be(rows);
                 await AssertResolved($"the execution count {what}", "INDEX", ExecutionHistory, readsIndex: "IDX_QRTZ_EH_TRIG_TIME");
