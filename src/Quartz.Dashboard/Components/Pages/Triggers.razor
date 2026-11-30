@@ -400,6 +400,9 @@
     /// the listing again while a state is out. It stops once a read of the listing starts after it, as that read reads
     /// the states the page shows, and a scheduler switched to has states of its own. It takes no number of its own: it
     /// does not read the listing, and taking one would drop an action's read still out.
+    /// A state that cannot be read is kept as a failed read of the listing keeps its states: the rows stay, the states
+    /// read so far with them, the rest Unknown, and the listing is marked stale beside the time it was read. An
+    /// exception here would reach the renderer, which ends the circuit.
     /// </remarks>
     private async Task LoadStatesForCurrentPageAsync()
     {
@@ -422,7 +425,22 @@
             string key = DisplayValueHelper.FormatKey(group, name);
             if (!_states.ContainsKey(key))
             {
-                string state = await Api.GetTriggerState(schedulerName, group, name);
+                string state;
+                try
+                {
+                    state = await Api.GetTriggerState(schedulerName, group, name);
+                }
+                catch (Exception ex) when (read == _reads)
+                {
+                    _staleReason = ex.Message;
+                    return;
+                }
+                catch (Exception)
+                {
+                    // A read of the listing started since writes it, and says what went wrong with it.
+                    return;
+                }
+
                 if (read != _reads)
                 {
                     return;
