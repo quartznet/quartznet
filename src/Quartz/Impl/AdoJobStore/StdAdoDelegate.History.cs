@@ -894,6 +894,34 @@ public partial class StdAdoDelegate
     }
 
     /// <summary>
+    /// One branch of the run statistics' rows: the listing's filters, with the trigger matched as
+    /// <paramref name="match" /> says, and the statistics' own <see cref="ExecutionStatisticsQuery.JobGroup" />.
+    /// </summary>
+    private HistoryBranch DescribeStatisticsBranch(ExecutionStatisticsQuery query, DateTimeOffset notBefore, HistoryTriggerMatch match)
+    {
+        HistoryBranch branch = DescribeHistoryBranch(query.AsHistoryQuery(skip: 0, take: 0), notBefore, match);
+        if (query.JobGroup is not { } jobGroup)
+        {
+            return branch;
+        }
+
+        branch.Parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryJobGroup, jobGroup));
+        return branch with { Predicate = branch.Predicate + StdAdoConstants.SqlHistoryJobGroupPredicate };
+    }
+
+    /// <summary>
+    /// The value each placeholder of a run statistics branch takes: its filters', and the bucket size and the
+    /// success flag its SELECT list names.
+    /// </summary>
+    private Dictionary<string, object?> StatisticsValues(HistoryBranch branch, ExecutionStatisticsQuery query)
+    {
+        Dictionary<string, object?> values = branch.Values(query.SchedulerName, take: null);
+        values.Add(SqlParameters.HistoryBucketSize, query.BucketSize.Ticks);
+        values.Add(SqlParameters.HistoryStatisticsSucceeded, GetDbBooleanValue(true));
+        return values;
+    }
+
+    /// <summary>
     /// A branch of the listing, read in <paramref name="orderBy" /> and paged to its first <paramref name="take" />
     /// rows by the dialect's own paging, or read whole and unordered when there is no <paramref name="take" />.
     /// </summary>
@@ -907,11 +935,12 @@ public partial class StdAdoDelegate
     /// <summary>
     /// Appends <paramref name="branch" /> with <paramref name="suffix" /> after each of its placeholders, and
     /// records the value each of them takes in <paramref name="bound" />, in the order the statement names them.
+    /// An empty <paramref name="suffix" /> keeps the names, for a read of one branch.
     /// </summary>
     /// <remarks>
     /// A placeholder is <c>@</c> and one or more letters, digits or underscores, as <c>AdoUtil</c> reads it. The
-    /// branch is built from the store's fragments and the dialect's paging, which name no <c>@</c> otherwise, and
-    /// every name in it is one of <paramref name="values" />.
+    /// branch is built from the store's fragments and the dialect's paging or bucket expression, which name no
+    /// <c>@</c> otherwise, and every name in it is one of <paramref name="values" />.
     /// </remarks>
     private static void AppendHistoryBranch(
         StringBuilder sql,
@@ -1021,36 +1050,45 @@ public partial class StdAdoDelegate
     /// <param name="query">Which executions to count, and the bucket size.</param>
     /// <param name="notBefore">The age bound: rows older than this are not part of the history.</param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <remarks>
+    /// A trigger with its backfills reads its rows as the listing reads them: the trigger's own and its slots',
+    /// as the two branches of a <c>UNION ALL</c>, each a range of <c>IDX_QRTZ_EH_TRIG_TIME</c>. With the two
+    /// halves ORed, SQLite walked every trigger's rows by fire time, a rarely firing trigger's included. Each
+    /// branch carries every filter and suffixes its placeholders, those of its SELECT list too, so the statement
+    /// still names every parameter once and they are bound in the order it names them.
+    /// </remarks>
     internal virtual async ValueTask<ExecutionStatistics> SelectExecutionStatistics(
         ConnectionAndTransactionHolder conn,
         ExecutionStatisticsQuery query,
         DateTimeOffset notBefore,
         CancellationToken cancellationToken = default)
     {
-        StringBuilder predicate = new();
-        List<KeyValuePair<string, object?>> parameters = [];
+        bool aggregate = HistoryHasPercentileAggregate;
 
-        AppendExecutionHistoryPredicates(predicate, parameters, query.AsHistoryQuery(skip: 0, take: 0), notBefore, TriggerMatch(query.IncludeBackfills));
-        if (query.JobGroup is { } jobGroup)
+        // The rows the head reads: the bucket and the effective result in their SELECT list, then their WHERE.
+        string rows = HistoryStatisticsBucketExpression + StdAdoConstants.SqlSelectExecutionStatisticsRows;
+
+        List<KeyValuePair<string, object?>> bound = [];
+        StringBuilder sql = new(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregate : StdAdoConstants.SqlSelectExecutionStatisticsRanked);
+        if (query.IncludeBackfills && query.Trigger is not null)
         {
-            predicate.Append(StdAdoConstants.SqlHistoryJobGroupPredicate);
-            parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryJobGroup, jobGroup));
+            HistoryBranch own = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.Exact);
+            HistoryBranch slots = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly);
+            AppendHistoryBranch(sql, bound, rows + own.Predicate, OwnBranchSuffix, StatisticsValues(own, query));
+            sql.Append(StdAdoConstants.SqlExecutionStatisticsBetweenBranches);
+            AppendHistoryBranch(sql, bound, rows + slots.Predicate, SlotBranchSuffix, StatisticsValues(slots, query));
+        }
+        else
+        {
+            // One read, its placeholders named as they are.
+            HistoryBranch matching = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.Exact);
+            AppendHistoryBranch(sql, bound, rows + matching.Predicate, suffix: string.Empty, StatisticsValues(matching, query));
         }
 
-        bool aggregate = HistoryHasPercentileAggregate;
-        string sql = (aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregate : StdAdoConstants.SqlSelectExecutionStatisticsRanked)
-                     + HistoryStatisticsBucketExpression
-                     + StdAdoConstants.SqlSelectExecutionStatisticsRows
-                     + predicate
-                     + (aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail);
+        sql.Append(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail);
 
-        using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(sql));
-
-        // In the order the statement names them: the two in the derived table's SELECT list come before
-        // its WHERE.
-        AddCommandParameter(cmd, SqlParameters.HistoryBucketSize, query.BucketSize.Ticks);
-        AddCommandParameter(cmd, SqlParameters.HistoryStatisticsSucceeded, GetDbBooleanValue(true));
-        BindHistoryParameters(cmd, query.SchedulerName, parameters);
+        using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(sql.ToString()));
+        BindHistoryBranches(cmd, bound);
 
         using DbDataReader rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         List<ExecutionStatisticsBucket> buckets = aggregate

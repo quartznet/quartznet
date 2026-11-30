@@ -259,7 +259,9 @@ public abstract class ExecutionOutcomeRoundTripTest
             ExecutionHistoryEntry row = Run("nightly", entryId, Now.AddMinutes(-(i / 3)), i % 4 == 0 ? JobRunResult.Failed : JobRunResult.Succeeded) with
             {
                 TriggerGroup = slot ? SlotGroup : "outcome",
-                TriggerName = slot ? "nightly@2026-09-01T" + i.ToString("D2", CultureInfo.InvariantCulture) + ":00:00Z" : "nightly"
+                TriggerName = slot ? "nightly@2026-09-01T" + i.ToString("D2", CultureInfo.InvariantCulture) + ":00:00Z" : "nightly",
+                JobGroup = i % 5 == 2 ? "elsewhere" : "outcome",
+                Duration = TimeSpan.FromMilliseconds(100 * (i % 6))
             };
 
             listing.Add(row);
@@ -298,6 +300,33 @@ public abstract class ExecutionOutcomeRoundTripTest
         (await store.QueryExecutions(query with { FiredFrom = from, FiredBefore = before, Take = 4 })).Items.Select(row => row.EntryId)
             .Should().Equal(listing.Where(row => row.FiredAtUtc >= from && row.FiredAtUtc < before).Take(4).Select(row => row.EntryId),
                 "and so does the window, on both branches' spelling of the fire time");
+
+        // The run statistics read the same two branches, through this dialect's head and tail: every bucket mixes
+        // the trigger's own runs and a slot's, and their durations tie.
+        ExecutionStatisticsQuery statistics = Statistics() with { Trigger = query.Trigger, IncludeBackfills = true };
+        await AssertCountedAsListed(store, statistics with { BucketSize = TimeSpan.FromMinutes(1) }, listing);
+        await AssertCountedAsListed(store, statistics with { BucketSize = TimeSpan.FromDays(1) }, listing);
+        await AssertCountedAsListed(store, statistics with { FiredFrom = from, FiredBefore = before, Results = [JobRunResult.Succeeded], JobGroup = "outcome" },
+            listing.Where(row => row.FiredAtUtc >= from && row.FiredAtUtc < before && row.Result == JobRunResult.Succeeded && row.JobGroup == "outcome").ToList());
+    }
+
+    /// <summary>
+    /// The buckets of <paramref name="query" /> are those the in-memory store's arithmetic gives
+    /// <paramref name="expected" />: the counts by result, the longest run and both percentiles.
+    /// </summary>
+    private static async Task AssertCountedAsListed(AdoExecutionHistoryStore store, ExecutionStatisticsQuery query, List<ExecutionHistoryEntry> expected)
+    {
+        expected.Should().Contain(row => !row.TriggerGroup.StartsWith(SchedulerConstants.BackfillGroupPrefix, StringComparison.Ordinal))
+            .And.Contain(row => row.TriggerGroup.StartsWith(SchedulerConstants.BackfillGroupPrefix, StringComparison.Ordinal), "both branches count");
+
+        ExecutionStatisticsBuilder oracle = new(query.BucketSize);
+        foreach (ExecutionHistoryEntry row in expected)
+        {
+            oracle.Add(row);
+        }
+
+        (await store.QueryExecutionStatistics(query)).Buckets.Should().Equal(oracle.Build(truncated: false).Buckets,
+            "the {0} buckets count the {1} rows the listing lists", query.BucketSize, expected.Count);
     }
 
     [TestCaseSource(typeof(MultibyteTexts), nameof(MultibyteTexts.Kinds))]

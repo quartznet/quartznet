@@ -2078,8 +2078,9 @@ internal static class StdAdoConstants
     /// that binds by position. The database's collation decides case, as it does for the exact match; SQLite's
     /// <c>LIKE</c> ignores ASCII case.
     /// <para>
-    /// The run statistics and the misfire feed read this. The execution listing and its count read the two
-    /// halves as the branches of <see cref="SqlSelectExecutionHistoryBranches" /> instead.
+    /// The misfire feed reads this. The execution listing, its count and the run statistics read the two halves
+    /// as the branches of <see cref="SqlSelectExecutionHistoryBranches" /> and
+    /// <see cref="SqlExecutionStatisticsBetweenBranches" /> instead.
     /// </para>
     /// </remarks>
     public static readonly string SqlHistoryTriggerWithBackfillsPredicate =
@@ -2361,7 +2362,8 @@ internal static class StdAdoConstants
     // statement groups by a column: grouping by an expression that holds a parameter is refused by Oracle
     // and Firebird, which cannot prove the SELECT list's occurrence is the GROUP BY's. A statement is
     // built as a head, the dialect's bucket expression, SqlSelectExecutionStatisticsRows, the listing's
-    // predicates, and a tail.
+    // predicates, and a tail. A trigger with its backfills has two such reads of rows, the trigger's own and
+    // its slots', joined by SqlExecutionStatisticsBetweenBranches.
     // -----------------------------------------------------------------------------------------
 
     private const string StatisticsBucket = "STAT_BUCKET";
@@ -2399,6 +2401,19 @@ internal static class StdAdoConstants
     /// </summary>
     public static readonly string SqlSelectExecutionStatisticsRows =
         Invariant($" AS {StatisticsBucket}, {AdoConstants.ColumnRunTime}, CASE WHEN {AdoConstants.ColumnResult} IN ({(int) JobRunResult.Succeeded}, {(int) JobRunResult.Failed}, {(int) JobRunResult.Cancelled}, {(int) JobRunResult.Skipped}) THEN {AdoConstants.ColumnResult} WHEN {AdoConstants.ColumnSucceeded} = @{SqlParameters.HistoryStatisticsSucceeded} THEN {(int) JobRunResult.Succeeded} ELSE {(int) JobRunResult.Failed} END AS {StatisticsResult} FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
+
+    /// <summary>
+    /// Between the two reads of rows of a trigger with its backfills, its own and its slots', each the dialect's
+    /// bucket expression, <see cref="SqlSelectExecutionStatisticsRows" /> and its predicates. The head's derived
+    /// table or common table expression then holds their union, which the tail reads as it reads one.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SqlSelectExecutionHistoryBranches" /> says why the two halves are read apart rather than ORed:
+    /// SQLite walked every trigger's rows by fire time, 590 ms over 1.2 million rows for a trigger that ran 130
+    /// times. Unlike the listing's, these branches are neither ordered nor paged, so neither needs a derived table
+    /// of its own.
+    /// </remarks>
+    public static readonly string SqlExecutionStatisticsBetweenBranches = " UNION ALL SELECT ";
 
     /// <summary>The runs of one job group, matched exactly: a prefix of <c>IDX_QRTZ_EH_JOB_TIME</c>.</summary>
     public static readonly string SqlHistoryJobGroupPredicate =
