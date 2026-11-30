@@ -134,10 +134,18 @@ partial class Build : FalloutBuild
                 .SetProject(Solution.AllProjects.First(x => x.Name == "Quartz.Examples.Worker"))
                 .SetConfiguration(Configuration)
             );
+            var aspNetCoreExample = Solution.AllProjects.First(x => x.Name == "Quartz.Examples.AspNetCore");
             DotNetPublish(s => s
-                .SetProject(Solution.AllProjects.First(x => x.Name == "Quartz.Examples.AspNetCore"))
+                .SetProject(aspNetCoreExample)
                 .SetConfiguration(Configuration)
             );
+
+            // The dashboard starts its circuit from _framework/blazor.web.js. On .NET 10 that is a static web asset,
+            // which a project with Razor Pages but no .razor files gets only with RequiresAspNetWebAssets; without it
+            // the dashboard's pages render and never become interactive, at the default path and a custom one alike.
+            Assert.NotEmpty(
+                (aspNetCoreExample.Directory / "bin" / Configuration).GlobFiles("**/publish/wwwroot/_framework/blazor.web.js"),
+                "Quartz.Examples.AspNetCore published no wwwroot/_framework/blazor.web.js; its project needs RequiresAspNetWebAssets");
         });
 
     Target UnitTest => _ => _
