@@ -798,20 +798,45 @@ public partial class StdAdoDelegate
     /// statement still names every parameter once, which a provider that binds by position needs.
     /// </para>
     /// </remarks>
-    private async ValueTask<PagedResult<ExecutionHistoryEntry>> SelectExecutionHistoryWithBackfills(
+    private ValueTask<PagedResult<ExecutionHistoryEntry>> SelectExecutionHistoryWithBackfills(
         ConnectionAndTransactionHolder conn,
         ExecutionHistoryQuery query,
         DateTimeOffset notBefore,
         CancellationToken cancellationToken)
     {
         string schedulerName = query.SchedulerName;
-        HistoryBranch own = DescribeHistoryBranch(query, notBefore, HistoryTriggerMatch.Exact);
-        HistoryBranch slots = DescribeHistoryBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly);
 
+        // The outcome columns are found once per page, by name, rather than once per row.
+        ExecutionHistoryOrdinals? ordinals = null;
+        return SelectHistoryWithBackfills(
+            conn,
+            query,
+            schedulerName,
+            HistoryBranchShape.Executions,
+            DescribeHistoryBranch(query, notBefore, HistoryTriggerMatch.Exact),
+            DescribeHistoryBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly),
+            reader => ReadExecutionHistoryEntry(reader, schedulerName, ordinals ??= ExecutionHistoryOrdinals.Of(reader)),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// A trigger's listing with its backfills, of executions or of misfires as <paramref name="shape" /> says: its own
+    /// rows and its slots' rows read as the two branches of a <c>UNION ALL</c>, and the count of both.
+    /// </summary>
+    private async ValueTask<PagedResult<T>> SelectHistoryWithBackfills<T>(
+        ConnectionAndTransactionHolder conn,
+        PagedQuery query,
+        string schedulerName,
+        HistoryBranchShape shape,
+        HistoryBranch own,
+        HistoryBranch slots,
+        Func<DbDataReader, T> read,
+        CancellationToken cancellationToken)
+    {
         if (IsCountOnly(query))
         {
-            return CountOnlyResult<ExecutionHistoryEntry>(query, await CountExecutionHistoryBranches(
-                conn, schedulerName, own, slots, cancellationToken).ConfigureAwait(false));
+            return CountOnlyResult<T>(query, await CountHistoryBranches(
+                conn, shape, schedulerName, own, slots, cancellationToken).ConfigureAwait(false));
         }
 
         // The rows up to the page's end and the one after it. Past int.MaxValue, or with no end, a branch is
@@ -820,15 +845,15 @@ public partial class StdAdoDelegate
         int? branchTake = query.Take != int.MaxValue && reach <= int.MaxValue ? (int) reach : null;
 
         List<KeyValuePair<string, object?>> bound = [];
-        StringBuilder sql = new(StdAdoConstants.SqlSelectExecutionHistoryBranches);
+        StringBuilder sql = new(shape.Head);
         AppendHistoryBranch(
-            sql, bound, PagedHistoryBranch(own.Predicate, StdAdoConstants.SqlOrderByExecutionHistory, branchTake), OwnBranchSuffix, own.Values(schedulerName, branchTake));
-        sql.Append(StdAdoConstants.SqlExecutionHistoryBetweenBranches);
+            sql, bound, PagedHistoryBranch(shape.Branch, own.Predicate, shape.OrderBy, branchTake), OwnBranchSuffix, own.Values(schedulerName, branchTake));
+        sql.Append(shape.BetweenBranches);
         AppendHistoryBranch(
-            sql, bound, PagedHistoryBranch(slots.Predicate, StdAdoConstants.SqlOrderByBackfillSlots, branchTake), SlotBranchSuffix, slots.Values(schedulerName, branchTake));
-        sql.Append(StdAdoConstants.SqlExecutionHistoryAfterBranches).Append(StdAdoConstants.SqlOrderByExecutionHistory);
+            sql, bound, PagedHistoryBranch(shape.Branch, slots.Predicate, shape.SlotsOrderBy, branchTake), SlotBranchSuffix, slots.Values(schedulerName, branchTake));
+        sql.Append(shape.AfterBranches).Append(shape.OrderBy);
 
-        List<ExecutionHistoryEntry> items;
+        List<T> items;
         bool hasMore;
 
         using (DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(BuildPagedSql(sql.ToString(), query))))
@@ -836,29 +861,25 @@ public partial class StdAdoDelegate
             BindHistoryBranches(cmd, bound);
             BindPaging(cmd, query);
 
-            ExecutionHistoryOrdinals? ordinals = null;
-            (items, hasMore) = await ReadPage(
-                cmd,
-                query,
-                reader => ReadExecutionHistoryEntry(reader, schedulerName, ordinals ??= ExecutionHistoryOrdinals.Of(reader)),
-                cancellationToken).ConfigureAwait(false);
+            (items, hasMore) = await ReadPage(cmd, query, read, cancellationToken).ConfigureAwait(false);
         }
 
         int? totalCount = null;
         if (query.IncludeTotalCount)
         {
-            totalCount = await CountExecutionHistoryBranches(conn, schedulerName, own, slots, cancellationToken).ConfigureAwait(false);
+            totalCount = await CountHistoryBranches(conn, shape, schedulerName, own, slots, cancellationToken).ConfigureAwait(false);
         }
 
-        return new PagedResult<ExecutionHistoryEntry>(items, hasMore, totalCount);
+        return new PagedResult<T>(items, hasMore, totalCount);
     }
 
     /// <summary>
-    /// Counts a trigger's history with its backfills as <see cref="StdAdoConstants.SqlCountExecutionHistoryBranches" />
-    /// does: two ranges of the index rather than one walk of every trigger's rows.
+    /// Counts a trigger's listing with its backfills as <see cref="StdAdoConstants.SqlCountExecutionHistoryBranches" />
+    /// does: two ranges of the trigger index rather than one walk of every trigger's rows.
     /// </summary>
-    private async ValueTask<int> CountExecutionHistoryBranches(
+    private async ValueTask<int> CountHistoryBranches(
         ConnectionAndTransactionHolder conn,
+        HistoryBranchShape shape,
         string schedulerName,
         HistoryBranch own,
         HistoryBranch slots,
@@ -866,14 +887,52 @@ public partial class StdAdoDelegate
     {
         List<KeyValuePair<string, object?>> bound = [];
         StringBuilder sql = new(StdAdoConstants.SqlCountExecutionHistoryBranches);
-        AppendHistoryBranch(sql, bound, StdAdoConstants.SqlCountExecutionHistoryBranch + own.Predicate, OwnBranchSuffix, own.Values(schedulerName, take: null));
+        AppendHistoryBranch(sql, bound, shape.CountBranch + own.Predicate, OwnBranchSuffix, own.Values(schedulerName, take: null));
         sql.Append(StdAdoConstants.SqlCountExecutionHistoryBetweenBranches);
-        AppendHistoryBranch(sql, bound, StdAdoConstants.SqlCountExecutionHistoryBranch + slots.Predicate, SlotBranchSuffix, slots.Values(schedulerName, take: null));
+        AppendHistoryBranch(sql, bound, shape.CountBranch + slots.Predicate, SlotBranchSuffix, slots.Values(schedulerName, take: null));
         sql.Append(StdAdoConstants.SqlCountExecutionHistoryAfterBranches);
 
         using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(sql.ToString()));
         BindHistoryBranches(cmd, bound);
         return await SelectCount(cmd, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The fragments a listing's read with its backfills is put together from.</summary>
+    /// <param name="Head">Opens the union and its first branch.</param>
+    /// <param name="Branch">A branch's select, which its predicates follow.</param>
+    /// <param name="BetweenBranches">Closes the first branch and opens the second.</param>
+    /// <param name="AfterBranches">Closes the second branch and the union.</param>
+    /// <param name="OrderBy">The listing's order, which the trigger's own branch and the union are read in.</param>
+    /// <param name="SlotsOrderBy">The same order on an expression no index hands over, for the slots' branch.</param>
+    /// <param name="CountBranch">A branch of the count, which its predicates follow.</param>
+    private sealed record HistoryBranchShape(
+        string Head,
+        string Branch,
+        string BetweenBranches,
+        string AfterBranches,
+        string OrderBy,
+        string SlotsOrderBy,
+        string CountBranch)
+    {
+        /// <summary>The execution listing's.</summary>
+        public static readonly HistoryBranchShape Executions = new(
+            StdAdoConstants.SqlSelectExecutionHistoryBranches,
+            StdAdoConstants.SqlSelectExecutionHistory,
+            StdAdoConstants.SqlExecutionHistoryBetweenBranches,
+            StdAdoConstants.SqlExecutionHistoryAfterBranches,
+            StdAdoConstants.SqlOrderByExecutionHistory,
+            StdAdoConstants.SqlOrderByBackfillSlots,
+            StdAdoConstants.SqlCountExecutionHistoryBranch);
+
+        /// <summary>The misfire listing's.</summary>
+        public static readonly HistoryBranchShape Misfires = new(
+            StdAdoConstants.SqlSelectMisfireHistoryBranches,
+            StdAdoConstants.SqlSelectMisfireHistoryBranch,
+            StdAdoConstants.SqlMisfireHistoryBetweenBranches,
+            StdAdoConstants.SqlMisfireHistoryAfterBranches,
+            StdAdoConstants.SqlOrderByMisfireHistory,
+            StdAdoConstants.SqlOrderByMisfireBackfillSlots,
+            StdAdoConstants.SqlCountMisfireHistoryBranch);
     }
 
     /// <summary>The suffix the trigger's own branch gives its placeholders.</summary>
@@ -922,14 +981,26 @@ public partial class StdAdoDelegate
     }
 
     /// <summary>
-    /// A branch of the listing, read in <paramref name="orderBy" /> and paged to its first <paramref name="take" />
-    /// rows by the dialect's own paging, or read whole and unordered when there is no <paramref name="take" />.
+    /// One branch's filters of the misfire listing, with the trigger matched as <paramref name="match" /> says.
     /// </summary>
-    private string PagedHistoryBranch(string predicate, string orderBy, int? take)
+    private HistoryBranch DescribeMisfireHistoryBranch(MisfireHistoryQuery query, DateTimeOffset notBefore, HistoryTriggerMatch match)
+    {
+        StringBuilder predicate = new();
+        List<KeyValuePair<string, object?>> parameters = [];
+        AppendMisfireHistoryPredicates(predicate, parameters, query, notBefore, match);
+        return new HistoryBranch(predicate.ToString(), parameters);
+    }
+
+    /// <summary>
+    /// A branch of the listing, <paramref name="select" /> and its <paramref name="predicate" />, read in
+    /// <paramref name="orderBy" /> and paged to its first <paramref name="take" /> rows by the dialect's own paging, or
+    /// read whole and unordered when there is no <paramref name="take" />.
+    /// </summary>
+    private string PagedHistoryBranch(string select, string predicate, string orderBy, int? take)
     {
         return take is null
-            ? StdAdoConstants.SqlSelectExecutionHistory + predicate
-            : ApplyPaging(StdAdoConstants.SqlSelectExecutionHistory + predicate + orderBy, takeLimited: true);
+            ? select + predicate
+            : ApplyPaging(select + predicate + orderBy, takeLimited: true);
     }
 
     /// <summary>
@@ -1211,29 +1282,28 @@ public partial class StdAdoDelegate
         DateTimeOffset notBefore,
         CancellationToken cancellationToken = default)
     {
+        string schedulerName = query.SchedulerName;
+
+        if (query.Trigger is not null && query.IncludeBackfills)
+        {
+            // The trigger's own misfires and its slots' as two branches, as the execution listing reads them.
+            return await SelectHistoryWithBackfills(
+                conn,
+                query,
+                schedulerName,
+                HistoryBranchShape.Misfires,
+                DescribeMisfireHistoryBranch(query, notBefore, HistoryTriggerMatch.Exact),
+                DescribeMisfireHistoryBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly),
+                reader => ReadMisfireHistoryEntry(reader, schedulerName),
+                cancellationToken).ConfigureAwait(false);
+        }
+
         StringBuilder predicateBuilder = new();
         List<KeyValuePair<string, object?>> parameters = [];
 
-        predicateBuilder.Append(StdAdoConstants.SqlMisfireHistoryNotBefore);
-        parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryCutoff, GetDbDateTimeValue(notBefore)));
-
-        AppendNodePredicate(predicateBuilder, parameters, query.SchedulerInstanceId);
-        AppendContainsPredicate(
-            predicateBuilder,
-            parameters,
-            SqlParameters.HistoryTriggerContains,
-            HistoryKeyExpression(AdoConstants.ColumnTriggerGroup, AdoConstants.ColumnTriggerName),
-            query.TriggerContains);
-        AppendJobPredicate(predicateBuilder, parameters, query.Job);
-        AppendTriggerPredicate(predicateBuilder, parameters, query.Trigger, TriggerMatch(query.IncludeBackfills));
-
-        if (query.Reasons is { } reasons)
-        {
-            AppendReasonsPredicate(predicateBuilder, parameters, reasons);
-        }
+        AppendMisfireHistoryPredicates(predicateBuilder, parameters, query, notBefore, TriggerMatch(query.IncludeBackfills));
 
         string predicate = predicateBuilder.ToString();
-        string schedulerName = query.SchedulerName;
 
         if (IsCountOnly(query))
         {
@@ -1591,6 +1661,39 @@ public partial class StdAdoDelegate
         if (query.Results is { } results)
         {
             AppendResultsPredicate(predicate, parameters, results);
+        }
+    }
+
+    /// <summary>
+    /// The age bound and every filter of a misfire listing. <paramref name="triggerMatch" /> says how its trigger is
+    /// matched.
+    /// </summary>
+    private void AppendMisfireHistoryPredicates(
+        StringBuilder predicate,
+        List<KeyValuePair<string, object?>> parameters,
+        MisfireHistoryQuery query,
+        DateTimeOffset notBefore,
+        HistoryTriggerMatch triggerMatch)
+    {
+        // The slots' branch bounds the misfire time on an expression no index answers: see SqlMisfireBackfillSlotsNotBefore.
+        predicate.Append(triggerMatch == HistoryTriggerMatch.BackfillsOnly
+            ? StdAdoConstants.SqlMisfireBackfillSlotsNotBefore
+            : StdAdoConstants.SqlMisfireHistoryNotBefore);
+        parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryCutoff, GetDbDateTimeValue(notBefore)));
+
+        AppendNodePredicate(predicate, parameters, query.SchedulerInstanceId);
+        AppendContainsPredicate(
+            predicate,
+            parameters,
+            SqlParameters.HistoryTriggerContains,
+            HistoryKeyExpression(AdoConstants.ColumnTriggerGroup, AdoConstants.ColumnTriggerName),
+            query.TriggerContains);
+        AppendJobPredicate(predicate, parameters, query.Job);
+        AppendTriggerPredicate(predicate, parameters, query.Trigger, triggerMatch);
+
+        if (query.Reasons is { } reasons)
+        {
+            AppendReasonsPredicate(predicate, parameters, reasons);
         }
     }
 

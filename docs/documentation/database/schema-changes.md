@@ -886,6 +886,8 @@ Over 1.1 million misfires, the first page of a trigger with 100,000 of them took
 For the trigger with 100,000, MySQL estimates the time index or the primary key cheaper, and reads them as before.
 
 - No store probes for it.
+- With `IncludeBackfills`, the trigger's misfires and its slots' are read as two branches of a `UNION ALL`, each a
+  range of the index, as its executions are.
 - On a database without `QRTZ_MISFIRE_HISTORY` the script changes nothing. SQLite cannot check for the table first,
   so run it there only on a database that has one.
 - On a large table, SQL Server builds the index offline, so writes to the table wait until it is built, unless you add

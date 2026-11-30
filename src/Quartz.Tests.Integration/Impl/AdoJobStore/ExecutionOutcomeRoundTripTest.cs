@@ -329,6 +329,72 @@ public abstract class ExecutionOutcomeRoundTripTest
             "the {0} buckets count the {1} rows the listing lists", query.BucketSize, expected.Count);
     }
 
+    /// <summary>
+    /// A trigger's misfires with its backfills on this dialect, read as its executions are: two branches of a
+    /// <c>UNION ALL</c>, each paged by the dialect's own clause inside a derived table, then ordered and paged once.
+    /// Every page is the whole listing's slice, ties on the misfire time broken by the entry, and the reason filter
+    /// applies to both branches.
+    /// </summary>
+    /// <remarks>
+    /// Each misfire carries a node label of its own, because the store mints its entry at random and a misfire
+    /// reads back without it.
+    /// </remarks>
+    [Test]
+    public async Task ATriggersMisfiresWithItsBackfillsPageAsTheOneListingTheyAre()
+    {
+        using AdoExecutionHistoryStore store = await CreateStore(_ => { });
+
+        const string SlotGroup = SchedulerConstants.BackfillGroupPrefix + "outcome";
+
+        // Three misfires to each instant, the trigger's own and a slot's on every tie.
+        Dictionary<string, (DateTimeOffset At, bool Overlap)> written = [];
+        for (int i = 0; i < 18; i++)
+        {
+            bool slot = i % 3 == 1;
+            string label = "m" + i.ToString("D2", CultureInfo.InvariantCulture);
+            DateTimeOffset at = Now.AddMinutes(-(i / 3));
+            bool overlap = i % 4 == 0;
+
+            await store.AddMisfire(new MisfireHistoryEntry(
+                schedulerName,
+                label,
+                slot ? SlotGroup : "outcome",
+                slot ? "nightly@2026-09-01T" + i.ToString("D2", CultureInfo.InvariantCulture) + ":00:00Z" : "nightly",
+                null,
+                at,
+                null) { Reason = overlap ? MisfireReason.Overlap : MisfireReason.Missed });
+            written.Add(label, (at, overlap));
+        }
+
+        await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "x1", "outcome", "nightly@x", null, Now, null));
+        await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "x2", SlotGroup, "nightly@x@2026-09-01T00:00:00Z", null, Now, null));
+        await store.AddMisfire(new MisfireHistoryEntry(schedulerName, "x3", SlotGroup, "nightlyX@2026-09-01T00:00:00Z", null, Now.AddMinutes(-1), null));
+
+        MisfireHistoryQuery query = new() { SchedulerName = schedulerName, Trigger = new TriggerKey("nightly", "outcome"), IncludeBackfills = true };
+
+        List<string> listing = (await store.QueryMisfires(query with { Take = PagedQuery.All })).Items.Select(row => row.SchedulerInstanceId).ToList();
+        listing.Should().BeEquivalentTo(written.Keys, "the trigger's own misfires and its slots', and none of the ones beside them");
+        listing.Select(label => written[label].At).Should().BeInDescendingOrder("newest first");
+
+        foreach (int take in (int[]) [1, 4, 7])
+        {
+            for (int skip = 0; skip <= listing.Count; skip++)
+            {
+                PagedResult<MisfireHistoryEntry> page = await store.QueryMisfires(query with { Skip = skip, Take = take });
+                page.Items.Select(row => row.SchedulerInstanceId).Should().Equal(listing.Skip(skip).Take(take),
+                    "the page at {0} of {1} is the listing's, newest first and the later entry first on a tie", skip, take);
+                page.HasMore.Should().Be(skip + take < listing.Count, "at {0} of {1}", skip, take);
+            }
+        }
+
+        (await store.QueryMisfires(query with { Take = 0, IncludeTotalCount = true })).TotalCount.Should().Be(listing.Count);
+
+        List<string> overlapped = listing.Where(label => written[label].Overlap).ToList();
+        PagedResult<MisfireHistoryEntry> overlaps = await store.QueryMisfires(query with { Reasons = [MisfireReason.Overlap], Skip = 1, Take = 2, IncludeTotalCount = true });
+        overlaps.Items.Select(row => row.SchedulerInstanceId).Should().Equal(overlapped.Skip(1).Take(2), "the reason filter applies to both branches");
+        overlaps.TotalCount.Should().Be(overlapped.Count);
+    }
+
     [TestCaseSource(typeof(MultibyteTexts), nameof(MultibyteTexts.Kinds))]
     public async Task AMultibyteSummaryAndFailureAreKeptToWhatTheirColumnsHold(MultibyteText kind)
     {

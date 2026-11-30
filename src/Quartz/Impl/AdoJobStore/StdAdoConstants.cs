@@ -1922,8 +1922,14 @@ internal static class StdAdoConstants
     /// <see cref="SqlCountExecutionHistoryAfterBranches" />.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A <c>COUNT</c> of the rows rather than a <c>SUM</c> of two counts. Firebird 4 hands back a <c>SUM</c> of
     /// <c>BIGINT</c>s as an <c>INT128</c>, which the count's reader cannot convert.
+    /// </para>
+    /// <para>
+    /// The misfire count is put together from the same head, separator and tail, with
+    /// <see cref="SqlCountMisfireHistoryBranch" /> for each branch.
+    /// </para>
     /// </remarks>
     public static readonly string SqlCountExecutionHistoryBranches = "SELECT COUNT(*) FROM (";
 
@@ -1942,6 +1948,41 @@ internal static class StdAdoConstants
 
     public static readonly string SqlCountMisfireHistory =
         Invariant($"SELECT COUNT(*) FROM {TablePrefixSubst}{AdoConstants.TableMisfireHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
+
+    /// <summary>
+    /// The columns of a misfire read with its backfills: the listing's, in its order, then <c>ENTRY_ID</c>, which
+    /// the union is ordered by on a tie and the reader passes over.
+    /// </summary>
+    /// <remarks>A constant, for the reason <see cref="ExecutionHistoryColumns" /> is one.</remarks>
+    private const string MisfireHistoryBranchColumns =
+        $"{AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnMisfireTime}, {AdoConstants.ColumnScheduledTime}, {AdoConstants.ColumnMisfireReason}, {AdoConstants.ColumnEntryId}";
+
+    /// <summary>One branch of <see cref="SqlSelectMisfireHistoryBranches" />, which its predicates follow.</summary>
+    public static readonly string SqlSelectMisfireHistoryBranch =
+        Invariant($"SELECT {MisfireHistoryBranchColumns} FROM {TablePrefixSubst}{AdoConstants.TableMisfireHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
+
+    /// <summary>
+    /// A trigger's misfires with its backfills, read as <see cref="SqlSelectExecutionHistoryBranches" /> reads its
+    /// executions: the trigger's own rows, then its slots' rows, each branch a range of <c>IDX_QRTZ_MH_TRIG_TIME</c>.
+    /// The statement is this head, a branch, <see cref="SqlMisfireHistoryBetweenBranches" />, the other branch and
+    /// <see cref="SqlMisfireHistoryAfterBranches" />, then the listing's order and page.
+    /// </summary>
+    public static readonly string SqlSelectMisfireHistoryBranches =
+        Invariant($"SELECT {MisfireHistoryBranchColumns} FROM (SELECT {MisfireHistoryBranchColumns} FROM (");
+
+    /// <summary>Closes the first branch of <see cref="SqlSelectMisfireHistoryBranches" /> and opens the second.</summary>
+    public static readonly string SqlMisfireHistoryBetweenBranches =
+        Invariant($") MH_OWN UNION ALL SELECT {MisfireHistoryBranchColumns} FROM (");
+
+    /// <summary>Closes the second branch of <see cref="SqlSelectMisfireHistoryBranches" /> and the union.</summary>
+    public static readonly string SqlMisfireHistoryAfterBranches = ") MH_SLOTS) MH_BOTH";
+
+    /// <summary>
+    /// One branch of the count of a trigger's misfires with its backfills, which
+    /// <see cref="SqlCountExecutionHistoryBranches" /> and its other fragments put together as they do the executions'.
+    /// </summary>
+    public static readonly string SqlCountMisfireHistoryBranch =
+        Invariant($"SELECT 1 AS HISTORY_ROW FROM {TablePrefixSubst}{AdoConstants.TableMisfireHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
 
     /// <summary>The <c>COUNT(*)</c> <c>CountMisfires</c> answers with, rather than a page it discards.</summary>
     /// <remarks>
@@ -2007,6 +2048,23 @@ internal static class StdAdoConstants
 
     public static readonly string SqlOrderByMisfireHistory =
         Invariant($" ORDER BY {AdoConstants.ColumnMisfireTime} DESC, {AdoConstants.ColumnEntryId} DESC");
+
+    /// <summary>
+    /// <see cref="SqlOrderByMisfireHistory" /> for the slots' branch of <see cref="SqlSelectMisfireHistoryBranches" />,
+    /// on <c>MISFIRE_TIME + 0</c>, for the reason <see cref="SqlOrderByBackfillSlots" /> orders on an expression.
+    /// </summary>
+    public static readonly string SqlOrderByMisfireBackfillSlots =
+        Invariant($" ORDER BY {AdoConstants.ColumnMisfireTime} + 0 DESC, {AdoConstants.ColumnEntryId} DESC");
+
+    /// <summary>
+    /// <see cref="SqlMisfireHistoryNotBefore" /> for the slots' branch of <see cref="SqlSelectMisfireHistoryBranches" />,
+    /// on <c>MISFIRE_TIME + 0</c>: a slot is a trigger of its own name, so <c>IDX_QRTZ_MH_TRIG_TIME</c> holds the
+    /// backfill group's rows by name and then time, and the column itself would offer
+    /// <c>IDX_QRTZ_MH_MISFIRE_TIME</c>, a walk of every trigger's misfires. <see cref="SqlBackfillSlotsNotBefore" />
+    /// says the same of the executions.
+    /// </summary>
+    public static readonly string SqlMisfireBackfillSlotsNotBefore =
+        Invariant($" AND {AdoConstants.ColumnMisfireTime} + 0 >= @{SqlParameters.HistoryCutoff}");
 
     /// <summary>
     /// The retention sweep's delete. Bounded by whatever instant the caller works out, never by a
@@ -2078,9 +2136,9 @@ internal static class StdAdoConstants
     /// that binds by position. The database's collation decides case, as it does for the exact match; SQLite's
     /// <c>LIKE</c> ignores ASCII case.
     /// <para>
-    /// The misfire feed reads this. The execution listing, its count and the run statistics read the two halves
-    /// as the branches of <see cref="SqlSelectExecutionHistoryBranches" /> and
-    /// <see cref="SqlExecutionStatisticsBetweenBranches" /> instead.
+    /// The execution and misfire listings, their counts and the run statistics read the two halves as the
+    /// branches of <see cref="SqlSelectExecutionHistoryBranches" />, <see cref="SqlSelectMisfireHistoryBranches" />
+    /// and <see cref="SqlExecutionStatisticsBetweenBranches" /> instead, so no read issues this one predicate.
     /// </para>
     /// </remarks>
     public static readonly string SqlHistoryTriggerWithBackfillsPredicate =
