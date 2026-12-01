@@ -111,7 +111,7 @@ using Quartz.Build;
 [DatabaseIntegrationGitHubActions("pr-integration-sqlite", "sqlite")]
 [DatabaseIntegrationGitHubActions("pr-integration-redis", "redis")]
 // The push leg runs 'basic' — the container-free negation of every db-* category. Left unset the build
-// defaults to "all", which starts six database containers inside a twenty-minute job; per-database coverage
+// defaults to "all", which starts six database containers inside a thirty-minute job; per-database coverage
 // is what the pr-integration-* workflows above are for.
 [DatabaseGitHubActions(
     "build",
@@ -132,8 +132,10 @@ using Quartz.Build;
     // HangDump needs UnitTestHangTimeout of silence before it dumps and kills the host.
     // Ten minutes held a green run and nothing else — see UnitTestHangTimeout in Build.cs.
     // Twenty since 4.5: green windows legs ran 12:47 to 13:55, and one on 5561c80226 was cancelled at
-    // fifteen while Publish was still pushing packages, after every test had passed.
-    TimeoutMinutes = 20,
+    // fifteen while Publish was still pushing packages, after every test had passed. Thirty since 4.9: the
+    // windows leg took 17:34 on 0ee95b0e8d and was cancelled at twenty on dce85a5cdf, while ubuntu and
+    // macos finished in ten and twelve.
+    TimeoutMinutes = 30,
     ReadPermissions = [GitHubActionsPermissions.Contents]
 )]
 // Releases live in their own workflow file because a nuget.org trusted publishing policy is scoped by
