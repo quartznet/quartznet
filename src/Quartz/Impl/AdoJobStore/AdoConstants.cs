@@ -198,6 +198,13 @@ public static class AdoConstants
     internal const string Migration49ExecutionHistory = "4.9/add_execution_due_delay_origin_{0}.sql";
 
     /// <summary>
+    /// The migration that adds who asked for a manual or backfill run to <see cref="TableExecutionHistory" />,
+    /// which a database created by 4.9 or earlier needs: a 4.10 node writes the column with every history row
+    /// (#4504).
+    /// </summary>
+    internal const string Migration410ExecutionHistory = "4.10/add_execution_requested_by_{0}.sql";
+
+    /// <summary>
     /// The columns only a feature that is off by default reads or writes, on a table only that feature
     /// reads — probed, like <see cref="OptionalTableNames" />, only when the feature is on.
     /// </summary>
@@ -220,7 +227,8 @@ public static class AdoConstants
         (TableExecutionHistory, ColumnDueTime, Migration49ExecutionHistory, ExecutionHistoryFeature),
         (TableExecutionHistory, ColumnStartDelay, Migration49ExecutionHistory, ExecutionHistoryFeature),
         (TableExecutionHistory, ColumnOrigin, Migration49ExecutionHistory, ExecutionHistoryFeature),
-        (TableExecutionHistory, ColumnExceptionType, Migration49ExecutionHistory, ExecutionHistoryFeature)
+        (TableExecutionHistory, ColumnExceptionType, Migration49ExecutionHistory, ExecutionHistoryFeature),
+        (TableExecutionHistory, ColumnRequestedBy, Migration410ExecutionHistory, ExecutionHistoryFeature)
     ];
 
     /// <summary>
@@ -879,6 +887,16 @@ public static class AdoConstants
     /// whose job did not throw.
     /// </remarks>
     public const string ColumnExceptionType = "EXCEPTION_TYPE";
+
+    /// <summary>
+    /// The <c>REQUESTED_BY</c> column of <see cref="TableExecutionHistory" />: who asked for a manual or
+    /// backfill run, cut to <see cref="TriggerJobOptions.MaxRequestedByLength" />.
+    /// </summary>
+    /// <remarks>
+    /// Added by the optional 4.10 migration. <see langword="null" /> on a scheduled run, on a manual or
+    /// backfill run nobody named, and on a row a 4.9 node wrote.
+    /// </remarks>
+    public const string ColumnRequestedBy = "REQUESTED_BY";
 
     // TableJobStatus columns names
     /// <summary>

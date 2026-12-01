@@ -2955,6 +2955,7 @@ namespace Quartz.Impl.AdoJobStore
         public const string ColumnQuartzVersion = "QUARTZ_VERSION";
         public const string ColumnRepeatCount = "REPEAT_COUNT";
         public const string ColumnRepeatInterval = "REPEAT_INTERVAL";
+        public const string ColumnRequestedBy = "REQUESTED_BY";
         public const string ColumnRequestsRecovery = "REQUESTS_RECOVERY";
         public const string ColumnResult = "RESULT";
         public const string ColumnRetryAttempt = "RETRY_ATTEMPT";

@@ -152,8 +152,19 @@ public abstract class EntityFrameworkCoreAppAnyServerTest : EntityFrameworkCoreS
         await BeforeTheMoveAsync(connection, database.ConnectionString, "QRTZA_");
 
         await using (EntityFrameworkCoreContext ours = EntityFrameworkCoreContext.Quartz(Dialect, Prefix("QRTZA_"), database.ConnectionString))
+        await using (EntityFrameworkCoreContext appAny = EntityFrameworkCoreContext.For(
+                         Dialect, (model, _) => model.AddQuartz(UseAppAny("QRTZA_")), database.ConnectionString))
         {
             await ours.ExecuteAsync(ours.Migration(m => m.MoveQuartzTablesFromAppAny(Prefix("QRTZA_"))));
+
+            // The move brings the schema to 4.9 and no further. What a later release adds is the operation
+            // `dotnet ef migrations add` writes into the application's own move migration, beside the move:
+            // 4.10's requester (#4504), which AppAnyModelDiffTest lists as left.
+            await ours.ExecuteAsync([
+                .. ours.DifferencesFrom(appAny)
+                    .OfType<AddColumnOperation>()
+                    .Where(x => string.Equals(x.Name, "REQUESTED_BY", StringComparison.OrdinalIgnoreCase))
+            ]);
         }
 
         SchemaSnapshot moved = await SchemaSnapshot.ReadAsync(connection, Dialect, "QRTZA_");

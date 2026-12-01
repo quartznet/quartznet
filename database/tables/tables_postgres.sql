@@ -243,6 +243,7 @@ CREATE TABLE qrtz_execution_history
     start_delay BIGINT NULL,
     origin INTEGER NULL,
     exception_type TEXT NULL,
+    requested_by VARCHAR(200) NULL,
     PRIMARY KEY (sched_name, entry_id)
 );
 

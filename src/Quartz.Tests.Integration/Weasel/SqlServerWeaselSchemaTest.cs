@@ -186,7 +186,7 @@ public sealed class SqlServerWeaselSchemaTest
 
             changed.Select(x => (x.SchemaObject.Identifier.Name.ToUpperInvariant(), x.Difference)).Should().BeEquivalentTo(
                 [("QRTZ_EXECUTION_HISTORY", SchemaPatchDifference.Update), ("QRTZ_JOB_STATUS", SchemaPatchDifference.Create), ("QRTZ_SCHEDULER_STATE", SchemaPatchDifference.Update), ("QRTZ_FIRED_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGERS", SchemaPatchDifference.Update), ("QRTZ_TRIGGER_STATUS", SchemaPatchDifference.Create), ("QRTZ_MISFIRE_HISTORY", SchemaPatchDifference.Update)],
-                "4.4 changes nothing a 4.3 schema has but the history table and adds the rollup, and 4.6 adds the version column to the state table, the interrupt column to the fired-trigger table and the misfire threshold to the triggers table, 4.7 the fixed-delay column to it, and 4.9 the occurrence columns to the fired-trigger table, the trigger rollup, the four history columns and the misfire history's trigger index: " + Describe(planned));
+                "4.4 changes nothing a 4.3 schema has but the history table and adds the rollup, and 4.6 adds the version column to the state table, the interrupt column to the fired-trigger table and the misfire threshold to the triggers table, 4.7 the fixed-delay column to it, 4.9 the occurrence columns to the fired-trigger table, the trigger rollup, the four history columns and the misfire history's trigger index, and 4.10 the history's requester: " + Describe(planned));
 
             (await weasel.ApplyAllConfiguredChangesToDatabaseAsync()).Should().Be(SchemaPatchDifference.Update);
             (await weasel.CreateMigrationAsync()).Difference.Should().Be(SchemaPatchDifference.None,
@@ -202,8 +202,8 @@ public sealed class SqlServerWeaselSchemaTest
         after.Columns.Except(before.Columns)
             .Where(x => x.StartsWith("EXECUTION_HISTORY|", StringComparison.Ordinal))
             .Select(x => x.Split('|')[1])
-            .Should().BeEquivalentTo(["RESULT", "SUMMARY", "METRICS", "MANUAL", "FIRE_INSTANCE_ID", "JOB_INPUT", "JOB_INPUT_TOO_LARGE", "DUE_TIME", "START_DELAY", "ORIGIN", "EXCEPTION_TYPE"],
-                "4.4's outcome columns, and 4.9's due time, start delay, origin and exception type (#4333)");
+            .Should().BeEquivalentTo(["RESULT", "SUMMARY", "METRICS", "MANUAL", "FIRE_INSTANCE_ID", "JOB_INPUT", "JOB_INPUT_TOO_LARGE", "DUE_TIME", "START_DELAY", "ORIGIN", "EXCEPTION_TYPE", "REQUESTED_BY"],
+                "4.4's outcome columns, 4.9's due time, start delay, origin and exception type (#4333), and 4.10's requester (#4504)");
         after.Columns.Except(before.Columns)
             .Where(x => x.StartsWith("SCHEDULER_STATE|", StringComparison.Ordinal))
             .Select(x => x.Split('|')[1])
@@ -223,7 +223,7 @@ public sealed class SqlServerWeaselSchemaTest
         await using SqlServerWeaselDatabase fresh = await SqlServerWeaselDatabase.CreateAsync();
         await fresh.RunRepositoryScriptAsync("database", "tables", "tables_sqlServer.sql");
 
-        await ShouldMatchAsync(database, fresh, "what 4.4, 4.6, 4.7 and 4.9 added is all a 4.3 schema lacks");
+        await ShouldMatchAsync(database, fresh, "what 4.4, 4.6, 4.7, 4.9 and 4.10 added is all a 4.3 schema lacks");
         await ShouldHoldTheSeedAsync(database);
         await ShouldHoldTheHistoryRowWithNoOutcomeAsync(database);
     }

@@ -26,6 +26,7 @@ added: columns AppAny 0.6.3 never had, which the move adds
   AddColumn quartz.QRTZ_FIRED_TRIGGERS.RETRY_ATTEMPT int NULL
 
 left: harmless, a spelling of the same type, or a change that would narrow a column or rebuild a table
+  AddColumn quartz.QRTZ_EXECUTION_HISTORY.REQUESTED_BY nvarchar(200) NULL
   AlterColumn quartz.QRTZ_CRON_TRIGGERS.TIME_ZONE_ID nvarchar(120) NULL -> nvarchar(80) NULL
   AlterColumn quartz.QRTZ_SIMPLE_TRIGGERS.REPEAT_COUNT bigint NOT NULL -> int NOT NULL
   AlterColumn quartz.QRTZ_SIMPLE_TRIGGERS.TIMES_TRIGGERED bigint NOT NULL -> int NOT NULL

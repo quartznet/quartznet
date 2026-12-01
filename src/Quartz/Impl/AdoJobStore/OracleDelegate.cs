@@ -55,6 +55,7 @@ public class OracleDelegate : StdAdoDelegate
     {
         AdoConstants.ColumnPauseReason => 1000,
         AdoConstants.ColumnPausedBy => 800,
+        AdoConstants.ColumnRequestedBy => 800,
         AdoConstants.ColumnProgressMessage => 1000,
         AdoConstants.ColumnErrorMessage => 4000,
         AdoConstants.ColumnSummary => 4000,
