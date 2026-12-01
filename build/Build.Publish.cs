@@ -44,6 +44,9 @@ public partial class Build
                     .SetSource(source)
                     .SetApiKey(apiKey)
                     .EnableSkipDuplicate()
+                    // Fifteen minutes a push, not the client's five: the dashboard host tool is about 40 MB,
+                    // and on v4.9.0's tag nuget.org took more than five minutes to take it.
+                    .SetTimeout(900)
                     .CombineWith(((IPack) this).PackagesDirectory.GlobFiles("*.nupkg"), (_, v) => _.SetTargetPath(v)),
                 degreeOfParallelism: 2,
                 completeOnFailure: true);
