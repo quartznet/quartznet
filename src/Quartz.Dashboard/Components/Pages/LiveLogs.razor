@@ -14,9 +14,7 @@
 <div class="qz-page">
     <PageHeader Title="Live Logs">
         <ChildContent>
-            @* Whether the stream is live, as a state is everywhere: a dot and a word. The scheduler names the stream; the
-               node names the process this page is rendered by. In a cluster that stream is fed by every node running the
-               scheduler, so a reader has to be able to tell an event from here apart from an event from a peer. *@
+            @* Whether the stream is live, as a state is everywhere: a dot and a word, and the scheduler it is. *@
             <p class="qz-page-description qz-live-status">
                 @if (_streaming)
                 {
@@ -28,9 +26,24 @@
                 }
                 @if (!string.IsNullOrWhiteSpace(_watchedScheduler))
                 {
-                    <span>Listening to: @_watchedScheduler@(string.IsNullOrWhiteSpace(_thisNode) ? "" : " · this node is " + _thisNode)</span>
+                    <span>Listening to: @_watchedScheduler</span>
                 }
             </p>
+            @* Which nodes' events these are. A scheduler reached as one node, in this process, through an HTTP target or
+               through an agent, streams that node's events alone: a node raises the events of the jobs it runs. Behind a
+               load balancer two refreshes can be two nodes, so a clustered one says which. A cluster target merges its
+               members' streams. *@
+            @if (_scope is LiveScope.OneNode)
+            {
+                <p class="qz-page-description" data-testid="live-scope">
+                    Events of node <strong>@_thisNode</strong> only. The cluster's other nodes raise their own, which this
+                    page does not show.
+                </p>
+            }
+            else if (_scope is LiveScope.EveryMember)
+            {
+                <p class="qz-page-description" data-testid="live-scope">Every member's events, interleaved; each names its node.</p>
+            }
         </ChildContent>
     </PageHeader>
 
@@ -119,10 +132,24 @@
     private bool _streaming;
 
     /// <summary>
-    /// The instance id of the scheduler this page's own process is running, or null when it could not be
-    /// read. The toolbar names it so that an event from a peer is distinguishable from a local one.
+    /// The instance id of the node whose events the page shows, or null when it could not be read.
     /// </summary>
     private string? _thisNode;
+
+    /// <summary>Which nodes' events the stream carries, as far as the page says.</summary>
+    private LiveScope _scope;
+
+    private enum LiveScope
+    {
+        /// <summary>One node, and no cluster for its peers: nothing to say.</summary>
+        Unsaid,
+
+        /// <summary>One node of a cluster, whose peers raise their own.</summary>
+        OneNode,
+
+        /// <summary>A cluster target, which merges its members' streams.</summary>
+        EveryMember
+    }
 
     private CancellationTokenSource? _subscription;
     private Task? _reading;
@@ -177,6 +204,7 @@
         _error = null;
         _watchedScheduler = null;
         _thisNode = null;
+        _scope = LiveScope.Unsaid;
 
         if (string.IsNullOrWhiteSpace(schedulerName))
         {
@@ -198,7 +226,11 @@
         }
 
         _watchedScheduler = schedulerName;
-        _thisNode = await ReadThisNodeAsync(schedulerName, cancellationToken);
+        SchedulerDetailDto? detail = await ReadSchedulerAsync(schedulerName, cancellationToken);
+        _thisNode = detail?.SchedulerInstanceId;
+        _scope = Scheduler.Find(schedulerName) is { IsCluster: true }
+            ? LiveScope.EveryMember
+            : detail is { Clustered: true } && !string.IsNullOrWhiteSpace(_thisNode) ? LiveScope.OneNode : LiveScope.Unsaid;
         if (cancellationToken.IsCancellationRequested)
         {
             // The reader left while the node was being read: there is nobody to stream to.
@@ -279,16 +311,15 @@
     }
 
     /// <summary>
-    /// The instance id of the scheduler this page is watching, read the way every other page reads a
-    /// scheduler's facts. A data source that cannot answer leaves the toolbar saying nothing about the
-    /// node rather than failing the page.
+    /// The scheduler this page is watching, read the way every other page reads a scheduler's facts: its node and
+    /// whether it is clustered. A data source that cannot answer leaves the page saying nothing about the node rather
+    /// than failing it.
     /// </summary>
-    private async Task<string?> ReadThisNodeAsync(string schedulerName, CancellationToken cancellationToken)
+    private async Task<SchedulerDetailDto?> ReadSchedulerAsync(string schedulerName, CancellationToken cancellationToken)
     {
         try
         {
-            SchedulerDetailDto detail = await Api.GetScheduler(schedulerName, cancellationToken);
-            return detail.SchedulerInstanceId;
+            return await Api.GetScheduler(schedulerName, cancellationToken);
         }
         catch (Exception)
         {

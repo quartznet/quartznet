@@ -1,0 +1,27 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@* What a history kept in this process's memory shows of a cluster: this node's runs. The other nodes keep theirs in
+   their own memory, and a store every node writes to is the way to read them all. *@
+<p class="qz-page-description" data-testid="@TestId">
+    This node's runs only: the history is kept in this process's memory. Add <code>UseExecutionHistory()</code> to the
+    persistent store to see every node's.
+</p>
+
+@code {
+    /// <summary>The page's name for the note, for its tests.</summary>
+    [Parameter, EditorRequired]
+    public string TestId { get; set; } = string.Empty;
+}

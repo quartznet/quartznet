@@ -593,9 +593,39 @@
     text-overflow: ellipsis;
 }
 
-/* On the rail the way back is its arrow, named by its title. Its words are hidden from sight the way .qz-sr-only hides a
-   label, not taken out of the page, so a screen reader still reads where the link goes. */
-.qz-sidebar-collapsed .qz-sidebar-back-text {
+/* Who served the page, the sidebar's last row: muted and one line, the whole name in its title when it is cut short. */
+.qz-sidebar-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--qz-space-sm);
+    padding: var(--qz-space-sm) var(--qz-space-md);
+    border-top: 1px solid var(--qz-color-border);
+    color: var(--qz-color-text-muted);
+    font-size: var(--qz-font-size-xs);
+    white-space: nowrap;
+}
+
+.qz-sidebar-foot-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.qz-sidebar-foot-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.qz-sidebar-collapsed .qz-sidebar-foot {
+    justify-content: center;
+    padding: var(--qz-space-sm);
+}
+
+/* On the rail the way back and who served the page are their icons, named by their titles. Their words are hidden from
+   sight the way .qz-sr-only hides a label, not taken out of the page, so a screen reader still reads them. */
+.qz-sidebar-collapsed .qz-sidebar-back-text,
+.qz-sidebar-collapsed .qz-sidebar-foot-text {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -5500,8 +5530,15 @@
         display: none;
     }
 
-    /* The rail whatever the toggle says: the way back keeps its words for a screen reader, as on the collapsed rail. */
-    .qz-sidebar-back-text {
+    .qz-sidebar-foot {
+        justify-content: center;
+        padding: var(--qz-space-sm);
+    }
+
+    /* The rail whatever the toggle says: the way back and the foot keep their words for a screen reader, as on the
+       collapsed rail. */
+    .qz-sidebar-back-text,
+    .qz-sidebar-foot-text {
         position: absolute;
         width: 1px;
         height: 1px;

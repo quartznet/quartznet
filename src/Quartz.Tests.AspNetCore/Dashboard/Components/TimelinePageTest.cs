@@ -34,6 +34,37 @@ public class TimelinePageTest
         context.Dispose();
     }
 
+    /// <summary>
+    /// The Timeline's past runs are the History's, so a clustered scheduler whose history is in this process's memory
+    /// shows this node's alone, and the page says so (#4506).
+    /// </summary>
+    [TestCase(true, true, true)]
+    [TestCase(false, true, false)]
+    [TestCase(true, false, false)]
+    public void AClusterNodesInMemoryHistoryIsThisNodesAndThePageSaysSo(bool inMemory, bool clustered, bool noted)
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(historyInProcessMemory: inMemory);
+        context.WithScheduler(clustered: clustered, persistent: clustered);
+        context.Navigate("/quartz/timeline?window=1h");
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=timeline-gantt]").Should().NotBeNull());
+        if (noted)
+        {
+            page.WaitForAssertion(() => System.Text.RegularExpressions.Regex.Replace(page.Find("[data-testid=timeline-node-scope]").TextContent, @"\s+", " ").Trim()
+                .Should().StartWith("This node's runs only: the history is kept in this process's memory."));
+        }
+        else
+        {
+            page.FindAll("[data-testid=timeline-node-scope]").Should().BeEmpty();
+        }
+    }
+
     [Test]
     public void ATriggersRefreshUpdatesBarsWithoutRereadingHeadersOrUpcomingFires()
     {

@@ -160,6 +160,10 @@
 
         <section class="qz-section">
             <h2>Recent admin actions</h2>
+            <p class="qz-muted" data-testid="recent-actions-scope">
+                This process only (<strong>@Environment.MachineName</strong>): each instance keeps its own
+                <a href="@DashboardLink.To(Options.Value, "actions")">Action Log</a>.
+            </p>
             @if (_recentActions.Count == 0)
             {
                 <EmptyState Icon="scroll-text"

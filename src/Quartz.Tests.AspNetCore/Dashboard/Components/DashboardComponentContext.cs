@@ -55,12 +55,17 @@ internal sealed class DashboardComponentContext : BunitContext
     /// More of the request's <c>Cookie</c> header, as the browser sends it, for a case about the display preferences
     /// a page is painted with. A context given some leaves the time zone to them rather than pinning it to UTC.
     /// </param>
+    /// <param name="historyInProcessMemory">
+    /// What the client says when asked whether a scheduler's history is kept in this process's memory, which only the
+    /// in-process client can say; <see langword="null" />, a client that cannot say, as the fake alone is.
+    /// </param>
     public DashboardComponentContext(
         Action<QuartzDashboardOptions>? configure = null,
         bool registerEventSource = true,
         string? remoteEventSourceFor = null,
         string? rememberedScheduler = null,
-        string? requestCookies = null)
+        string? requestCookies = null,
+        bool? historyInProcessMemory = null)
     {
         Options = new QuartzDashboardOptions();
         configure?.Invoke(Options);
@@ -78,7 +83,7 @@ internal sealed class DashboardComponentContext : BunitContext
         AuthorizationService = new TestSchedulerAuthorizationService();
         AuthenticationState = new TestAuthenticationStateProvider();
 
-        Services.AddSingleton(Api);
+        Services.AddSingleton(historyInProcessMemory is { } inMemory ? HistoryScopedClient.Over(Api, inMemory) : Api);
 
         // The clock the History and Job Detail pages measure their chart's window on, so a case can say which
         // instant "the last 24 hours" ends at.

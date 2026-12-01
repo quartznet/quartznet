@@ -45,6 +45,9 @@ Sixteen pages, listed under [The pages](#the-pages).
   header [finds a job or trigger by name](#finding-a-job-or-trigger-by-name).
 - **Inside an application**, from 4.10: a way back to it at the top of the sidebar, and its name at the end of every
   tab title. See [Inside an application](#inside-an-application).
+- **Which process served the page**, from 4.10: *Served by* and the machine name at the foot of the sidebar, as
+  OpenTelemetry's `host.name` and the usual log enrichers record it (the pod's name in Kubernetes), so a screenshot
+  says which instance it came from.
 - **A collapsible sidebar.** Its toggle folds it to an icon rail. The choice is kept per browser, as the theme and
   time zone are: in local storage and in a cookie (`qz_sidebar_collapsed`, `qz_theme`, `qz_tz`), so a page arrives
   in them.
@@ -760,6 +763,11 @@ the last refresh time in the header so a stalled page is visible.
 window, four stat cards whose titles name their scope, a chart of runs over time, and a misfires section.
 Details under [Execution history and misfires](#execution-history-and-misfires).
 
+From 4.10, when the history is kept in this process's memory and the scheduler is clustered, the page says it shows
+*this node's runs only*, how to see every node's (`UseExecutionHistory()` on the persistent store), and the node
+filter's *All nodes* reads *This node*. The Timeline says the same. Through an HTTP target or an agent the dashboard
+cannot tell where the history is kept, so it says nothing.
+
 Each row's fire time links to `/quartz/history/{EntryId}`, the execution's own page: job, trigger, node, fire
 time, the occurrence it serves, duration, how late it started, result, summary, why it ran, attempt, its
 exception — the type, which links to every failure of it, then what it said — the fire instance id, a
@@ -863,7 +871,10 @@ An overdue trigger is listed at its schedule's times after the window starts. Th
 `AddQuartzDashboard()` calls `AddQuartzSchedulerEvents()`, which installs one publisher into every scheduler in
 the container; the page subscribes for the scheduler on screen.
 
-- Every event names the node that raised it, and the page says which node its own process is.
+- Every event names the node that raised it. A scheduler reached as one node, in this process, through an HTTP target
+  or through an agent, streams that node's events alone. From 4.10, for a clustered one the page says so, naming the
+  node: *Events of node … only*. A [cluster target](#a-cluster-behind-several-targets) merges its members' streams, and
+  the page says *Every member's events, interleaved*.
 - **A remote scheduler has a feed too**, read through the API's [event route](http-api.md#the-event-stream). A
   target whose API predates the route says so instead of looking idle.
 - Each row shows the job, trigger, firing, run time and outcome.
@@ -900,7 +911,8 @@ this". From 4.4, a pause given a reason carries it in the message as `reason: �
   shows the most recent 100 of those that target the selected scheduler and pass the filter. A busy script can
   push the dashboard's own entries out of the 250.
 - Other nodes' and other dashboards' actions are not here, and nothing survives a restart. An API action is also
-  logged as event `9007`, a refusal as `9009`.
+  logged as event `9007`, a refusal as `9009`. From 4.10 the page says so under its title, naming the process, and
+  the Overview's *Recent admin actions* says *This process only*.
 
 **Where each action landed:**
 
@@ -2056,7 +2068,7 @@ Everything else on this page applies to both modes.
 | `DashboardPath` | Honoured; the dashboard is self-contained under it | **Rejected**: routes fixed at `/quartz`; a custom path fails startup |
 | Blazor circuit and framework assets | Dashboard-owned endpoints with the dashboard's authorization metadata | The host's: a fail-closed `FallbackPolicy` governs them; `AllowAnonymous` on static assets is your call |
 | The *not authorized* frame | Drawn | **Not drawn**; see [One scheduler at a time](#one-scheduler-at-a-time) |
-| The sidebar's *Back to …* link | Drawn with `ApplicationPath` | **Not drawn**: the application's layout is the frame. `ApplicationName` still ends the tab titles |
+| The sidebar's *Back to …* link and *Served by* foot | Drawn, the link with `ApplicationPath` | **Not drawn**: the application's layout is the frame. `ApplicationName` still ends the tab titles, and the pages still say which process or node they show |
 
 In both modes, every scheduler listing and hub subscription is filtered by `SchedulerAuthorizationPolicy`, so the
 dashboard never offers a refused scheduler. The gap is only an application routing a visitor to one by its own

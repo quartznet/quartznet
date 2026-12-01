@@ -66,6 +66,38 @@ public class InProcessQuartzApiClientTest
         }
     }
 
+    /// <summary>
+    /// The client says a scheduler's history is in this process's memory when it reads it from the in-memory store,
+    /// and claims nothing over a store an application registered, which may be a database (#4506).
+    /// </summary>
+    [Test]
+    public async Task TheClientSaysWhenASchedulersHistoryIsInThisProcesssMemory()
+    {
+        IScheduler scheduler = await CreateScheduler("HistoryScopeTest");
+        try
+        {
+            SchedulerRepository repository = new();
+            repository.Bind(scheduler);
+            IOptions<QuartzDashboardOptions> options = Options.Create(new QuartzDashboardOptions());
+            InProcessQuartzApiClient inMemory = new(
+                repository,
+                new StubSchedulerRegistry(repository, []),
+                options,
+                new InMemoryExecutionHistoryStore(Options.Create(new ExecutionHistoryOptions())),
+                NoKeyedServices.Instance,
+                new SchedulerAuthorization(options, new TestSchedulerAuthorizationService(), new TestAuthenticationStateProvider()),
+                new AttachedStores(new SchedulerWindowRegistry(), new SchedulerTargets()));
+
+            inMemory.IsHistoryInProcessMemory(scheduler.SchedulerName).Should().BeTrue();
+            CreateClient(scheduler).IsHistoryInProcessMemory(scheduler.SchedulerName).Should().BeFalse(
+                "the history is an application's own IDashboardHistoryStore, which the dashboard cannot see into");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
     [Test]
     public async Task APauseWithAReasonReachesTheSchedulerAndItsRecordComesBackOnEveryRead()
     {

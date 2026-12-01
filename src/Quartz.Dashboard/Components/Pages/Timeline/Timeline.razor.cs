@@ -73,6 +73,20 @@ public partial class Timeline : ComponentBase
     /// <summary>Keeps the heading the page header draws, as it is drawn.</summary>
     private void CaptureHeading(ElementReference heading) => _heading = heading;
 
+    /// <summary>
+    /// Whether the finished runs are this node's alone: the history is kept in this process's memory, and the scheduler
+    /// is clustered. Read once per scheduler.
+    /// </summary>
+    private bool _thisNodeOnly;
+    private string? _historyScopeLoadedFor;
+
+    private static readonly RenderFragment ThisNodeOnlyNote = builder =>
+    {
+        builder.OpenComponent<HistoryScopeNote>(0);
+        builder.AddComponentParameter(1, nameof(HistoryScopeNote.TestId), "timeline-node-scope");
+        builder.CloseComponent();
+    };
+
     private string _jobsRefreshKey = TimelineService.DefaultJobsRefreshKey;
     private string _triggersRefreshKey = TimelineService.DefaultTriggersRefreshKey;
     private TimeSpan? _jobsRefreshInterval = TimeSpan.FromSeconds(30);
@@ -820,6 +834,11 @@ public partial class Timeline : ComponentBase
             // The token the state took when the page made it: this runs after the callers' own awaits, and the
             // page's source is disposed when it leaves.
             await Authorization.LoadOperations(schedulerName, State.CancellationToken).ConfigureAwait(true);
+            if (!string.Equals(_historyScopeLoadedFor, schedulerName, StringComparison.OrdinalIgnoreCase))
+            {
+                _thisNodeOnly = await HistoryScope.IsThisNodeOnly(Api, schedulerName, State.CancellationToken).ConfigureAwait(true);
+                _historyScopeLoadedFor = schedulerName;
+            }
         }
 
         await State.LoadTimelineAsync(schedulerName, FormatInstant, FormatTick).ConfigureAwait(true);

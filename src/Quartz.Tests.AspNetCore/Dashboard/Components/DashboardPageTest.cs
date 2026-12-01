@@ -449,6 +449,22 @@ public class DashboardPageTest
             "the section is its card");
     }
 
+    /// <summary>
+    /// Recent admin actions are this process's, and the section says so, naming it and leading to the Action Log, which
+    /// says what it keeps (#4506).
+    /// </summary>
+    [Test]
+    public void RecentActionsSayTheyAreThisProcesss()
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        IElement scope = page.Find("[data-testid=recent-actions-scope]");
+        System.Text.RegularExpressions.Regex.Replace(scope.TextContent, @"\s+", " ").Trim().Should().Be(
+            "This process only (" + Environment.MachineName + "): each instance keeps its own Action Log.");
+        scope.QuerySelector("a")!.GetAttribute("href").Should().Be("quartz/actions");
+        scope.Closest(".qz-section")!.QuerySelector("h2")!.TextContent.Should().Be("Recent admin actions");
+    }
+
     [Test]
     public void WithNoSchedulerSelectedThePageShowsZerosRatherThanFailing()
     {

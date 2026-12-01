@@ -134,6 +134,14 @@
     </ul>
 </nav>
 
+@* Who served the page: the process the Action Log, Live Logs and an in-memory history belong to. Its machine name is
+   what OpenTelemetry's host.name and the usual log enrichers record, and in Kubernetes the pod's name, so a screenshot
+   of any page names the instance whose logs to read. On the rail it is the server icon, named by its title. *@
+<div class="qz-sidebar-foot" data-testid="served-by" title="@ServedBy">
+    <DashboardIcon Name="server" Class="qz-sidebar-foot-icon" />
+    <span class="qz-sidebar-foot-text">@ServedBy</span>
+</div>
+
 @code
 {
     private string? _currentRelativePath;
@@ -142,6 +150,8 @@
     private string? _applicationLink;
 
     private string _backLabel = string.Empty;
+
+    private static readonly string ServedBy = "Served by " + Environment.MachineName;
 
     [Parameter]
     public bool Collapsed { get; set; }
