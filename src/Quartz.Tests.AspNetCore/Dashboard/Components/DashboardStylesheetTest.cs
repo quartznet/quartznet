@@ -500,6 +500,18 @@ public class DashboardStylesheetTest
         Regex.Matches(css, @"(?m)^\.qz-page-timeline > \.qz-page-header").Should().BeEmpty("the title row keeps the margin every page's has");
     }
 
+    /// <summary>
+    /// The Triggers listing's Execution Group column is 128 px wide, and its badge, an inline flex box, cannot shrink below
+    /// its longest word: a group name with no break point ran into Details (<c>emailnotificationsandreports</c> by 88 px at
+    /// 1440). The name wraps inside the column instead.
+    /// </summary>
+    [Test]
+    public void ALongExecutionGroupStaysInItsColumn()
+    {
+        Rules(Stylesheet(), ".qz-triggers-table td.qz-col-execution-group .qz-badge").Should().ContainSingle()
+            .Which.Should().Contain("overflow-wrap: anywhere;");
+    }
+
     /// <summary>One rule for each selector the detail pages' summary uses, and never two blank lines in a row.</summary>
     [Test]
     public void TheStylesheetSaysEachThingOnce()
