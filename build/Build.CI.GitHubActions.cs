@@ -154,9 +154,13 @@ using Quartz.Build;
 // environment, and it already runs the tagged commit's own build code. DraftRelease is named here for
 // the reader even though Publish triggers it — the generated yml is what somebody reads when a release
 // goes wrong, and it should say what the release does.
+// Ubuntu, not Windows: nothing a release builds needs Windows, since main has no .NET Framework target, and
+// the same targets run faster there: 'build' on 0ee95b0e8d took 12:33 on Ubuntu and 17:34 on Windows, and
+// v4.9.0's Windows job spent more than 13 minutes in UnitTest alone. Every push to main still builds and
+// tests on Windows in 'build'. 3.x keeps Windows, where its UnitTest runs net472.
 [GitHubActions(
     "publish",
-    GitHubActionsImage.WindowsLatest,
+    GitHubActionsImage.UbuntuLatest,
     OnPushTags = ["v*.*.*"],
     PublishArtifacts = true,
     InvokedTargets = [nameof(VerifyMigrations), nameof(VerifySchema), nameof(ICompile.Compile), nameof(UnitTest), nameof(IPack.Pack), nameof(Publish), nameof(DraftRelease)],
