@@ -25,6 +25,7 @@ using System.Collections.Concurrent;
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.Impl.Triggers;
 using Quartz.Listeners;
 
 namespace Quartz.Tests.Unit.Core;
@@ -162,6 +163,41 @@ public sealed class JobRunShellReportedFailureTest
         heard.Exhausted.Should().BeEmpty("no policy was applied, so none ran out");
     }
 
+    /// <summary>
+    /// A trigger that decides its completions itself, never calling the base, applies its own policy as far as
+    /// the run shell can tell, so a failure it throws exhausts that policy. A failure the job reported applied no
+    /// policy, and exhausts none.
+    /// </summary>
+    /// <remarks>
+    /// The one path where the guard on a thrown exception decides: a built-in trigger hands a reported failure
+    /// no policy at all. The thrown case shows the trigger does reach the announcement.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public async Task ATriggerOfYourOwnWithAPolicyIsExhaustedByAThrownFailureOnly(bool throws, int announced)
+    {
+        Heard heard = new();
+        IScheduler scheduler = await Started(heard);
+
+        JobKey jobKey = new(throws ? "throws-under-own-trigger" : "reports-under-own-trigger", Group);
+        IJobDetail job = throws
+            ? JobBuilder.Create<ThrowingAndReportingJob>().WithIdentity(jobKey).Build()
+            : JobBuilder.Create<ReportingFailureJob>().WithIdentity(jobKey).UsingJobData(SummaryKey, Summary).Build();
+
+        OwnCompletionTrigger trigger = new(jobKey.Name + "-trigger", Group, jobKey)
+        {
+            RetryPolicy = RetryPolicy.Fixed(2, TimeSpan.FromMilliseconds(50))
+        };
+
+        await scheduler.ScheduleJob(job, trigger);
+        await heard.TriggerCompleted.Task.WaitAsync(waitLimit);
+
+        heard.Exhausted.Should().HaveCount(announced, throws
+            ? "the trigger's own policy is the one the run shell reads as applied, and the job threw"
+            : "a reported failure applied no policy, so none ran out, whatever the trigger says it has");
+        heard.Completed.Should().ContainSingle().Which.Outcome.Should().Be(ExecutionOutcome.Failed);
+    }
+
     [Test]
     public async Task ACancelledRunThatReportedFailedIsCancelledAndHandsOverNothing()
     {
@@ -252,9 +288,7 @@ public sealed class JobRunShellReportedFailureTest
         await scheduler.TriggerJobAndWait(parent, waitLimit);
         await Runs.Completed(onFailure.Name).WaitAsync(waitLimit);
 
-        // Long enough for the other link's firing, had it been asked for, to have run.
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
-        Runs.Of(onSuccess.Name).Should().Be(0, "the link waiting for success must not follow a failed run");
+        await NeverTriggered(scheduler, onSuccess, "the link waiting for success must not follow a failed run");
     }
 
     [Test]
@@ -272,13 +306,27 @@ public sealed class JobRunShellReportedFailureTest
         await scheduler.TriggerJobAndWait(parent, waitLimit);
         await Runs.Completed(onCancellation.Name).WaitAsync(waitLimit);
 
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
-        Runs.Of(onSuccess.Name).Should().Be(0, "the link follows the outcome the store settles continuations on");
+        await NeverTriggered(scheduler, onSuccess, "the link follows the outcome the store settles continuations on");
     }
 
     // ---------------------------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Asserts that a chain link never asked for a firing of <paramref name="job" />, with no wait: the
+    /// listener triggers every follow-up before the parent's wait is answered, so a firing it asked for is
+    /// stored by now, or has run.
+    /// </summary>
+    /// <remarks>
+    /// The triggers are read before the runs: a one-off that runs in between has counted its run before its
+    /// completion removes it, so it is caught by one read or the other.
+    /// </remarks>
+    private static async Task NeverTriggered(IScheduler scheduler, JobKey job, string because)
+    {
+        (await scheduler.GetTriggersOfJob(job)).Should().BeEmpty(because);
+        Runs.Of(job.Name).Should().Be(0, because);
+    }
 
     private async Task<IScheduler> Started(Heard? heard, Action<IQuartzBuilder>? configure = null)
     {
@@ -363,6 +411,8 @@ public sealed class JobRunShellReportedFailureTest
         public ConcurrentQueue<(ExecutionOutcome Outcome, SchedulerInstruction Instruction)> Completed { get; } = new();
 
         public ConcurrentQueue<JobExecutionException> Exhausted { get; } = new();
+
+        public TaskCompletionSource TriggerCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private sealed class RecordingJobListener(Heard heard) : IJobListener
@@ -387,6 +437,7 @@ public sealed class JobRunShellReportedFailureTest
             CancellationToken cancellationToken = default)
         {
             heard.Completed.Enqueue((context.Outcome, triggerInstructionCode));
+            heard.TriggerCompleted.TrySetResult();
             return default;
         }
 
@@ -496,6 +547,23 @@ public sealed class JobRunShellReportedFailureTest
             Runs.Record(context);
             context.Result = new JobRunReport { Result = JobRunResult.Cancelled, Summary = "stopped at the window's end" };
             return default;
+        }
+    }
+
+    /// <summary>
+    /// A one-shot trigger that decides its completions itself and never calls the base, as a trigger of
+    /// somebody else's may, so the run shell reads its own policy as the one it applied.
+    /// </summary>
+    private sealed class OwnCompletionTrigger : SimpleTriggerImpl
+    {
+        public OwnCompletionTrigger(string name, string group, JobKey job)
+            : base(name, group, job.Name, job.Group, DateTimeOffset.UtcNow, endTimeUtc: null, repeatCount: 0, repeatInterval: TimeSpan.Zero)
+        {
+        }
+
+        public override SchedulerInstruction ExecutionComplete(IJobExecutionContext context, JobExecutionException? result)
+        {
+            return MayFireAgain ? SchedulerInstruction.NoInstruction : SchedulerInstruction.DeleteTrigger;
         }
     }
 
