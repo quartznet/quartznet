@@ -518,7 +518,7 @@ public class RemainingPagesTest
     {
         context.Navigate("/quartz");
         IRenderedComponent<NavMenu> menu = context.Render<NavMenu>();
-        ActiveLinks(menu).Should().Equal(["Dashboard"]);
+        ActiveLinks(menu).Should().Equal(["Overview"]);
 
         context.Navigate("/quartz/triggers");
 

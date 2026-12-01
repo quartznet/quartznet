@@ -16,7 +16,9 @@
 @* Every page's title row: the title on the left, at one height on every page, and the page's actions on the right
    (Last updated, Refresh). Under the title, when the page has them, a line that says what the page shows and a way
    back. The heading is focusable from code only, so the router can focus it as the page opens and a dialog can give
-   focus back to it when the control that opened it has gone; the page is handed it with HeadingCaptured. *@
+   focus back to it when the control that opened it has gone; the page is handed it with HeadingCaptured. The title
+   names the browser's tab and history entry too, through the document's head outlet. *@
+<PageTitle>@TabTitle</PageTitle>
 <div class="qz-page-header" data-testid="page-header">
     <div class="qz-page-header-title">
         <h1 tabindex="-1" @ref="Heading">@Title</h1>
@@ -67,6 +69,12 @@
     /// </summary>
     [Parameter]
     public Action<ElementReference>? HeadingCaptured { get; set; }
+
+    /// <summary>
+    /// What the browser's tab and history entry say: the page's title first, so a narrow tab still shows it, then the
+    /// product.
+    /// </summary>
+    private string TabTitle => Title + " · Quartz.NET";
 
     private ElementReference Heading
     {

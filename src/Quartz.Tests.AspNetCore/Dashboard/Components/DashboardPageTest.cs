@@ -12,7 +12,7 @@ using DashboardPage = Quartz.Dashboard.Components.Pages.Dashboard;
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
 /// <summary>
-/// The overview page: the four tiles, the scheduler's status, and what read-only mode takes away.
+/// The overview page: its controls, the tiles, and what read-only mode takes away.
 /// </summary>
 public class DashboardPageTest
 {
@@ -33,19 +33,29 @@ public class DashboardPageTest
         context.Dispose();
     }
 
-    [TestCase(SchedulerStatus.Running, "qz-state-running")]
-    [TestCase(SchedulerStatus.Standby, "qz-state-standby")]
-    [TestCase(SchedulerStatus.ShuttingDown, "qz-state-shutting-down")]
-    [TestCase(SchedulerStatus.Shutdown, "qz-state-shutdown")]
-    [TestCase(SchedulerStatus.Created, "qz-state-created")]
-    public void TheSchedulersStatusIsShownWithTheOneMapping(SchedulerStatus status, string expectedModifier)
+    /// <summary>
+    /// The page is named Overview, the name the documentation gives it, in its heading as in the tab and the menu, and
+    /// the scheduler's controls are its first row (#4506).
+    /// </summary>
+    /// <remarks>
+    /// It was headed "Quartz Dashboard", which said nothing inside the dashboard, and then a row "Scheduler status" that
+    /// repeated the header's status: about 100 px before the first control.
+    /// </remarks>
+    [Test]
+    public void TheOverviewIsNamedForWhatItIsAndOpensOnItsControls()
     {
-        context.WithScheduler(status: status);
-
         IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
 
-        page.SchedulerStatusModifier().Should().Be(expectedModifier,
-            "the overview and the header read the same scheduler, so they have to agree about its colour");
+        page.WaitForAssertion(() => page.HasButton("Pause all").Should().BeTrue());
+        page.Find("h1").TextContent.Should().Be("Overview");
+        page.TextOfAll("h2").Should().NotContain("Scheduler status");
+        page.FindAll(".qz-state-dot.qz-state-running").Should().BeEmpty("the header shows the scheduler's status, and the page does not repeat it");
+
+        IElement controls = page.Find(".qz-scheduler-controls");
+        controls.GetAttribute("role").Should().Be("group");
+        controls.GetAttribute("aria-label").Should().Be("Scheduler controls");
+        page.Find("[data-testid=page-header]").NextElementSibling!.ClassList.Should().Contain("qz-scheduler-controls",
+            "the controls are the page's first row");
     }
 
     [Test]
@@ -145,7 +155,8 @@ public class DashboardPageTest
         {
             page.StatCardValue("Total Jobs").Should().Be("140", "the other tiles are read every five seconds");
             page.StatCardValue("Error Triggers").Should().Be("4");
-            page.SchedulerStatusModifier().Should().Be("qz-state-standby");
+            page.Find("[data-testid=scheduler-start]").ClassList.Should().Contain("qz-button-primary",
+                "the page read the status it puts Start first for");
             headerReads.Should().Be(1, "the header showed the status read before, and reads it again now the page has read another");
         });
     }
@@ -197,11 +208,12 @@ public class DashboardPageTest
         context.SchedulerState.OnRefreshed += (_, _) => headerReads++;
         context.SchedulerState.OnSchedulerChanged += (_, _) => headerReads++;
         IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
-        page.WaitForAssertion(() => page.SchedulerStatusModifier().Should().Be("qz-state-running"));
+        page.WaitForAssertion(() => page.Find("[data-testid=scheduler-start]").ClassList.Should().NotContain("qz-button-primary"));
 
         page.FindAll("button").First(button => button.TextContent.Trim() == "Standby").Click();
 
-        page.WaitForAssertion(() => page.SchedulerStatusModifier().Should().Be("qz-state-standby"));
+        page.WaitForAssertion(() => page.Find("[data-testid=scheduler-start]").ClassList.Should().Contain("qz-button-primary",
+            "the page read the scheduler on standby"));
         await page.InvokeAsync(() => { });
         headerReads.Should().Be(1, "one read of the status after the action is enough for the header");
     }
@@ -445,8 +457,6 @@ public class DashboardPageTest
         IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
 
         page.StatCardValue("Total Jobs").Should().Be("0");
-        page.SchedulerStatusModifier().Should().Be("qz-state-waiting",
-            "no scheduler selected is not a scheduler in some state, which is what Unknown means");
     }
 
     /// <summary>

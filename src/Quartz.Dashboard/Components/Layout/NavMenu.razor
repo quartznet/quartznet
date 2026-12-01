@@ -30,12 +30,11 @@
 
 <nav>
     <ul class="qz-sidebar-nav">
-        <li class="qz-sidebar-section">Overview</li>
-
+        @* The Overview stands alone at the head of the menu: a section label over it would repeat its name. *@
         <li class="qz-nav-item">
-            <a class="qz-nav-link @NavClass("")" href="@Link("")" title="@LinkTitle("Dashboard")">
+            <a class="qz-nav-link @NavClass("")" href="@Link("")" title="@LinkTitle("Overview")">
                 <DashboardIcon Name="layout-dashboard" Class="qz-nav-icon" />
-                <span class="qz-nav-link-text">Dashboard</span>
+                <span class="qz-nav-link-text">Overview</span>
             </a>
         </li>
 

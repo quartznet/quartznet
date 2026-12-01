@@ -12,6 +12,8 @@ using Microsoft.AspNetCore.Components.Web;
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
+using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
@@ -676,6 +678,79 @@ public class SharedComponentsTest
         captured.Id.Should().Be(h1.ReferenceOf(), "a dialog gives focus back to the heading when its opener has gone");
         header.Find(".qz-page-header-actions button").TextContent.Should().Be("Refresh");
         header.Find(".qz-page-header-below .qz-page-description").TextContent.Should().Be("The fleet.");
+    }
+
+    /// <summary>
+    /// The page's title names the browser's tab too, then the product (#4506). Every tab and every history entry read
+    /// "Quartz.NET Dashboard", whichever page it was.
+    /// </summary>
+    [Test]
+    public void ThePageHeaderNamesTheTab()
+    {
+        IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
+            .AddChildContent<PageHeader>(header => header.Add(x => x.Title, "Schedulers")));
+
+        Titles(document).Should().Equal(["Schedulers · Quartz.NET"]);
+    }
+
+    /// <summary>
+    /// A frame with no page in it names the tab after the product alone, and a page that arrives names it after itself:
+    /// the frame's title is drawn before the page's, so the page's wins while the page is there.
+    /// </summary>
+    [Test]
+    public void TheFrameNamesTheTabUntilAPageDoes()
+    {
+        A.CallTo(() => context.Api.GetSchedulers(A<CancellationToken>._)).Returns(new List<SchedulerHeaderDto>
+        {
+            TestData.Dashboard.SchedulerHeader("acme"),
+            TestData.Dashboard.SchedulerHeader("globex")
+        });
+        A.CallTo(() => context.Api.GetScheduler(A<string>._, A<CancellationToken>._))
+            .ReturnsLazily((string name, CancellationToken _) => TestData.Dashboard.SchedulerDetail(SchedulerStatus.Running, name));
+        context.WithSchedulerPolicy("acme");
+        context.SchedulerState.ActiveSchedulerName = "globex";
+        RenderFragment page = builder =>
+        {
+            builder.OpenComponent<Quartz.Dashboard.Components.Pages.Jobs>(0);
+            builder.CloseComponent();
+        };
+
+        IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
+            .AddChildContent<DashboardLayout>(layout => layout.Add(x => x.Body, page)));
+
+        document.Markup.Should().Contain("Not authorized");
+        Titles(document).Should().Equal(["Quartz.NET"], "the visitor may not see the scheduler, so no page is drawn to name the tab");
+
+        document.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "acme");
+
+        document.WaitForAssertion(() => Titles(document).Should().Equal(["Jobs · Quartz.NET"],
+            "the page arrived after the frame, and its title is the one the tab shows"));
+    }
+
+    /// <summary>
+    /// The page's title goes with the page, and the frame's comes back.
+    /// </summary>
+    [Test]
+    public void ThePagesTitleGoesWithThePage()
+    {
+        IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
+            .AddChildContent<DashboardLayout>(layout => layout.Add(x => x.Body, builder =>
+            {
+                builder.OpenComponent<PageHeader>(0);
+                builder.AddComponentParameter(1, nameof(PageHeader.Title), "Jobs");
+                builder.CloseComponent();
+            })));
+        Titles(document).Should().Equal(["Jobs · Quartz.NET"]);
+
+        document.Render(parameters => parameters
+            .AddChildContent<DashboardLayout>(layout => layout.Add(x => x.Body, builder => builder.AddMarkupContent(0, "<p>loading</p>"))));
+
+        Titles(document).Should().Equal(["Quartz.NET"]);
+    }
+
+    private static List<string> Titles(IRenderedComponent<TestHeadAndBody> document)
+    {
+        return document.FindAll("title").Select(static title => title.TextContent).ToList();
     }
 
     /// <summary>

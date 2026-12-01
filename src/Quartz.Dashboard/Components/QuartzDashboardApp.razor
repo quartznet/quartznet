@@ -5,7 +5,8 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Quartz.NET Dashboard</title>
+    @* No <title> here: each page sets its own through the head outlet, and a static one would come first, which is the
+       one a browser shows. *@
     <base href="@BaseHref" />
     @* The dashboard's own document carries the Quartz.NET mark as its icon. A host that maps the dashboard into a Blazor
        app of its own keeps its own icon: the dashboard's layout adds none. *@

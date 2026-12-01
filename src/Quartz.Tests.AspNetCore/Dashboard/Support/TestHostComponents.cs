@@ -1,4 +1,9 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.AspNetCore.Components.Web;
+
+using Quartz.Dashboard.Components;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Support;
 
@@ -12,3 +17,67 @@ public sealed class TestHostApp : ComponentBase;
 /// </summary>
 [Route("/host-page")]
 public sealed class TestHostPage : ComponentBase;
+
+/// <summary>
+/// A host application's App component as the Blazor Web App template writes it, with the dashboard's assembly in its
+/// router as the documentation asks: a document whose head is a <see cref="HeadOutlet" /> and whose body is the routes,
+/// both interactive on the server.
+/// </summary>
+public sealed class TestHostDocument : ComponentBase
+{
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        builder.AddMarkupContent(0, "<!DOCTYPE html>");
+        builder.OpenElement(1, "html");
+        builder.OpenElement(2, "head");
+        builder.OpenComponent<HeadOutlet>(3);
+        builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+        builder.CloseComponent();
+        builder.CloseElement();
+        builder.OpenElement(4, "body");
+        builder.OpenComponent<TestHostRoutes>(5);
+        builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+        builder.CloseComponent();
+        builder.CloseElement();
+        builder.CloseElement();
+    }
+}
+
+/// <summary>
+/// A document's <see cref="HeadOutlet" /> and, beside it, what the document's body renders, for a component test about
+/// the title the page sets: bUnit renders a <c>&lt;title&gt;</c> where the outlet is.
+/// </summary>
+public sealed class TestHeadAndBody : ComponentBase
+{
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        builder.OpenElement(0, "head");
+        builder.OpenComponent<HeadOutlet>(1);
+        builder.CloseComponent();
+        builder.CloseElement();
+        builder.AddContent(2, ChildContent);
+    }
+}
+
+/// <summary>
+/// The host application's <c>Routes.razor</c>: its own pages and the dashboard's, under the application's layout.
+/// </summary>
+public sealed class TestHostRoutes : ComponentBase
+{
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        builder.OpenComponent<Router>(0);
+        builder.AddComponentParameter(1, nameof(Router.AppAssembly), typeof(TestHostRoutes).Assembly);
+        builder.AddComponentParameter(2, nameof(Router.AdditionalAssemblies), new[] { typeof(QuartzDashboardApp).Assembly });
+        builder.AddComponentParameter(3, nameof(Router.Found), (RenderFragment<RouteData>) (routeData => found =>
+        {
+            found.OpenComponent<RouteView>(0);
+            found.AddComponentParameter(1, nameof(RouteView.RouteData), routeData);
+            found.CloseComponent();
+        }));
+        builder.CloseComponent();
+    }
+}
