@@ -86,7 +86,7 @@ public static class SchedulerJobExtensions
     }
 
     /// <summary>
-    /// The attempts <see cref="TriggerJob{TInput}" /> makes at a free trigger name before it lets the
+    /// The attempts <see cref="TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" /> makes at a free trigger name before it lets the
     /// collision through. A name is 63 random bits, so a second attempt is already a curiosity.
     /// </summary>
     internal const int ManualFiringAttempts = 3;
@@ -146,6 +146,102 @@ public static class SchedulerJobExtensions
 
         // TriggerJob(jobKey, token) binds to the non-generic overload below, so a token arrives here only
         // through an explicit TriggerJob<CancellationToken>(…). It is not a payload; refuse it as one.
+        RefuseTokenAsInput(input);
+
+        JobDataMap data = new() { [SchedulerConstants.JobInput] = input };
+        return FireNow(scheduler, jobKey, data, triggerKey: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fires the stored job now with the given input, as <paramref name="options" /> describe: its own data, who
+    /// asked for it, and the key its trigger is stored under (#4504). Returns the key of the trigger that fires it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />, whose trimming and HTTP
+    /// notes apply, with <see cref="TriggerJobOptions.Data" /> copied onto the trigger beside the input and
+    /// <see cref="TriggerJobOptions.RequestedBy" /> recorded as the firing's
+    /// <see cref="FiringOccurrence.RequestedBy" />.
+    /// </para>
+    /// <para>
+    /// With <see cref="TriggerJobOptions.TriggerKey" />, the trigger is stored under that key and a key already
+    /// stored is refused, never re-keyed, as the named-key
+    /// <see cref="TriggerJob(IScheduler, JobKey, JobDataMap?, TriggerKey, CancellationToken)" /> does.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TInput">The input's type, inferred from <paramref name="input" />.</typeparam>
+    /// <param name="scheduler">The scheduler to fire the job on.</param>
+    /// <param name="jobKey">The stored job to fire.</param>
+    /// <param name="input">The payload the firing carries, put on the trigger.</param>
+    /// <param name="options">The firing's own data, who asked for it, and its trigger's key.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The key of the manual firing's trigger.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="scheduler" /> or <paramref name="jobKey" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentException"><paramref name="input" /> is a <see cref="CancellationToken" />: the token goes last.</exception>
+    /// <exception cref="ObjectAlreadyExistsException">A trigger is already stored under <see cref="TriggerJobOptions.TriggerKey" />.</exception>
+    /// <exception cref="SchedulerException">The scheduler has been shut down.</exception>
+    /// <exception cref="JobPersistenceException">No job is stored under <paramref name="jobKey" />.</exception>
+    public static ValueTask<TriggerKey> TriggerJob<TInput>(
+        this IScheduler scheduler,
+        JobKey jobKey,
+        TInput input,
+        TriggerJobOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(jobKey);
+        RefuseTokenAsInput(input);
+
+        return FireNow(scheduler, jobKey, options.TriggerData(input), options.TriggerKey, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fires the stored job now as <paramref name="options" /> describe: its own data, who asked for it, and the
+    /// key its trigger is stored under (#4504).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Without <see cref="TriggerJobOptions.TriggerKey" />, this is <see cref="IScheduler.TriggerJob" />, called
+    /// with a copy of <see cref="TriggerJobOptions.Data" /> that carries the requester: over <c>HttpScheduler</c>
+    /// that is the host's <c>trigger</c> route, where a requester and no other data stays at the <c>Operate</c>
+    /// role. With it, this is the named-key
+    /// <see cref="TriggerJob(IScheduler, JobKey, JobDataMap?, TriggerKey, CancellationToken)" />.
+    /// </para>
+    /// <para>
+    /// <see cref="TriggerJobOptions.RequestedBy" /> is recorded as the firing's
+    /// <see cref="FiringOccurrence.RequestedBy" /> and its history row's <see cref="ExecutionHistoryEntry.RequestedBy" />.
+    /// <c>TriggerJob(jobKey, options)</c> binds here rather than to <see cref="TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />:
+    /// a non-generic overload is preferred over a generic one.
+    /// </para>
+    /// </remarks>
+    /// <param name="scheduler">The scheduler to fire the job on.</param>
+    /// <param name="jobKey">The stored job to fire.</param>
+    /// <param name="options">The firing's own data, who asked for it, and its trigger's key.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="scheduler" /> or <paramref name="jobKey" /> is <see langword="null" />.</exception>
+    /// <exception cref="ObjectAlreadyExistsException">A trigger is already stored under <see cref="TriggerJobOptions.TriggerKey" />.</exception>
+    /// <exception cref="SchedulerException">The scheduler has been shut down.</exception>
+    /// <exception cref="JobPersistenceException">No job is stored under <paramref name="jobKey" />.</exception>
+    public static ValueTask TriggerJob(
+        this IScheduler scheduler,
+        JobKey jobKey,
+        TriggerJobOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(jobKey);
+
+        JobDataMap? data = options.TriggerData();
+        return options.TriggerKey is { } triggerKey
+            ? FireNamed(scheduler, jobKey, data, triggerKey, cancellationToken)
+            : scheduler.TriggerJob(jobKey, data, cancellationToken);
+    }
+
+    /// <summary>
+    /// Refuses a <see cref="CancellationToken" /> passed where an input goes: it is not a payload.
+    /// </summary>
+    private static void RefuseTokenAsInput<TInput>(TInput input)
+    {
         if (input is CancellationToken)
         {
             throw new ArgumentException(
@@ -153,8 +249,6 @@ public static class SchedulerJobExtensions
                 + "to fire the job with no input.",
                 nameof(input));
         }
-
-        return FireNow(scheduler, jobKey, input, cancellationToken);
     }
 
     /// <summary>
@@ -164,7 +258,7 @@ public static class SchedulerJobExtensions
     /// <remarks>
     /// <para>
     /// The interface member's second parameter is a <see cref="JobDataMap" />, so <c>TriggerJob(jobKey, token)</c>
-    /// does not bind to it. Without this overload it would bind to <see cref="TriggerJob{TInput}" />, the token
+    /// does not bind to it. Without this overload it would bind to <see cref="TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />, the token
     /// as the input. A non-generic overload is preferred over a generic one, so the call means what it reads as.
     /// </para>
     /// <para>
@@ -230,12 +324,15 @@ public static class SchedulerJobExtensions
 
         JobDataMap? copy = data is null ? null : new JobDataMap((IDictionary<string, object?>) data);
         return FireNamed(scheduler, jobKey, copy, triggerKey, cancellationToken);
+    }
 
-        static async ValueTask FireNamed(IScheduler scheduler, JobKey jobKey, JobDataMap? data, TriggerKey triggerKey, CancellationToken cancellationToken)
-        {
-            SimpleTriggerImpl trigger = await ManualTrigger(scheduler, jobKey, data, triggerKey, cancellationToken).ConfigureAwait(false);
-            await scheduler.ScheduleJob(trigger, cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
+    /// <summary>
+    /// Stores the manual firing's trigger under <paramref name="triggerKey" />, refusing a key already stored.
+    /// </summary>
+    private static async ValueTask FireNamed(IScheduler scheduler, JobKey jobKey, JobDataMap? data, TriggerKey triggerKey, CancellationToken cancellationToken)
+    {
+        SimpleTriggerImpl trigger = await ManualTrigger(scheduler, jobKey, data, triggerKey, cancellationToken).ConfigureAwait(false);
+        await scheduler.ScheduleJob(trigger, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -265,14 +362,18 @@ public static class SchedulerJobExtensions
         return trigger;
     }
 
-    private static async ValueTask<TriggerKey> FireNow<TInput>(
+    /// <summary>
+    /// Stores the manual firing's trigger: under <paramref name="triggerKey" />, refusing a key already stored, or
+    /// under a generated <c>MT_</c> key, drawing another on a collision.
+    /// </summary>
+    private static async ValueTask<TriggerKey> FireNow(
         IScheduler scheduler,
         JobKey jobKey,
-        TInput input,
+        JobDataMap data,
+        TriggerKey? triggerKey,
         CancellationToken cancellationToken)
     {
-        JobDataMap data = new() { [SchedulerConstants.JobInput] = input };
-        SimpleTriggerImpl trigger = await ManualTrigger(scheduler, jobKey, data, triggerKey: null, cancellationToken).ConfigureAwait(false);
+        SimpleTriggerImpl trigger = await ManualTrigger(scheduler, jobKey, data, triggerKey, cancellationToken).ConfigureAwait(false);
 
         int attempt = 1;
         while (true)
@@ -282,7 +383,7 @@ public static class SchedulerJobExtensions
                 await scheduler.ScheduleJob(trigger, cancellationToken: cancellationToken).ConfigureAwait(false);
                 return trigger.Key;
             }
-            catch (ObjectAlreadyExistsException) when (attempt < ManualFiringAttempts)
+            catch (ObjectAlreadyExistsException) when (triggerKey is null && attempt < ManualFiringAttempts)
             {
                 attempt++;
                 trigger.Key = ManualFiring.NewTriggerKey();

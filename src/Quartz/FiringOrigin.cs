@@ -40,7 +40,7 @@ public enum FiringOrigin
     Schedule,
 
     /// <summary>
-    /// <see cref="IScheduler.TriggerJob" /> or <see cref="SchedulerJobExtensions.TriggerJob{TInput}" />
+    /// <see cref="IScheduler.TriggerJob" /> or <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />
     /// asked for it. <see cref="FiringOccurrence.OccurrenceUtc" /> is when the run was asked for.
     /// </summary>
     Manual,

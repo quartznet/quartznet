@@ -70,6 +70,11 @@ public static class JobExecutionContextOccurrenceExtensions
     /// A firing with no scheduled fire time is taken to be due when it fired.
     /// </para>
     /// <para>
+    /// <see cref="FiringOccurrence.RequestedBy" /> is read for a backfill or a manual firing only, from
+    /// <c>QRTZ_REQUESTED_BY</c> on the trigger's own map, where
+    /// <see cref="TriggerJobOptions.RequestedBy" /> and <see cref="BackfillOptions.RequestedBy" /> put it.
+    /// </para>
+    /// <para>
     /// The markers are read from <see cref="IJobExecutionContext.Trigger" />'s own
     /// <see cref="JobDataMap" />, never the merged one, so a job whose own data happened to carry one does
     /// not make every firing of it look manual or backfilled.
@@ -88,21 +93,33 @@ public static class JobExecutionContextOccurrenceExtensions
 
         FiringOrigin origin;
         DateTimeOffset occurrence;
+        string? requestedBy = null;
         if (context.GetBackfillSlot() is { } slot)
         {
             origin = FiringOrigin.Backfill;
             occurrence = slot;
+            requestedBy = ManualFiring.RequesterOf(context.Trigger);
         }
         else
         {
-            origin = ManualFiring.IsMarked(context.Trigger) ? FiringOrigin.Manual : FiringOrigin.Schedule;
             occurrence = context.ScheduledFireTimeUtc ?? context.FireTimeUtc;
+            if (ManualFiring.IsMarked(context.Trigger))
+            {
+                origin = FiringOrigin.Manual;
+                requestedBy = ManualFiring.RequesterOf(context.Trigger);
+            }
+            else
+            {
+                // A scheduled firing has nobody to name, and pays no lookup for one.
+                origin = FiringOrigin.Schedule;
+            }
         }
 
         return new FiringOccurrence(occurrence.ToUniversalTime(), origin)
         {
             RetryAttempt = context.RetryAttempt,
-            Recovering = context.Recovering
+            Recovering = context.Recovering,
+            RequestedBy = requestedBy
         };
     }
 }

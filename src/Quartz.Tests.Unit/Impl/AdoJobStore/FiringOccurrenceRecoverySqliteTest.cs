@@ -102,11 +102,21 @@ public sealed class FiringOccurrenceRecoverySqliteTest
             _ => await RecoveredAtStartup(origin, clock)
         };
 
-        original.Should().Be(new FiringOccurrence(origin == FiringOrigin.Backfill ? slot : dueAt, origin),
-            "the premise: the firing left behind serves its own occurrence");
+        string? requester = origin switch
+        {
+            FiringOrigin.Manual => ManualRequester,
+            FiringOrigin.Backfill => BackfillRequester,
+            _ => null
+        };
+
+        original.Should().Be(new FiringOccurrence(origin == FiringOrigin.Backfill ? slot : dueAt, origin) { RequestedBy = requester },
+            "the premise: the firing left behind serves its own occurrence, and names who asked for it");
         recovered.Should().Be(original with { Recovering = true },
-            "a recovery runs that firing again: the same occurrence, for the same reason");
+            "a recovery runs that firing again: the same occurrence, for the same reason, asked for by the same caller (#4504)");
     }
+
+    private const string ManualRequester = "alice";
+    private const string BackfillRequester = "ops";
 
     /// <summary>
     /// The gap #4272 closed: when the firing a recovery runs again was itself a retry or a misfire
@@ -490,7 +500,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                 break;
 
             case FiringOrigin.Manual:
-                await scheduler.TriggerJob(jobKey);
+                await scheduler.TriggerJob(jobKey, new TriggerJobOptions { RequestedBy = ManualRequester });
                 break;
 
             default:
@@ -501,7 +511,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                     .StartAt(slot)
                     .WithCronSchedule("0 0 0 * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc))
                     .Build());
-                BackfillResult backfill = await scheduler.Backfill(nightlyKey, slot, slot.AddDays(1));
+                BackfillResult backfill = await scheduler.Backfill(nightlyKey, slot, slot.AddDays(1), new BackfillOptions { RequestedBy = BackfillRequester });
                 backfill.Scheduled.Should().Be(1, "the premise: one night, one backfilled firing");
                 await scheduler.PauseTriggers([nightlyKey]);
                 break;

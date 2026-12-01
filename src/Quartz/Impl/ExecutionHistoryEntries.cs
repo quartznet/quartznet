@@ -95,6 +95,7 @@ internal static class ExecutionHistoryEntries
             DueTimeUtc = occurrence.OccurrenceUtc,
             StartDelay = (context as JobExecutionContextImpl)?.StartDelay,
             Origin = occurrence.Origin,
+            RequestedBy = occurrence.RequestedBy,
             ExceptionType = thrown is null ? null : JobFailure.TypeOf(thrown),
 
             // Both are the scheduler's own reading of the firing that has just ended, published on the

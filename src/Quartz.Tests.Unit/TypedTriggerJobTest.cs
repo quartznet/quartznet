@@ -32,7 +32,7 @@ using Quartz.Extensibility;
 namespace Quartz.Tests.Unit;
 
 /// <summary>
-/// <see cref="SchedulerJobExtensions.TriggerJob{TInput}" /> (#4138): a stored typed job fired now with its
+/// <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" /> (#4138): a stored typed job fired now with its
 /// input, answering with the key of the trigger that fires it, and the same firing <c>TriggerJob</c> makes.
 /// </summary>
 [NonParallelizable]

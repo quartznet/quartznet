@@ -29,7 +29,7 @@ namespace Quartz.Core;
 
 /// <summary>
 /// The one-shot trigger a manual firing stores: what <see cref="IScheduler.TriggerJob" /> and
-/// <see cref="SchedulerJobExtensions.TriggerJob{TInput}" /> both build, so the two firings cannot drift
+/// <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" /> both build, so the two firings cannot drift
 /// apart.
 /// </summary>
 /// <remarks>
@@ -129,6 +129,57 @@ internal static class ManualFiring
             string text => bool.TryParse(text, out bool parsed) && parsed,
             _ => false
         };
+    }
+
+    /// <summary>
+    /// The requester a firing records: <paramref name="requestedBy" /> cut to
+    /// <see cref="TriggerJobOptions.MaxRequestedByLength" />, or <see langword="null" /> when it is blank.
+    /// </summary>
+    internal static string? Requester(string? requestedBy)
+    {
+        return PauseDetails.Truncate(requestedBy, TriggerJobOptions.MaxRequestedByLength);
+    }
+
+    /// <summary>
+    /// Writes who asked for a firing onto the map its trigger carries, under
+    /// <see cref="SchedulerConstants.RequestedBy" />: cut to its limit, or the key removed when
+    /// <paramref name="requestedBy" /> is blank, so a map copied from another firing cannot name that one's
+    /// requester.
+    /// </summary>
+    /// <remarks>
+    /// The one writer of the key: <see cref="TriggerJobOptions" />, a backfill's slots, the HTTP API and the
+    /// dashboard all stamp here.
+    /// </remarks>
+    internal static void StampRequester(JobDataMap map, string? requestedBy)
+    {
+        if (Requester(requestedBy) is { } requester)
+        {
+            map[SchedulerConstants.RequestedBy] = requester;
+        }
+        else
+        {
+            map.Remove(SchedulerConstants.RequestedBy);
+        }
+    }
+
+    /// <summary>
+    /// Who asked for the firing of <paramref name="trigger" />, read from the trigger's own map: cut to its
+    /// limit, or <see langword="null" /> when the map names nobody.
+    /// </summary>
+    /// <remarks>
+    /// The one reader of <see cref="SchedulerConstants.RequestedBy" />. Cut here too, so a map that spelled the
+    /// key itself cannot record more than <see cref="TriggerJobOptions.MaxRequestedByLength" />. Read without
+    /// creating a map on a trigger that has none, as <see cref="IsMarked" /> is.
+    /// </remarks>
+    internal static string? RequesterOf(ITrigger trigger)
+    {
+        if (JobDataMaps.OrNull(trigger) is not { } map
+            || !map.TryGetValue(SchedulerConstants.RequestedBy, out object? value))
+        {
+            return null;
+        }
+
+        return Requester(value as string);
     }
 
     /// <summary>

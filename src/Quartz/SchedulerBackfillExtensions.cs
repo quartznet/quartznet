@@ -21,6 +21,7 @@
 
 using System.Globalization;
 
+using Quartz.Core;
 using Quartz.Impl;
 
 namespace Quartz;
@@ -54,7 +55,8 @@ public static class SchedulerBackfillExtensions
     /// <see cref="SchedulerConstants.BackfillGroupPrefix" /> + the trigger's group, named
     /// <c>{trigger name}@{slot in UTC, ISO 8601}</c>, for the same job. It carries the trigger's
     /// <see cref="JobDataMap" /> with the slot added under
-    /// <see cref="SchedulerConstants.BackfillOriginalFireTime" />, its priority, retry policy, preferred node
+    /// <see cref="SchedulerConstants.BackfillOriginalFireTime" /> and the backfill's
+    /// <see cref="BackfillOptions.RequestedBy" /> in place of any requester the map carried, its priority, retry policy, preferred node
     /// and execution group, and the <see cref="SimpleTriggerMisfireInstruction.FireNow" /> misfire instruction.
     /// It carries no calendar: the slot has already been checked against it.
     /// </para>
@@ -349,6 +351,9 @@ internal static class Backfilling
 
             JobDataMap jobDataMap = new(trigger.JobDataMap);
             jobDataMap.PutAsString(SchedulerConstants.BackfillOriginalFireTime, slot);
+
+            // The backfill's own requester, never one the original's data happened to carry (#4504).
+            ManualFiring.StampRequester(jobDataMap, options.RequestedBy);
 
             triggers.Add(TriggerBuilder.Create(timeProvider)
                 .WithIdentity(SlotName(trigger.Key.Name, slot), group)

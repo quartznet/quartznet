@@ -58,4 +58,17 @@ public readonly record struct FiringOccurrence(DateTimeOffset OccurrenceUtc, Fir
     /// <see cref="IJobExecutionContext.Recovering" />.
     /// </summary>
     public bool Recovering { get; init; }
+
+    /// <summary>
+    /// Who asked for the firing, for <see cref="FiringOrigin.Manual" /> and <see cref="FiringOrigin.Backfill" />:
+    /// what <see cref="TriggerJobOptions.RequestedBy" /> or <see cref="BackfillOptions.RequestedBy" /> named, or
+    /// the caller the HTTP API, MCP or the dashboard recorded. <see langword="null" /> for
+    /// <see cref="FiringOrigin.Schedule" />, and for a firing nobody named.
+    /// </summary>
+    /// <remarks>
+    /// The same on every retry and recovery of the occurrence, which carry the trigger's data, so deduplication
+    /// by occurrence is unchanged. It is part of equality: two manual runs asked for in the same instant by two
+    /// people are two occurrences.
+    /// </remarks>
+    public string? RequestedBy { get; init; }
 }
