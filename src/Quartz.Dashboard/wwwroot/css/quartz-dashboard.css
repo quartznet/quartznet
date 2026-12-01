@@ -2558,6 +2558,12 @@
     white-space: normal;
 }
 
+/* A badge cannot shrink below its longest word, so a group name wider than the column wraps inside it rather than
+   run into Details. */
+.qz-triggers-table td.qz-col-execution-group .qz-badge {
+    overflow-wrap: anywhere;
+}
+
 .qz-triggers-table th.qz-col-details,
 .qz-triggers-table td.qz-col-details {
     width: 104px;
