@@ -65,7 +65,8 @@ internal static class DashboardHistoryMapping
             DueTimeUtc = entry.DueTimeUtc,
             StartDelay = entry.StartDelay,
             Origin = entry.Origin,
-            ExceptionType = entry.ExceptionType
+            ExceptionType = entry.ExceptionType,
+            RequestedBy = entry.RequestedBy
         };
     }
 
@@ -97,7 +98,8 @@ internal static class DashboardHistoryMapping
             DueTimeUtc = entry.DueTimeUtc,
             StartDelay = entry.StartDelay,
             Origin = entry.Origin,
-            ExceptionType = entry.ExceptionType
+            ExceptionType = entry.ExceptionType,
+            RequestedBy = entry.RequestedBy
         };
     }
 

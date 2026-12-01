@@ -253,6 +253,7 @@ namespace Quartz.Dashboard.Services
         public bool Manual { get; init; }
         public string? MetricsJson { get; init; }
         public Quartz.FiringOrigin? Origin { get; init; }
+        public string? RequestedBy { get; init; }
         public Quartz.JobRunResult? Result { get; init; }
         public int RetryAttempt { get; init; }
         public bool RetryScheduled { get; init; }

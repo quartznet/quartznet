@@ -118,6 +118,12 @@
                     <tr><th>Manual</th><td data-testid="execution-manual">@(_entry.Manual ? "Yes: asked for with Trigger now or TriggerJob" : "No: fired by its schedule")</td></tr>
                 }
                 <tr><th>Origin</th><td data-testid="execution-origin">@OriginLabel(_entry)</td></tr>
+                @* Who asked for a manual or a backfill run (4.10); nobody asks for a scheduled one, so it has no row. A
+                   dash is a run nobody named, or one recorded before 4.10. *@
+                @if (_entry.Origin is FiringOrigin.Manual or FiringOrigin.Backfill || (_entry.Origin is null && _entry.Manual))
+                {
+                    <tr><th>Requested by</th><td data-testid="execution-requested-by">@(string.IsNullOrWhiteSpace(_entry.RequestedBy) ? "—" : _entry.RequestedBy)</td></tr>
+                }
                 <tr><th>Attempt</th><td>@AttemptLabel(_entry)</td></tr>
                 <tr><th>Exception</th><td data-testid="execution-exception">@if (string.IsNullOrEmpty(_entry.ExceptionMessage))
                     {

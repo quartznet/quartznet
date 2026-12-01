@@ -112,6 +112,8 @@ public class ExecutionDetailPageTest
                 "the run started twelve seconds after it was due");
             page.Find("[data-testid=execution-origin]").TextContent.Should().StartWith("Manual",
                 "the run was asked for, not fired by its schedule");
+            page.Find("[data-testid=execution-requested-by]").TextContent.Should().Be("—",
+                "a manual run nobody named says so under its origin");
             page.Find("[data-testid=execution-exception]").TextContent.Should().Be(
                 "System.InvalidOperationException: the upstream system is down",
                 "the exception is its type first, then what it said");
@@ -203,6 +205,32 @@ public class ExecutionDetailPageTest
             IElement link = page.Find("[data-testid=execution-backfill-of]");
             link.TextContent.Should().Be("nightly.at-midnight");
             link.GetAttribute("href").Should().EndWith("triggers/nightly/at-midnight");
+        });
+    }
+
+    /// <summary>
+    /// A manual or backfill run says who asked for it under its origin; a scheduled one has no such row (#4504).
+    /// </summary>
+    [TestCase(FiringOrigin.Manual, "alice@example.com", "alice@example.com")]
+    [TestCase(FiringOrigin.Backfill, "ops", "ops")]
+    [TestCase(FiringOrigin.Schedule, null, null)]
+    public void ARunSaysWhoAskedForIt(FiringOrigin origin, string? requestedBy, string? shown)
+    {
+        GivenExecution(Entry() with { Origin = origin, Manual = origin == FiringOrigin.Manual, RequestedBy = requestedBy });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=execution-origin]");
+            if (shown is null)
+            {
+                page.FindAll("[data-testid=execution-requested-by]").Should().BeEmpty("nobody asks for a scheduled run");
+            }
+            else
+            {
+                page.Find("[data-testid=execution-requested-by]").TextContent.Should().Be(shown);
+            }
         });
     }
 

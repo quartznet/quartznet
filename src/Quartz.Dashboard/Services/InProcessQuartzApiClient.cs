@@ -455,14 +455,22 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     }
 
     /// <remarks>
+    /// <para>
     /// Operate without job data and Administer with it, under an operation policy: a stored
     /// <c>NativeJob</c> runs the command its job data names.
+    /// </para>
+    /// <para>
+    /// The run records the visitor as who asked for it (#4504): Run now and Run again on every page come through
+    /// here. The role is judged on the page's own data first, so the visitor's name never raises it; a scheduler in
+    /// another process gets it as the request's <c>requestedBy</c>, not as job data.
+    /// </para>
     /// </remarks>
     public async ValueTask TriggerJob(string schedulerName, JobKeyDto key, JobDataMap? jobDataMap = null, CancellationToken cancellationToken = default)
     {
         IScheduler scheduler = await ResolveAllowed(
             schedulerName, SchedulerRoutes.TriggerJob, cancellationToken, carriesJobData: SchedulerRoutes.CarriesJobData(jobDataMap)).ConfigureAwait(false);
-        await scheduler.TriggerJob(AsJobKey(key), jobDataMap, cancellationToken).ConfigureAwait(false);
+        string? visitor = await authorization.RequesterName().ConfigureAwait(false);
+        await scheduler.TriggerJob(AsJobKey(key), new TriggerJobOptions { Data = jobDataMap, RequestedBy = visitor }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <remarks>
@@ -903,7 +911,8 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// <remarks>
     /// The extension over whichever scheduler the name resolves to, so a scheduler in another process is
     /// backfilled by one request to its host, which <c>HttpScheduler</c> sends. A write to the store, like
-    /// pausing, so a window may make it: the nodes sharing the store fire the slots.
+    /// pausing, so a window may make it: the nodes sharing the store fire the slots. Each slot records the
+    /// visitor as who asked for it, unless the page named somebody (#4504).
     /// </remarks>
     public async ValueTask<BackfillResult> Backfill(
         string schedulerName,
@@ -915,6 +924,11 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     {
         TriggerKey key = AsTriggerKey(triggerKey);
         IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.BackfillTrigger, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(options.RequestedBy))
+        {
+            options = options with { RequestedBy = await authorization.RequesterName().ConfigureAwait(false) };
+        }
+
         return await scheduler.Backfill(key, from, until, options, cancellationToken).ConfigureAwait(false);
     }
 

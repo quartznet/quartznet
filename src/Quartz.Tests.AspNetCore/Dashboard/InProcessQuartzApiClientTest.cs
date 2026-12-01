@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Security.Claims;
 
 using FakeItEasy;
 
@@ -1063,6 +1064,58 @@ public class InProcessQuartzApiClientTest
 
             PagedResult<TriggerHeader> triggers = await scheduler.QueryTriggers(new TriggerQuery { Job = jobKey });
             triggers.Items.Should().ContainSingle("triggering a job now schedules the one-off trigger that fires it");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
+    /// <summary>
+    /// Run now and Run again record the visitor as who asked for the run, and an operator may do it: the page's own
+    /// data decides the role, and the visitor's name is not job data (#4504). A backfill records the visitor too.
+    /// </summary>
+    [Test]
+    public async Task RunNowRecordsTheVisitorAndStaysAtOperate()
+    {
+        IScheduler scheduler = await CreateScheduler("RunNowRequesterTest");
+        try
+        {
+            JobKey jobKey = new("job1", "group1");
+            TriggerKey nightly = new("nightly", "group1");
+            DateTimeOffset start = TimeProvider.System.GetUtcNow().AddDays(-3);
+            await scheduler.ScheduleJob(
+                JobBuilder.Create<NoOpJob>().WithIdentity(jobKey).StoreDurably().Build(),
+                TriggerBuilder.Create().WithIdentity(nightly).StartAt(start)
+                    .WithCronSchedule("0 0 0 * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc).WithMisfireInstruction(CronTriggerMisfireInstruction.DoNothing)).Build());
+
+            QuartzDashboardOptions dashboardOptions = new() { OperationAuthorizationPolicy = TestSchedulerAuthorizationService.OperationPolicyName };
+            TestSchedulerAuthorizationService authorizationService = new() { Role = SchedulerAccess.Operate };
+            authorizationService.Allowed.Add(scheduler.SchedulerName);
+            TestAuthenticationStateProvider visitor = new() { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice")], "test")) };
+            SchedulerRepository repository = new();
+            repository.Bind(scheduler);
+            IOptions<QuartzDashboardOptions> options = Options.Create(dashboardOptions);
+            InProcessQuartzApiClient client = new(
+                repository,
+                new StubSchedulerRegistry(repository, []),
+                options,
+                new ExecutionHistoryStoreOverDashboardStore(TestData.Dashboard.HistoryStore()),
+                NoKeyedServices.Instance,
+                new SchedulerAuthorization(options, authorizationService, visitor),
+                new AttachedStores(new SchedulerWindowRegistry(), new SchedulerTargets()));
+
+            await client.TriggerJob(scheduler.SchedulerName, new JobKeyDto(jobKey.Group, jobKey.Name));
+            DateTimeOffset until = new DateTimeOffset(TimeProvider.System.GetUtcNow().UtcDateTime.Date, TimeSpan.Zero).AddDays(-1);
+            await client.Backfill(scheduler.SchedulerName, new TriggerKeyDto(nightly.Group, nightly.Name), until.AddDays(-1), until);
+
+            List<ITrigger> triggers = await scheduler.GetTriggersOfJob(jobKey);
+            ITrigger run = triggers.Should().ContainSingle(t => t.Key.Name.StartsWith("MT_", StringComparison.Ordinal),
+                "an operator may run a job now: the visitor's name is not job data").Subject;
+            run.JobDataMap.GetString(SchedulerConstants.RequestedBy).Should().Be("alice", "the run records who clicked Run now");
+            triggers.Where(t => t.Key.Group.StartsWith(SchedulerConstants.BackfillGroupPrefix, StringComparison.Ordinal))
+                .Should().NotBeEmpty().And.OnlyContain(t => t.JobDataMap.GetString(SchedulerConstants.RequestedBy) == "alice",
+                    "each slot of the backfill records who asked for it");
         }
         finally
         {

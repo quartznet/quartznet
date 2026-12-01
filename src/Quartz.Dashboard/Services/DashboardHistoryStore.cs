@@ -146,6 +146,10 @@ public sealed record DashboardHistoryEntry(
 
     /// <inheritdoc cref="ExecutionHistoryEntry.ExceptionType" />
     public string? ExceptionType { get; init; }
+
+    /// <inheritdoc cref="ExecutionHistoryEntry.RequestedBy" />
+    /// <remarks>Added in 4.10, non-positional like the 4.9 members above (#4504).</remarks>
+    public string? RequestedBy { get; init; }
 }
 
 /// <summary>
