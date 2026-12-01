@@ -641,7 +641,8 @@ internal static class TriggerEndpoints
     /// as <c>SchedulerBackfillExtensions.Backfill</c> does in process.
     /// </summary>
     /// <remarks>
-    /// <c>maxSlots</c>, <c>spacing</c> and <c>executionGroup</c> are optional. A range that is empty, ends
+    /// <c>maxSlots</c>, <c>spacing</c>, <c>executionGroup</c> and <c>requestedBy</c> are optional; a missing
+    /// <c>requestedBy</c> is the authenticated user, as for a trigger-now (#4504). A range that is empty, ends
     /// after the scheduler's current time or holds more slots than <c>maxSlots</c> is a <c>400</c> that
     /// schedules nothing; a trigger the key does not resolve is a <c>404</c>.
     /// </remarks>
@@ -658,10 +659,11 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, async scheduler =>
         {
             TriggerKey triggerKey = new(triggerName, triggerGroup);
-            BackfillResponse result = await SchedulerOperations.BackfillTrigger(scheduler, triggerKey, request, cancellationToken).ConfigureAwait(false)
+            BackfillResponse result = await SchedulerOperations.BackfillTrigger(scheduler, triggerKey, request, user, cancellationToken).ConfigureAwait(false)
                                       ?? throw NotFoundException.ForTrigger(triggerKey);
 
             // The dashboard's own words for a backfill it ran.

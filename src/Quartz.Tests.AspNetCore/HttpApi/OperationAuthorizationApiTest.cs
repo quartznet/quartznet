@@ -154,10 +154,39 @@ public sealed class OperationAuthorizationApiTest
             (await Post(Trigger, RoleAuthenticationExtensions.Administrator, WithData)).Should().Be(HttpStatusCode.OK);
         }
 
-        A.CallTo(() => scheduler.TriggerJob(A<JobKey>._, A<JobDataMap?>.That.Matches(map => map != null && map.Count > 0), A<CancellationToken>._))
+        // Every run carries its requester, the authenticated user here; only the administrator's carried data.
+        A.CallTo(() => scheduler.TriggerJob(A<JobKey>._, A<JobDataMap?>.That.Matches(map => map != null && map.ContainsKey("command")), A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
         logs.WithEventId(RefusedEventId).Should().ContainSingle()
             .Which.Properties["Operation"].Should().Be("TriggerJob with job data");
+    }
+
+    /// <summary>
+    /// Who asked for a run travels as the body's <c>requestedBy</c>, not as job data, so an operator who names a
+    /// requester through <c>HttpScheduler</c> stays at Operate; the host records it, or the authenticated user
+    /// when the body names nobody (#4504).
+    /// </summary>
+    [Test]
+    public async Task AnOperatorRunsAJobNamingARequesterAtOperate()
+    {
+        Start(RoleAuthenticationExtensions.OperatorRolesPolicy);
+        JobKey job = new("nightly", "reports");
+        List<JobDataMap?> received = [];
+        A.CallTo(() => scheduler.TriggerJob(job, A<JobDataMap?>._, A<CancellationToken>._))
+            .Invokes((JobKey _, JobDataMap? map, CancellationToken _) => received.Add(map));
+
+        using HttpClient client = ClientFor(RoleAuthenticationExtensions.Operator);
+        await using HttpScheduler remote = new(TestData.SchedulerName, client);
+
+        await remote.TriggerJob(job, new TriggerJobOptions { RequestedBy = "alice" });
+        await remote.TriggerJob(job);
+
+        logs.WithEventId(RefusedEventId).Should().BeEmpty("a requester is not job data, so the operator was never refused");
+        received.Should().HaveCount(2);
+        received[0]!.Should().ContainSingle("the requester is the run's only datum")
+            .Which.Should().Be(new KeyValuePair<string, object?>(SchedulerConstants.RequestedBy, "alice"));
+        received[1]!.GetString(SchedulerConstants.RequestedBy).Should().Be(RoleAuthenticationExtensions.Operator + "-user",
+            "a body that names nobody records the authenticated caller, as a pause does");
     }
 
     /// <summary>

@@ -618,7 +618,7 @@ public class WireFormatSnapshotTest : WebApiTest
 
     /// <summary>
     /// A 4.4 row: what the run achieved, the job's summary, its metrics as an object, and where the run
-    /// came from.
+    /// came from; and, since 4.10, who asked for the manual run (#4504).
     /// </summary>
     [Test]
     public async Task ExecutionHistoryBodyWithTheRunsOutcome()
@@ -642,7 +642,8 @@ public class WireFormatSnapshotTest : WebApiTest
                 Summary = "no stale reservations",
                 MetricsJson = """{"scanned":1200,"released":0}""",
                 Manual = true,
-                FireInstanceId = "TEST_NON_CLUSTERED-17"
+                FireInstanceId = "TEST_NON_CLUSTERED-17",
+                RequestedBy = "alice@example.com"
             }));
 
         await VerifyBody(body);

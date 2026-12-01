@@ -143,6 +143,15 @@ internal sealed record ExecutionHistoryEntryDto(
     /// </summary>
     public string? ExceptionType { get; init; }
 
+    /// <summary>
+    /// Who asked for a manual or backfill run, or <see langword="null" /> on a scheduled run, on one nobody
+    /// named, or on a row written before 4.10.
+    /// </summary>
+    /// <remarks>
+    /// Non-positional, as the members above are: a 4.9 host sends none, and a 4.9 reader skips it.
+    /// </remarks>
+    public string? RequestedBy { get; init; }
+
     /// <param name="entry">The row.</param>
     /// <param name="includeDetails">
     /// Whether the captured log and the recorded input go on the wire — the single-entry route's answer,
@@ -178,7 +187,8 @@ internal sealed record ExecutionHistoryEntryDto(
             DueTimeUtc = entry.DueTimeUtc,
             StartDelay = entry.StartDelay,
             Origin = entry.Origin,
-            ExceptionType = entry.ExceptionType
+            ExceptionType = entry.ExceptionType,
+            RequestedBy = entry.RequestedBy
         };
     }
 
@@ -239,7 +249,8 @@ internal sealed record ExecutionHistoryEntryDto(
             DueTimeUtc = DueTimeUtc,
             StartDelay = StartDelay,
             Origin = Origin,
-            ExceptionType = ExceptionType
+            ExceptionType = ExceptionType,
+            RequestedBy = RequestedBy
         };
     }
 }
