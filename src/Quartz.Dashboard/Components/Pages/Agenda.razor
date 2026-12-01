@@ -769,15 +769,11 @@
             parts.Add("group=" + Uri.EscapeDataString(group));
         }
 
-        string target = DashboardLink.To(Options.Value, parts.Count == 0 ? "agenda" : "agenda?" + string.Join("&", parts));
-        _writtenAddress = target.TrimStart('/');
-        if (!string.Equals(_writtenAddress, CurrentAddress(), StringComparison.Ordinal))
-        {
-            Navigation.NavigateTo(target, replace: true);
-        }
+        _writtenAddress = parts.Count == 0 ? "agenda" : "agenda?" + string.Join("&", parts);
+        DashboardLink.ReplaceAddress(Navigation, Options.Value, _writtenAddress);
     }
 
-    private string CurrentAddress() => (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
+    private string? CurrentAddress() => DashboardLink.CurrentAddress(Navigation, Options.Value);
 
     private void ShowInInputs(AgendaView view)
     {

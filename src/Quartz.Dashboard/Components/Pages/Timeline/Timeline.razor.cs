@@ -171,12 +171,11 @@ public partial class Timeline : ComponentBase
         }
 
         State.PendingUrlSync = false;
-        string path = BuildTimelinePath(State.Window, State.GroupFilter, State.CurrentPage, State.PageSize, State.PanOffset);
-        string current = (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
-        if (!PathsEqual(path.TrimStart('/'), current))
-        {
-            Navigation.NavigateTo(path, replace: true);
-        }
+        DashboardLink.ReplaceAddress(
+            Navigation,
+            Options.Value,
+            BuildTimelineAddress(State.Window, State.GroupFilter, State.CurrentPage, State.PageSize, State.PanOffset),
+            PathsEqual);
     }
 
     public void Dispose()
@@ -301,17 +300,14 @@ public partial class Timeline : ComponentBase
             panOffset = TimeSpan.Zero;
         }
 
-        string path = BuildTimelinePath(window, groupFilter, page, pageSize, panOffset);
-        string current = (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
-        if (PathsEqual(path.TrimStart('/'), current))
+        // A new address reaches the page as new parameters, which apply it
+        string address = BuildTimelineAddress(window, groupFilter, page, pageSize, panOffset);
+        if (!DashboardLink.ReplaceAddress(Navigation, Options.Value, address, PathsEqual))
         {
             State.ApplyNavigation(window, groupFilter, page, pageSize, panOffset);
             await LoadTimelineAsync().ConfigureAwait(true);
             StateHasChanged();
-            return;
         }
-
-        Navigation.NavigateTo(path, replace: true);
     }
 
     internal string ExecutionPath(string entryId) =>
@@ -841,12 +837,11 @@ public partial class Timeline : ComponentBase
 
     private string FormatTick(DateTimeOffset instant, string format) => Scheduler.FormatInSelectedTimeZone(instant, format);
 
-    private string BuildTimelinePath(TimelineWindow window, string groupFilter, int page, int pageSize, TimeSpan panOffset)
+    private static string BuildTimelineAddress(TimelineWindow window, string groupFilter, int page, int pageSize, TimeSpan panOffset)
     {
         int panSeconds = (int) Math.Round(panOffset.TotalSeconds);
         string? group = string.IsNullOrWhiteSpace(groupFilter) ? null : groupFilter.Trim();
-        return DashboardLink.Timeline(
-            Options.Value,
+        return DashboardLink.TimelineAddress(
             window.Key,
             group,
             page > 1 ? page : null,
@@ -856,7 +851,7 @@ public partial class Timeline : ComponentBase
 
     private string WithTimelineOrigin(string path)
     {
-        string timeline = BuildTimelinePath(State.Window, State.GroupFilter, State.CurrentPage, State.PageSize, State.PanOffset);
+        string timeline = BuildTimelineAddress(State.Window, State.GroupFilter, State.CurrentPage, State.PageSize, State.PanOffset);
         int queryIndex = timeline.IndexOf('?');
         string timelineQuery = queryIndex >= 0 ? timeline[(queryIndex + 1)..] : string.Empty;
         string origin = path + "?from=timeline";

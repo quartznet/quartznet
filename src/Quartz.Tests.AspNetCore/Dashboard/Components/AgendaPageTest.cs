@@ -144,6 +144,27 @@ public sealed class AgendaPageTest
         page.FindAll("[data-testid=agenda-bulk-actions]").Should().BeEmpty("with nothing listed there is nothing to select");
     }
 
+    /// <summary>
+    /// Under a custom dashboard path the prerender's navigation base is the application's, not the dashboard root the
+    /// page's links are relative to: the address the page writes stays under the dashboard, and an address that already
+    /// says the view is left alone (#4500).
+    /// </summary>
+    [TestCase("/admin/scheduler/agenda", "http://localhost/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler/agenda?preset=next-hour", "http://localhost/admin/scheduler/agenda?preset=next-hour")]
+    public void UnderACustomPathThePageWritesItsAddressUnderTheDashboard(string address, string written)
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(options => options.DashboardPath = "/admin/scheduler");
+        context.WithScheduler();
+        GivenFires([]);
+        context.Navigate(address);
+
+        IRenderedComponent<Agenda> page = context.Render<Agenda>();
+
+        page.WaitForAssertion(() => Queried().Should().ContainSingle());
+        context.CurrentUri.Should().Be(written);
+    }
+
     [Test]
     public void AnEmptyWindowUnderAGroupFilterNamesItAndOffersToClearIt()
     {

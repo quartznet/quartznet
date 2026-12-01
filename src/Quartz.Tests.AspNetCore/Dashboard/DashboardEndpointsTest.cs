@@ -404,6 +404,49 @@ public class DashboardEndpointsTest
         }
     }
 
+    /// <summary>
+    /// The Agenda writes its preset into the address while it prerenders, which answers the request with a redirect.
+    /// The redirect stays under the dashboard, under a custom path and a path base too, and an address that already
+    /// names the preset is answered directly (#4500: a custom path redirected to <c>/agenda</c> at the application root).
+    /// </summary>
+    [TestCase(null, "/quartz")]
+    [TestCase(null, "/admin/scheduler")]
+    [TestCase("/app", "/quartz")]
+    [TestCase("/app", "/admin/scheduler")]
+    public async Task AgendaWritesItsPresetUnderTheDashboard(string? pathBase, string dashboardPath)
+    {
+        await using WebApplication app = CreateApp(
+            options => options.DashboardPath = dashboardPath,
+            builder => builder.Services.AddQuartz());
+
+        if (pathBase is not null)
+        {
+            // UsePathBase only affects routing when UseRouting is (re-)registered after it
+            app.UsePathBase(pathBase);
+            app.UseRouting();
+        }
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+            string agenda = pathBase + dashboardPath + "/agenda";
+
+            using HttpResponseMessage redirect = await client.GetAsync(agenda);
+            redirect.StatusCode.Should().Be(HttpStatusCode.Redirect, "the page writes the preset it opened on into the address");
+            new Uri(client.BaseAddress!, redirect.Headers.Location!).PathAndQuery.Should().Be(agenda + "?preset=next-24-hours");
+
+            using HttpResponseMessage page = await client.GetAsync(agenda + "?preset=next-24-hours");
+            page.StatusCode.Should().Be(HttpStatusCode.OK, "the address already names the preset, so there is nothing to write");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
     [Test]
     public async Task CustomDashboardPathShouldServeFrameworkScriptAndStaticAssets()
     {

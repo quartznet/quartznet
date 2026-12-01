@@ -686,7 +686,12 @@
 
     private string GetTriggerPath(string group, string name)
     {
-        return DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name));
+        return DashboardLink.To(Options.Value, TriggerAddress(group, name));
+    }
+
+    private static string TriggerAddress(string group, string name)
+    {
+        return "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name);
     }
 
     /// <summary>
@@ -897,7 +902,7 @@
     private void OnDuplicatedAsync(TriggerKeyDto key)
     {
         _duplicating = false;
-        Navigation.NavigateTo(GetTriggerPath(key.Group, key.Name));
+        DashboardLink.NavigateTo(Navigation, Options.Value, TriggerAddress(key.Group, key.Name));
     }
 
     private void StartEditing()
@@ -980,7 +985,7 @@
             target: DisplayValueHelper.FormatKey(Group, Name));
         if (unscheduled)
         {
-            Navigation.NavigateTo(DashboardLink.To(Options.Value, "triggers"));
+            DashboardLink.NavigateTo(Navigation, Options.Value, "triggers");
         }
     }
 
