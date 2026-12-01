@@ -135,6 +135,88 @@ public sealed class JobExecutionContextOccurrenceExtensionsTest
     }
 
     [Test]
+    public void AManualFiringNamesWhoAskedForIt()
+    {
+        ITrigger trigger = Trigger(manual: "true");
+        trigger.JobDataMap[SchedulerConstants.RequestedBy] = "alice";
+        using JobExecutionContextImpl context = Build(trigger);
+
+        context.GetOccurrence().Should().Be(new FiringOccurrence(due, FiringOrigin.Manual) { RequestedBy = "alice" },
+            "the requester rides on the manual trigger's own map, beside its mark (#4504)");
+    }
+
+    [Test]
+    public void AScheduledFiringNamesNobodyEvenWithTheKeyInItsData()
+    {
+        ITrigger trigger = Trigger();
+        trigger.JobDataMap[SchedulerConstants.RequestedBy] = "alice";
+        using JobExecutionContextImpl context = Build(trigger);
+
+        context.GetOccurrence().RequestedBy.Should().BeNull(
+            "nobody asks for a scheduled firing, and a scheduled firing pays no lookup for one");
+    }
+
+    [Test]
+    public void TheMergedMapCannotNameARequester()
+    {
+        IJobDetail job = JobBuilder.Create<NoOpJob>()
+            .WithIdentity("export", "reports")
+            .UsingJobData(SchedulerConstants.RequestedBy, "mallory")
+            .Build();
+
+        using JobExecutionContextImpl context = JobExecutionContextBuilder.For(new NoOpJob())
+            .WithJob(job)
+            .WithTrigger(Trigger(manual: "true"))
+            .FiredAt(due)
+            .Build();
+
+        context.MergedJobDataMap.GetString(SchedulerConstants.RequestedBy).Should().Be("mallory", "the premise: the merged map carries the job's key");
+        context.GetOccurrence().RequestedBy.Should().BeNull(
+            "the job's own data is on every firing of it, so a requester there names nobody's run");
+    }
+
+    [Test]
+    public void ABackfillNamesTheRequesterOnItsOwnTrigger()
+    {
+        ITrigger trigger = Trigger(backfillSlot: slot);
+        trigger.JobDataMap[SchedulerConstants.RequestedBy] = "ops";
+        using JobExecutionContextImpl context = Build(trigger);
+
+        context.GetOccurrence().Should().Be(new FiringOccurrence(slot, FiringOrigin.Backfill) { RequestedBy = "ops" });
+    }
+
+    [Test]
+    public void ARequesterIsReadCutAndABlankOneIsNobody()
+    {
+        ITrigger longOne = Trigger(manual: "true");
+        longOne.JobDataMap[SchedulerConstants.RequestedBy] = new string('x', TriggerJobOptions.MaxRequestedByLength + 50);
+        ITrigger blank = Trigger(manual: "true");
+        blank.JobDataMap[SchedulerConstants.RequestedBy] = "  ";
+        using JobExecutionContextImpl longContext = Build(longOne);
+        using JobExecutionContextImpl blankContext = Build(blank);
+
+        longContext.GetOccurrence().RequestedBy.Should().HaveLength(TriggerJobOptions.MaxRequestedByLength,
+            "a map that spelled the key itself still records no more than the limit");
+        blankContext.GetOccurrence().RequestedBy.Should().BeNull();
+    }
+
+    [Test]
+    public void TwoManualRunsAskedForAtOnceByTwoPeopleAreTwoOccurrences()
+    {
+        ITrigger alice = Trigger(manual: "true");
+        alice.JobDataMap[SchedulerConstants.RequestedBy] = "alice";
+        ITrigger bob = Trigger(manual: "true");
+        bob.JobDataMap[SchedulerConstants.RequestedBy] = "bob";
+        using JobExecutionContextImpl first = Build(alice);
+        using JobExecutionContextImpl second = Build(bob);
+        using JobExecutionContextImpl retry = Build(alice, retryAttempt: 1);
+
+        first.GetOccurrence().Should().NotBe(second.GetOccurrence());
+        retry.GetOccurrence().Should().Be(first.GetOccurrence() with { RetryAttempt = 1 },
+            "a retry carries its trigger's data, so it names the same requester");
+    }
+
+    [Test]
     public void AFiringWithNoScheduledFireTimeServesTheTimeItFired()
     {
         IJobExecutionContext context = Fake(Trigger(), scheduledFireTimeUtc: null);

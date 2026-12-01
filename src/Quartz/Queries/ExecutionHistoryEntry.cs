@@ -178,6 +178,17 @@ public sealed record ExecutionHistoryEntry(
     public FiringOrigin? Origin { get; init; }
 
     /// <summary>
+    /// Who asked for the run, from <see cref="FiringOccurrence.RequestedBy" />: a user name or an application's
+    /// own audit entry id, cut to <see cref="TriggerJobOptions.MaxRequestedByLength" />. <see langword="null" />
+    /// on a scheduled run, on a manual or backfill run nobody named, and on a row written before 4.10.
+    /// </summary>
+    /// <remarks>
+    /// Opaque to Quartz. The HTTP API, MCP and the dashboard record their caller here when a run is asked for
+    /// through them; an application names whoever it likes with <see cref="TriggerJobOptions.RequestedBy" />.
+    /// </remarks>
+    public string? RequestedBy { get; init; }
+
+    /// <summary>
     /// The full name of the type of what the job threw, or <see langword="null" /> when it did not
     /// throw, or on a row written before 4.9.
     /// </summary>

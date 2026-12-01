@@ -245,6 +245,32 @@ public sealed class SchedulerBackfillExtensionsTest
     }
 
     [Test]
+    public async Task EachSlotCarriesTheBackfillsRequesterNotOneCopiedFromTheTrigger()
+    {
+        IScheduler scheduler = await Scheduler();
+        await scheduler.ScheduleJob(Job(), TriggerBuilder.Create(clock)
+            .WithIdentity(hourlyKey)
+            .ForJob(jobKey)
+            .UsingJobData(SchedulerConstants.RequestedBy, "mallory")
+            .StartAt(since)
+            .WithCronSchedule("0 0 * * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc))
+            .Build());
+
+        BackfillResult named = await scheduler.Backfill(hourlyKey, day, day.AddHours(2), new BackfillOptions { RequestedBy = "ops" });
+        BackfillResult unnamed = await scheduler.Backfill(hourlyKey, day.AddHours(2), day.AddHours(3), new BackfillOptions { RequestedBy = " " });
+
+        foreach (TriggerKey key in named.ScheduledTriggers)
+        {
+            (await scheduler.GetTrigger(key))!.JobDataMap.GetString(SchedulerConstants.RequestedBy).Should().Be("ops",
+                "every slot names whoever asked for the backfill (#4504)");
+        }
+
+        named.ScheduledTriggers.Should().HaveCount(2);
+        (await scheduler.GetTrigger(unnamed.ScheduledTriggers.Single()))!.JobDataMap.ContainsKey(SchedulerConstants.RequestedBy).Should().BeFalse(
+            "the slot copies the trigger's data, and a requester there is somebody else's");
+    }
+
+    [Test]
     public async Task AnExecutionGroupInTheOptionsReplacesTheOriginalsAndIsStoredAsWritten()
     {
         IScheduler scheduler = await Scheduler();

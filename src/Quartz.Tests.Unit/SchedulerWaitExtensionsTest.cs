@@ -103,6 +103,42 @@ public sealed class SchedulerWaitExtensionsTest
     }
 
     [Test]
+    public async Task TheRowTheWaitAnswersWithNamesWhoAskedForTheRun()
+    {
+        IScheduler scheduler = await Started();
+        JobKey job = await AddDurable<SucceedingJob>(scheduler, "requested");
+        TriggerKey named = new("rerun-1", Group);
+
+        FiringResult generated = await scheduler.TriggerJobAndWait(job, new TriggerJobOptions { RequestedBy = "alice" }, waitLimit);
+        FiringResult typed = await scheduler.TriggerJobAndWait(job, "payload", new TriggerJobOptions { RequestedBy = "bob", TriggerKey = named }, waitLimit);
+
+        generated.Outcome.Should().Be(ExecutionOutcome.Succeeded);
+        generated.TriggerKey.Name.Should().StartWith("MT_");
+        generated.Execution!.RequestedBy.Should().Be("alice", "the answer is the row the history records, which names the requester (#4504)");
+        generated.Execution.Origin.Should().Be(FiringOrigin.Manual);
+        typed.TriggerKey.Should().Be(named, "the options' key is the trigger's");
+        typed.Execution!.RequestedBy.Should().Be("bob");
+    }
+
+    [Test]
+    public async Task ATakenTriggerKeyInTheOptionsIsRefusedBeforeAnythingRuns()
+    {
+        IScheduler scheduler = await Built();
+        JobKey job = await AddDurable<SucceedingJob>(scheduler, "taken");
+        TriggerKey named = new("rerun-2", Group);
+        await scheduler.TriggerJob(job, new TriggerJobOptions { TriggerKey = named });
+
+        Func<Task> act = async () => await scheduler.TriggerJobAndWait(job, new TriggerJobOptions { TriggerKey = named }, TimeSpan.Zero);
+        Func<Task> typed = async () => await scheduler.TriggerJobAndWait(job, "payload", new TriggerJobOptions { TriggerKey = named }, TimeSpan.Zero);
+        Func<Task> token = async () => await scheduler.TriggerJobAndWait(job, CancellationToken.None, new TriggerJobOptions(), TimeSpan.Zero);
+
+        await act.Should().ThrowAsync<ObjectAlreadyExistsException>("a named key is never re-keyed");
+        await typed.Should().ThrowAsync<ObjectAlreadyExistsException>();
+        await token.Should().ThrowAsync<ArgumentException>().WithMessage("*not a job input*");
+        (await scheduler.GetTriggersOfJob(job)).Should().ContainSingle();
+    }
+
+    [Test]
     public async Task AJobThatReportsSkippedSucceededAndItsRowSaysSkipped()
     {
         IScheduler scheduler = await Started();

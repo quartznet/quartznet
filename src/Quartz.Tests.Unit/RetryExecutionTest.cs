@@ -225,7 +225,7 @@ public sealed class RetryExecutionTest
                     break;
 
                 case FiringOrigin.Manual:
-                    await scheduler.TriggerJob(jobKey);
+                    await scheduler.TriggerJob(jobKey, new TriggerJobOptions { RequestedBy = "alice" });
                     break;
 
                 default:
@@ -237,7 +237,7 @@ public sealed class RetryExecutionTest
                         .StartAt(slot)
                         .WithCronSchedule("0 0 0 * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc).WithMisfireInstruction(CronTriggerMisfireInstruction.DoNothing))
                         .Build());
-                    (await scheduler.Backfill(nightlyKey, slot, slot.AddDays(1))).Scheduled.Should().Be(1);
+                    (await scheduler.Backfill(nightlyKey, slot, slot.AddDays(1), new BackfillOptions { RequestedBy = "ops" })).Scheduled.Should().Be(1);
                     break;
             }
 
@@ -255,6 +255,12 @@ public sealed class RetryExecutionTest
         FiringOccurrence occurrence = attempts.Select(x => x with { RetryAttempt = 0 }).Distinct().Should().ContainSingle(
             "every attempt serves the one occurrence, for the one reason, whatever the clock said when it ran").Subject;
         occurrence.Origin.Should().Be(origin);
+        occurrence.RequestedBy.Should().Be(origin switch
+        {
+            FiringOrigin.Manual => "alice",
+            FiringOrigin.Backfill => "ops",
+            _ => null
+        }, "a retry keeps its trigger's data, so every attempt names who asked for the run (#4504)");
         if (origin == FiringOrigin.Backfill)
         {
             occurrence.OccurrenceUtc.Should().Be(slot, "a backfill's retries stand in for its slot too");

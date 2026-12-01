@@ -128,7 +128,7 @@ public static class SchedulerConstants
 
     /// <summary>
     /// The <see cref="JobDataMap" /> key, set to <c>"true"</c>, marking the trigger
-    /// <see cref="IScheduler.TriggerJob" /> or <see cref="SchedulerJobExtensions.TriggerJob{TInput}" />
+    /// <see cref="IScheduler.TriggerJob" /> or <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />
     /// creates, so the run is recorded as manual.
     /// </summary>
     /// <remarks>
@@ -138,6 +138,19 @@ public static class SchedulerConstants
     /// <see cref="JobExecutionContextOccurrenceExtensions.GetOccurrence" /> into <see cref="FiringOrigin.Manual" />.
     /// </remarks>
     public const string ManualTrigger = "QRTZ_MANUAL_TRIGGER";
+
+    /// <summary>
+    /// The <see cref="JobDataMap" /> key under which a manual or backfill firing's trigger carries who asked
+    /// for it (#4504).
+    /// </summary>
+    /// <remarks>
+    /// On the trigger's own map, beside <see cref="ManualTrigger" />, so it persists in every store and every
+    /// retry and recovery path copies it. Internal: callers set it through
+    /// <see cref="TriggerJobOptions.RequestedBy" /> and <see cref="BackfillOptions.RequestedBy" />, and read it
+    /// through <see cref="FiringOccurrence.RequestedBy" />. <c>ManualFiring</c> holds its one writer and its
+    /// one reader.
+    /// </remarks>
+    internal const string RequestedBy = "QRTZ_REQUESTED_BY";
 
     /// <summary>
     /// A special date time to check against when signaling scheduling change when the signaled fire date suggestion is actually irrelevant.

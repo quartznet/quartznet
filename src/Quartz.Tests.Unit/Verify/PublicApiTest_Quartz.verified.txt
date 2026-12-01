@@ -69,6 +69,7 @@ namespace Quartz
         public const int DefaultMaxSlots = 1000;
         public string? ExecutionGroup { get; init; }
         public int MaxSlots { get; init; }
+        public string? RequestedBy { get; init; }
         public System.TimeSpan Spacing { get; init; }
     }
     public sealed record BackfillResult : System.IEquatable<Quartz.BackfillResult>
@@ -441,6 +442,7 @@ namespace Quartz
         public bool Manual { get; init; }
         public string? MetricsJson { get; init; }
         public Quartz.FiringOrigin? Origin { get; init; }
+        public string? RequestedBy { get; init; }
         public Quartz.JobRunResult? Result { get; init; }
         public int RetryAttempt { get; init; }
         public bool RetryScheduled { get; init; }
@@ -603,6 +605,7 @@ namespace Quartz
         public System.DateTimeOffset OccurrenceUtc { get; init; }
         public Quartz.FiringOrigin Origin { get; init; }
         public bool Recovering { get; init; }
+        public string? RequestedBy { get; init; }
         public int RetryAttempt { get; init; }
     }
     public enum FiringOrigin
@@ -2007,8 +2010,10 @@ namespace Quartz
         public static System.Threading.Tasks.ValueTask<Quartz.ScheduledOneOffJob> ScheduleJob<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob, TInput>(this Quartz.IScheduler scheduler, TInput input, System.TimeSpan delay, Quartz.OneOffJobOptions options = default, System.Threading.CancellationToken cancellationToken = default)
             where TJob : Quartz.IJob<TInput> { }
         public static System.Threading.Tasks.ValueTask TriggerJob(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask TriggerJob(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, Quartz.TriggerJobOptions options, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask TriggerJob(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, Quartz.JobDataMap? data, Quartz.TriggerKey triggerKey, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask<Quartz.TriggerKey> TriggerJob<TInput>(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, TInput input, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<Quartz.TriggerKey> TriggerJob<TInput>(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, TInput input, Quartz.TriggerJobOptions options, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed record SchedulerMetadata : System.IEquatable<Quartz.SchedulerMetadata>
     {
@@ -2104,7 +2109,9 @@ namespace Quartz
     {
         public static System.Threading.Tasks.ValueTask<Quartz.FiringResult> TriggerJobAndWait(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask<Quartz.FiringResult> TriggerJobAndWait(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, Quartz.JobDataMap? data, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<Quartz.FiringResult> TriggerJobAndWait(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, Quartz.TriggerJobOptions options, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask<Quartz.FiringResult> TriggerJobAndWait<TInput>(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, TInput input, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<Quartz.FiringResult> TriggerJobAndWait<TInput>(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, TInput input, Quartz.TriggerJobOptions options, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask<Quartz.FiringResult> WaitForFiring(this Quartz.IScheduler scheduler, Quartz.TriggerKey triggerKey, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class SchedulingDataValidationException : Quartz.SchedulerException
@@ -2401,6 +2408,13 @@ namespace Quartz
         public System.DateTimeOffset StartTimeUtc { get; init; }
         public Quartz.TriggerState State { get; init; }
         public string TriggerType { get; init; }
+    }
+    public readonly record struct TriggerJobOptions : System.IEquatable<Quartz.TriggerJobOptions>
+    {
+        public const int MaxRequestedByLength = 200;
+        public Quartz.JobDataMap? Data { get; init; }
+        public string? RequestedBy { get; init; }
+        public Quartz.TriggerKey? TriggerKey { get; init; }
     }
     [System.Serializable]
     public sealed class TriggerKey : Quartz.Key<Quartz.TriggerKey>, System.IComparable<Quartz.TriggerKey>, System.IEquatable<Quartz.TriggerKey>, System.IParsable<Quartz.TriggerKey>

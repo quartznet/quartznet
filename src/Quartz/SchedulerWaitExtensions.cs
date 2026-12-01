@@ -126,7 +126,7 @@ public static class SchedulerWaitExtensions
 
         IFiringWaitingScheduler waiting = Waiting(scheduler);
         JobDataMap? copy = data is null ? null : new JobDataMap((IDictionary<string, object?>) data);
-        return TriggerAndWait(scheduler, waiting, jobKey, copy, timeout, cancellationToken);
+        return TriggerAndWait(scheduler, waiting, jobKey, copy, triggerKey: null, timeout, cancellationToken);
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ public static class SchedulerWaitExtensions
     /// <remarks>
     /// <inheritdoc cref="TriggerJobAndWait(IScheduler, JobKey, TimeSpan, CancellationToken)" path="/remarks" />
     /// The input goes under <see cref="SchedulerConstants.JobInput" />, as with
-    /// <see cref="SchedulerJobExtensions.TriggerJob{TInput}" />, whose trimming and HTTP notes apply.
+    /// <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />, whose trimming and HTTP notes apply.
     /// </remarks>
     /// <typeparam name="TInput">The input's type, inferred from <paramref name="input" />.</typeparam>
     /// <param name="scheduler">The scheduler to fire the job on.</param>
@@ -183,7 +183,105 @@ public static class SchedulerWaitExtensions
 
         IFiringWaitingScheduler waiting = Waiting(scheduler);
         JobDataMap data = new() { [SchedulerConstants.JobInput] = input };
-        return TriggerAndWait(scheduler, waiting, jobKey, data, timeout, cancellationToken);
+        return TriggerAndWait(scheduler, waiting, jobKey, data, triggerKey: null, timeout, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fires the stored job now as <paramref name="options" /> describe — its own data, who asked for it, and the key
+    /// its trigger is stored under — and waits up to <paramref name="timeout" /> for how its run ended (#4504).
+    /// </summary>
+    /// <remarks>
+    /// <inheritdoc cref="TriggerJobAndWait(IScheduler, JobKey, TimeSpan, CancellationToken)" path="/remarks" />
+    /// <see cref="TriggerJobOptions.Data" /> is copied onto the trigger, and <see cref="TriggerJobOptions.RequestedBy" />
+    /// is recorded as the firing's <see cref="FiringOccurrence.RequestedBy" />, so the row the wait answers with names
+    /// it. With <see cref="TriggerJobOptions.TriggerKey" /> the trigger is stored under that key, and a key already
+    /// stored is refused before anything runs.
+    /// </remarks>
+    /// <param name="scheduler">The scheduler to fire the job on.</param>
+    /// <param name="jobKey">The stored job to fire.</param>
+    /// <param name="options">The firing's own data, who asked for it, and its trigger's key.</param>
+    /// <param name="timeout">How long to wait; it stops the wait, never the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction; it stops the wait, never the job.</param>
+    /// <returns>How the firing ended, or <see cref="FiringWaitStatus.Pending" /> when the timeout ran out first.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="scheduler" /> or <paramref name="jobKey" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="timeout" /> is negative and is not <see cref="Timeout.InfiniteTimeSpan" />.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The scheduler cannot wait for a firing, or it is clustered without a history every node writes. Nothing is
+    /// stored.
+    /// </exception>
+    /// <exception cref="ObjectAlreadyExistsException">A trigger is already stored under <see cref="TriggerJobOptions.TriggerKey" />.</exception>
+    /// <exception cref="SchedulerException">The scheduler has been shut down, or shut down while waiting.</exception>
+    /// <exception cref="JobPersistenceException">No job is stored under <paramref name="jobKey" />.</exception>
+    public static ValueTask<FiringResult> TriggerJobAndWait(
+        this IScheduler scheduler,
+        JobKey jobKey,
+        TriggerJobOptions options,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(jobKey);
+        FiringWait.ValidateTimeout(timeout);
+
+        IFiringWaitingScheduler waiting = Waiting(scheduler);
+        return TriggerAndWait(scheduler, waiting, jobKey, options.TriggerData(), options.TriggerKey, timeout, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fires the stored job now with the given input, as <paramref name="options" /> describe, and waits up to
+    /// <paramref name="timeout" /> for how its run ended (#4504).
+    /// </summary>
+    /// <remarks>
+    /// <inheritdoc cref="TriggerJobAndWait(IScheduler, JobKey, TriggerJobOptions, TimeSpan, CancellationToken)" path="/remarks" />
+    /// The input goes under <see cref="SchedulerConstants.JobInput" />, as with
+    /// <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" />, whose
+    /// trimming and HTTP notes apply.
+    /// </remarks>
+    /// <typeparam name="TInput">The input's type, inferred from <paramref name="input" />.</typeparam>
+    /// <param name="scheduler">The scheduler to fire the job on.</param>
+    /// <param name="jobKey">The stored job to fire.</param>
+    /// <param name="input">The payload the firing carries, put on the trigger.</param>
+    /// <param name="options">The firing's own data, who asked for it, and its trigger's key.</param>
+    /// <param name="timeout">How long to wait; it stops the wait, never the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction; it stops the wait, never the job.</param>
+    /// <returns>How the firing ended, or <see cref="FiringWaitStatus.Pending" /> when the timeout ran out first.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="scheduler" /> or <paramref name="jobKey" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentException"><paramref name="input" /> is a <see cref="CancellationToken" />: the token goes last.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="timeout" /> is negative and is not <see cref="Timeout.InfiniteTimeSpan" />.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The scheduler cannot wait for a firing, or it is clustered without a history every node writes. Nothing is
+    /// stored.
+    /// </exception>
+    /// <exception cref="ObjectAlreadyExistsException">A trigger is already stored under <see cref="TriggerJobOptions.TriggerKey" />.</exception>
+    /// <exception cref="SchedulerException">The scheduler has been shut down, or shut down while waiting.</exception>
+    /// <exception cref="JobPersistenceException">No job is stored under <paramref name="jobKey" />.</exception>
+    public static ValueTask<FiringResult> TriggerJobAndWait<TInput>(
+        this IScheduler scheduler,
+        JobKey jobKey,
+        TInput input,
+        TriggerJobOptions options,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(jobKey);
+
+        if (input is CancellationToken)
+        {
+            throw new ArgumentException(
+                "A CancellationToken is not a job input. Pass it last, as the cancellation token, as in "
+                + "TriggerJobAndWait(jobKey, options, timeout, token).",
+                nameof(input));
+        }
+
+        FiringWait.ValidateTimeout(timeout);
+
+        IFiringWaitingScheduler waiting = Waiting(scheduler);
+        return TriggerAndWait(scheduler, waiting, jobKey, options.TriggerData(input), options.TriggerKey, timeout, cancellationToken);
     }
 
     /// <summary>
@@ -194,7 +292,7 @@ public static class SchedulerWaitExtensions
     /// <para>
     /// The second half of <c>TriggerJobAndWait</c>: after <see cref="FiringWaitStatus.Pending" />, wait again with
     /// <see cref="FiringResult.TriggerKey" />. Also the wait for a trigger stored another way, such as by
-    /// <see cref="SchedulerJobExtensions.TriggerJob{TInput}" /> or the named-key
+    /// <see cref="SchedulerJobExtensions.TriggerJob{TInput}(IScheduler, JobKey, TInput, CancellationToken)" /> or the named-key
     /// <see cref="SchedulerJobExtensions.TriggerJob(IScheduler, JobKey, JobDataMap?, TriggerKey, CancellationToken)" />.
     /// </para>
     /// <para>
@@ -246,10 +344,11 @@ public static class SchedulerWaitExtensions
         IFiringWaitingScheduler waiting,
         JobKey jobKey,
         JobDataMap? data,
+        TriggerKey? triggerKey,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        SimpleTriggerImpl trigger = await SchedulerJobExtensions.ManualTrigger(scheduler, jobKey, data, triggerKey: null, cancellationToken).ConfigureAwait(false);
+        SimpleTriggerImpl trigger = await SchedulerJobExtensions.ManualTrigger(scheduler, jobKey, data, triggerKey, cancellationToken).ConfigureAwait(false);
 
         int attempt = 1;
         while (true)
@@ -265,7 +364,7 @@ public static class SchedulerWaitExtensions
                 {
                     await scheduler.ScheduleJob(trigger, cancellationToken: cancellationToken).ConfigureAwait(false);
                 }
-                catch (ObjectAlreadyExistsException) when (attempt < SchedulerJobExtensions.ManualFiringAttempts)
+                catch (ObjectAlreadyExistsException) when (triggerKey is null && attempt < SchedulerJobExtensions.ManualFiringAttempts)
                 {
                     attempt++;
                     trigger.Key = ManualFiring.NewTriggerKey();

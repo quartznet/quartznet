@@ -97,7 +97,12 @@ public class OptionsConventionTest
         // #3338: the runtime spelling of AddQuartz(name, configuration, …). A configuration section is
         // Microsoft.Extensions.Configuration's own contract, and this member carries one *into* Quartz
         // rather than being a setting bound *out of* one — which is the direction the rule is about.
-        ["Quartz.SchedulerAddOptions.Configuration"] = "a configuration section is Microsoft.Extensions.Configuration's contract, carried in rather than bound out of"
+        ["Quartz.SchedulerAddOptions.Configuration"] = "a configuration section is Microsoft.Extensions.Configuration's contract, carried in rather than bound out of",
+
+        // #4504, ruled in 4.10's design: a call-site argument that is never bound from configuration. The key is
+        // the one value the named-key TriggerJob(jobKey, data, triggerKey) takes, which the options carry to it,
+        // and splitting it into a name and a group would let a caller give one without the other.
+        ["Quartz.TriggerJobOptions.TriggerKey"] = "the trigger key the named-key TriggerJob takes, carried in a call-site argument never bound from configuration"
     };
 
     /// <summary>
@@ -120,6 +125,12 @@ public class OptionsConventionTest
         ["IScheduler.ScheduleJob(IJobDetail, ITrigger, ScheduleJobOptions, CancellationToken)"] = "a default would make ScheduleJob(jobDetail, trigger) ambiguous",
         ["DelegatingScheduler.ScheduleJob(ITrigger, ScheduleJobOptions, CancellationToken)"] = "implements IScheduler.ScheduleJob(ITrigger, ScheduleJobOptions, CancellationToken)",
         ["DelegatingScheduler.ScheduleJob(IJobDetail, ITrigger, ScheduleJobOptions, CancellationToken)"] = "implements IScheduler.ScheduleJob(IJobDetail, ITrigger, ScheduleJobOptions, CancellationToken)",
+
+        // #4504: the options twins of TriggerJob(IScheduler, JobKey, CancellationToken) and
+        // TriggerJob<TInput>(IScheduler, JobKey, TInput, CancellationToken), which a caller with no options
+        // already writes, so the options argument is the only thing distinguishing each pair.
+        ["SchedulerJobExtensions.TriggerJob(IScheduler, JobKey, TriggerJobOptions, CancellationToken)"] = "a default would make SchedulerJobExtensions.TriggerJob(scheduler, jobKey) ambiguous",
+        ["SchedulerJobExtensions.TriggerJob(IScheduler, JobKey, TInput, TriggerJobOptions, CancellationToken)"] = "a default would make TriggerJob(jobKey, input) ambiguous",
     };
 
     /// <summary>

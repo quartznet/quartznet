@@ -64,4 +64,12 @@ public readonly record struct BackfillOptions
     /// </summary>
     /// <seealso cref="ITrigger.ExecutionGroup" />
     public string? ExecutionGroup { get; init; }
+
+    /// <summary>
+    /// Who asked for the backfill, recorded on each of its firings as <see cref="FiringOccurrence.RequestedBy" />
+    /// and <see cref="ExecutionHistoryEntry.RequestedBy" />, cut to
+    /// <see cref="TriggerJobOptions.MaxRequestedByLength" />. A requester the original trigger's data carried is
+    /// replaced, or removed when this is blank, so a backfill never records somebody else's.
+    /// </summary>
+    public string? RequestedBy { get; init; }
 }
