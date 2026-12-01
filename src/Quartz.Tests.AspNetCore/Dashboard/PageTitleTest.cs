@@ -55,6 +55,38 @@ public class PageTitleTest
     }
 
     /// <summary>
+    /// A dashboard inside an application ends every title with the application's name, so a history entry says which
+    /// application's Jobs it was (#4506).
+    /// </summary>
+    [Test]
+    public async Task TheApplicationsNameEndsEveryTitle()
+    {
+        string document = await Prerender("/quartz/jobs", options => options.ApplicationName = "Fueling admin");
+
+        Titles(document).Should().Equal(["Jobs · Quartz.NET · Fueling admin"]);
+    }
+
+    /// <summary>
+    /// The way back is a path in the application, under its path base: here a custom dashboard path under a path base,
+    /// where the prerender's base URI is the path base and the circuit's is the dashboard root.
+    /// </summary>
+    [Test]
+    public async Task TheWayBackIsUnderTheApplicationsPathBase()
+    {
+        string document = await Prerender(
+            "/app/admin/scheduler/jobs",
+            options =>
+            {
+                options.DashboardPath = "/admin/scheduler";
+                options.ApplicationPath = "/admin";
+                options.ApplicationName = "Fueling admin";
+            },
+            pathBase: "/app");
+
+        Regex.Match(document, "<a [^>]*data-testid=\"sidebar-back\"[^>]*>").Value.Should().Contain("href=\"/app/admin\"");
+    }
+
+    /// <summary>
     /// Integrated into an application's own Blazor root, the page's title reaches the application's head outlet, which
     /// the dashboard already needs there for its stylesheet.
     /// </summary>
@@ -85,7 +117,7 @@ public class PageTitleTest
     }
 
     /// <summary>The page at <paramref name="path" />, as the standalone dashboard prerenders it.</summary>
-    internal static async Task<string> Prerender(string path, Action<QuartzDashboardOptions>? configure = null)
+    internal static async Task<string> Prerender(string path, Action<QuartzDashboardOptions>? configure = null, string? pathBase = null)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -93,6 +125,13 @@ public class PageTitleTest
         builder.Services.AddQuartzDashboard(configure);
 
         await using WebApplication app = builder.Build();
+        if (pathBase is not null)
+        {
+            // UsePathBase only affects routing when UseRouting is (re-)registered after it
+            app.UsePathBase(pathBase);
+            app.UseRouting();
+        }
+
         app.UseAntiforgery();
         app.MapQuartzDashboard().AllowAnonymous();
 

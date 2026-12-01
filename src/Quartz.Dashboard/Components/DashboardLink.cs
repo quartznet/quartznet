@@ -98,6 +98,39 @@ internal static class DashboardLink
     }
 
     /// <summary>
+    /// Where the sidebar's "Back to …" link goes: <see cref="QuartzDashboardOptions.ApplicationPath" /> under the
+    /// application's path base when it is a path, as given when it is an absolute URL, and <see langword="null" /> when
+    /// none is configured.
+    /// </summary>
+    /// <remarks>
+    /// Rooted at the application, not relative to the rendered &lt;base href&gt;, which is the dashboard root in
+    /// custom-path mode. The path base is the base URI's path in either of its shapes: the dashboard root on a
+    /// custom-path circuit has the dashboard path taken off it.
+    /// </remarks>
+    internal static string? ToApplication(string baseUri, QuartzDashboardOptions options)
+    {
+        string? configured = options.ApplicationPath?.Trim();
+        if (string.IsNullOrEmpty(configured))
+        {
+            return null;
+        }
+
+        if (configured[0] != '/')
+        {
+            // An absolute http or https URL: startup validation refuses anything else
+            return configured;
+        }
+
+        string pathBase = GetAbsolutePath(baseUri).TrimEnd('/');
+        if (IsDashboardRoot(baseUri, options))
+        {
+            pathBase = pathBase[..^options.EscapedDashboardPath.Length];
+        }
+
+        return pathBase + configured;
+    }
+
+    /// <summary>
     /// The History page narrowed to one trigger exactly, by the <c>triggerGroup</c> and <c>triggerName</c>
     /// parameters: the <c>trigger</c> text filter would also list <c>nightly-2</c> for <c>nightly</c>.
     /// </summary>

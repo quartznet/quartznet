@@ -165,6 +165,33 @@ public sealed class QuartzDashboardOptions
     public string DashboardPath { get; set; } = DefaultDashboardPath;
 
     /// <summary>
+    /// Where the "Back to …" link at the top of the dashboard's sidebar goes: a path in this application, such as
+    /// <c>/admin</c>, under the request's path base as <see cref="DashboardPath" /> is, or an absolute <c>http</c> or
+    /// <c>https</c> URL. <see langword="null" />, the default, shows no link. Added in 4.10.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For a dashboard mounted inside an existing admin application, which a visitor opened from that application's
+    /// menu. Anything else is refused at startup, naming the value: a relative path, <c>//host</c>, and any other
+    /// scheme.
+    /// </para>
+    /// <para>
+    /// The link is in the dashboard's own sidebar, so it is drawn when the dashboard owns its Blazor root (the
+    /// <c>MapQuartzDashboard()</c> overloads without a components builder). Integrated into an application's own
+    /// Blazor root, the dashboard's pages are under the application's layout, which is the way back there.
+    /// </para>
+    /// </remarks>
+    public string? ApplicationPath { get; set; }
+
+    /// <summary>
+    /// The application the dashboard is part of, as its visitors know it: the link
+    /// <see cref="ApplicationPath" /> draws reads "Back to <c>ApplicationName</c>", and every tab title ends with it,
+    /// <c>Jobs · Quartz.NET · Fueling admin</c>. <see langword="null" />, the default, says "Back to application" and
+    /// leaves it out of the titles. Added in 4.10.
+    /// </summary>
+    public string? ApplicationName { get; set; }
+
+    /// <summary>
     /// The authorization policy the dashboard's pages, hub, circuit and assets are held to. Null — the
     /// default — applies none of its own, so what guards the dashboard is whatever the application's
     /// pipeline already does.

@@ -13,6 +13,33 @@ public class DashboardLinkTest
 
     private static QuartzDashboardOptions CustomPathOptions => new() { DashboardPath = "/my-api/quartz" };
 
+    /// <summary>
+    /// The way back to the application is under the application's path base, from either shape of the base URI, and an
+    /// absolute address is used as given (#4506).
+    /// </summary>
+    [TestCase("/admin", null, "https://host/", "/admin")]
+    [TestCase("/admin", null, "https://host/app/", "/app/admin")]
+    [TestCase("/", null, "https://host/app/", "/app/")]
+    // custom path, static SSR shape: the base URI is the path base
+    [TestCase("/admin", "/ops/scheduler", "https://host/", "/admin")]
+    [TestCase("/admin", "/ops/scheduler", "https://host/app/", "/app/admin")]
+    // custom path, interactive circuit shape: the base URI is the dashboard root under the path base
+    [TestCase("/admin", "/ops/scheduler", "https://host/ops/scheduler/", "/admin")]
+    [TestCase("/admin", "/ops/scheduler", "https://host/app/ops/scheduler/", "/app/admin")]
+    [TestCase("https://admin.example/ops", null, "https://host/app/", "https://admin.example/ops")]
+    [TestCase(null, null, "https://host/", null)]
+    [TestCase("  ", null, "https://host/", null)]
+    public void TheWayBackIsUnderTheApplicationsPathBase(string? applicationPath, string? dashboardPath, string baseUri, string? expected)
+    {
+        QuartzDashboardOptions options = new() { ApplicationPath = applicationPath };
+        if (dashboardPath is not null)
+        {
+            options.DashboardPath = dashboardPath;
+        }
+
+        DashboardLink.ToApplication(baseUri, options).Should().Be(expected);
+    }
+
     // default path: the base URI is the application root (or path base); the base-relative
     // path carries the "quartz" prefix
     [TestCase("https://host/quartz", "https://host/", "")]

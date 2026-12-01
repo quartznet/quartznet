@@ -83,6 +83,39 @@ public class QuartzDashboardOptionsTest
         act.Should().Throw<OptionsValidationException>().WithMessage("*HistoryMaxEntriesPerScheduler*");
     }
 
+    /// <summary>
+    /// The way back to the application is a path in it, under its path base as the dashboard's own path is, or an
+    /// absolute web address (#4506).
+    /// </summary>
+    [TestCase(null)]
+    [TestCase("/admin")]
+    [TestCase("/")]
+    [TestCase("https://admin.example/ops")]
+    [TestCase("http://localhost:5000/")]
+    public void TheWayBackIsAPathOrAnAbsoluteWebAddress(string? path)
+    {
+        var act = () => Build(options => options.ApplicationPath = path);
+
+        act.Should().NotThrow();
+    }
+
+    /// <summary>
+    /// Anything else is refused at startup, naming it: a relative path would resolve against the dashboard's own
+    /// address, <c>//host</c> and <c>/\host</c> are another site to a browser, and another scheme is not a page.
+    /// </summary>
+    [TestCase("admin")]
+    [TestCase("//evil.example")]
+    [TestCase("/\\evil.example")]
+    [TestCase("javascript:alert(1)")]
+    [TestCase("ftp://files.example/")]
+    public void AnyOtherWayBackIsRefusedAtStartupNamingIt(string path)
+    {
+        var act = () => Build(options => options.ApplicationPath = path);
+
+        act.Should().Throw<OptionsValidationException>()
+            .Which.Message.Should().Contain("ApplicationPath").And.Contain("'" + path + "'");
+    }
+
     [Test]
     public void TheDefaultsPassValidation()
     {

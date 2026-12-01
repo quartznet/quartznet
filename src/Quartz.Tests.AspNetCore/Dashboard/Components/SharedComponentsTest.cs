@@ -748,6 +748,28 @@ public class SharedComponentsTest
         Titles(document).Should().Equal(["Quartz.NET"]);
     }
 
+    /// <summary>
+    /// A dashboard inside an application ends every title with the application's name, the frame's too (#4506).
+    /// </summary>
+    [Test]
+    public void TheApplicationsNameEndsTheTabsTitle()
+    {
+        context.Options.ApplicationName = "Fueling admin";
+        IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
+            .AddChildContent<DashboardLayout>(layout => layout.Add(x => x.Body, builder =>
+            {
+                builder.OpenComponent<PageHeader>(0);
+                builder.AddComponentParameter(1, nameof(PageHeader.Title), "Jobs");
+                builder.CloseComponent();
+            })));
+        Titles(document).Should().Equal(["Jobs · Quartz.NET · Fueling admin"]);
+
+        document.Render(parameters => parameters
+            .AddChildContent<DashboardLayout>(layout => layout.Add(x => x.Body, builder => builder.AddMarkupContent(0, "<p>loading</p>"))));
+
+        Titles(document).Should().Equal(["Quartz.NET · Fueling admin"]);
+    }
+
     private static List<string> Titles(IRenderedComponent<TestHeadAndBody> document)
     {
         return document.FindAll("title").Select(static title => title.TextContent).ToList();

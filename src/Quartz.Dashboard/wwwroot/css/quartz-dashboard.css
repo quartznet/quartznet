@@ -579,6 +579,34 @@
     height: 16px;
 }
 
+/* The way back to the application the dashboard is part of: the first row under the brand, ruled off from the
+   dashboard's own sections because it leaves them. Its link is a navigation link; a long name ends in an ellipsis, and
+   the link's title says it whole. */
+.qz-sidebar-back {
+    padding: var(--qz-space-xs) var(--qz-space-sm);
+    border-bottom: 1px solid var(--qz-color-border);
+}
+
+.qz-sidebar-back-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* On the rail the way back is its arrow, named by its title. Its words are hidden from sight the way .qz-sr-only hides a
+   label, not taken out of the page, so a screen reader still reads where the link goes. */
+.qz-sidebar-collapsed .qz-sidebar-back-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+}
+
 .qz-sidebar-nav {
     flex: 1;
     padding: var(--qz-space-xs) 0 var(--qz-space-md);
@@ -5470,6 +5498,19 @@
     .qz-nav-link-text,
     .qz-sidebar-section {
         display: none;
+    }
+
+    /* The rail whatever the toggle says: the way back keeps its words for a screen reader, as on the collapsed rail. */
+    .qz-sidebar-back-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border-width: 0;
     }
 
     .qz-sidebar-brand {

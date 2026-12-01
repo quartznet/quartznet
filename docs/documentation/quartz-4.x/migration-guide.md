@@ -47,6 +47,8 @@ An application on 4.9 compiles on 4.10 unchanged.
 | Added | What it is |
 |---|---|
 | `JobReportedFailureException` | `sealed`, a `SchedulerException`, never thrown: the `InnerException` of the `JobExecutionException` a job listener is handed for a run that reported `JobRunReport.Failed`. `Report` is the job's `IJobRunReport`; the message is its summary. See [Report or throw](how-tos/job-outcomes.md#report-or-throw) |
+| `QuartzDashboardOptions.ApplicationPath` | `Quartz.Dashboard`, `string?`, `null`: where the sidebar's *Back to …* link goes (#4506), a path in the application under the request's path base, or an absolute `http` or `https` URL. Anything else fails startup, naming the value. `null` draws no link. See [Inside an application](packages/dashboard.md#inside-an-application) |
+| `QuartzDashboardOptions.ApplicationName` | `Quartz.Dashboard`, `string?`, `null`: the application's name, in that link, *Back to Fueling admin*, and at the end of every tab title, `Jobs · Quartz.NET · Fueling admin` |
 
 ## Upgrading from 4.8 to 4.9
 
