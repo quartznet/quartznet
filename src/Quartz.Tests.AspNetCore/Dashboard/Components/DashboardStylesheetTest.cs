@@ -512,6 +512,18 @@ public class DashboardStylesheetTest
             .Which.Should().Contain("overflow-wrap: anywhere;");
     }
 
+    /// <summary>
+    /// A listing's key link is a box no wider than its cell, so the key inside it wraps instead of widening the table: Job
+    /// Detail's table of triggers was 1073 px in a 910 px area at 1024 and 1280 once a key kept one line, and Schedule and
+    /// State scrolled off sideways.
+    /// </summary>
+    [TestCase(".qz-entity-table td.qz-col-key > a")]
+    [TestCase(".qz-job-triggers-table td.qz-col-key > a")]
+    public void AListingsKeyLinkStaysInsideItsCell(string selector)
+    {
+        Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should().Contain("display: inline-block;").And.Contain("max-width: 100%;");
+    }
+
     /// <summary>One rule for each selector the detail pages' summary uses, and never two blank lines in a row.</summary>
     [Test]
     public void TheStylesheetSaysEachThingOnce()
