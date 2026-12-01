@@ -45,7 +45,9 @@ internal static class JobRunClassifier
     /// <see cref="IJobExecutionContext.Result" /> is ignored — <c>NativeJob</c> keeps an exit code there.
     /// </remarks>
     /// <param name="context">The firing, settled by the run shell.</param>
-    /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
+    /// <param name="jobException">
+    /// What the job threw, the run shell's wrapper of a failure the job reported, or <see langword="null" />.
+    /// </param>
     internal static JobRunClassification Classify(IJobExecutionContext context, JobExecutionException? jobException)
     {
         IJobRunReport? report = context.Result as IJobRunReport;
@@ -72,17 +74,21 @@ internal static class JobRunClassifier
     /// outcome before the run shell has settled it on the context.
     /// </summary>
     /// <remarks>
-    /// A failure the job reported reaches here with its wrapper as <paramref name="jobException" />, and the
-    /// outcome <see cref="ExecutionOutcome.Failed" />, so it is <see cref="JobRunResult.Failed" /> either way.
-    /// </remarks>
-    /// <remarks>
+    /// <para>
     /// The duration histogram is recorded before the completion notifications, and so before
     /// <see cref="IJobExecutionContext.Outcome" /> is written; the run shell hands it the outcome it is
     /// about to settle, and the histogram's <c>quartz.job.result</c> is then the history row's result.
+    /// </para>
+    /// <para>
+    /// A failure the job reported reaches here with its wrapper as <paramref name="jobException" />, and the
+    /// outcome <see cref="ExecutionOutcome.Failed" />, so it is <see cref="JobRunResult.Failed" /> either way.
+    /// </para>
     /// </remarks>
     /// <param name="outcome">How the firing ended.</param>
     /// <param name="report">The job's <see cref="IJobRunReport" />, or <see langword="null" />.</param>
-    /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
+    /// <param name="jobException">
+    /// What the job threw, the run shell's wrapper of a failure the job reported, or <see langword="null" />.
+    /// </param>
     internal static JobRunResult ResultOf(ExecutionOutcome outcome, IJobRunReport? report, Exception? jobException)
     {
         return ResultOf(outcome == ExecutionOutcome.Cancelled, report, jobException);
@@ -95,7 +101,10 @@ internal static class JobRunClassifier
     /// </summary>
     /// <param name="cancelled">Whether the job stopped because its firing was cancelled.</param>
     /// <param name="report">The job's <see cref="IJobRunReport" />, or <see langword="null" />.</param>
-    /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
+    /// <param name="jobException">
+    /// What the job threw, the run shell's wrapper of a failure the job reported, or <see langword="null" />:
+    /// either is <see cref="JobRunResult.Failed" />.
+    /// </param>
     internal static JobRunResult ResultOf(bool cancelled, IJobRunReport? report, Exception? jobException)
     {
         if (cancelled)
