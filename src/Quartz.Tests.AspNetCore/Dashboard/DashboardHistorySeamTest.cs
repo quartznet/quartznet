@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -284,7 +285,113 @@ public sealed class DashboardHistorySeamTest
     }
 
     /// <summary>
-    /// The dashboard's two history settings stay the knobs while the dashboard is registered.
+    /// Adding the dashboard leaves the history's bounds as the application sized them (#4499).
+    /// </summary>
+    /// <remarks>
+    /// The dashboard's two settings used to be written onto <see cref="ExecutionHistoryOptions" /> whether or not
+    /// anything had set them, after every other configuration. Their defaults, 24 hours and 2000 rows, replaced
+    /// the application's own, and a history kept in the database was trimmed to them.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheApplicationsHistoryBoundsSurviveAddingTheDashboard(bool historyFirst)
+    {
+        ServiceCollection services = new();
+        if (historyFirst)
+        {
+            AddApplicationHistory(services);
+        }
+
+        services.AddQuartzDashboard(options => options.ReadOnly = true);
+        if (!historyFirst)
+        {
+            AddApplicationHistory(services);
+        }
+
+        services.AddQuartz();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        ExecutionHistoryOptions history = provider.GetRequiredService<IOptions<ExecutionHistoryOptions>>().Value;
+
+        history.Retention.Should().Be(TimeSpan.FromDays(7), "the dashboard's retention is at its default, which replaces nothing");
+        history.MaxEntriesPerScheduler.Should().Be(20_000);
+        history.RetentionByResult.Should().Contain(JobRunResult.Failed, TimeSpan.FromDays(30));
+    }
+
+    /// <summary>
+    /// A dashboard bound changed from its default replaces its own and no other, whatever the order of the two
+    /// registrations.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ADashboardBoundChangedFromItsDefaultReplacesItsOwnOnly(bool historyFirst)
+    {
+        ServiceCollection services = new();
+        if (historyFirst)
+        {
+            AddApplicationHistory(services);
+        }
+
+        services.AddQuartzDashboard(options => options.HistoryRetention = TimeSpan.FromHours(3));
+        if (!historyFirst)
+        {
+            AddApplicationHistory(services);
+        }
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        ExecutionHistoryOptions history = provider.GetRequiredService<IOptions<ExecutionHistoryOptions>>().Value;
+
+        history.Retention.Should().Be(TimeSpan.FromHours(3));
+        history.MaxEntriesPerScheduler.Should().Be(20_000, "the dashboard's count bound is at its default");
+    }
+
+    /// <summary>
+    /// Dashboard options bound from configuration replace only the bounds the configuration names.
+    /// </summary>
+    /// <remarks>
+    /// The binder writes every property back with what its getter returned, key or no key, so a dashboard bound
+    /// from a section with no history key has "set" both settings to their defaults. Those must still replace
+    /// nothing.
+    /// </remarks>
+    [TestCase(null, 7 * 24)]
+    [TestCase("03:00:00", 3)]
+    public void ADashboardBoundFromConfigurationReplacesOnlyTheBoundsItNames(string? retention, int expectedHours)
+    {
+        Dictionary<string, string?> values = new() { ["Dashboard:ReadOnly"] = "true" };
+        if (retention is not null)
+        {
+            values["Dashboard:HistoryRetention"] = retention;
+        }
+
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+
+        ServiceCollection services = new();
+        AddApplicationHistory(services);
+        services.AddQuartzDashboard();
+        services.AddOptions<QuartzDashboardOptions>().Bind(configuration.GetSection("Dashboard"));
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IOptions<QuartzDashboardOptions>>().Value.ReadOnly.Should().BeTrue();
+        ExecutionHistoryOptions history = provider.GetRequiredService<IOptions<ExecutionHistoryOptions>>().Value;
+        history.Retention.Should().Be(TimeSpan.FromHours(expectedHours));
+        history.MaxEntriesPerScheduler.Should().Be(20_000, "the configuration names no count bound");
+    }
+
+    private static void AddApplicationHistory(IServiceCollection services)
+    {
+        services.AddQuartzExecutionHistory(options =>
+        {
+            options.Retention = TimeSpan.FromDays(7);
+            options.MaxEntriesPerScheduler = 20_000;
+            options.RetentionByResult[JobRunResult.Failed] = TimeSpan.FromDays(30);
+        });
+    }
+
+    /// <summary>
+    /// The dashboard's two history settings, changed from their defaults, are the bounds the history is kept under.
     /// </summary>
     [Test]
     public void TheDashboardsBoundsAreTheOnesTheHistoryIsKeptUnder()

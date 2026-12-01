@@ -125,11 +125,14 @@ public static class DashboardSamples
     {
         #region sample_dashboard_history_bounds
 
-        services.AddQuartzDashboard(options =>
+        services.AddQuartzExecutionHistory(options =>
         {
-            options.HistoryRetention = TimeSpan.FromHours(6);
-            options.HistoryMaxEntriesPerScheduler = 500;
+            options.Retention = TimeSpan.FromDays(7);
+            options.MaxEntriesPerScheduler = 20_000;
         });
+
+        // Leaves those bounds alone.
+        services.AddQuartzDashboard();
 
         #endregion
     }
