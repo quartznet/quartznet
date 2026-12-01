@@ -14,7 +14,7 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <PageHeader Title="Calendar Detail" HeadingCaptured="heading => _heading = heading">
+    <PageHeader Title="Calendar Detail" TabTitle="@DashboardTitle.Detail(CalendarName, "Calendar")" HeadingCaptured="heading => _heading = heading">
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
         </Actions>

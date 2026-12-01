@@ -38,6 +38,15 @@ internal static class DashboardTitle
         return string.IsNullOrEmpty(application) ? title : title + " · " + application;
     }
 
+    /// <summary>
+    /// A detail page's name in the tab: the thing it shows first, as the page displays its key, then the kind of thing,
+    /// <c>reports.nightly · Job</c>; the kind alone while there is no thing to name.
+    /// </summary>
+    internal static string Detail(string? thing, string kind)
+    {
+        return string.IsNullOrWhiteSpace(thing) ? kind : thing + " · " + kind;
+    }
+
     /// <summary>The words of the sidebar's way back: "Back to Fueling admin", or "Back to application" with no name.</summary>
     internal static string Back(QuartzDashboardOptions options)
     {

@@ -44,8 +44,9 @@ public sealed class TestHostDocument : ComponentBase
 }
 
 /// <summary>
-/// A document's <see cref="HeadOutlet" /> and, beside it, what the document's body renders, for a component test about
-/// the title the page sets: bUnit renders a <c>&lt;title&gt;</c> where the outlet is.
+/// A document's <see cref="HeadOutlet" /> and, after it, what the document's body renders, for a component test about
+/// the title the page sets: bUnit renders a <c>&lt;title&gt;</c> where the outlet is. No <c>&lt;head&gt;</c> element
+/// around it: bUnit parses the markup as a body's, where one hides what follows it from <c>Find</c>.
 /// </summary>
 public sealed class TestHeadAndBody : ComponentBase
 {
@@ -54,11 +55,9 @@ public sealed class TestHeadAndBody : ComponentBase
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
-        builder.OpenElement(0, "head");
-        builder.OpenComponent<HeadOutlet>(1);
+        builder.OpenComponent<HeadOutlet>(0);
         builder.CloseComponent();
-        builder.CloseElement();
-        builder.AddContent(2, ChildContent);
+        builder.AddContent(1, ChildContent);
     }
 }
 

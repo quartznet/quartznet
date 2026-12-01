@@ -15,7 +15,7 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <PageHeader Title="Job Detail" HeadingCaptured="heading => _heading = heading">
+    <PageHeader Title="Job Detail" TabTitle="@DashboardTitle.Detail(DisplayValueHelper.FormatKey(Group, Name), "Job")" HeadingCaptured="heading => _heading = heading">
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
         </Actions>

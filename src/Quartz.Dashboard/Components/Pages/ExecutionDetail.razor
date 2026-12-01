@@ -16,7 +16,7 @@
 <div class="qz-page">
     @* Refresh reads the run again, for one whose log or result was still being written when the page opened. Not for a
        target that serves no single executions: asking again will not make it serve them. *@
-    <PageHeader Title="Execution">
+    <PageHeader Title="Execution" TabTitle="@DashboardTitle.Detail(_entry is null ? null : DisplayValueHelper.FormatKey(_entry.JobGroup, _entry.JobName), "Execution")">
         <Actions>
             @if (!_historyUnavailable)
             {
