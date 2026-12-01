@@ -106,7 +106,7 @@ most 200; above is refused, never cut) and answer `hasMore`.
 
 Every schema says `additionalProperties: false`, and an unknown argument is refused by name. The reading tools carry
 `readOnlyHint`; `reschedule` and `unschedule` carry `destructiveHint`. A pause is recorded as requested by
-`<user> via MCP`, with its reason.
+`<user> via MCP`, with its reason, and from 4.10 a `trigger_job` run is too: its history row's `RequestedBy`.
 
 Not offered: backfill, pause or resume of everything, start, standby and shutdown, adding or deleting jobs, scheduling,
 calendars, execution limits and editing a trigger's details. Each reaches a whole scheduler or names a type, and needs

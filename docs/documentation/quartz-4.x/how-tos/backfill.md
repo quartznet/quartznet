@@ -54,7 +54,7 @@ One one-shot trigger per slot, for the same job:
 |---|---|
 | Group | `backfill:` and the trigger's group; `SchedulerConstants.BackfillGroupPrefix` |
 | Name | the trigger's name, `@`, the slot in UTC: `nightly-export@2026-09-01T02:00:00Z` |
-| Job data | the trigger's, plus the slot under `SchedulerConstants.BackfillOriginalFireTime` |
+| Job data | the trigger's, plus the slot under `SchedulerConstants.BackfillOriginalFireTime`, and `BackfillOptions.RequestedBy` in place of any requester the trigger's data held |
 | Priority, retry policy, preferred node | the trigger's |
 | Execution group | `BackfillOptions.ExecutionGroup`, else the trigger's |
 | Calendar | none; the slot has been checked against it |
@@ -143,6 +143,7 @@ public sealed class PublishSettlementJob : IJob
 | `MaxSlots` | `1000` | A range holding more is refused whole |
 | `Spacing` | zero | Time between the firings' starts. At zero they start together, in the order the store acquires them |
 | `ExecutionGroup` | the trigger's | The group the firings count against. A name, stored as written |
+| `RequestedBy` | nobody | Who asked for the backfill, from 4.10: each firing's `FiringOccurrence.RequestedBy` and history row name it. Cut to 200 characters. See [Who asked for the run](one-off-job.md#who-asked-for-the-run) |
 
 ## Refusals
 
@@ -168,9 +169,9 @@ Each is raised before anything is scheduled.
 
 | Where | How |
 |---|---|
-| HTTP API | `POST …/triggers/{triggerGroup}/{triggerName}/backfill`; see [Backfilling a trigger](../packages/http-api.md#backfilling-a-trigger) |
+| HTTP API | `POST …/triggers/{triggerGroup}/{triggerName}/backfill`; see [Backfilling a trigger](../packages/http-api.md#backfilling-a-trigger). A body without `requestedBy` records the authenticated user |
 | `HttpScheduler` | One request to that route, whatever the slot count: the host's clock decides "now", and the host audits one `BackfillTrigger` |
-| Dashboard | *Backfill…* on a trigger's page; see [Backfilling a trigger](../packages/dashboard.md#backfilling-a-trigger) |
+| Dashboard | *Backfill…* on a trigger's page, recorded as asked for by the visitor; see [Backfilling a trigger](../packages/dashboard.md#backfilling-a-trigger) |
 
 ## In the history
 

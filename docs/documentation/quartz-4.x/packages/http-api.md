@@ -161,7 +161,7 @@ Every path below is prefixed `{ApiPath}/schedulers/{name}`.
 | `POST` | `…/jobs/{jobGroup}/{jobName}/resume` | `{ applied }` |
 | `POST` | `…/jobs/resume` | `{ groups }` |
 | `POST` | `…/jobs/keys/resume` | `{ jobs }` |
-| `POST` | `…/jobs/{jobGroup}/{jobName}/trigger` | empty; fires the job now; body may carry a `JobDataMap` for this firing |
+| `POST` | `…/jobs/{jobGroup}/{jobName}/trigger` | empty; fires the job now; body may carry a `JobDataMap` for this firing, and from 4.10 [who asked](#who-asked-for-a-run) |
 | `POST` | `…/jobs/{jobGroup}/{jobName}/interrupt` | `{ applied }`; every execution of the job |
 | `POST` | `…/jobs/interrupt/{fireInstanceId}` | `{ applied }`; the one firing |
 | `DELETE` | `…/jobs/{jobGroup}/{jobName}` | `{ applied }` |
@@ -784,6 +784,10 @@ A 4.3 client ignores the seven members, and a 4.3 host sends none: its rows have
 
 A 4.8 client ignores the four members, and a 4.8 host sends none.
 
+**Who asked for the run**, from 4.10: `requestedBy`, a user name or an application's own audit entry id, on a manual
+or backfill run; `null` on a scheduled run, on one nobody named, and on a row written before 4.10. See
+[Who asked for the run](../how-tos/one-off-job.md#who-asked-for-the-run).
+
 To run a failure again with its input, `POST …/jobs/{jobGroup}/{jobName}/trigger` with `input` under the
 `QRTZ_JOB_INPUT` key of the body's `JobDataMap`. The dashboard does this through `AddQuartzHttpClient`.
 
@@ -1147,6 +1151,22 @@ applies at the next scheduling evaluation.
 A continuation cannot be edited here: what a trigger waits for is set when it is scheduled, and changing it is a
 reschedule.
 
+## Who asked for a run
+
+From 4.10. `POST …/jobs/{jobGroup}/{jobName}/trigger` takes `requestedBy` beside `jobData`:
+
+```json
+{ "jobData": { "region": "eu-west" }, "requestedBy": "alice" }
+```
+
+- The run records it as its history row's [`requestedBy`](#execution-history), and the job reads it as
+  `context.GetOccurrence().RequestedBy`. Left out or blank, the host records the authenticated user's name, as a
+  pause does; a dashboard calling with a service identity names its visitor in the body.
+- It is not job data: a body with `requestedBy` and no `jobData` needs `Operate`, as an empty body does.
+- `HttpScheduler` sends `TriggerJobOptions.RequestedBy` here. A host older than 4.10 ignores the member: the run
+  happens, recorded without a requester.
+- Cut to 200 characters.
+
 ## Backfilling a trigger
 
 From 4.3. `POST …/triggers/{triggerGroup}/{triggerName}/backfill` schedules one firing per slot the trigger had
@@ -1158,11 +1178,14 @@ in `[from, to)`. It runs [`Backfill`](../how-tos/backfill.md) on the host.
   "to": "2026-09-09T03:00:00+00:00",
   "maxSlots": 10,
   "spacing": "00:00:30",
-  "executionGroup": "backfills"
+  "executionGroup": "backfills",
+  "requestedBy": "alice"
 }
 ```
 
-`from` and `to` are required; the rest are optional, with `BackfillOptions`' defaults. The answer:
+`from` and `to` are required; the rest are optional, with `BackfillOptions`' defaults. `requestedBy`, from 4.10,
+is who asked for the backfill; left out, the host records the authenticated user, as for a
+[trigger-now](#who-asked-for-a-run). The answer:
 
 ```json
 {

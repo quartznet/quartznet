@@ -207,6 +207,43 @@ public sealed class TriggerAndWait
     #endregion
 }
 
+public sealed class RequestedByRun
+{
+    public static void MapRunNow(WebApplication app)
+    {
+        #region sample_one_off_job_requested_by
+
+        app.MapPost("/admin/jobs/{group}/{name}/run", async (string group, string name, HttpContext http, IScheduler scheduler, CancellationToken cancellationToken) =>
+        {
+            // Who asked: the signed-in user here, or your own audit entry's id. Recorded on the run's history row.
+            TriggerJobOptions options = new() { RequestedBy = http.User.Identity?.Name };
+            await scheduler.TriggerJob(new JobKey(name, group), options, cancellationToken);
+            return Results.Accepted();
+        });
+
+        #endregion
+    }
+}
+
+#region sample_one_off_job_requested_by_in_the_job
+
+public sealed class AuditedExportJob(ILogger<AuditedExportJob> logger) : IJob
+{
+    public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        FiringOccurrence occurrence = context.GetOccurrence();
+        if (occurrence.Origin != FiringOrigin.Schedule)
+        {
+            // A manual run or a backfill: who asked for it, or null when nobody was named.
+            logger.LogInformation("Export asked for by {RequestedBy}", occurrence.RequestedBy ?? "(nobody named)");
+        }
+
+        return default;
+    }
+}
+
+#endregion
+
 public sealed class RecoverableInvoicing
 {
     #region sample_one_off_job_request_recovery

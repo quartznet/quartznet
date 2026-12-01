@@ -271,6 +271,10 @@ The snapshot then holds this package's model, and every later migration only add
   narrow a column; rewrite every row of `QRTZ_TRIGGERS` and rebuild its acquisition index (`MISFIRE_INSTR` on
   SQL Server); rebuild `QRTZ_FIRED_TRIGGERS`, since MySQL makes a column nullable only by rebuilding the table;
   copy a table to change a foreign key on MySQL; or rebuild every table on SQLite.
+* The move brings the schema to 4.9 and no further, so that a fresh database replaying your migrations later
+  gets the same result. What a later release added stays in the migration `dotnet ef` wrote: on Quartz 4.10, keep
+  its `AddColumn` of `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY` after the move, or add the column in a migration of
+  its own. Without it, a store with `UseExecutionHistory()` refuses to start.
 
 ## See also
 
