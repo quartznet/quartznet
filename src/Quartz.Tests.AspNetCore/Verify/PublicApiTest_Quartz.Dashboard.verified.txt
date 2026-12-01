@@ -33,6 +33,8 @@ namespace Quartz
     public sealed class QuartzDashboardOptions
     {
         public QuartzDashboardOptions() { }
+        public string? ApplicationName { get; set; }
+        public string? ApplicationPath { get; set; }
         public string? AuthorizationPolicy { get; set; }
         public System.TimeSpan? ClusterDetectionInterval { get; set; }
         public string DashboardPath { get; set; }

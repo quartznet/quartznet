@@ -28,6 +28,19 @@
     </button>
 </div>
 
+@if (_applicationLink is not null)
+{
+    @* The way back to the application the dashboard is part of, when it says where that is: the first row under the
+       brand, ruled off from the dashboard's own sections because it leaves them. On the rail it is the arrow, named by
+       its title, and its words stay for a screen reader. *@
+    <div class="qz-sidebar-back">
+        <a class="qz-nav-link" href="@_applicationLink" title="@_backLabel" data-testid="sidebar-back">
+            <DashboardIcon Name="arrow-left" Class="qz-nav-icon" />
+            <span class="qz-sidebar-back-text">@_backLabel</span>
+        </a>
+    </div>
+}
+
 <nav>
     <ul class="qz-sidebar-nav">
         @* The Overview stands alone at the head of the menu: a section label over it would repeat its name. *@
@@ -125,6 +138,11 @@
 {
     private string? _currentRelativePath;
 
+    /// <summary>Where the way back to the application goes, or <see langword="null" /> when it is not drawn.</summary>
+    private string? _applicationLink;
+
+    private string _backLabel = string.Empty;
+
     [Parameter]
     public bool Collapsed { get; set; }
 
@@ -133,6 +151,8 @@
 
     protected override void OnInitialized()
     {
+        _applicationLink = DashboardLink.ToApplication(NavigationManager.BaseUri, Options.Value);
+        _backLabel = DashboardTitle.Back(Options.Value);
         UpdateCurrentRelativePath(NavigationManager.Uri);
         NavigationManager.LocationChanged += OnLocationChanged;
     }

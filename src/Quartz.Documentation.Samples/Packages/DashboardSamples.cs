@@ -69,6 +69,21 @@ public static class DashboardSamples
         #endregion
     }
 
+    public static void InsideAnApplication(IServiceCollection services)
+    {
+        #region sample_dashboard_inside_an_application
+
+        services.AddQuartzDashboard(options =>
+        {
+            // the sidebar's first row reads "Back to Fueling admin" and leads to /admin
+            options.ApplicationPath = "/admin";
+            // and every tab title ends with the name: "Jobs · Quartz.NET · Fueling admin"
+            options.ApplicationName = "Fueling admin";
+        });
+
+        #endregion
+    }
+
     public static void PathBase(WebApplication app)
     {
         #region sample_dashboard_path_base

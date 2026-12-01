@@ -116,6 +116,10 @@ public static class QuartzDashboardServiceCollectionExtensions
                 options => options.Agents is not { } agents || IsAbsentOrNotBlank(agents.Tokens.Primary) && IsAbsentOrNotBlank(agents.Tokens.Secondary),
                 "AcceptAgents: a token is null or has characters in it; a blank one would be a token every agent presents by leaving the header empty");
 
+        // A validation of its own rather than one more Validate above, whose message is fixed: this one names the value.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<QuartzDashboardOptions>, ApplicationPathValidation>());
+
         if (configure is not null)
         {
             optionsBuilder.Configure(configure);
@@ -355,6 +359,47 @@ public static class QuartzDashboardServiceCollectionExtensions
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Whether <see cref="QuartzDashboardOptions.ApplicationPath" /> is one the sidebar's way back can go to: none, a
+    /// path in this application starting with a single <c>/</c>, or an absolute <c>http</c> or <c>https</c> URL.
+    /// </summary>
+    /// <remarks>
+    /// A relative path would resolve against the dashboard's own address. <c>//host</c> is another site to a browser,
+    /// and so is <c>/\host</c>, since a browser reads a backslash in a web address as a slash. Tested as a path first:
+    /// on Unix <c>/admin</c> parses as an absolute <c>file</c> URI.
+    /// </remarks>
+    internal static bool IsApplicationPath(string? value)
+    {
+        string? trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return true;
+        }
+
+        if (trimmed[0] == '/')
+        {
+            return !trimmed.StartsWith("//", StringComparison.Ordinal) && !trimmed.Contains('\\', StringComparison.Ordinal);
+        }
+
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
+
+    /// <summary>
+    /// Refuses an <see cref="QuartzDashboardOptions.ApplicationPath" /> <see cref="IsApplicationPath" /> refuses, naming it.
+    /// </summary>
+    private sealed class ApplicationPathValidation : IValidateOptions<QuartzDashboardOptions>
+    {
+        public ValidateOptionsResult Validate(string? name, QuartzDashboardOptions options)
+        {
+            return IsApplicationPath(options.ApplicationPath)
+                ? ValidateOptionsResult.Success
+                : ValidateOptionsResult.Fail(
+                    $"ApplicationPath '{options.ApplicationPath}' is neither a path in this application starting with a single '/', "
+                    + "such as '/admin', nor an absolute http or https URL.");
+        }
     }
 
     private static readonly char[] InvalidDashboardPathChars = ['{', '}', '?', '#'];

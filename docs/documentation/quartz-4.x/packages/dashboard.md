@@ -43,6 +43,8 @@ Sixteen pages, listed under [The pages](#the-pages).
 - **Triage**, from 4.9: a trigger's page says [why it isn't firing](#why-isn-t-it-firing), the Overview lists what
   [needs attention](#needs-attention), the [Cluster](#cluster) page shows each node's Quartz version, and the
   header [finds a job or trigger by name](#finding-a-job-or-trigger-by-name).
+- **Inside an application**, from 4.10: a way back to it at the top of the sidebar, and its name at the end of every
+  tab title. See [Inside an application](#inside-an-application).
 - **A collapsible sidebar.** Its toggle folds it to an icon rail. The choice is kept per browser, as the theme and
   time zone are: in local storage and in a cookie (`qz_sidebar_collapsed`, `qz_theme`, `qz_tz`), so a page arrives
   in them.
@@ -139,12 +141,14 @@ and in the integrated overload would also reach the host application's own pages
 
 ## Options
 
-`AddQuartzDashboard(options => …)` takes eight settings. None points the dashboard at a scheduler: **it renders
+`AddQuartzDashboard(options => …)` takes ten settings. None points the dashboard at a scheduler: **it renders
 the schedulers registered in its own application**, through the container's `IQuartzApiClient`.
 
 | Option | Default | What it does |
 |---|---|---|
 | `DashboardPath` | `/quartz` | Base path of the UI; see [Hosting under a custom path](#hosting-under-a-custom-path) |
+| `ApplicationPath` | none | Where the sidebar's *Back to …* link goes, from 4.10; see [Inside an application](#inside-an-application) |
+| `ApplicationName` | none | The application's name, in that link and at the end of every tab title, from 4.10 |
 | `AuthorizationPolicy` | none | Policy for pages, hub, circuit and assets; see [Policy and role-based authorization](#policy-and-role-based-authorization) |
 | `SchedulerAuthorizationPolicy` | none | Policy each *scheduler* is held to; see [One scheduler at a time](#one-scheduler-at-a-time) |
 | `ReadOnly` | `false` | Hides every mutating action (pause, resume, trigger-now, reschedule, unschedule, delete, …) |
@@ -205,9 +209,9 @@ picker, so switching schedulers keeps you on the same page.
 Detail pages are covered with their listing below. What the numbers mean for a cluster in trouble is in
 [Operating a Cluster](../operations.md).
 
-From 4.10 each page names the browser's tab and history entry, page first: `Jobs · Quartz.NET`. The dashboard's
-document has no `<title>` of its own; a frame with no page, such as a scheduler the visitor may not see, reads
-`Quartz.NET`.
+From 4.10 each page names the browser's tab and history entry, page first: `Jobs · Quartz.NET`, then the
+[application's name](#inside-an-application) when one is set. The dashboard's document has no `<title>` of its own;
+a frame with no page, such as a scheduler the visitor may not see, reads `Quartz.NET`.
 
 A page reads again on a timer or when you ask it to:
 
@@ -1460,6 +1464,33 @@ application). Page routes are fixed at `/quartz` there, and a custom path fails 
 exception. There is no `MapQuartzDashboard(blazor, pattern)` overload.
 :::
 
+## Inside an application
+
+From 4.10, a dashboard mounted in an existing admin application, such as `MapQuartzDashboard("/admin/scheduler")`
+opened from the application's menu, can lead back to it and carry its name:
+
+<!-- snippet: sample_dashboard_inside_an_application -->
+```csharp
+services.AddQuartzDashboard(options =>
+{
+    // the sidebar's first row reads "Back to Fueling admin" and leads to /admin
+    options.ApplicationPath = "/admin";
+    // and every tab title ends with the name: "Jobs · Quartz.NET · Fueling admin"
+    options.ApplicationName = "Fueling admin";
+});
+```
+<!-- endSnippet -->
+
+| Option | Default | What it does |
+|---|---|---|
+| `ApplicationPath` | none | The sidebar's first row, *Back to …*, leads there: a path in the application, under the request's path base as `DashboardPath` is, or an absolute `http` or `https` URL. Anything else fails startup, naming the value. On the rail it is the arrow alone, named by its title |
+| `ApplicationName` | none | The link reads *Back to Fueling admin*, and every tab title ends with the name: `Jobs · Quartz.NET · Fueling admin`. Without it the link reads *Back to application*, and the titles end with `Quartz.NET` |
+
+- The link is in the dashboard's own sidebar, so it is drawn when the dashboard owns its Blazor root. Integrated
+  into an application's Blazor root, the pages are under the application's layout, which is the way back there;
+  the tab titles still end with the name.
+- The [Dashboard Host](dashboard-host.md) has no setting for either: it is an application of its own.
+
 ## Execution history and misfires
 
 `AddQuartzDashboard()` calls `AddQuartzExecutionHistory()`, so the **History** page at `/quartz/history` fills
@@ -2025,6 +2056,7 @@ Everything else on this page applies to both modes.
 | `DashboardPath` | Honoured; the dashboard is self-contained under it | **Rejected**: routes fixed at `/quartz`; a custom path fails startup |
 | Blazor circuit and framework assets | Dashboard-owned endpoints with the dashboard's authorization metadata | The host's: a fail-closed `FallbackPolicy` governs them; `AllowAnonymous` on static assets is your call |
 | The *not authorized* frame | Drawn | **Not drawn**; see [One scheduler at a time](#one-scheduler-at-a-time) |
+| The sidebar's *Back to …* link | Drawn with `ApplicationPath` | **Not drawn**: the application's layout is the frame. `ApplicationName` still ends the tab titles |
 
 In both modes, every scheduler listing and hub subscription is filtered by `SchedulerAuthorizationPolicy`, so the
 dashboard never offers a refused scheduler. The gap is only an application routing a visitor to one by its own
