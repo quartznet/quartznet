@@ -21,6 +21,7 @@ public class FirebirdDelegate : StdAdoDelegate
     {
         AdoConstants.ColumnPauseReason => 1000,
         AdoConstants.ColumnPausedBy => 800,
+        AdoConstants.ColumnRequestedBy => 800,
         AdoConstants.ColumnProgressMessage => 250,
         AdoConstants.ColumnErrorMessage => 1000,
         AdoConstants.ColumnSummary => 1000,

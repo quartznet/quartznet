@@ -23,6 +23,7 @@ CREATE TABLE `QRTZ_EXECUTION_HISTORY` (
     `MANUAL` tinyint(1) NULL,
     `METRICS` longtext NULL,
     `ORIGIN` integer NULL,
+    `REQUESTED_BY` varchar(200) NULL,
     `RESULT` integer NULL,
     `RETRY_ATTEMPT` integer NOT NULL DEFAULT 0,
     `RETRY_SCHEDULED` tinyint(1) NOT NULL DEFAULT FALSE,

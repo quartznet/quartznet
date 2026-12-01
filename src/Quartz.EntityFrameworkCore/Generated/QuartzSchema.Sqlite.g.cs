@@ -253,6 +253,7 @@ internal static partial class QuartzSchema
                 new("START_DELAY", QuartzColumnKind.Int64, "BIGINT", Nullable: true, AddedBy: "4.9"),
                 new("ORIGIN", QuartzColumnKind.Int64, "INTEGER", Nullable: true, AddedBy: "4.9"),
                 new("EXCEPTION_TYPE", QuartzColumnKind.String, "NVARCHAR(200)", Nullable: true, AddedBy: "4.9"),
+                new("REQUESTED_BY", QuartzColumnKind.String, "NVARCHAR(200)", Nullable: true, AddedBy: "4.10"),
             ],
             PrimaryKey: ["SCHED_NAME", "ENTRY_ID"],
             ForeignKey: null,

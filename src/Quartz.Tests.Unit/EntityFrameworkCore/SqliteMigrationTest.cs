@@ -132,6 +132,12 @@ public sealed class SqliteMigrationTest
         await using (EntityFrameworkCoreContext ours = EntityFrameworkCoreContext.Quartz("sqlite", t => t.TablePrefix = "QRTZA_", database.ConnectionString))
         {
             await ours.ExecuteAsync(ours.Migration(m => m.MoveQuartzTablesFromAppAny(t => t.TablePrefix = "QRTZA_")));
+
+            // The move brings the schema to 4.9 and no further. What a later release adds is the operation
+            // `dotnet ef migrations add` writes into the application's own move migration, beside the move:
+            // 4.10's requester (#4504).
+            await ours.ExecuteAsync(ours.Migration(m => m.AddColumn<string>(
+                "REQUESTED_BY", "QRTZA_EXECUTION_HISTORY", type: "NVARCHAR(200)", nullable: true)));
         }
 
         (await Triggers(database)).Where(t => t.StartsWith("QRTZA_", StringComparison.Ordinal)).Should().HaveCount(4);
@@ -171,7 +177,7 @@ public sealed class SqliteMigrationTest
 
         await using ServiceProvider provider = services.BuildServiceProvider();
         Func<Task> start = async () => await (await provider.GetRequiredService<ISchedulerFactory>().GetScheduler()).Shutdown();
-        await start.Should().NotThrowAsync("the moved schema has every table the 4.9 history needs");
+        await start.Should().NotThrowAsync("the moved schema, with the operation 4.10 adds, has every table and column the history needs");
     }
 
     /// <summary>A table's columns, each as SQLite declares it: name, type, NOT NULL, default and key position.</summary>

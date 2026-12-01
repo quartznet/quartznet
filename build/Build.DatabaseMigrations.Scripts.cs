@@ -499,6 +499,9 @@ partial class Build
 
             // --- 4.9: the index a read of one trigger's misfires seeks on, on the optional misfire-history table ---
             files.Add(($"4.9/add_misfire_history_trigger_index_{d}.sql", Build49MisfireHistoryTriggerIndexScript(d)));
+
+            // --- 4.10: who asked for a manual or backfill run, which only UseExecutionHistory() needs ---
+            files.Add(($"4.10/add_execution_requested_by_{d}.sql", Build410ExecutionHistoryScript(d)));
         }
 
         return files;
@@ -646,6 +649,61 @@ partial class Build
                 "",
                 "     Safe under a mixed cluster: a 4.8 node's history rows name their own columns and",
                 "     leave these NULL, and a 4.8 node never reads them.",
+                "",
+                "3.x  Not applicable.",
+            ],
+            extra,
+            sqliteNotIdempotent: true);
+
+        return header + "\n\n"
+               + string.Join("\n\n", columns.Select(
+                   c => AddColumn(dialect, c.Table, c.Column.Name, ModelColumn(dialect, c.Table, c.Column.Name))));
+    }
+
+    /// <summary>
+    /// Who asked for a manual or backfill run, on the optional history table (#4504).
+    /// </summary>
+    /// <remarks>
+    /// The columns are whatever the model marks as 4.10's, as the 4.9 script reads its own, so the migrated
+    /// table is the one a fresh install creates.
+    /// </remarks>
+    static string Build410ExecutionHistoryScript(string dialect)
+    {
+        const string version = "4.10";
+
+        (string Table, SchemaColumn Column)[] columns =
+        [
+            .. ExecutionHistoryTables.SelectMany(t => t.Columns
+                .Where(c => c.AddedBy == version)
+                .Select(c => ("QRTZ_" + t.Name, c))),
+        ];
+
+        List<string> extra =
+        [
+            "On QRTZ_EXECUTION_HISTORY, who asked for a manual or backfill run:",
+            "  REQUESTED_BY  TriggerJobOptions.RequestedBy or BackfillOptions.RequestedBy, or the",
+            "                caller the HTTP API, MCP or the dashboard recorded: a user name or an",
+            "                application's own audit entry id, cut to 200 characters. The width and",
+            "                type of PAUSED_BY, which records the same fact for a pause.",
+            "Nullable with no default. A scheduled run names nobody, a row a 4.9 node wrote leaves it",
+            "NULL, and the History page shows a dash for a requester it does not have.",
+        ];
+
+        string header = Header(dialect, "add the execution requested-by column", "4.10.0", "#4504",
+            [
+                "4.10 OPTIONAL, and only for a database that has QRTZ_EXECUTION_HISTORY -- one that",
+                $"     ran ../4.2/add_execution_history_{dialect}.sql or was created by 4.2 or later.",
+                "     A store configured with UsePersistentStore(s => s.UseExecutionHistory()) writes",
+                "     this column with every history row, so it refuses to start without it. No",
+                "     other scheduler reads the table.",
+                "",
+                "     Do NOT run it against a database without QRTZ_EXECUTION_HISTORY: the statement",
+                "     alters that table, and fails when the table is not there.",
+                "",
+                "     Safe under a mixed cluster: a 4.9 node's history rows name their own columns and",
+                "     leave this NULL, and a 4.9 node never reads it. The requester itself rides on the",
+                "     manual trigger's job data, so a run a 4.10 node asked for and a 4.9 node fired",
+                "     runs, recorded without a requester.",
                 "",
                 "3.x  Not applicable.",
             ],

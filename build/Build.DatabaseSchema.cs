@@ -409,6 +409,18 @@ partial class Build
                     firebird: "BIGINT DEFAULT NULL") with { AddedBy = "4.9" },
                 EnumColumn("ORIGIN", required: false) with { AddedBy = "4.9" },
                 Text("EXCEPTION_TYPE", 200, 200, required: false) with { AddedBy = "4.9" },
+                // Who asked for a manual or backfill run: a user name, or an application's own audit
+                // entry id, opaque to Quartz. The width and type of PAUSED_BY, the same fact for a
+                // pause, cut to 200 characters; Oracle and Firebird declare it in bytes as PAUSED_BY
+                // does. Nullable with no default: a scheduled run names nobody, and a row a 4.9 node
+                // wrote leaves it NULL. Not indexed: nothing searches on it.
+                Column("REQUESTED_BY",
+                    sqlServer: "nvarchar(200) NULL",
+                    postgres: "VARCHAR(200) NULL",
+                    mysql: "VARCHAR(200) NULL",
+                    oracle: "VARCHAR2(800) NULL",
+                    sqlite: "NVARCHAR(200) NULL",
+                    firebird: "VARCHAR(800) DEFAULT NULL") with { AddedBy = "4.10" },
             ],
             OracleStem: "EXEC_HISTORY",
             AddedBy: "4.2"),

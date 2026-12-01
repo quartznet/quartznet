@@ -224,6 +224,7 @@ CREATE TABLE IF NOT EXISTS {0}execution_history (
   start_delay bigint null,
   origin integer null,
   exception_type text null,
+  requested_by varchar(200) null,
   primary key (sched_name,entry_id)
 );
 --;;

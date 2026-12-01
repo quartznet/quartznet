@@ -144,6 +144,52 @@ public abstract partial class ExecutionHistoryStoreContractTest
     }
 
     [Test]
+    public async Task WhoAskedForARunIsReadBackByTheListingAndTheSingleRead()
+    {
+        IExecutionHistoryStore store = await CreateStore();
+
+        await store.AddExecution(new ExecutionHistoryEntry(
+            SchedulerName: SchedulerName,
+            SchedulerInstanceId: "node-a",
+            JobGroup: JobGroup,
+            JobName: "nightly-report",
+            TriggerGroup: TriggerGroup,
+            TriggerName: "MT_1",
+            FiredAtUtc: Start.AddMinutes(-3),
+            Duration: TimeSpan.FromSeconds(1),
+            Succeeded: true,
+            ExceptionMessage: null) with
+        {
+            Manual = true,
+            Origin = FiringOrigin.Manual,
+            RequestedBy = "alice@example.com"
+        });
+        await store.AddExecution(new ExecutionHistoryEntry(
+            SchedulerName: SchedulerName,
+            SchedulerInstanceId: "node-a",
+            JobGroup: JobGroup,
+            JobName: "nightly-report",
+            TriggerGroup: TriggerGroup,
+            TriggerName: "at-midnight",
+            FiredAtUtc: Start.AddMinutes(-2),
+            Duration: TimeSpan.FromSeconds(1),
+            Succeeded: true,
+            ExceptionMessage: null) with
+        {
+            Origin = FiringOrigin.Schedule
+        });
+
+        IReadOnlyList<ExecutionHistoryEntry> rows = (await Executions(store)).Items;
+        ExecutionHistoryEntry manual = rows.Single(x => x.TriggerName == "MT_1");
+        ExecutionHistoryEntry scheduled = rows.Single(x => x.TriggerName == "at-midnight");
+
+        manual.RequestedBy.Should().Be("alice@example.com", "who asked for a manual run is what an audit of it reads (#4504)");
+        scheduled.RequestedBy.Should().BeNull("nobody asks for a scheduled run");
+        (await store.GetExecution(SchedulerName, manual.EntryId!))!.RequestedBy.Should().Be("alice@example.com",
+            "the single read selects what the listing does");
+    }
+
+    [Test]
     public async Task ExecutionsCanBeNarrowedByOriginAndByExceptionType()
     {
         IExecutionHistoryStore store = await CreateStore();

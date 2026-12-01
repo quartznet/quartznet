@@ -186,6 +186,9 @@ public partial class StdAdoDelegate
             new SqlStatementParameter(SqlParameters.HistoryStartDelay, entry.StartDelay?.Ticks),
             new SqlStatementParameter(SqlParameters.HistoryOrigin, entry.Origin is { } origin ? (int) origin : null),
             new SqlStatementParameter(SqlParameters.HistoryExceptionType, CutToColumn(entry.ExceptionType, AdoConstants.ColumnExceptionType, MaxExceptionTypeLength)),
+
+            // Who asked for a manual or backfill run, cut to its column as PAUSED_BY is; null on a scheduled run.
+            new SqlStatementParameter(SqlParameters.HistoryRequestedBy, CutToColumn(entry.RequestedBy, AdoConstants.ColumnRequestedBy, TriggerJobOptions.MaxRequestedByLength)),
         ]);
     }
 
@@ -2156,7 +2159,8 @@ public partial class StdAdoDelegate
             DueTimeUtc = ReadOptionalInstant(rs, outcome.DueTime),
             StartDelay = ReadOptionalDelay(rs, outcome.StartDelay),
             Origin = ReadOrigin(rs, outcome.Origin),
-            ExceptionType = ReadOptionalString(rs, outcome.ExceptionType)
+            ExceptionType = ReadOptionalString(rs, outcome.ExceptionType),
+            RequestedBy = ReadOptionalString(rs, outcome.RequestedBy)
         };
     }
 
@@ -2259,10 +2263,10 @@ public partial class StdAdoDelegate
     /// Found by name, once per read, as the acquisition's non-concurrency flag is: a statement written
     /// before 4.4 does not project them, and its rows still read, with no outcome. The 4.9 columns are
     /// found the same way, so a statement written before 4.9 reads with no due time, delay, origin or
-    /// exception type.
+    /// exception type, and so is the 4.10 requester.
     /// </remarks>
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct ExecutionHistoryOrdinals(int Result, int Summary, int Metrics, int Manual, int FireInstanceId, int InputTooLarge, int DueTime, int StartDelay, int Origin, int ExceptionType)
+    private readonly record struct ExecutionHistoryOrdinals(int Result, int Summary, int Metrics, int Manual, int FireInstanceId, int InputTooLarge, int DueTime, int StartDelay, int Origin, int ExceptionType, int RequestedBy)
     {
         public static ExecutionHistoryOrdinals Of(DbDataReader rs) => new(
             OptionalOrdinal(rs, AdoConstants.ColumnResult),
@@ -2274,7 +2278,8 @@ public partial class StdAdoDelegate
             OptionalOrdinal(rs, AdoConstants.ColumnDueTime),
             OptionalOrdinal(rs, AdoConstants.ColumnStartDelay),
             OptionalOrdinal(rs, AdoConstants.ColumnOrigin),
-            OptionalOrdinal(rs, AdoConstants.ColumnExceptionType));
+            OptionalOrdinal(rs, AdoConstants.ColumnExceptionType),
+            OptionalOrdinal(rs, AdoConstants.ColumnRequestedBy));
     }
 
     private MisfireHistoryEntry ReadMisfireHistoryEntry(DbDataReader rs, string schedulerName)

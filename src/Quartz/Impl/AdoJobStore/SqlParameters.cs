@@ -354,6 +354,9 @@ internal static class SqlParameters
     /// <summary>The full name of the type of what a history row's job threw.</summary>
     public const string HistoryExceptionType = "historyExceptionType";
 
+    /// <summary>Who asked for a history row's run.</summary>
+    public const string HistoryRequestedBy = "historyRequestedBy";
+
     /// <summary>The group a backfill of a history read's trigger schedules its slots into.</summary>
     public const string HistoryBackfillGroup = "historyBackfillGroup";
 

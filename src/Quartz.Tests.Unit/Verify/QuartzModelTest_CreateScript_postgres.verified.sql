@@ -23,6 +23,7 @@ CREATE TABLE qrtz_execution_history (
     manual bool,
     metrics text,
     origin integer,
+    requested_by varchar(200),
     result integer,
     retry_attempt integer NOT NULL DEFAULT 0,
     retry_scheduled bool NOT NULL DEFAULT FALSE,

@@ -732,6 +732,43 @@ public sealed class UnmigratedSchemaRefusalSqliteTest
     }
 
     /// <summary>
+    /// A history 4.9 left behind lacks the requester 4.10 added (#4504), and only a store that keeps its history
+    /// there notices.
+    /// </summary>
+    [Test]
+    public async Task A49HistoryIsRefusedForTheRequesterOnlyWhenTheHistoryIsOn()
+    {
+        Install43Schema(withHistory: true);
+        ApplyMigration(AdoConstants.Migration44ExecutionOutcome);
+        ApplyMigration("4.6", "add_execution_history_lookup_indexes_sqlite.sql");
+        ApplyMigration(AdoConstants.Migration49TriggerStatus);
+        ApplyMigration(AdoConstants.Migration49ExecutionHistory);
+
+        Func<Task> withoutHistory = async () => await (await GetScheduler(
+            nameof(A49HistoryIsRefusedForTheRequesterOnlyWhenTheHistoryIsOn) + "-off", provision: false)).Shutdown();
+
+        await withoutHistory.Should().NotThrowAsync(
+            "a scheduler that keeps no history never writes the history's columns, so 4.10's history migration is as "
+            + "optional as 4.9's");
+
+        await container!.DisposeAsync();
+        container = null;
+
+        SchedulerException failure = await StartAndCatch(
+            nameof(A49HistoryIsRefusedForTheRequesterOnlyWhenTheHistoryIsOn) + "-on",
+            configure: store => store.UseExecutionHistory());
+
+        MessagesOf(failure).Should().ContainMatch($"*{AdoConstants.ColumnRequestedBy} of table QRTZ_{AdoConstants.TableExecutionHistory}*",
+            "every history row a 4.10 store writes names the requester, so a database without it is refused at startup "
+            + "rather than dropping every row at the first firing");
+
+        MessagesOf(failure).Should().ContainMatch("*database/migrations/4.10/add_execution_requested_by_sqlite.sql*",
+            "and the one script that adds it is the whole remedy");
+
+        ShouldNameEveryPathOnce(failure);
+    }
+
+    /// <summary>
     /// The columns 4.4 added are probed on their own, not only through the table the same script creates.
     /// </summary>
     [Test]
