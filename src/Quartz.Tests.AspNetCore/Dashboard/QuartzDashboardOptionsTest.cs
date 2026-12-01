@@ -101,13 +101,20 @@ public class QuartzDashboardOptionsTest
 
     /// <summary>
     /// Anything else is refused at startup, naming it: a relative path would resolve against the dashboard's own
-    /// address, <c>//host</c> and <c>/\host</c> are another site to a browser, and another scheme is not a page.
+    /// address, <c>//host</c> and <c>/\host</c> are another site to a browser, and another scheme is not a page. So is
+    /// a value with whitespace or a control character in it: a browser drops a tab or a line break from an address
+    /// before reading it, so <c>/&lt;tab&gt;/host</c> is <c>//host</c> to it.
     /// </summary>
     [TestCase("admin")]
     [TestCase("//evil.example")]
     [TestCase("/\\evil.example")]
     [TestCase("javascript:alert(1)")]
     [TestCase("ftp://files.example/")]
+    [TestCase("/\t/evil.example")]
+    [TestCase("/\n/evil.example")]
+    [TestCase("/ admin")]
+    [TestCase("/admin\u0000")]
+    [TestCase("https://admin.example/o ps")]
     public void AnyOtherWayBackIsRefusedAtStartupNamingIt(string path)
     {
         var act = () => Build(options => options.ApplicationPath = path);

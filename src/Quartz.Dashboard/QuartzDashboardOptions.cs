@@ -172,8 +172,8 @@ public sealed class QuartzDashboardOptions
     /// <remarks>
     /// <para>
     /// For a dashboard mounted inside an existing admin application, which a visitor opened from that application's
-    /// menu. Anything else is refused at startup, naming the value: a relative path, <c>//host</c>, and any other
-    /// scheme.
+    /// menu. Anything else is refused at startup, naming the value: a relative path, <c>//host</c>, any other scheme,
+    /// and a value with whitespace or a control character in it.
     /// </para>
     /// <para>
     /// The link is in the dashboard's own sidebar, so it is drawn when the dashboard owns its Blazor root (the

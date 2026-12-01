@@ -1154,6 +1154,16 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     }
 
     /// <summary>
+    /// Whether the store <see cref="HistoryFor" /> reads <paramref name="schedulerKey" />'s history from is the
+    /// in-memory one. A store an application registered, through <c>IDashboardHistoryStore</c>, may be a database, so
+    /// it is not claimed to be.
+    /// </summary>
+    public bool IsHistoryInProcessMemory(string schedulerKey)
+    {
+        return ExecutionHistoryLookup.Find(serviceProvider, attachedStores, historyStore, schedulerKey, out _, out _) is InMemoryExecutionHistoryStore;
+    }
+
+    /// <summary>
     /// The store that holds one scheduler's history — its own process's — and the name that store knows
     /// the scheduler by.
     /// </summary>
@@ -1180,16 +1190,6 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// too, so a scheduler has one history whichever of them is asked.
     /// </para>
     /// </remarks>
-    /// <summary>
-    /// Whether the store <see cref="HistoryFor" /> reads <paramref name="schedulerKey" />'s history from is the
-    /// in-memory one. A store an application registered, through <c>IDashboardHistoryStore</c>, may be a database, so
-    /// it is not claimed to be.
-    /// </summary>
-    public bool IsHistoryInProcessMemory(string schedulerKey)
-    {
-        return ExecutionHistoryLookup.Find(serviceProvider, attachedStores, historyStore, schedulerKey, out _, out _) is InMemoryExecutionHistoryStore;
-    }
-
     private (IExecutionHistoryStore Store, string SchedulerName) HistoryFor(string schedulerKey)
     {
         IExecutionHistoryStore store = ExecutionHistoryLookup.Find(serviceProvider, attachedStores, historyStore, schedulerKey, out string schedulerName, out string? refusal)
