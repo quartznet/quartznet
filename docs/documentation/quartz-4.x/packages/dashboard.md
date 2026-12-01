@@ -213,7 +213,8 @@ Detail pages are covered with their listing below. What the numbers mean for a c
 [Operating a Cluster](../operations.md).
 
 From 4.10 each page names the browser's tab and history entry, page first: `Jobs · Quartz.NET`, then the
-[application's name](#inside-an-application) when one is set. The dashboard's document has no `<title>` of its own;
+[application's name](#inside-an-application) when one is set. A detail page names its thing first, as it shows the key:
+`reports.nightly · Job`, `· Trigger`, `· Calendar`, and an execution by its job, `reports.nightly · Execution`. The dashboard's document has no `<title>` of its own;
 a frame with no page, such as a scheduler the visitor may not see, reads `Quartz.NET`.
 
 A page reads again on a timer or when you ask it to:

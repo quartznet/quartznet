@@ -17,7 +17,7 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <PageHeader Title="Trigger Detail" HeadingCaptured="heading => _heading = heading">
+    <PageHeader Title="Trigger Detail" TabTitle="@DashboardTitle.Detail(DisplayValueHelper.FormatKey(Group, Name), "Trigger")" HeadingCaptured="heading => _heading = heading">
         <Actions>
             @* Not while the details editor is open: a read hands it a new trigger, which starts its form again. *@
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@(_refreshing || _editing)" />

@@ -19,7 +19,7 @@
    focus back to it when the control that opened it has gone; the page is handed it with HeadingCaptured. The title
    names the browser's tab and history entry too, through the document's head outlet. *@
 @inject Microsoft.Extensions.Options.IOptions<QuartzDashboardOptions> Options
-<PageTitle>@TabTitle</PageTitle>
+<PageTitle>@FullTabTitle</PageTitle>
 <div class="qz-page-header" data-testid="page-header">
     <div class="qz-page-header-title">
         <h1 tabindex="-1" @ref="Heading">@Title</h1>
@@ -71,8 +71,16 @@
     [Parameter]
     public Action<ElementReference>? HeadingCaptured { get; set; }
 
+    /// <summary>
+    /// The page's name in the browser's tab and history entry when it is not <see cref="Title" />: a detail page's,
+    /// which names the thing it shows first, <c>reports.nightly · Job</c>, so several such tabs, and a narrow one, tell
+    /// apart. <see langword="null" />, the default, is the title.
+    /// </summary>
+    [Parameter]
+    public string? TabTitle { get; set; }
+
     /// <summary>What the browser's tab and history entry say.</summary>
-    private string TabTitle => DashboardTitle.Tab(Title, Options.Value);
+    private string FullTabTitle => DashboardTitle.Tab(TabTitle ?? Title, Options.Value);
 
     private ElementReference Heading
     {
