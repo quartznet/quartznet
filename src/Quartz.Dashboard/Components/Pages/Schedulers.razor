@@ -386,7 +386,7 @@
     private Task SelectAsync(string schedulerKey)
     {
         Scheduler.ActiveSchedulerName = schedulerKey;
-        Navigation.NavigateTo(DashboardHref);
+        DashboardLink.NavigateTo(Navigation, Options.Value, "");
         return Task.CompletedTask;
     }
 

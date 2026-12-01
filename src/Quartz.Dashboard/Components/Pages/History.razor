@@ -1151,7 +1151,7 @@
         string normalizedExceptionTypeFilter = exceptionTypeFilter.Trim();
         List<JobRunResult> normalizedResults = RunResultDisplay.Offered.Where(results.Contains).ToList();
 
-        string updatedPath = BuildHistoryRelativeUri(
+        string updatedAddress = BuildHistoryAddress(
             normalizedPage,
             normalizedJobFilter,
             normalizedTriggerFilter,
@@ -1164,11 +1164,8 @@
             normalizedResults,
             window);
 
-        // Not Navigation.ToBaseRelativePath: it compares ordinally and throws when the browser URL
-        // casing differs from the base URI casing (server-side route matching is case-insensitive,
-        // so such URLs render fine); an unmatched base just falls through to NavigateTo below
-        string currentPath = (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
-        if (PathsEqual(updatedPath, currentPath))
+        // A new address reaches the page as new parameters, which apply it
+        if (!DashboardLink.ReplaceAddress(Navigation, Options.Value, updatedAddress, PathsEqual))
         {
             _page = normalizedPage;
             _appliedJobFilter = normalizedJobFilter;
@@ -1184,7 +1181,6 @@
             return LoadDataAsync();
         }
 
-        Navigation.NavigateTo(updatedPath, replace: true);
         return Task.CompletedTask;
     }
 
@@ -1279,7 +1275,7 @@
         return "history-result-" + (Enum.GetName(result) ?? string.Empty).ToLowerInvariant();
     }
 
-    private string BuildHistoryRelativeUri(
+    private static string BuildHistoryAddress(
         int page,
         string jobFilter,
         string triggerFilter,
@@ -1352,10 +1348,10 @@
 
         if (queryParts.Count == 0)
         {
-            return DashboardLink.To(Options.Value, "history");
+            return "history";
         }
 
-        return DashboardLink.To(Options.Value, "history?" + string.Join("&", queryParts));
+        return "history?" + string.Join("&", queryParts);
     }
 
     /// <summary>

@@ -774,7 +774,7 @@
             target: DisplayValueHelper.FormatKey(Group, Name));
         if (deleted)
         {
-            Navigation.NavigateTo(DashboardLink.To(Options.Value, "jobs"));
+            DashboardLink.NavigateTo(Navigation, Options.Value, "jobs");
         }
     }
 

@@ -1,4 +1,8 @@
 
+using System.Text.RegularExpressions;
+
+using Microsoft.AspNetCore.Components;
+
 using Quartz.Dashboard.Components;
 
 namespace Quartz.Tests.AspNetCore.Dashboard;
@@ -111,5 +115,163 @@ public class DashboardLinkTest
     public void NormalizeRelativePathShouldStripQueryFragmentAndSlashes(string input, string expected)
     {
         DashboardLink.NormalizeRelativePath(input).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A navigation resolves against the <c>NavigationManager</c>'s base URI, which under a custom path is the
+    /// application path base while the page prerenders and the dashboard root on the circuit. The absolute URI is the
+    /// same location in both shapes (#4500: the Agenda's prerender redirected to <c>/agenda</c> at the application root).
+    /// </summary>
+    // default path: the base URI is the application root or path base
+    [TestCase(null, "https://host/", "agenda?preset=next-24-hours", "https://host/quartz/agenda?preset=next-24-hours")]
+    [TestCase(null, "https://host/app/", "jobs?group=a&name=b", "https://host/app/quartz/jobs?group=a&name=b")]
+    [TestCase(null, "https://host/", "", "https://host/quartz")]
+    // custom path, prerender shape: the base URI is the application root or path base
+    [TestCase("/admin/scheduler", "https://host/", "agenda?preset=next-24-hours", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/app/", "agenda?preset=next-24-hours", "https://host/app/admin/scheduler/agenda?preset=next-24-hours")]
+    // custom path, interactive shape: the base URI is the dashboard root, in the request's casing
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "agenda?preset=next-24-hours", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/app/admin/scheduler/", "jobs/DEFAULT/x", "https://host/app/admin/scheduler/jobs/DEFAULT/x")]
+    [TestCase("/admin/scheduler", "https://host/Admin/Scheduler/", "jobs", "https://host/Admin/Scheduler/jobs")]
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "", "https://host/admin/scheduler/")]
+    // a custom path named like a page route
+    [TestCase("/jobs", "https://host/", "jobs?group=a", "https://host/jobs/jobs?group=a")]
+    [TestCase("/jobs", "https://host/jobs/", "jobs?group=a", "https://host/jobs/jobs?group=a")]
+    // a custom path that needs percent-encoding
+    [TestCase("/my path", "https://host/", "jobs?name=a%20b", "https://host/my%20path/jobs?name=a%20b")]
+    [TestCase("/my path", "https://host/my%20path/", "jobs?name=a%20b", "https://host/my%20path/jobs?name=a%20b")]
+    public void ToAbsoluteShouldReachTheDashboardLocationFromEitherBaseUri(string? dashboardPath, string baseUri, string subPath, string expected)
+    {
+        DashboardLink.ToAbsolute(baseUri, Options(dashboardPath), subPath).Should().Be(expected);
+    }
+
+    // default path: the base URI is the application root or path base; the "quartz/" prefix is not part of the address
+    [TestCase(null, "https://host/quartz/agenda?preset=next-24-hours", "https://host/", "agenda?preset=next-24-hours")]
+    [TestCase(null, "https://host/app/quartz/jobs?group=a&name=b", "https://host/app/", "jobs?group=a&name=b")]
+    [TestCase(null, "https://host/quartz/jobs/?group=a", "https://host/", "jobs?group=a")]
+    [TestCase(null, "https://host/quartz/history?page=2#misfires", "https://host/", "history?page=2")]
+    [TestCase(null, "https://host/quartz", "https://host/", "")]
+    [TestCase(null, "https://host/agenda?preset=next-24-hours", "https://host/", null)]
+    // custom path, prerender shape
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/agenda?preset=next-24-hours", "https://host/", "agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/app/admin/scheduler/agenda?preset=next-24-hours", "https://host/app/", "agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/agenda?preset=next-24-hours", "https://host/", null)]
+    // custom path, interactive shape
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/agenda?preset=next-24-hours", "https://host/admin/scheduler/", "agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/app/admin/scheduler/jobs?group=a", "https://host/app/admin/scheduler/", "jobs?group=a")]
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler?page=2", "https://host/admin/scheduler/", "?page=2")]
+    [TestCase("/admin/scheduler", "https://host/elsewhere?page=2", "https://host/admin/scheduler/", null)]
+    // a custom path named like a page route
+    [TestCase("/jobs", "https://host/jobs/jobs?group=a", "https://host/", "jobs?group=a")]
+    [TestCase("/jobs", "https://host/jobs/jobs?group=a", "https://host/jobs/", "jobs?group=a")]
+    [TestCase("/jobs", "https://host/jobs?group=a", "https://host/jobs/", "?group=a")]
+    // a custom path that needs percent-encoding
+    [TestCase("/my path", "https://host/my%20path/jobs?name=a%20b", "https://host/", "jobs?name=a%20b")]
+    [TestCase("/my path", "https://host/my%20path/jobs?name=a%20b", "https://host/my%20path/", "jobs?name=a%20b")]
+    public void ToDashboardRelativeAddressShouldKeepTheQueryInEitherBaseUri(string? dashboardPath, string uri, string baseUri, string? expected)
+    {
+        DashboardLink.ToDashboardRelativeAddress(uri, baseUri, Options(dashboardPath)).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A page writes its address only when the browser's says something else, and then replaces the history entry with
+    /// the absolute URI, in either base URI shape.
+    /// </summary>
+    [TestCase(null, "https://host/", "https://host/quartz/agenda", "https://host/quartz/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/", "https://host/admin/scheduler/agenda", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/app/", "https://host/app/admin/scheduler/agenda", "https://host/app/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "https://host/admin/scheduler/agenda", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/jobs", "https://host/", "https://host/jobs/agenda", "https://host/jobs/agenda?preset=next-24-hours")]
+    [TestCase("/jobs", "https://host/jobs/", "https://host/jobs/agenda", "https://host/jobs/agenda?preset=next-24-hours")]
+    public void ReplaceAddressShouldWriteAnAddressThatDiffers(string? dashboardPath, string baseUri, string uri, string expected)
+    {
+        RecordingNavigationManager navigation = new(baseUri, uri);
+
+        DashboardLink.ReplaceAddress(navigation, Options(dashboardPath), "agenda?preset=next-24-hours").Should().BeTrue();
+
+        navigation.Navigations.Should().Equal([(expected, true)]);
+        DashboardLink.ReplaceAddress(navigation, Options(dashboardPath), "agenda?preset=next-24-hours")
+            .Should().BeFalse("the browser is on the address now");
+        navigation.Navigations.Should().ContainSingle();
+    }
+
+    [TestCase(null, "https://host/", "https://host/quartz/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
+    [TestCase("/admin/scheduler", "https://host/", "https://host/Admin/Scheduler/agenda?preset=next-24-hours")]
+    public void ReplaceAddressShouldLeaveAnAddressThatAlreadySaysIt(string? dashboardPath, string baseUri, string uri)
+    {
+        RecordingNavigationManager navigation = new(baseUri, uri);
+
+        DashboardLink.ReplaceAddress(navigation, Options(dashboardPath), "agenda?preset=next-24-hours").Should().BeFalse();
+
+        navigation.Navigations.Should().BeEmpty();
+    }
+
+    [Test]
+    public void ReplaceAddressShouldCompareAsThePageDoes()
+    {
+        RecordingNavigationManager navigation = new("https://host/", "https://host/admin/scheduler/HISTORY?job=a");
+        QuartzDashboardOptions options = Options("/admin/scheduler");
+        static bool PathIgnoringCase(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+        DashboardLink.ReplaceAddress(navigation, options, "history?job=a", PathIgnoringCase).Should().BeFalse();
+        DashboardLink.ReplaceAddress(navigation, options, "history?job=a").Should().BeTrue("the comparison is ordinal unless the page says otherwise");
+    }
+
+    [TestCase(null, "https://host/", "https://host/quartz/jobs/g/n")]
+    [TestCase("/admin/scheduler", "https://host/", "https://host/admin/scheduler/jobs/g/n")]
+    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "https://host/admin/scheduler/jobs/g/n")]
+    public void NavigateToShouldPushTheAbsoluteUri(string? dashboardPath, string baseUri, string expected)
+    {
+        RecordingNavigationManager navigation = new(baseUri, baseUri);
+
+        DashboardLink.NavigateTo(navigation, Options(dashboardPath), "jobs/g/n");
+
+        navigation.Navigations.Should().Equal([(expected, false)]);
+    }
+
+    /// <summary>
+    /// A relative URI from <see cref="DashboardLink.To" /> is right as an <c>href</c>, but given to
+    /// <c>NavigationManager.NavigateTo</c> it is right only on the circuit: every navigation goes through
+    /// <see cref="DashboardLink" /> instead (#4500).
+    /// </summary>
+    [Test]
+    public void EveryNavigationGoesThroughDashboardLink()
+    {
+        string components = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Components.HistoryPageTest.DashboardStylesheet())!, "..", "..", "Components"));
+        File.Exists(Path.Combine(components, "DashboardLink.cs")).Should().BeTrue("the scan reads the dashboard's components");
+        Regex navigation = new(@"(?<!\bDashboardLink)\.NavigateTo\(");
+
+        List<string> offenders = Directory.EnumerateFiles(components, "*", SearchOption.AllDirectories)
+            .Where(static file => file.EndsWith(".razor", StringComparison.Ordinal) || file.EndsWith(".cs", StringComparison.Ordinal))
+            .Where(static file => Path.GetFileName(file) != "DashboardLink.cs")
+            .SelectMany(file => File.ReadLines(file).Select((line, index) => (File: file, Line: line, Number: index + 1)))
+            .Where(entry => navigation.IsMatch(entry.Line))
+            .Select(entry => Path.GetRelativePath(components, entry.File) + ":" + entry.Number)
+            .ToList();
+
+        offenders.Should().BeEmpty("a page navigates with DashboardLink.NavigateTo or DashboardLink.ReplaceAddress");
+    }
+
+    private static QuartzDashboardOptions Options(string? dashboardPath)
+    {
+        return dashboardPath is null ? DefaultOptions : new QuartzDashboardOptions { DashboardPath = dashboardPath };
+    }
+
+    private sealed class RecordingNavigationManager : NavigationManager
+    {
+        public RecordingNavigationManager(string baseUri, string uri)
+        {
+            Initialize(baseUri, uri);
+        }
+
+        public List<(string Uri, bool Replace)> Navigations { get; } = [];
+
+        protected override void NavigateToCore(string uri, NavigationOptions options)
+        {
+            Navigations.Add((uri, options.ReplaceHistoryEntry));
+            Uri = ToAbsoluteUri(uri).AbsoluteUri;
+        }
     }
 }

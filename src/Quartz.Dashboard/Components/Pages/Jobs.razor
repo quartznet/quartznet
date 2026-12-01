@@ -643,15 +643,7 @@
             parts.Add("name=" + Uri.EscapeDataString(_nameFilter));
         }
 
-        string target = parts.Count == 0
-            ? DashboardLink.To(Options.Value, "jobs")
-            : DashboardLink.To(Options.Value, "jobs?" + string.Join("&", parts));
-        string current = (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
-        if (!string.Equals(target, current, StringComparison.Ordinal))
-        {
-            Navigation.NavigateTo(target, replace: true);
-        }
-
+        DashboardLink.ReplaceAddress(Navigation, Options.Value, parts.Count == 0 ? "jobs" : "jobs?" + string.Join("&", parts));
         return LoadDataAsync();
     }
 
@@ -663,7 +655,12 @@
 
     private string GetJobDetailPath(string group, string name)
     {
-        return DashboardLink.To(Options.Value, "jobs/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name));
+        return DashboardLink.To(Options.Value, JobDetailAddress(group, name));
+    }
+
+    private static string JobDetailAddress(string group, string name)
+    {
+        return "jobs/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name);
     }
 
     /// <summary>
@@ -692,7 +689,7 @@
 
     private void NavigateToJob(string group, string name)
     {
-        Navigation.NavigateTo(GetJobDetailPath(group, name));
+        DashboardLink.NavigateTo(Navigation, Options.Value, JobDetailAddress(group, name));
     }
 
     private void PromptPauseJob(string group, string name)

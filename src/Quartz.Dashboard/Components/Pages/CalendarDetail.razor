@@ -450,7 +450,7 @@
             if (deleted)
             {
                 Toasts.Success("Deleted calendar " + CalendarName + ".");
-                Navigation.NavigateTo(DashboardLink.To(Options.Value, "calendars"));
+                DashboardLink.NavigateTo(Navigation, Options.Value, "calendars");
             }
             else
             {

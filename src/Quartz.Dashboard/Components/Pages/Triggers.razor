@@ -930,15 +930,10 @@
 
     private void WriteAddress(TriggerFilters filters)
     {
-        string target = BuildRelativeUri(filters);
-        string current = (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
-        if (!string.Equals(target, current, StringComparison.Ordinal))
-        {
-            Navigation.NavigateTo(target, replace: true);
-        }
+        DashboardLink.ReplaceAddress(Navigation, Options.Value, BuildAddress(filters));
     }
 
-    private string BuildRelativeUri(TriggerFilters filters)
+    private static string BuildAddress(TriggerFilters filters)
     {
         List<string> parts = [];
         AddPart(parts, "group", filters.Group);
@@ -949,9 +944,7 @@
         AddPart(parts, "state", filters.State?.ToString());
         AddPart(parts, "before", filters.NextFireBefore?.ToString("O", CultureInfo.InvariantCulture));
 
-        return parts.Count == 0
-            ? DashboardLink.To(Options.Value, "triggers")
-            : DashboardLink.To(Options.Value, "triggers?" + string.Join("&", parts));
+        return parts.Count == 0 ? "triggers" : "triggers?" + string.Join("&", parts);
     }
 
     private static void AddPart(List<string> parts, string name, string? value)
@@ -1058,7 +1051,12 @@
 
     private string GetTriggerPath(string group, string name)
     {
-        return DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name));
+        return DashboardLink.To(Options.Value, TriggerAddress(group, name));
+    }
+
+    private static string TriggerAddress(string group, string name)
+    {
+        return "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name);
     }
 
     private void OnTriggerRowKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args, string group, string name)
@@ -1071,7 +1069,7 @@
 
     private void NavigateToTrigger(string group, string name)
     {
-        Navigation.NavigateTo(GetTriggerPath(group, name));
+        DashboardLink.NavigateTo(Navigation, Options.Value, TriggerAddress(group, name));
     }
 
     private void PromptPauseTrigger(string group, string name)

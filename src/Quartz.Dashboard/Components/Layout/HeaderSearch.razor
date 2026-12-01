@@ -76,7 +76,7 @@
                                    tabindex="-1"
                                    aria-selected="@(index == _active ? "true" : "false")"
                                    class="@OptionClass(option, index)"
-                                   href="@option.Href">@option.Text</a>
+                                   href="@DashboardLink.To(Options.Value, option.Address)">@option.Text</a>
                             }
                         </div>
                     }
@@ -198,7 +198,7 @@
             options.Add(new SearchOption(
                 JobsSection,
                 DisplayValueHelper.FormatKey(job.Group, job.Name),
-                DashboardLink.To(Options.Value, "jobs/" + Uri.EscapeDataString(job.Group) + "/" + Uri.EscapeDataString(job.Name)),
+                "jobs/" + Uri.EscapeDataString(job.Group) + "/" + Uri.EscapeDataString(job.Name),
                 IsSeeAll: false));
         }
 
@@ -207,7 +207,7 @@
             options.Add(new SearchOption(
                 JobsSection,
                 SeeAll(jobs.TotalCount ?? jobs.Items.Count, "job"),
-                DashboardLink.To(Options.Value, "jobs?name=" + Uri.EscapeDataString(term)),
+                "jobs?name=" + Uri.EscapeDataString(term),
                 IsSeeAll: true));
         }
 
@@ -216,7 +216,7 @@
             options.Add(new SearchOption(
                 TriggersSection,
                 DisplayValueHelper.FormatKey(trigger.Group, trigger.Name),
-                DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(trigger.Group) + "/" + Uri.EscapeDataString(trigger.Name)),
+                "triggers/" + Uri.EscapeDataString(trigger.Group) + "/" + Uri.EscapeDataString(trigger.Name),
                 IsSeeAll: false));
         }
 
@@ -225,7 +225,7 @@
             options.Add(new SearchOption(
                 TriggersSection,
                 SeeAll(triggers.TotalCount ?? triggers.Items.Count, "trigger"),
-                DashboardLink.To(Options.Value, "triggers?name=" + Uri.EscapeDataString(term)),
+                "triggers?name=" + Uri.EscapeDataString(term),
                 IsSeeAll: true));
         }
 
@@ -264,7 +264,7 @@
             case "Enter":
                 if (_open && _active >= 0 && _active < _options.Count)
                 {
-                    Navigation.NavigateTo(_options[_active].Href);
+                    DashboardLink.NavigateTo(Navigation, Options.Value, _options[_active].Address);
                 }
 
                 return;
@@ -379,5 +379,6 @@
     }
 
     /// <summary>One result: a job or trigger, or a listing of all of them.</summary>
-    private sealed record SearchOption(string Section, string Text, string Href, bool IsSeeAll);
+    // Address is the result's dashboard location, as the sub-path DashboardLink.To takes
+    private sealed record SearchOption(string Section, string Text, string Address, bool IsSeeAll);
 }
