@@ -206,7 +206,7 @@
         else
         {
             <div class="qz-table-scroll">
-                <table class="qz-table">
+                <table class="qz-table qz-job-triggers-table">
                     <thead>
                         <tr>
                             <th>Trigger</th>
@@ -223,7 +223,7 @@
                             string triggerType = trigger.TriggerType ?? string.Empty;
                             string triggerState = trigger.State?.ToString() ?? "Unknown";
                             <tr>
-                                <td>
+                                <td class="qz-col-key">
                                     @if (_focusTrigger is { } added && added.Group == triggerGroup && added.Name == triggerName)
                                     {
                                         @* The trigger just added, which takes focus from the form that closed. *@

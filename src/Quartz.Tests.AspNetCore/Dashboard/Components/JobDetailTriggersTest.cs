@@ -73,4 +73,25 @@ public class JobDetailTriggersTest
             cells[1].QuerySelector(".qz-schedule")!.HasAttribute("title").Should().BeFalse("a simple trigger has no expression to show");
         });
     }
+
+    /// <summary>
+    /// The table is a listing of triggers, so it wraps a long key between its words as the other listings do, rather than
+    /// holding it on one line as the page's own header does.
+    /// </summary>
+    [Test]
+    public void TheTableIsAListingThatWrapsATriggersKey()
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(new List<TriggerHeaderDto>
+            {
+                new("billing", "XMLSchedulingDataProcessorPluginTrigger", "Simple", "Every 00:00:30, repeat forever", TriggerState.Normal, ExecutionGroup: null)
+            });
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.Find("table.qz-job-triggers-table td.qz-col-key > a .qz-key-badge-value").TextContent
+            .Should().Be("billing.XMLSchedulingDataProcessorPluginTrigger"));
+    }
 }

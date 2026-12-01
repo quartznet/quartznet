@@ -325,6 +325,7 @@ public class SharedComponentsTest
     [TestCase(".qz-entity-table td.qz-col-key .qz-key-badge-value")]
     [TestCase(".qz-executing-table td.qz-col-key .qz-key-badge-value")]
     [TestCase(".qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value")]
+    [TestCase(".qz-job-triggers-table td.qz-col-key .qz-key-badge-value")]
     public void OnlyAListingBreaksAKeyBetweenItsWords(string listingKey)
     {
         string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());

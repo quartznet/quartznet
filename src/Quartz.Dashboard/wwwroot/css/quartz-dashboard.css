@@ -2404,7 +2404,8 @@
 
 /* A listing never cuts a key short: one too long for its column wraps, first after the group's dot, then inside the
    name, so two keys that differ only at the end are never read as one. The copy button stays beside it, and the
-   badge's title still holds the whole key. A key on a page of its own keeps one line. */
+   badge's title still holds the whole key. A key on a page of its own keeps one line; a listing on one, such as Job
+   Detail's table of triggers, wraps it as these do. */
 .qz-entity-table td.qz-col-key .qz-key-badge-value {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -2412,6 +2413,21 @@
 }
 
 .qz-entity-table td.qz-col-key .qz-key-badge-value wbr {
+    display: inline;
+}
+
+.qz-job-triggers-table td.qz-col-key > a {
+    display: inline-block;
+    max-width: 100%;
+}
+
+.qz-job-triggers-table td.qz-col-key .qz-key-badge-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+
+.qz-job-triggers-table td.qz-col-key .qz-key-badge-value wbr {
     display: inline;
 }
 
