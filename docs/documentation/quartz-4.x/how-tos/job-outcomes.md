@@ -60,17 +60,30 @@ The first rule that holds wins:
   [Metrics](../packages/opentelemetry-integration.md#metrics) and
   [Failed spans](../packages/opentelemetry-integration.md#failed-spans).
 
-## Throw to make the scheduler act
+## Report or throw
 
-A reported `Failed` is history only. To have the scheduler act on a failure, throw.
+Both are a failure to everything that hears of the run. Only a throw makes the scheduler retry.
 
 | | Throw | `JobRunReport.Failed(…)` |
 |---|---|---|
 | Recorded as `Failed` | Yes | Yes |
+| `context.Outcome`, a wait's `FiringResult.Outcome` | `Failed` | `Failed` |
+| Runs `OnFailure` [continuations](job-continuations.md) and `JobChainingJobListener` links | Yes | Yes |
+| `jobException` in `IJobListener.JobWasExecuted` | What was thrown | A `JobExecutionException` with the summary as its message, around a `JobReportedFailureException` |
+| Span status, `error.type` on the span and on `quartz.job.execution.duration` | `Error`, the exception type | `Error`, `Quartz.JobReportedFailureException` |
+| `exception` span event | [By default](../packages/opentelemetry-integration.md#exceptions-as-span-events) | Never: nothing was thrown |
 | Retried under its [retry policy](retrying-failed-jobs.md) (the trigger's, the job type's or the default) | Yes | No |
-| Runs `OnFailure` [continuations](job-continuations.md) | Yes | No |
+| `RefireImmediately`, `UnscheduleFiringTrigger`, `UnscheduleAllTriggers` | Yes | No |
 | Raises `TriggerRetriesExhausted` | Yes | No |
-| `context.Outcome` | `Failed` | `Succeeded` |
+| `ExceptionMessage`, `ExceptionType` on the history row | Set | `null`: the summary says it |
+
+* A listener tells the two apart with `jobException.InnerException is JobReportedFailureException`; its
+  `Report` is what the job set.
+* A report with no summary gets the message "The job reported a failure and gave no summary."
+* A run whose report says `Cancelled` is `ExecutionOutcome.Cancelled` and runs `OnCancellation`
+  continuations, as the history records it. It hands listeners no exception.
+* Before 4.10 a reported `Failed` was history only. See the
+  [migration guide](../migration-guide.md#upgrading-from-4-9-to-4-10).
 
 ## Limits
 

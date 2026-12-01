@@ -24,9 +24,11 @@ namespace Quartz;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Separate from <see cref="ExecutionOutcome" />, which drives continuations and is not changed by
-/// anything a job reports. A job sets <see cref="Skipped" /> or <see cref="Failed" /> through
-/// <see cref="IJobExecutionContext.Result" />; see <see cref="JobRunReport" />.
+/// It decides the firing's <see cref="ExecutionOutcome" />, which drives continuations: <see cref="Failed" />
+/// is <see cref="ExecutionOutcome.Failed" />, <see cref="Cancelled" /> is <see cref="ExecutionOutcome.Cancelled" />,
+/// and <see cref="Succeeded" /> and <see cref="Skipped" /> are <see cref="ExecutionOutcome.Succeeded" />. A job sets
+/// <see cref="Skipped" /> or <see cref="Failed" /> through <see cref="IJobExecutionContext.Result" />; see
+/// <see cref="JobRunReport" />.
 /// </para>
 /// <para>
 /// Persisted as the integer, so the values are a storage contract: members are never renumbered and a
@@ -45,8 +47,9 @@ public enum JobRunResult
     /// The job threw, or reported a failure through <see cref="IJobRunReport" />.
     /// </summary>
     /// <remarks>
-    /// A reported failure is history only: the scheduler retries, runs <c>OnFailure</c> continuations
-    /// and raises <see cref="ITriggerListener.TriggerRetriesExhausted" /> only for a job that throws.
+    /// Either way the firing is <see cref="ExecutionOutcome.Failed" /> and runs <c>OnFailure</c> continuations.
+    /// The scheduler retries, and raises <see cref="ITriggerListener.TriggerRetriesExhausted" />, only for a job
+    /// that throws.
     /// </remarks>
     Failed = 1,
 

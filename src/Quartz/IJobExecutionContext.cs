@@ -119,6 +119,12 @@ public interface IJobExecutionContext
     /// asked for another attempt. <see cref="RetryScheduled" /> is what tells those two apart.
     /// </para>
     /// <para>
+    /// The result the execution history records decides it, so a job that reported
+    /// <see cref="JobRunReport.Failed" /> and returned is <see cref="ExecutionOutcome.Failed" /> too, and
+    /// <see cref="IJobListener.JobWasExecuted" /> is handed an exception for it. Such a failure is never
+    /// retried, so <see cref="RetryScheduled" /> is <see langword="false" />.
+    /// </para>
+    /// <para>
     /// A default interface member, so an <see cref="IJobExecutionContext" /> implemented outside
     /// this repository compiles unchanged.
     /// </para>

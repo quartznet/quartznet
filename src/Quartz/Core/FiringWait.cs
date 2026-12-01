@@ -19,6 +19,8 @@
 
 #endregion
 
+using Quartz.Impl;
+
 namespace Quartz.Core;
 
 /// <summary>
@@ -346,18 +348,14 @@ internal static class FiringWait
     }
 
     /// <summary>
-    /// What the run shell would have said of the run a row records: a job that reported a failure without
-    /// throwing succeeded as far as the scheduler saw.
+    /// What the run shell said of the run a row records: the outcome its result decides, by the rule the run
+    /// shell settles the firing with, so a failure the job reported without throwing is
+    /// <see cref="ExecutionOutcome.Failed" /> (#4503).
     /// </summary>
-    internal static ExecutionOutcome OutcomeOf(ExecutionHistoryEntry row)
-    {
-        return row.EffectiveResult switch
-        {
-            JobRunResult.Cancelled => ExecutionOutcome.Cancelled,
-            JobRunResult.Failed when row.ExceptionMessage is not null => ExecutionOutcome.Failed,
-            _ => ExecutionOutcome.Succeeded
-        };
-    }
+    /// <remarks>
+    /// Worked out on the waiter's side, so a row a 4.9 node or host recorded reads the same as a 4.10 one.
+    /// </remarks>
+    internal static ExecutionOutcome OutcomeOf(ExecutionHistoryEntry row) => JobRunClassifier.OutcomeOf(row.EffectiveResult);
 
     private static FiringResult Unknown(TriggerKey triggerKey)
     {

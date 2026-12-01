@@ -18,7 +18,8 @@ If you are a new user starting with the latest version, you don't need to follow
 | An application's code from 3.x | [Package Changes](#package-changes): the first error a mixed 3.x/4.x project shows is a package problem. Then [The road from 3.x, phase by phase](#the-road-from-3-x-phase-by-phase) |
 | An F# application | [Upgrading an F# project](#upgrading-an-f-project) first. F# reports the same upgrade as more errors than it has causes |
 | From a 4.0 alpha or beta | [Appendix: if you ran a 4.0 pre-release](#appendix-if-you-ran-a-4-0-pre-release) |
-| From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the others only with the database execution history |
+| From 4.9 | [Upgrading from 4.9 to 4.10](#upgrading-from-4-9-to-4-10). A job that reports `JobRunReport.Failed` now fails to the scheduler too |
+| From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the others only with the database execution history. Then 4.9 to 4.10 |
 | From 4.7 | [Upgrading from 4.7 to 4.8](#upgrading-from-4-7-to-4-8). Then 4.8 to 4.9 |
 | From 4.6 | [Upgrading from 4.6 to 4.7](#upgrading-from-4-6-to-4-7). It has a database migration. Then 4.7 to 4.8 |
 | From 4.5 | [Upgrading from 4.5 to 4.6](#upgrading-from-4-5-to-4-6). It has a database migration. Then 4.6 to 4.7 |
@@ -30,6 +31,20 @@ If you are a new user starting with the latest version, you don't need to follow
 | Nothing: you are starting a new project | The [quick start](quick-start.md), then [the tutorial](tutorial/) |
 
 The compiler finds most of the 3.x → 4.0 work.
+
+## Upgrading from 4.9 to 4.10
+
+An application on 4.9 compiles on 4.10 unchanged.
+
+| Changed | What to check |
+|---|---|
+| A run that sets `JobRunReport.Failed` and returns (#4503) | **A failure to the scheduler, not only to the history.** `context.Outcome` and `FiringResult.Outcome` are `Failed`. `OnFailure` continuations and `JobChainingJobListener` links run, and `OnSuccess` ones no longer do. `JobWasExecuted` is handed a `JobExecutionException` whose `InnerException` is the new `JobReportedFailureException`, with the summary as the message. The span ends in `Error`, and the span and `quartz.job.execution.duration` carry `error.type = Quartz.JobReportedFailureException`. It is still not retried, and raises no `TriggerRetriesExhausted`. A chain that should run whatever the outcome uses `OnAnyOutcome`. Throwing a `JobExecutionException` beside the report, the 4.9 workaround, still works and still retries. Until every node runs 4.10, a firing a 4.9 node runs keeps 4.9's behaviour; a wait on 4.10 reads it as `Failed`. See [Report or throw](how-tos/job-outcomes.md#report-or-throw) |
+| The history-logging plugins, the dashboard's live events and the event stream, for that run | A failed run, with the summary as its message. `LoggingJobHistoryPlugin` and `StructuredLoggingJobHistoryPlugin` log it at `Warning`, as a failure, rather than at `Information`. The execution history's row is unchanged: `Result` `Failed`, the `Summary`, and `ExceptionMessage` and `ExceptionType` `null` |
+| A run whose report says `JobRunResult.Cancelled`, though nothing cancelled it | `context.Outcome` and `FiringResult.Outcome` are `Cancelled`, as the history records it, and `OnCancellation` continuations and `JobChainingJobListener` links run. Before, `Succeeded` in process and `Cancelled` from a wait on a cluster or over HTTP |
+
+| Added | What it is |
+|---|---|
+| `JobReportedFailureException` | `sealed`, a `SchedulerException`, never thrown: the `InnerException` of the `JobExecutionException` a job listener is handed for a run that reported `JobRunReport.Failed`. `Report` is the job's `IJobRunReport`; the message is its summary. See [Report or throw](how-tos/job-outcomes.md#report-or-throw) |
 
 ## Upgrading from 4.8 to 4.9
 

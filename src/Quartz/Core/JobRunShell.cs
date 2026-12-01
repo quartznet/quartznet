@@ -216,7 +216,9 @@ internal sealed class JobRunShell
                 IOperableTrigger trigger = (IOperableTrigger) context!.Trigger;
                 do
                 {
-                    JobExecutionException? jobExEx = null;
+                    // What the job, or a middleware, threw: the one thing the trigger's directives and its
+                    // retry policy answer.
+                    JobExecutionException? thrown = null;
 
                     // Whether the job stopped because its firing was interrupted rather than because it
                     // finished. Without it an interrupted job is indistinguishable from one that returned:
@@ -322,7 +324,7 @@ internal sealed class JobRunShell
                     {
                         context.StopRunClock();
                         jee.JobDetail = jobDetail;
-                        jobExEx = jee;
+                        thrown = jee;
                         logger.JobThrewJobExecutionException(jobDetail.Key, jee);
                     }
                     catch (Exception e)
@@ -333,24 +335,30 @@ internal sealed class JobRunShell
                         await qs.NotifySchedulerListenersError(
                             ErrorFor(context, $"Job {context.JobDetail.Key} threw an exception.", se),
                             cancellationToken).ConfigureAwait(false);
-                        jobExEx = new JobExecutionException(se);
-                        jobExEx.JobDetail = jobDetail;
+                        thrown = new JobExecutionException(se);
+                        thrown.JobDetail = jobDetail;
                     }
 
-                    // How the firing ended, worked out once and used by every exit below. It says what
+                    // How the firing ended, worked out once and used by every exit below: the result its
+                    // history row records decides it, so the listeners, the store's continuations, a wait,
+                    // the span and the duration histogram all say what the history says (#4503). A job that
+                    // reported a failure without throwing failed, as one that threw did. It says what
                     // happened and nothing else: a job that ran and threw failed, whether or not the
                     // trigger then asked for another attempt. Whether that failure is the occurrence's
                     // last word is the instruction's to say, and SchedulerInstruction.RetryTrigger is
                     // what says it is not — which is why every store skips settling continuations on
-                    // that instruction rather than on the outcome. Worked out here rather than beside
-                    // the settling, so the span and the duration histogram classify the run as its history
-                    // row will.
-                    ExecutionOutcome outcome = (cancelled, jobExEx) switch
-                    {
-                        (true, _) => ExecutionOutcome.Cancelled,
-                        (_, not null) => ExecutionOutcome.Failed,
-                        _ => ExecutionOutcome.Succeeded
-                    };
+                    // that instruction rather than on the outcome.
+                    IJobRunReport? report = context.Result as IJobRunReport;
+                    JobRunResult result = JobRunClassifier.ResultOf(cancelled, report, thrown);
+                    ExecutionOutcome outcome = JobRunClassifier.OutcomeOf(result);
+
+                    // What the listeners, the span, the histogram and the store are handed: what was thrown,
+                    // or, for a failure the job reported, a JobExecutionException with the summary as its
+                    // message around a JobReportedFailureException that was never thrown. A listener that
+                    // tests the exception it is handed sees the failure. Built only for a reported failure,
+                    // so a run that succeeded allocates nothing here.
+                    JobExecutionException? jobExEx = thrown
+                        ?? (result == JobRunResult.Failed ? JobFailure.Reported(report!, jobDetail) : null);
 
                     // A firing the shutdown cancelled, of a job that asked to be recovered, on a store set to
                     // recover such firings: the store stores a recovery trigger for it rather than completing
@@ -373,10 +381,12 @@ internal sealed class JobRunShell
                     instructionCode = SchedulerInstruction.NoInstruction;
 
                     // update the trigger — must happen before listener notifications
-                    // so we know whether to refire (and skip notifications) or complete
+                    // so we know whether to refire (and skip notifications) or complete. It is handed what
+                    // was thrown and nothing else: the directives and the retry policy answer a throw, and a
+                    // failure the job reported is a verdict it reached, which no policy retries.
                     try
                     {
-                        instructionCode = trigger.ExecutionComplete(context, jobExEx);
+                        instructionCode = trigger.ExecutionComplete(context, thrown);
                         if (logger.IsEnabled(LogLevel.Debug))
                         {
                             logger.TriggerInstructionDecided(instructionCode);
@@ -456,11 +466,13 @@ internal sealed class JobRunShell
                     // its job type's or the scheduler's — the job threw, and the trigger is not trying
                     // again. Between the two completion notifications, so a listener hearing it has
                     // already had JobWasExecuted for the same firing and has not yet had TriggerComplete.
-                    if (outcome == ExecutionOutcome.Failed
+                    // A failure the job reported applied no policy, so it exhausts none, whatever a
+                    // trigger of somebody else's says it would have applied.
+                    if (thrown is not null
                         && instructionCode != SchedulerInstruction.RetryTrigger
                         && ExhaustedRetryPolicy(trigger, context) is { } spentPolicy)
                     {
-                        await NotifyRetriesExhausted(qs, context, jobExEx!, spentPolicy, cancellationToken).ConfigureAwait(false);
+                        await NotifyRetriesExhausted(qs, context, thrown, spentPolicy, cancellationToken).ConfigureAwait(false);
                     }
 
                     // notify all trigger listeners
@@ -567,7 +579,10 @@ internal sealed class JobRunShell
     /// </remarks>
     /// <param name="completion">What the store is told.</param>
     /// <param name="firing">The firing's context, or <see langword="null" /> when the job was never built.</param>
-    /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
+    /// <param name="jobException">
+    /// What the job listeners were handed: what the job threw, the account of a failure it reported, or
+    /// <see langword="null" />.
+    /// </param>
     /// <param name="notExecutedBecause">Why the job never ran, for a firing that did not run.</param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
     private ValueTask CompleteFiring(

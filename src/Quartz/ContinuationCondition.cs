@@ -40,15 +40,15 @@ namespace Quartz;
 public enum ContinuationCondition
 {
     /// <summary>
-    /// The parent's job ran to completion without throwing. Matches
+    /// The parent's job ran to completion without throwing or reporting a failure. Matches
     /// <see cref="ExecutionOutcome.Succeeded" />, and is what <see cref="Continuation.After" />
     /// assumes when the caller names no condition.
     /// </summary>
     OnSuccess = 1,
 
     /// <summary>
-    /// The parent's job failed, and had no retry left to take. Matches
-    /// <see cref="ExecutionOutcome.Failed" />.
+    /// The parent's job failed, by throwing or by reporting <see cref="JobRunReport.Failed" />, and had no
+    /// retry left to take. Matches <see cref="ExecutionOutcome.Failed" />.
     /// </summary>
     /// <remarks>
     /// A failure the firing's <see cref="IJobExecutionContext.RetryPolicy" /> answers with another attempt

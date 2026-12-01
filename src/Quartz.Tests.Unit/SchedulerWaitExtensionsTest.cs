@@ -115,6 +115,25 @@ public sealed class SchedulerWaitExtensionsTest
         result.Execution.Summary.Should().Be("nothing to do");
     }
 
+    /// <summary>
+    /// A job that reports a failure and returns failed, as its row says (#4503). The row is what it was: the
+    /// result and the summary say it, and no exception is named, because none was thrown.
+    /// </summary>
+    [Test]
+    public async Task AJobThatReportsFailedFailedAndItsRowSaysFailed()
+    {
+        IScheduler scheduler = await Started();
+        JobKey job = await AddDurable<ReportingFailureJob>(scheduler, "reports-failed");
+
+        FiringResult result = await scheduler.TriggerJobAndWait(job, waitLimit);
+
+        result.Outcome.Should().Be(ExecutionOutcome.Failed, "the caller is told what the history records");
+        result.Execution!.Result.Should().Be(JobRunResult.Failed);
+        result.Execution.Summary.Should().Be(ReportingFailureJob.Summary);
+        result.Execution.ExceptionMessage.Should().BeNull("nothing was thrown");
+        result.Execution.ExceptionType.Should().BeNull("nothing was thrown");
+    }
+
     [Test]
     public async Task AJobThatThrowsFailedWithItsOwnMessage()
     {
@@ -911,6 +930,18 @@ public sealed class SchedulerWaitExtensionsTest
         {
             Runs.Begin(context);
             context.Result = JobRunReport.Skipped("nothing to do");
+            return default;
+        }
+    }
+
+    public sealed class ReportingFailureJob : IJob
+    {
+        public const string Summary = "the upstream refused";
+
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            Runs.Begin(context);
+            context.Result = JobRunReport.Failed(Summary);
             return default;
         }
     }

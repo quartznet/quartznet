@@ -612,7 +612,9 @@ internal sealed class Meters : IDisposable
     /// <param name="duration">How long the execution took.</param>
     /// <param name="outcome">How the firing ended, as the run shell is about to settle it.</param>
     /// <param name="jobResult">What the job set as <see cref="IJobExecutionContext.Result" />.</param>
-    /// <param name="exception">What the job threw, or <see langword="null" />.</param>
+    /// <param name="exception">
+    /// What the job threw, the run shell's account of a failure the job reported, or <see langword="null" />.
+    /// </param>
     internal void EndJobExecute(TagList tags, TimeSpan duration, ExecutionOutcome outcome, object? jobResult, Exception? exception)
     {
         // The running count only nets back to zero if the decrement carries exactly the tags the
@@ -627,8 +629,9 @@ internal sealed class Meters : IDisposable
 
         if (exception != null)
         {
-            // The exception the job threw, not the JobExecutionException the run shell wrapped it in —
-            // which is also what the execution's span reports, so the two signals name the same failure.
+            // The exception the job threw, not the JobExecutionException the run shell wrapped it in, or
+            // JobReportedFailureException for a failure the job reported — which is also what the
+            // execution's span reports, so the two signals name the same failure.
             tags.Add(ErrorType.TagName, ErrorType.Of(exception));
         }
 

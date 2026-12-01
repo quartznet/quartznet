@@ -254,8 +254,8 @@ Both answer a `FiringResult`:
 * **What ends a wait:** the trigger's next final completion after the wait begins. For a trigger already gone,
   its newest final row in the history. A retried occurrence ends at its last attempt. A veto, and a job that
   could not be built, end it too.
-* **`Outcome` is what the scheduler saw.** A job that reported `JobRunReport.Failed` without throwing is
-  `Succeeded`, and its `Execution.EffectiveResult` is `Failed`.
+* **`Outcome` is what the history records.** A job that reported `JobRunReport.Failed` without throwing is
+  `Failed`, as one that threw is; its `Execution.ExceptionMessage` is `null` and its `Summary` says why.
 * **In process** the completion answers the wait as the store commits it, so when it returns the one-off is gone.
 * `TimeSpan.Zero` looks once, and `Timeout.InfiniteTimeSpan` has no limit. Both use the system clock. The
   token throws `OperationCanceledException` and leaves the job running.

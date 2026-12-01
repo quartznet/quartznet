@@ -38,13 +38,22 @@ internal static class ExecutionHistoryEntries
     /// The row of an execution that has just ended.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The <see cref="ExecutionHistoryEntry.Result" /> is decided by <see cref="JobRunClassifier.Classify" />, and
     /// its summary and metrics come from the job's <see cref="IJobRunReport" />, if it set one. Its exception
     /// message is what the job threw, read by <see cref="JobFailure.MessageOf" />: the run shell's wrapper says
     /// the same of every failure.
+    /// </para>
+    /// <para>
+    /// A failure the job reported without throwing names no exception: the listeners are handed one for it
+    /// (#4503), but nothing was thrown, and the row's result and summary already say it failed and why.
+    /// </para>
     /// </remarks>
     /// <param name="context">The firing.</param>
-    /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
+    /// <param name="jobException">
+    /// What the job listeners were handed: what the job threw, the account of a failure it reported, or
+    /// <see langword="null" />.
+    /// </param>
     /// <param name="logger">Where a dropped metrics object is reported.</param>
     /// <param name="entryId">The row's key, or <see langword="null" /> for a row nothing stores.</param>
     /// <param name="input">The input the row keeps, or <see langword="null" />.</param>
@@ -59,6 +68,7 @@ internal static class ExecutionHistoryEntries
     {
         JobRunClassification run = JobRunClassifier.Classify(context, jobException);
         FiringOccurrence occurrence = context.GetOccurrence();
+        JobExecutionException? thrown = jobException is not null && !JobFailure.IsReported(jobException) ? jobException : null;
 
         return new ExecutionHistoryEntry(
             SchedulerName: context.Scheduler.SchedulerName,
@@ -70,7 +80,7 @@ internal static class ExecutionHistoryEntries
             FiredAtUtc: context.FireTimeUtc,
             Duration: context.JobRunTime,
             Succeeded: JobRunClassifier.IsSuccess(run.Result),
-            ExceptionMessage: jobException is null ? null : JobFailure.MessageOf(jobException))
+            ExceptionMessage: thrown is null ? null : JobFailure.MessageOf(thrown))
         {
             Result = run.Result,
             Summary = TextCut.ToFit(run.Summary, JobRunReport.MaxSummaryLength),
@@ -85,7 +95,7 @@ internal static class ExecutionHistoryEntries
             DueTimeUtc = occurrence.OccurrenceUtc,
             StartDelay = (context as JobExecutionContextImpl)?.StartDelay,
             Origin = occurrence.Origin,
-            ExceptionType = jobException is null ? null : JobFailure.TypeOf(jobException),
+            ExceptionType = thrown is null ? null : JobFailure.TypeOf(thrown),
 
             // Both are the scheduler's own reading of the firing that has just ended, published on the
             // context before any completion notification goes out. Together they are what lets a reader tell

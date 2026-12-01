@@ -56,7 +56,9 @@ namespace Quartz;
 /// <c>jobException.InnerException is ImportFailed failure</c>. An exception that is <em>not</em> a
 /// <see cref="JobExecutionException" /> reaches the listener two hops down instead, wrapped as
 /// <c>JobExecutionException</c> → <c>JobExecutionProcessException</c> → your exception, so a listener
-/// that wants either shape unwraps until it finds what it knows.
+/// that wants either shape unwraps until it finds what it knows. A failure the job reported through
+/// <see cref="JobRunReport.Failed" /> without throwing reaches it as <c>JobExecutionException</c> →
+/// <see cref="JobReportedFailureException" />, with the report's summary as the message.
 /// </para>
 /// </remarks>
 /// <seealso cref="IJob" />

@@ -42,16 +42,17 @@ namespace Quartz;
 public enum ExecutionOutcome
 {
     /// <summary>
-    /// The job ran and returned. Matches <see cref="ContinuationCondition.OnSuccess" />.
+    /// The job ran and returned, and reported no failure. Matches <see cref="ContinuationCondition.OnSuccess" />.
     /// </summary>
     Succeeded,
 
     /// <summary>
-    /// The job ran and threw. Matches <see cref="ContinuationCondition.OnFailure" />.
+    /// The job ran and threw, or reported a failure through <see cref="JobRunReport.Failed" />. Matches
+    /// <see cref="ContinuationCondition.OnFailure" />.
     /// </summary>
     /// <remarks>
     /// Reported for every failed run, the ones the trigger answers with a retry included: the job did
-    /// run and it did throw. What tells the two apart is
+    /// run and it did fail. Only a thrown failure is retried. What tells the two apart is
     /// <see cref="Extensibility.TriggeredJobCompleteContext.Instruction" /> —
     /// <see cref="SchedulerInstruction.RetryTrigger" /> when the occurrence has an attempt left.
     /// </remarks>
@@ -59,7 +60,8 @@ public enum ExecutionOutcome
 
     /// <summary>
     /// The job was interrupted: the firing's cancellation token was signalled and the job stopped
-    /// rather than finished. Matches <see cref="ContinuationCondition.OnCancellation" />.
+    /// rather than finished, or its report said <see cref="JobRunResult.Cancelled" />. Matches
+    /// <see cref="ContinuationCondition.OnCancellation" />.
     /// </summary>
     Cancelled,
 

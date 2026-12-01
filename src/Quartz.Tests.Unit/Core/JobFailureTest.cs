@@ -71,6 +71,45 @@ public sealed class JobFailureTest
     }
 
     [Test]
+    public void AReportedFailureIsLookedThroughToTheFailureItReported()
+    {
+        JobRunReport report = JobRunReport.Failed("the ledger did not balance");
+        IJobDetail job = A.Fake<IJobDetail>();
+
+        JobExecutionException handed = JobFailure.Reported(report, job);
+
+        handed.Message.Should().Be("the ledger did not balance", "a listener that reads the message reads the summary");
+        handed.JobDetail.Should().BeSameAs(job);
+        handed.StackTrace.Should().BeNull("it is handed over, never thrown");
+        JobFailure.IsReported(handed).Should().BeTrue();
+
+        JobFailure.Thrown(handed).Should().BeOfType<JobReportedFailureException>()
+            .Which.Report.Should().BeSameAs(report);
+        JobFailure.MessageOf(handed).Should().Be("the ledger did not balance");
+        JobFailure.TypeOf(handed).Should().Be("Quartz.JobReportedFailureException",
+            "error.type names what ended the run, and a reported failure has a type of its own to name");
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("   ")]
+    public void AReportedFailureWithNoSummaryStillSaysSomething(string? summary)
+    {
+        JobExecutionException handed = JobFailure.Reported(JobRunReport.Failed(summary), A.Fake<IJobDetail>());
+
+        handed.Message.Should().Be(JobReportedFailureException.NoSummaryMessage);
+        handed.InnerException!.Message.Should().Be(JobReportedFailureException.NoSummaryMessage);
+    }
+
+    [Test]
+    public void AFailureThatWasThrownIsNotReported()
+    {
+        JobFailure.IsReported(new JobExecutionException("quota exceeded")).Should().BeFalse();
+        JobFailure.IsReported(new JobExecutionException(new JobExecutionProcessException(A.Fake<IJobExecutionContext>(), new IOException("a"))))
+            .Should().BeFalse();
+    }
+
+    [Test]
     public void AnExceptionThatIsNotAJobExecutionExceptionIsItself()
     {
         TimeoutException timeout = new("the lock was not granted");

@@ -92,6 +92,14 @@ public interface IJobListener
     /// <remarks>
     /// The default implementation does nothing.
     /// </remarks>
+    /// <param name="context">The firing, settled: <see cref="IJobExecutionContext.Outcome" /> says how it ended.</param>
+    /// <param name="jobException">
+    /// <see langword="null" /> when the run succeeded or was cancelled. For a run that failed, what the job threw,
+    /// or, for a job that reported <see cref="JobRunReport.Failed" /> and returned, a
+    /// <see cref="JobExecutionException" /> with the report's summary as its message, whose
+    /// <see cref="Exception.InnerException" /> is the never-thrown <see cref="JobReportedFailureException" />.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
     ValueTask JobWasExecuted(
         IJobExecutionContext context,
         JobExecutionException? jobException,

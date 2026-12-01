@@ -97,8 +97,8 @@ await scheduler.ScheduleJob(alert, cancellationToken: cancellationToken);
 
 | `ContinuationCondition` | Released by |
 |---|---|
-| `OnSuccess` (the default) | the parent's job ran and returned |
-| `OnFailure` | it ran and threw, with no retry left to take |
+| `OnSuccess` (the default) | the parent's job ran and returned, and reported no failure |
+| `OnFailure` | it ran and threw, or reported `JobRunReport.Failed`, with no retry left to take |
 | `OnCancellation` | the firing's token was signalled and the job stopped rather than finished |
 | `OnVeto` | a trigger listener refused the firing, so the job never ran |
 | `OnAnyOutcome` | all four |
@@ -153,8 +153,8 @@ parked in `Error` runs, rather than waits, when it is reset.
 | Outcome of the parent's firing | Releases | What it is |
 |---|---|---|
 | `ExecutionOutcome.Succeeded` | `OnSuccess`, `OnAnyOutcome` | the job ran and returned |
-| `ExecutionOutcome.Failed` | `OnFailure`, `OnAnyOutcome` | the job ran and threw |
-| `ExecutionOutcome.Cancelled` | `OnCancellation`, `OnAnyOutcome` | the firing's token was signalled and the job stopped |
+| `ExecutionOutcome.Failed` | `OnFailure`, `OnAnyOutcome` | the job ran and threw, or [reported a failure](job-outcomes.md#report-or-throw) |
+| `ExecutionOutcome.Cancelled` | `OnCancellation`, `OnAnyOutcome` | the firing's token was signalled and the job stopped, or its report said `Cancelled` |
 | `ExecutionOutcome.Vetoed` | `OnVeto`, `OnAnyOutcome` | a trigger listener refused the firing |
 | `ExecutionOutcome.NotExecuted` | nothing; the continuation keeps waiting | the occurrence did not happen |
 
@@ -163,7 +163,8 @@ dispatch it.
 
 **A retry settles nothing.** A failure the [retry policy](retrying-failed-jobs.md) answers with another
 attempt is still `Failed`, but every store skips settling on `SchedulerInstruction.RetryTrigger`. So
-`OnSuccess` survives a first failure, and `OnFailure` is released only when the attempts are spent.
+`OnSuccess` survives a first failure, and `OnFailure` is released only when the attempts are spent. A
+reported failure is never retried, so it settles at once.
 
 ## When the parent is deleted
 

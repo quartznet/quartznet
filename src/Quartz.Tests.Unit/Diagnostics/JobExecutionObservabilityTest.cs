@@ -464,27 +464,32 @@ public sealed class JobExecutionObservabilityTest
     }
 
     /// <summary>
-    /// <c>error.type</c> keeps its meaning: the name of what a failed run threw. And the span's status
-    /// keeps its rule: error when the job threw, not when its report says it failed.
+    /// A run its own report calls failed is a failure to the span and the histogram too (#4503): the span ends
+    /// in error with the summary as its description, and both carry an <c>error.type</c> an error-rate panel
+    /// can count. Nothing was thrown, so there is no exception event, even with the events on.
     /// </summary>
     [Test]
-    public async Task ARunItsReportCalledFailed_IsTaggedFailedWithNoErrorType()
+    public async Task ARunItsReportCalledFailed_EndsInErrorWithTheReportedFailureType()
     {
-        Execution execution = await RunJob<ReportedFailureJob>();
+        Execution execution = await RunJob<ReportedFailureJob>(recordExceptionSpanEvents: true);
         RecordedMeasurement duration = DurationOf(execution);
         Activity span = ActivityFor(execution.JobKey);
 
         duration.Tags.Should().Contain(new KeyValuePair<string, object>(JobResultTag, "failed"),
             "the job's report said it failed, and the history row says so too");
-        duration.Tags.Should().NotContainKey(ErrorTypeTag,
-            "nothing was thrown, so there is no exception type to name");
+        duration.Tags.Should().ContainKey(ErrorTypeTag).WhoseValue.Should().Be(ReportedFailureType,
+            "an error-rate panel built on error.type has to count a reported failure as it counts a thrown one");
 
         span.GetTagItem(JobResultTag).Should().Be("failed", "the span reports the result the history records");
-        span.Status.Should().Be(ActivityStatusCode.Unset,
-            "the firing itself went through: the job ran and returned, so nothing about the span is an error");
-        span.GetTagItem(ErrorTypeTag).Should().BeNull("nothing was thrown, so there is no exception type to name");
-        span.Events.Should().BeEmpty("there is no exception to record");
+        span.Status.Should().Be(ActivityStatusCode.Error, "the run failed, and a trace has to say so as the history does");
+        span.StatusDescription.Should().Be("the upstream system said no", "the summary is what the job said went wrong");
+        span.GetTagItem(ErrorTypeTag).Should().Be(ReportedFailureType,
+            "the span and the histogram name the same failure, so one value finds it in both");
+        span.Events.Should().BeEmpty("nothing was thrown, so there is no stack trace for an exception event to carry");
     }
+
+    // Spelled out, as the other wire names are: it is the value a dashboard filters on.
+    private const string ReportedFailureType = "Quartz.JobReportedFailureException";
 
     /// <summary>
     /// The result is the execution's to report: a veto never ran, and a store operation is not a run.

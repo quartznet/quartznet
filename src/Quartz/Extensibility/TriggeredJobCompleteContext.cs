@@ -73,7 +73,9 @@ public sealed class TriggeredJobCompleteContext
 
     /// <summary>
     /// The exception the firing ended with, when it ended with one, and <see langword="null" />
-    /// otherwise.
+    /// otherwise. For a job that reported <see cref="JobRunReport.Failed" /> without throwing, the
+    /// <see cref="JobExecutionException" /> around a <see cref="JobReportedFailureException" /> that the job
+    /// listeners were handed.
     /// </summary>
     /// <remarks>
     /// Present for a store that records execution history; the settlement of continuations reads

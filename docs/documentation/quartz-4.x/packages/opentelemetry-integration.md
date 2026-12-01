@@ -125,12 +125,12 @@ constants on `Quartz.Diagnostics.ActivityTags`:
 
 ### Failed spans
 
-A span ends in `Error` only when something threw:
+A span ends in `Error` when the run failed, thrown or reported, and when a store operation threw:
 
 | | Status | Description | `error.type` | `exception` event |
 |---|---|---|---|---|
 | The job or a middleware threw | `Error` | the exception's message | the exception type | [by default](#exceptions-as-span-events) |
-| The job's `JobRunReport` says `Failed` | `Unset` | — | absent | never |
+| The job's `JobRunReport` says `Failed`, from 4.10 | `Error` | the report's summary | `Quartz.JobReportedFailureException` | never: nothing was thrown |
 | The run was cancelled | `Unset` | — | absent | never |
 | A store operation threw | `Error` | the exception's message | the exception type | [by default](#exceptions-as-span-events) |
 
@@ -248,13 +248,13 @@ The other nine work with any store.
 
 - There is no execution counter and no error counter. Executions are the count of
   `quartz.job.execution.duration`; group it by `quartz.job.result` for each result.
-- `error.type` names what a run threw, so it is on thrown failures only:
+- `error.type` names what ended a failed run, so it is on every failure and on nothing else:
 
   | `quartz.job.result` | `error.type` |
   |---|---|
   | `succeeded`, `skipped`, `cancelled` | absent |
   | `failed`, the job threw | the exception type |
-  | `failed`, from `JobRunReport.Failed` | absent |
+  | `failed`, from `JobRunReport.Failed` | `Quartz.JobReportedFailureException`, from 4.10 |
 
 - `error.type` is the OpenTelemetry convention. Neither it nor `quartz.job.result` is on
   `quartz.job.execution.active`: an up-down counter's increment and decrement need identical attributes, and

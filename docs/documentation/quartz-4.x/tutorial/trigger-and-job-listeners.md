@@ -80,7 +80,10 @@ public interface IJobListener
 }
 ```
 
-* `jobException` is null when the job completed without throwing, so check for null before logging it.
+* `jobException` is null when the run succeeded or was cancelled, so check for null before logging it. A job
+  that reported `JobRunReport.Failed` and returned is handed a `JobExecutionException` with the summary as
+  its message, whose `InnerException` is a `JobReportedFailureException`. See
+  [Report or throw](../how-tos/job-outcomes.md#report-or-throw).
 * `JobProgressChanged` hears `context.ReportProgress` in this process, at most once a second per firing
   and only on a change. A listener that throws here is logged and costs the firing nothing. See
   [Hear progress in a listener](../how-tos/progress-and-execution-logs.md#hear-progress-in-a-listener).

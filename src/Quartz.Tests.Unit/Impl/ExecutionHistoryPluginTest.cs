@@ -296,6 +296,28 @@ public sealed class ExecutionHistoryPluginTest
         status!.LastFailureMessage.Should().Be(ThrowingJob.Message, "the status is folded from the row");
     }
 
+    /// <summary>
+    /// A reported failure reaches the recorder as a failure now (#4503), and its row is what it was: the result
+    /// and the summary say it failed, and no exception is named, because none was thrown.
+    /// </summary>
+    [Test]
+    public async Task AJobThatReportsAFailureIsRecordedWithItsSummaryAndNoException()
+    {
+        await using ServiceProvider container = BuildContainer();
+        IScheduler scheduler = await Start(container);
+
+        await RunNow<ReportingFailureJob>(scheduler, "reports");
+
+        ExecutionHistoryEntry row = (await Rows(container, scheduler.SchedulerName, 1)).Single();
+        await scheduler.Shutdown(waitForJobsToComplete: true);
+
+        row.Result.Should().Be(JobRunResult.Failed);
+        row.Succeeded.Should().BeFalse();
+        row.Summary.Should().Be(ReportingFailureJob.Summary);
+        row.ExceptionMessage.Should().BeNull("nothing was thrown, and the summary is already on the row");
+        row.ExceptionType.Should().BeNull("nothing was thrown");
+    }
+
     [Test]
     public async Task AJobExecutionExceptionTheJobThrewIsRecordedWithItsOwnMessage()
     {
@@ -954,6 +976,18 @@ public sealed class ExecutionHistoryPluginTest
             FireInstanceIds[context.JobDetail.Key.Name] = context.FireInstanceId;
             ManualMarks[context.JobDetail.Key.Name] = context.MergedJobDataMap.GetString(SchedulerConstants.ManualTrigger);
             Origins[context.JobDetail.Key.Name] = context.GetOccurrence().Origin;
+            return default;
+        }
+    }
+
+    /// <summary>Reports a failure and returns.</summary>
+    public sealed class ReportingFailureJob : IJob
+    {
+        public const string Summary = "the ledger did not balance";
+
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            context.Result = JobRunReport.Failed(Summary);
             return default;
         }
     }
