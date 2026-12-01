@@ -22,7 +22,7 @@
     @* The other tiles every five seconds, as the execution-groups panel: they are a dozen counting reads, one of
        them the history store's misfires. *@
     <AutoRefresh Every="TimeSpan.FromSeconds(5)" Refresh="RefreshAsync" />
-    <PageHeader Title="Quartz Dashboard" HeadingCaptured="heading => _heading = heading">
+    <PageHeader Title="Overview" HeadingCaptured="heading => _heading = heading">
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@(_staleReason ?? _executingStaleReason)" />
         </Actions>
@@ -45,11 +45,7 @@
     }
     else
     {
-        <div class="qz-row">
-            <h2>Scheduler status</h2>
-            <SchedulerStatusIndicator Status="_schedulerStatus" />
-        </div>
-
+        @* No status row: the header shows the scheduler's status, and the page reads it only to weigh its controls. *@
         @if (_isWindow)
         {
             @* The one sentence a window owes an operator, and it is on the page that offers the
@@ -82,7 +78,7 @@
 
         @if (Can(Routes.Start) || Can(Routes.Standby) || Can(Routes.PauseAll) || Can(Routes.ResumeAll) || Can(Routes.Shutdown))
         {
-            <div class="qz-actions qz-scheduler-controls">
+            <div class="qz-actions qz-scheduler-controls" role="group" aria-label="Scheduler controls">
                 @if (!_isWindow && !_isCluster)
                 {
                     @if (Can(Routes.Start))

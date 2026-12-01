@@ -14,6 +14,10 @@
     <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
 </HeadContent>
 
+@* The tab's title while no page names it: loading, and a scheduler the visitor may not see. Drawn before the page, so
+   a page's own title, drawn later, is the one the outlet shows, and this one comes back when the page goes. *@
+<PageTitle>Quartz.NET</PageTitle>
+
 @* While the display settings are open, focus that lands anywhere outside them closes them: Tab past Theme reaches the
    page under the popover, and it must not stay open over it. The settings stop their own focusin, so moving between
    the button and the two selects keeps it open. No handler while it is closed, so a Tab elsewhere renders nothing.

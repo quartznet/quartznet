@@ -205,6 +205,10 @@ picker, so switching schedulers keeps you on the same page.
 Detail pages are covered with their listing below. What the numbers mean for a cluster in trouble is in
 [Operating a Cluster](../operations.md).
 
+From 4.10 each page names the browser's tab and history entry, page first: `Jobs · Quartz.NET`. The dashboard's
+document has no `<title>` of its own; a frame with no page, such as a scheduler the visitor may not see, reads
+`Quartz.NET`.
+
 A page reads again on a timer or when you ask it to:
 
 | Page | Reads again |
@@ -232,8 +236,9 @@ cannot bring it back.
 
 ### Overview
 
-`/quartz` shows the scheduler's status and, outside read-only mode, start, stand-by, pause all, resume all and
-shutdown. Beside the totals (jobs, triggers, firings in flight, triggers in error, nodes) are four breakdowns:
+`/quartz` opens on the scheduler's controls, outside read-only mode: start, stand-by, pause all, resume all and
+shutdown. The scheduler's status is in the header, beside the picker. Under the controls are the totals (jobs,
+triggers, firings in flight, triggers in error, nodes) and four breakdowns:
 
 - **Trigger-state histogram**: counts of `Normal`, `Paused`, `Blocked`, `Error` and `Complete` triggers. Each
   links to the Triggers page filtered to that state, as `/quartz/triggers?state=Paused` does for any state. The
