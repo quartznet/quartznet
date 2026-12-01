@@ -197,8 +197,8 @@ a scheduler by its key: `orders/OrdersScheduler`.
 | `DashboardPath` | `/quartz` | Where the dashboard is served |
 | `ReadOnly` | `false` | Hide and refuse every change, whatever the visitor's role |
 | `ClusterDetectionInterval` | `00:01:00` | How often targets are merged into clusters; `00:00:00` never |
-| `HistoryRetention` | `1.00:00:00` | How far back the dashboard's own history store keeps executions |
-| `HistoryMaxEntriesPerScheduler` | `2000` | How many executions and misfires per scheduler |
+| `HistoryRetention` | `1.00:00:00` | How far back the host's execution history reaches, including its window on an attached store's |
+| `HistoryMaxEntriesPerScheduler` | `2000` | How many executions and misfires per scheduler the host's execution history keeps |
 | `DataProtection:KeysPath` | — | A directory for the data protection keys, so sign-ins survive a restart. Mount a volume there in a container |
 
 - **Telemetry**: with `OTEL_EXPORTER_OTLP_ENDPOINT` set, Quartz's spans and instruments, ASP.NET Core's
