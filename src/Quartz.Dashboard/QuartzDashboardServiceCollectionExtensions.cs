@@ -299,11 +299,12 @@ public static class QuartzDashboardServiceCollectionExtensions
     /// resolves and still answers.
     /// </para>
     /// <para>
-    /// <see cref="QuartzDashboardOptions.HistoryRetention" /> and
-    /// <see cref="QuartzDashboardOptions.HistoryMaxEntriesPerScheduler" /> stay the knobs while the
-    /// dashboard is registered: they are written onto <see cref="ExecutionHistoryOptions" /> afterwards,
-    /// so a deployment that configured the dashboard's two settings gets the history it asked for
-    /// wherever it is read from.
+    /// The history's bounds stay the application's <see cref="ExecutionHistoryOptions" />. Only a dashboard
+    /// setting changed from its default, <see cref="QuartzDashboardOptions.HistoryRetention" /> or
+    /// <see cref="QuartzDashboardOptions.HistoryMaxEntriesPerScheduler" />, is written onto them, after
+    /// every other configuration, so a deployment that sized its history through the dashboard gets what it
+    /// asked for wherever the history is read from. The defaults are written nowhere: they would trim a
+    /// history the application sized itself (#4499).
     /// </para>
     /// </remarks>
     private static void AddHistory(IServiceCollection services)
@@ -313,8 +314,15 @@ public static class QuartzDashboardServiceCollectionExtensions
         services.AddOptions<ExecutionHistoryOptions>()
             .PostConfigure<IOptions<QuartzDashboardOptions>>(static (history, dashboard) =>
             {
-                history.Retention = dashboard.Value.HistoryRetention;
-                history.MaxEntriesPerScheduler = dashboard.Value.HistoryMaxEntriesPerScheduler;
+                if (dashboard.Value.HistoryRetentionOverride is { } retention)
+                {
+                    history.Retention = retention;
+                }
+
+                if (dashboard.Value.HistoryMaxEntriesPerSchedulerOverride is { } maxEntries)
+                {
+                    history.MaxEntriesPerScheduler = maxEntries;
+                }
             });
 
         if (!ApplicationRegisteredItsOwnDashboardStore(services))

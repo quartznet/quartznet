@@ -287,20 +287,59 @@ public sealed class QuartzDashboardOptions
     public TimeSpan? ClusterDetectionInterval { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// How far back the dashboard's own history store keeps executions and misfires. Defaults to 24 hours.
+    /// How far back the execution history keeps executions and misfires, when changed from its default of
+    /// 24 hours: it then replaces <see cref="ExecutionHistoryOptions.Retention" />. At its default it replaces
+    /// nothing.
     /// </summary>
     /// <remarks>
-    /// The count bound below cannot answer for a scheduler that has gone quiet: it keeps whatever it last
-    /// recorded, so a page shows executions from an arbitrary distance in the past with nothing to say how
-    /// old they are. Both bounds apply, and whichever bites first wins.
+    /// <para>
+    /// The history's bounds are <see cref="ExecutionHistoryOptions" />, which
+    /// <c>AddQuartzExecutionHistory(configure)</c> sets and the recorder, every history store and the HTTP API
+    /// read. Adding the dashboard leaves them as the application configured them. A value other than the
+    /// default wins over the application's, whatever the order of the two registrations, so a deployment that
+    /// sizes its history from the dashboard's configuration still can.
+    /// </para>
+    /// <para>
+    /// The default is <see cref="ExecutionHistoryOptions.Retention" />'s own, and it is not necessarily what the
+    /// history keeps: read <see cref="ExecutionHistoryOptions" /> for that.
+    /// </para>
     /// </remarks>
-    public TimeSpan HistoryRetention { get; set; } = TimeSpan.FromHours(24);
+    public TimeSpan HistoryRetention { get; set; } = ExecutionHistoryDefaults.Retention;
 
     /// <summary>
-    /// How many executions and how many misfires the dashboard's own history store keeps per scheduler,
-    /// oldest dropped first. Defaults to 2000 of each.
+    /// How many executions and how many misfires the execution history keeps per scheduler, oldest dropped
+    /// first, when changed from its default of 2000: it then replaces
+    /// <see cref="ExecutionHistoryOptions.MaxEntriesPerScheduler" />. At its default it replaces nothing.
     /// </summary>
-    public int HistoryMaxEntriesPerScheduler { get; set; } = 2000;
+    /// <remarks>
+    /// It works as <see cref="HistoryRetention" /> does.
+    /// </remarks>
+    public int HistoryMaxEntriesPerScheduler { get; set; } = ExecutionHistoryDefaults.MaxEntriesPerScheduler;
+
+    /// <summary>
+    /// <see cref="HistoryRetention" /> when it replaces the history's retention, or <see langword="null" /> at its
+    /// default.
+    /// </summary>
+    /// <remarks>
+    /// "Not its default" rather than "set", because a setter cannot tell an application's choice from
+    /// configuration binding: the binder writes every property back with the value its getter returned,
+    /// whether or not the configuration has a key for it.
+    /// </remarks>
+    internal TimeSpan? HistoryRetentionOverride =>
+        HistoryRetention == ExecutionHistoryDefaults.Retention ? null : HistoryRetention;
+
+    /// <summary>
+    /// <see cref="HistoryMaxEntriesPerScheduler" /> when it replaces the history's count bound, or
+    /// <see langword="null" /> at its default, for the reason <see cref="HistoryRetentionOverride" /> gives.
+    /// </summary>
+    internal int? HistoryMaxEntriesPerSchedulerOverride =>
+        HistoryMaxEntriesPerScheduler == ExecutionHistoryDefaults.MaxEntriesPerScheduler ? null : HistoryMaxEntriesPerScheduler;
+
+    /// <summary>
+    /// Where the two history settings take their defaults, so they cannot drift from the bounds the history has
+    /// without them.
+    /// </summary>
+    private static readonly ExecutionHistoryOptions ExecutionHistoryDefaults = new();
 
     /// <summary>
     /// <see cref="DashboardPath"/> normalized to a rooted path without a trailing slash,

@@ -101,6 +101,11 @@ internal sealed class DashboardComponentContext : BunitContext
 
         Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(Options));
 
+        // The history's bounds, which a page that names a history window reads: in an application they are
+        // ExecutionHistoryOptions, with any dashboard setting already written onto them.
+        HistoryOptions = new ExecutionHistoryOptions();
+        Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(HistoryOptions));
+
         // The request the page was rendered for, which is where the cookies come from. A case about the
         // remembered scheduler or the display preferences supplies one carrying them; every other case renders
         // under a fake whose cookies are blank.
@@ -236,6 +241,11 @@ internal sealed class DashboardComponentContext : BunitContext
     public FakeSchedulerEventSource? RemoteEvents { get; }
 
     public QuartzDashboardOptions Options { get; }
+
+    /// <summary>
+    /// The bounds the history is kept under, as the container resolves them.
+    /// </summary>
+    public ExecutionHistoryOptions HistoryOptions { get; }
 
     /// <summary>
     /// The persisted component state: what a case persists here before rendering is what a circuit starts from, and

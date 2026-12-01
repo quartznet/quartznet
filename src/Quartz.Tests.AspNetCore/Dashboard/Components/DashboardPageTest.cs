@@ -580,12 +580,33 @@ public class DashboardPageTest
     [Test]
     public void TheMisfireTileNamesTheRetentionWindowItWasConfiguredWith()
     {
-        context.Options.HistoryRetention = TimeSpan.FromMinutes(30);
+        context.HistoryOptions.Retention = TimeSpan.FromMinutes(30);
         A.CallTo(() => context.Api.CountMisfires(A<string>._, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
 
         IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
 
         page.StatCardValue("Misfires (last 30 min)").Should().Be("0");
+    }
+
+    /// <summary>
+    /// The window is the history's, not the dashboard's: a history sized by <c>AddQuartzExecutionHistory</c> alone
+    /// names its own, and a misfire retention of its own wins over the general one, as it does in the store.
+    /// </summary>
+    [Test]
+    public void TheMisfireTileCountsOverTheHistorysMisfireWindow()
+    {
+        context.HistoryOptions.Retention = TimeSpan.FromDays(7);
+        context.HistoryOptions.MisfireRetention = TimeSpan.FromHours(2);
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        page.StatCardValue("Misfires (last 2 h)").Should().Be("0");
+        A.CallTo(() => context.Api.CountMisfires(
+                A<string>._,
+                A<DateTimeOffset>.That.Matches(since => since >= before - TimeSpan.FromHours(2) && since < before - TimeSpan.FromHours(1)),
+                A<CancellationToken>._))
+            .MustHaveHappened();
     }
 
     /// <summary>

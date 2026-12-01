@@ -300,6 +300,10 @@ public sealed class DashboardHostStartupTest
         QuartzDashboardOptions options = host.Services.GetRequiredService<IOptions<QuartzDashboardOptions>>().Value;
         options.ReadOnly.Should().BeTrue();
         options.HistoryRetention.Should().Be(TimeSpan.FromHours(2));
+        options.HistoryMaxEntriesPerSchedulerOverride.Should().BeNull(
+            "a bound the configuration does not name stays at its default, which replaces nothing (#4499)");
+        ExecutionHistoryOptions history = host.Services.GetRequiredService<IOptions<ExecutionHistoryOptions>>().Value;
+        history.Retention.Should().Be(TimeSpan.FromHours(2), "a configured bound is the history's");
         options.Agents!.Tokens.Primary.Should().Be("agent-token-0123456789");
         options.AttachedStores.Should().ContainSingle().Which.RediscoveryInterval.Should().BeNull("zero asks the database once");
 

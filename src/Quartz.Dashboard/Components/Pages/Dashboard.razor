@@ -12,6 +12,7 @@
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
 @inject IOptions<QuartzDashboardOptions> Options
+@inject IOptions<ExecutionHistoryOptions> HistoryOptions
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
@@ -375,14 +376,16 @@
     private string PausedGroupsStatColor => _pausedTriggerGroups + _pausedJobGroups == 0 ? "info" : "warning";
 
     /// <summary>
-    /// The window the misfire tile counts over: the history store's own retention, so the tile cannot
-    /// claim a day's worth of misfires from a store configured to remember an hour.
+    /// The window the misfire tile counts over: how far back the history keeps misfires, so the tile cannot
+    /// claim a day's worth of misfires from a history configured to remember an hour.
     /// </summary>
+    private TimeSpan MisfireWindow => HistoryOptions.Value.MisfireRetention ?? HistoryOptions.Value.Retention;
+
     private string MisfiresStatTitle
     {
         get
         {
-            TimeSpan window = Options.Value.HistoryRetention;
+            TimeSpan window = MisfireWindow;
             string spelled = window.TotalHours >= 1
                 ? window.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h"
                 : window.TotalMinutes.ToString("0.#", CultureInfo.InvariantCulture) + " min";
@@ -590,14 +593,14 @@
                 new DashboardGroupQuery { Take = 0, Paused = true },
                 cancellationToken);
 
-            // The store's own retention window, so the tile counts over exactly what the store still
+            // The history's own misfire window, so the tile counts over exactly what the store still
             // remembers rather than over a day it may already have forgotten.
             int? misfires;
             try
             {
                 misfires = await Api.CountMisfires(
                     schedulerName,
-                    DateTimeOffset.UtcNow - Options.Value.HistoryRetention,
+                    DateTimeOffset.UtcNow - MisfireWindow,
                     cancellationToken);
             }
             catch (NotSupportedException)

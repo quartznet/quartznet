@@ -149,8 +149,8 @@ the schedulers registered in its own application**, through the container's `IQu
 | `SchedulerAuthorizationPolicy` | none | Policy each *scheduler* is held to; see [One scheduler at a time](#one-scheduler-at-a-time) |
 | `ReadOnly` | `false` | Hides every mutating action (pause, resume, trigger-now, reschedule, unschedule, delete, …) |
 | `IsJobTypeAllowed` | none | Predicate over a job type *name*; refused raises `UnauthorizedAccessException`; see [Narrowing which job types may be named](#narrowing-which-job-types-may-be-named) |
-| `HistoryRetention` | 24 hours | How long the history store keeps executions and misfires; see [Execution history and misfires](#execution-history-and-misfires) |
-| `HistoryMaxEntriesPerScheduler` | `2000` | Executions and misfires kept per scheduler each, oldest dropped first |
+| `HistoryRetention` | 24 hours | Any other value replaces the history's `Retention`; see [Execution history and misfires](#execution-history-and-misfires) |
+| `HistoryMaxEntriesPerScheduler` | `2000` | Any other value replaces the history's `MaxEntriesPerScheduler` |
 | `ClusterDetectionInterval` | 1 minute | How often targets fronting one cluster are merged into one row; `null` never merges. See [A cluster behind several targets](#a-cluster-behind-several-targets) |
 
 Both history bounds and the detection interval must be positive or startup fails; a zero window would forget
@@ -241,9 +241,9 @@ shutdown. Beside the totals (jobs, triggers, firings in flight, triggers in erro
 - **Paused groups**: how many trigger groups and job groups are paused, in one tile. It counts empty paused
   groups too, which no listing shows and which are a common silent cause of
   [Nothing is firing](../operations.md#nothing-is-firing).
-- **Misfires** within the history retention window, which the label names (`Misfires (last 24 h)` at the default
-  `HistoryRetention`). A source with no misfire feed shows a dash, not a zero. Links to `/quartz/history#misfires`;
-  see [Execution history and misfires](#execution-history-and-misfires).
+- **Misfires** within the window the history keeps misfires for, `MisfireRetention` or else `Retention`, which the
+  label names (`Misfires (last 24 h)` by default). A source with no misfire feed shows a dash, not a zero. Links
+  to `/quartz/history#misfires`; see [Execution history and misfires](#execution-history-and-misfires).
 - **Execution groups**: one row per [execution group](../tutorial/execution-groups.md) with its limit, the
   limit's scope, firings in flight and remaining headroom — and, on a node that routes, whether the group is
   served here and how many of its triggers are overdue; see [Execution groups](#execution-groups).
@@ -1611,19 +1611,26 @@ From 4.4, the History page charts what its filters list, and the Job Detail page
 
 The history belongs to Quartz: `AddQuartzExecutionHistory()`'s recorder writes it, the container's
 `IExecutionHistoryStore` holds it, and the [HTTP API](http-api.md#execution-history) serves the same rows. The
-shipped store is per-process and in-memory, bounded by age (`HistoryRetention`, 24 hours) and count
-(`HistoryMaxEntriesPerScheduler`, 2000 per feed per scheduler). With the dashboard registered, the bounds come
-from those two settings:
+shipped store is per-process and in-memory. Its bounds are
+[`ExecutionHistoryOptions`](../configuration/reference.md#execution-history), by age (24 hours) and count (2000
+per feed per scheduler), and adding the dashboard leaves them as you set them:
 
 <!-- snippet: sample_dashboard_history_bounds -->
 ```csharp
-services.AddQuartzDashboard(options =>
+services.AddQuartzExecutionHistory(options =>
 {
-    options.HistoryRetention = TimeSpan.FromHours(6);
-    options.HistoryMaxEntriesPerScheduler = 500;
+    options.Retention = TimeSpan.FromDays(7);
+    options.MaxEntriesPerScheduler = 20_000;
 });
+
+// Leaves those bounds alone.
+services.AddQuartzDashboard();
 ```
 <!-- endSnippet -->
+
+The dashboard's `HistoryRetention` and `HistoryMaxEntriesPerScheduler` replace `Retention` and
+`MaxEntriesPerScheduler` when changed from their defaults (24 hours, 2000), whatever the registration order. At
+their defaults they replace nothing; before 4.9.1 the defaults replaced the application's bounds.
 
 The age bound stops a quiet scheduler showing arbitrarily old executions. It is measured on the scheduler's
 `TimeProvider` and applies on read as well as write, so a scheduler that stops writing still forgets.
@@ -1928,9 +1935,9 @@ the UI, hub and API are enforced consistently.
 - **Split operator experiences:** one dashboard with [operator roles](#operator-roles) for viewers, operators
   and administrators, or a read-only dashboard (`ReadOnly = true`) beside a write-enabled one.
 - **Operational retention:** the built-in history store is per-process and in-memory, bounded by
-  `HistoryRetention` and `HistoryMaxEntriesPerScheduler`, so each cluster node keeps its own. Rows name their
-  node, so a shared `IDashboardHistoryStore` gives one page over the whole fleet. Use external retention or
-  reporting for long-term analytics.
+  `ExecutionHistoryOptions`, so each cluster node keeps its own. Rows name their node, so a shared
+  `IDashboardHistoryStore` gives one page over the whole fleet. Use external retention or reporting for long-term
+  analytics.
 
 ### What authorization does not narrow
 

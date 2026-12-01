@@ -780,7 +780,9 @@ probe and what the check does not assert.
 
 ## Execution history
 
-`ExecutionHistoryOptions`, set by `AddQuartzExecutionHistory(configure)`. One set for the container.
+`ExecutionHistoryOptions`, set by `AddQuartzExecutionHistory(configure)`. One set for the container. The dashboard's
+`HistoryRetention` and `HistoryMaxEntriesPerScheduler`, changed from their defaults, replace `Retention` and
+`MaxEntriesPerScheduler`.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
