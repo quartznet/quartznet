@@ -1990,8 +1990,21 @@ app.MapQuartzDashboard(blazor).RequireAuthorization();
 ```
 <!-- endSnippet -->
 
-The dashboard's pages, layout, CSS and JavaScript interop are registered into the host's Blazor setup through
+The dashboard's pages, layout, CSS and JavaScript interop are registered into the host's endpoints through
 `AddAdditionalAssemblies`. No `<link>` or `<script>` tags are needed in `App.razor`.
+
+The host's interactive router needs the dashboard's assembly too. Add it to `AdditionalAssemblies` of the `<Router>`
+in `Routes.razor`:
+
+```razor
+<Router AppAssembly="typeof(App).Assembly"
+        AdditionalAssemblies="new[] { typeof(Quartz.Dashboard.Components.QuartzDashboardApp).Assembly }">
+    ...
+</Router>
+```
+
+Without it, the dashboard renders on the first request, then the app's not-found page replaces it once the circuit
+starts.
 
 ::: warning
 Do **not** call the parameterless `MapQuartzDashboard()` beside your own `MapRazorComponents`: that registers two
