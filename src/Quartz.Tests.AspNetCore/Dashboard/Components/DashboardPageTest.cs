@@ -802,6 +802,32 @@ public class DashboardPageTest
     }
 
     /// <summary>
+    /// The controls keep 4.9.1's weights, each of them, in every state: Start filled while the scheduler has not been
+    /// started or stands by and plain while it runs, the three between plain, Shutdown outlined in the danger colour.
+    /// Making the row a named group, the first row of the page, changed none of them (#4506).
+    /// </summary>
+    [TestCase(SchedulerStatus.Created, "qz-button qz-button-primary")]
+    [TestCase(SchedulerStatus.Standby, "qz-button qz-button-primary")]
+    [TestCase(SchedulerStatus.Running, "qz-button")]
+    public void TheControlsKeepTheirWeightsInTheirGroup(SchedulerStatus status, string start)
+    {
+        context.WithScheduler(status: status);
+
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        page.WaitForAssertion(() => page.FindAll(".qz-scheduler-controls > button")
+            .Select(static button => (button.TextContent.Trim(), button.GetAttribute("class")))
+            .Should().Equal(
+            [
+                ("Start", start),
+                ("Standby", "qz-button"),
+                ("Pause all", "qz-button"),
+                ("Resume all", "qz-button"),
+                ("Shutdown", "qz-button qz-button-danger-outline")
+            ]));
+    }
+
+    /// <summary>
     /// The seven cards are one grid, which the stylesheet lays out four over three, both rows full.
     /// </summary>
     [Test]
