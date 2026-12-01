@@ -26,9 +26,9 @@ permissions:
   contents: write
 
 jobs:
-  windows-latest:
-    name: windows-latest
-    runs-on: windows-latest
+  ubuntu-latest:
+    name: ubuntu-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: nuget
     steps:

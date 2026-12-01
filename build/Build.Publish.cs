@@ -28,8 +28,10 @@ public partial class Build
     string FeedzSource => "https://f.feedz.io/quartznet/quartznet/nuget/index.json";
     [Parameter] [Secret] readonly string FeedzApiKey;
 
+    // A tag build publishes from the one job publish.yml runs, on whatever runner that is. A push to main
+    // runs build.yml on three runners, and only its Windows leg pushes the preview to Feedz, so it goes once.
     Target Publish => _ => _
-        .OnlyWhenDynamic(() => IsRunningOnWindows && (GitRepository.IsOnMainBranch() || IsTaggedBuild))
+        .OnlyWhenDynamic(() => IsTaggedBuild || (IsRunningOnWindows && GitRepository.IsOnMainBranch()))
         .DependsOn<IPack>()
         .DependsOn(UnitTest)
         .Executes(() =>
