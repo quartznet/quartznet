@@ -1281,6 +1281,10 @@ namespace Quartz
         public Quartz.GroupMatcher<Quartz.JobKey>? Group { get; init; }
         public Quartz.NameMatcher<Quartz.JobKey>? Name { get; init; }
     }
+    public sealed class JobReportedFailureException : Quartz.SchedulerException
+    {
+        public Quartz.IJobRunReport Report { get; }
+    }
     public sealed record JobRunReport : Quartz.IJobRunReport, System.IEquatable<Quartz.JobRunReport>
     {
         public const int MaxMetricsLength = 4000;

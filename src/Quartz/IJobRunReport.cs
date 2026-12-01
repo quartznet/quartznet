@@ -29,8 +29,11 @@ namespace Quartz;
 /// whatever the report says; <see cref="Summary" /> and <see cref="Metrics" /> are recorded in every case.
 /// </para>
 /// <para>
-/// To have the scheduler act on a failure — retry it, run <c>OnFailure</c> continuations — throw. A
-/// reported <see cref="JobRunResult.Failed" /> is history only.
+/// The result it records decides how the scheduler settles the firing: a reported
+/// <see cref="JobRunResult.Failed" /> is <see cref="ExecutionOutcome.Failed" />, runs <c>OnFailure</c>
+/// continuations and reaches the job listeners as a <see cref="JobExecutionException" /> around a
+/// <see cref="JobReportedFailureException" />. Only a thrown failure is retried, can refire or unschedule, and
+/// raises <see cref="ITriggerListener.TriggerRetriesExhausted" />: to have the scheduler retry, throw.
 /// </para>
 /// <para>
 /// <see cref="JobRunReport" /> is the shipped implementation.

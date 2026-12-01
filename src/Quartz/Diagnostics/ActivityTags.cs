@@ -79,9 +79,9 @@ public static class ActivityTags
     /// On <c>quartz.job.execution.duration</c>, so the histogram's count splits by result as the history
     /// does, and on the <c>Quartz.Job.Execute</c> span. Not on <c>quartz.job.execution.active</c>, whose
     /// increment is made before there is a result and whose decrement has to carry the increment's
-    /// attributes, nor on any other span. <c>error.type</c> stays the name of what a failed run threw: a
-    /// cancelled run has none, nor has a run its own <see cref="JobRunReport" /> called failed without
-    /// throwing, and only a run that threw ends its span in error. A result outside the enum is
+    /// attributes, nor on any other span. A failed run ends its span in error and carries <c>error.type</c>:
+    /// the name of what it threw, or <c>Quartz.JobReportedFailureException</c> for a run its own
+    /// <see cref="JobRunReport" /> called failed. A cancelled run has none. A result outside the enum is
     /// <c>_OTHER</c>.
     /// </remarks>
     public const string JobResult = "quartz.job.result";
@@ -189,7 +189,8 @@ internal static class ErrorType
     /// <remarks>
     /// Named through <see cref="JobFailure.Thrown" />: the run shell's two wrappers would otherwise answer
     /// "JobExecutionException" for very nearly every failure there is, and neither says anything an
-    /// application can act on.
+    /// application can act on. A failure the job reported without throwing is named
+    /// <see cref="JobReportedFailureException" />, the cause the run shell hands the listeners for it.
     /// </remarks>
     internal static string Of(Exception exception)
     {

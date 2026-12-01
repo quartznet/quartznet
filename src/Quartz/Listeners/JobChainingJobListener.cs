@@ -220,8 +220,11 @@ public sealed class JobChainingJobListener : IJobListener
         CancellationToken cancellationToken = default)
     {
         // The three outcomes this notification can carry. A veto arrives at JobExecutionVetoed
-        // instead, and a firing that never happened arrives nowhere.
+        // instead, and a firing that never happened arrives nowhere. A run whose report says it was
+        // cancelled is a cancellation, as the store settles it, and one whose report says it failed
+        // arrives with an exception, as a thrown failure does.
         ContinuationCondition outcome = context.CancellationToken.IsCancellationRequested
+                                        || context.Outcome == ExecutionOutcome.Cancelled
             ? ContinuationCondition.OnCancellation
             : jobException is not null
                 ? ContinuationCondition.OnFailure

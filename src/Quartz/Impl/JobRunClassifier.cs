@@ -72,6 +72,10 @@ internal static class JobRunClassifier
     /// outcome before the run shell has settled it on the context.
     /// </summary>
     /// <remarks>
+    /// A failure the job reported reaches here with its wrapper as <paramref name="jobException" />, and the
+    /// outcome <see cref="ExecutionOutcome.Failed" />, so it is <see cref="JobRunResult.Failed" /> either way.
+    /// </remarks>
+    /// <remarks>
     /// The duration histogram is recorded before the completion notifications, and so before
     /// <see cref="IJobExecutionContext.Outcome" /> is written; the run shell hands it the outcome it is
     /// about to settle, and the histogram's <c>quartz.job.result</c> is then the history row's result.
@@ -81,7 +85,20 @@ internal static class JobRunClassifier
     /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
     internal static JobRunResult ResultOf(ExecutionOutcome outcome, IJobRunReport? report, Exception? jobException)
     {
-        if (outcome == ExecutionOutcome.Cancelled)
+        return ResultOf(outcome == ExecutionOutcome.Cancelled, report, jobException);
+    }
+
+    /// <summary>
+    /// The result by the rule <see cref="Classify" /> states, for the run shell, which knows whether the firing
+    /// was cancelled and what the job threw before there is an outcome: the outcome is
+    /// <see cref="OutcomeOf" /> this result.
+    /// </summary>
+    /// <param name="cancelled">Whether the job stopped because its firing was cancelled.</param>
+    /// <param name="report">The job's <see cref="IJobRunReport" />, or <see langword="null" />.</param>
+    /// <param name="jobException">What the job threw, or <see langword="null" />.</param>
+    internal static JobRunResult ResultOf(bool cancelled, IJobRunReport? report, Exception? jobException)
+    {
+        if (cancelled)
         {
             return JobRunResult.Cancelled;
         }
@@ -93,6 +110,23 @@ internal static class JobRunClassifier
 
         return report?.Result ?? JobRunResult.Succeeded;
     }
+
+    /// <summary>
+    /// The outcome of a run that ended with <paramref name="result" />: what the run shell settles a firing with,
+    /// and what a wait reads back from a history row, by one rule (#4503).
+    /// </summary>
+    /// <remarks>
+    /// <see cref="JobRunResult.Failed" /> is <see cref="ExecutionOutcome.Failed" /> whether the job threw or
+    /// reported it, and <see cref="JobRunResult.Cancelled" /> is <see cref="ExecutionOutcome.Cancelled" />.
+    /// <see cref="JobRunResult.Succeeded" />, <see cref="JobRunResult.Skipped" /> and a value outside the enum
+    /// are <see cref="ExecutionOutcome.Succeeded" />.
+    /// </remarks>
+    internal static ExecutionOutcome OutcomeOf(JobRunResult result) => result switch
+    {
+        JobRunResult.Failed => ExecutionOutcome.Failed,
+        JobRunResult.Cancelled => ExecutionOutcome.Cancelled,
+        _ => ExecutionOutcome.Succeeded
+    };
 
     /// <summary>
     /// Whether a result counts as a success: <see cref="JobRunResult.Succeeded" /> or

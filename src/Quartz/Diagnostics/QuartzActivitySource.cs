@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 
+using Quartz.Core;
 using Quartz.Impl;
 
 namespace Quartz.Diagnostics;
@@ -246,7 +247,9 @@ internal readonly struct StartedActivity
     /// <param name="timeProvider">The clock the firing is timed by.</param>
     /// <param name="outcome">How the firing ended, as the run shell is about to settle it.</param>
     /// <param name="jobResult">What the job set as <see cref="IJobExecutionContext.Result" />.</param>
-    /// <param name="jobExEx">What the job threw, or <see langword="null" />.</param>
+    /// <param name="jobExEx">
+    /// What the job threw, the run shell's account of a failure the job reported, or <see langword="null" />.
+    /// </param>
     /// <param name="recordExceptionEvent">
     /// Whether a thrown exception is also recorded as a span event. See <see cref="ExceptionSignal" />.
     /// </param>
@@ -269,9 +272,9 @@ internal readonly struct StartedActivity
         JobRunResult result = JobRunClassifier.ResultOf(outcome, jobResult as IJobRunReport, jobExEx);
         activity.SetTag(ActivityTags.JobResult, Meters.JobResultTag(result));
 
-        // Error only when the job threw. A run its own report calls failed is tagged failed above and
-        // otherwise left alone: nothing went wrong with the firing, and error.type would have nothing to
-        // name.
+        // Error when the run failed, whether the job threw or its report said so (#4503): a trace says what
+        // the history says. A reported failure's description is its summary, and its error.type is
+        // Quartz.JobReportedFailureException.
         if (jobExEx != null)
         {
             activity.SetStatus(ActivityStatusCode.Error, jobExEx.Message);
@@ -280,7 +283,9 @@ internal readonly struct StartedActivity
             // the whole chain, wrappers included, because that is where the stack traces are.
             activity.SetTag(ErrorType.TagName, ErrorType.Of(jobExEx));
 
-            if (recordExceptionEvent)
+            // A reported failure was never thrown: it has no stack trace, and the status already carries
+            // everything an event would.
+            if (recordExceptionEvent && !JobFailure.IsReported(jobExEx))
             {
                 activity.AddException(jobExEx);
             }

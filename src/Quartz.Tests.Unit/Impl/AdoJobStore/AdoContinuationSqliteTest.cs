@@ -147,6 +147,36 @@ public sealed class AdoContinuationSqliteTest
     }
 
     /// <summary>
+    /// A parent that reports a failure and returns failed, so the store settles its continuations as for one
+    /// that threw (#4503).
+    /// </summary>
+    [Test]
+    public async Task AParentThatReportsAFailureDiscardsAContinuationWaitingForSuccess()
+    {
+        await using ServiceProvider container = BuildContainer();
+        IScheduler scheduler = await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        TriggerKey parent = new TriggerKey("reporting-parent", Group);
+        TriggerKey discarded = new TriggerKey("publish", Group);
+        TriggerKey released = new TriggerKey("alert", Group);
+
+        await ScheduleParked(scheduler, parent, reportFailure: true, dueIn: TimeSpan.FromSeconds(1));
+        await ScheduleContinuation(scheduler, discarded, parent, ContinuationCondition.OnSuccess);
+        await ScheduleContinuation(scheduler, released, parent, ContinuationCondition.OnFailure);
+
+        await scheduler.Start();
+
+        await WaitFor(() => OutcomeJob.Ran("alert"),
+            "the continuation waiting on a failure to run, since the parent reported one");
+
+        (await ReadColumn("TRIGGER_STATE", discarded)).Should().BeNull(
+            "a continuation waiting for success is deleted when its parent's run failed, reported or thrown");
+        OutcomeJob.Ran("publish").Should().BeFalse("the job it would have fired must not have run");
+
+        await scheduler.Shutdown(waitForJobsToComplete: false);
+    }
+
+    /// <summary>
     /// Deleting the parent is the one settlement with no outcome to match, and the store has to write
     /// the two answers it has rather than leaving the rows waiting for a firing that cannot come.
     /// </summary>
@@ -250,11 +280,13 @@ public sealed class AdoContinuationSqliteTest
         IScheduler scheduler,
         TriggerKey key,
         bool fail = false,
-        TimeSpan? dueIn = null)
+        TimeSpan? dueIn = null,
+        bool reportFailure = false)
     {
         IJobDetail job = JobBuilder.Create<OutcomeJob>()
             .WithIdentity(key.Name, key.Group)
             .UsingJobData(OutcomeJob.FailKey, fail)
+            .UsingJobData(OutcomeJob.ReportFailureKey, reportFailure)
             .Build();
 
         await scheduler.ScheduleJob(job, TriggerBuilder.Create()
@@ -359,6 +391,8 @@ public sealed class AdoContinuationSqliteTest
     {
         public const string FailKey = "fail";
 
+        public const string ReportFailureKey = "report-failure";
+
         private static readonly HashSet<string> ran = [];
 
         public static void Reset()
@@ -387,6 +421,11 @@ public sealed class AdoContinuationSqliteTest
             if (context.MergedJobDataMap.ContainsKey(FailKey) && context.MergedJobDataMap.GetBoolean(FailKey))
             {
                 throw new InvalidOperationException("the parent was asked to fail");
+            }
+
+            if (context.MergedJobDataMap.ContainsKey(ReportFailureKey) && context.MergedJobDataMap.GetBoolean(ReportFailureKey))
+            {
+                context.Result = JobRunReport.Failed("the parent was asked to report a failure");
             }
 
             return default;

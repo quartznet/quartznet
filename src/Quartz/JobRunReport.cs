@@ -76,11 +76,14 @@ public sealed record JobRunReport : IJobRunReport
     public static JobRunReport Skipped(string? summary = null) => new() { Result = JobRunResult.Skipped, Summary = summary };
 
     /// <summary>
-    /// A report that the run failed, recorded in the history only.
+    /// A report that the run failed.
     /// </summary>
     /// <remarks>
-    /// The scheduler does not retry it, run <c>OnFailure</c> continuations for it, or count it against a
-    /// retry policy. To have the scheduler act on a failure, throw.
+    /// A failure to everything that hears of the run, as a thrown one is: the history,
+    /// <see cref="IJobExecutionContext.Outcome" />, <c>OnFailure</c> continuations, the job listeners (handed a
+    /// <see cref="JobExecutionException" /> around a <see cref="JobReportedFailureException" />, with the summary
+    /// as its message), a wait's <see cref="FiringResult.Outcome" />, the span and the duration histogram. The
+    /// scheduler does not retry it or count it against a retry policy: to have it retried, throw.
     /// </remarks>
     /// <param name="summary">What went wrong, for a reader of the history, or <see langword="null" />.</param>
     public static JobRunReport Failed(string? summary = null) => new() { Result = JobRunResult.Failed, Summary = summary };

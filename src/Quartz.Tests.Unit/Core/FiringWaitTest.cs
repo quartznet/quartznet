@@ -186,13 +186,13 @@ public sealed class FiringWaitTest
     [TestCase(JobRunResult.Skipped, null, ExecutionOutcome.Succeeded)]
     [TestCase(JobRunResult.Cancelled, null, ExecutionOutcome.Cancelled)]
     [TestCase(JobRunResult.Failed, "thrown", ExecutionOutcome.Failed)]
-    [TestCase(JobRunResult.Failed, null, ExecutionOutcome.Succeeded)]
+    [TestCase(JobRunResult.Failed, null, ExecutionOutcome.Failed)]
     public void ARowsOutcomeIsWhatTheShellWouldHaveSaid(JobRunResult result, string? exceptionMessage, ExecutionOutcome expected)
     {
         ExecutionHistoryEntry row = Row("row", retryScheduled: false) with { Result = result, ExceptionMessage = exceptionMessage };
 
         FiringWait.OutcomeOf(row).Should().Be(expected,
-            "a job that reported a failure without throwing succeeded as far as the scheduler saw");
+            "the row's result decides the outcome, so a reported failure is a failure as a thrown one is (#4503)");
     }
 
     [Test]

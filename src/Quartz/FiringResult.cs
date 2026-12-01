@@ -52,9 +52,10 @@ public sealed record FiringResult
     /// How the firing ended, set when <see cref="Status" /> is <see cref="FiringWaitStatus.Ended" />.
     /// </summary>
     /// <remarks>
-    /// What the scheduler saw: <see cref="ExecutionOutcome.Failed" /> when the job threw. A job that reported
-    /// <see cref="JobRunReport.Failed" /> without throwing is <see cref="ExecutionOutcome.Succeeded" />; read
-    /// <see cref="ExecutionHistoryEntry.EffectiveResult" /> for what the run achieved.
+    /// The outcome the run's result decides: <see cref="ExecutionOutcome.Failed" /> when the job threw or
+    /// reported <see cref="JobRunReport.Failed" />, as <see cref="ExecutionHistoryEntry.EffectiveResult" /> says.
+    /// A wait on a cluster or over HTTP works it out from the history row, so a row a 4.9 node recorded reads
+    /// the same.
     /// </remarks>
     public ExecutionOutcome? Outcome { get; init; }
 
