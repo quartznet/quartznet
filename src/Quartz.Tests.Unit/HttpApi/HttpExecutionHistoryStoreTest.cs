@@ -853,6 +853,40 @@ public class HttpExecutionHistoryStoreTest
         entry.StartDelay.Should().Be(TimeSpan.FromSeconds(2));
         entry.Origin.Should().Be(FiringOrigin.Backfill);
         entry.ExceptionType.Should().Be("System.InvalidOperationException");
+        entry.RequestedBy.Should().BeNull("a 4.9 host sends no requester");
+    }
+
+    /// <summary>
+    /// What a 4.10 row adds travels with it: who asked for the run (#4504).
+    /// </summary>
+    [Test]
+    public async Task WhoAskedForARunTravelsWithIt()
+    {
+        handler.Respond(HttpStatusCode.OK, """
+            {
+              "items": [
+                {
+                  "schedulerInstanceId": "node-a",
+                  "jobGroup": "billing",
+                  "jobName": "release-stale",
+                  "triggerGroup": "DEFAULT",
+                  "triggerName": "MT_1",
+                  "firedAtUtc": "2026-09-01T12:00:02+00:00",
+                  "duration": "00:00:00.2500000",
+                  "succeeded": true,
+                  "origin": "Manual",
+                  "requestedBy": "alice@example.com"
+                }
+              ],
+              "hasMore": false
+            }
+            """);
+
+        ExecutionHistoryEntry entry = (await Store().QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote" }))
+            .Items.Should().ContainSingle().Subject;
+
+        entry.Origin.Should().Be(FiringOrigin.Manual);
+        entry.RequestedBy.Should().Be("alice@example.com");
     }
 
     [Test]

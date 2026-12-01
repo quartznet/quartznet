@@ -5,6 +5,7 @@ using AwesomeAssertions.Execution;
 
 using FakeItEasy;
 
+using Quartz.HttpApiContract;
 using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.HttpApi;
@@ -446,6 +447,74 @@ public class JobEndpointsTest : WebApiTest
             )
             .MustHaveHappened(1, Times.Exactly);
     }
+
+    /// <summary>
+    /// The body's <c>requestedBy</c> is recorded on the run beside its job data, and a requester the job data spelled
+    /// itself is dropped when the body names nobody (#4504).
+    /// </summary>
+    [Test]
+    public async Task TheBodyNamesWhoAskedForTheRunBesideItsJobData()
+    {
+        List<JobDataMap?> received = [];
+        A.CallTo(() => FakeScheduler.TriggerJob(jobKeyOne, A<JobDataMap?>._, A<CancellationToken>._))
+            .Invokes((JobKey _, JobDataMap? map, CancellationToken _) => received.Add(map));
+
+        using HttpClient client = WebApplicationFactory.CreateClient();
+        string url = $"schedulers/{TestData.SchedulerName}/jobs/{jobKeyOne.Group}/{jobKeyOne.Name}/trigger";
+        foreach (string body in new[]
+                 {
+                     """{"requestedBy":"alice"}""",
+                     """{"jobData":{"TestKey":"TestValue"},"requestedBy":"bob"}""",
+                     """{"jobData":{"TestKey":"TestValue","QRTZ_REQUESTED_BY":"mallory"}}"""
+                 })
+        {
+            using StringContent content = new(body, System.Text.Encoding.UTF8, "application/json");
+            using HttpResponseMessage response = await client.PostAsync(url, content);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        received.Should().HaveCount(3);
+        received[0]!.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, object?>(SchedulerConstants.RequestedBy, "alice"));
+        received[1]!.GetString("TestKey").Should().Be("TestValue");
+        received[1]!.GetString(SchedulerConstants.RequestedBy).Should().Be("bob");
+        received[2]!.ContainsKey(SchedulerConstants.RequestedBy).Should().BeFalse(
+            "an anonymous caller whose body names nobody records nobody, whatever its job data spelled");
+    }
+
+    /// <summary>
+    /// <c>HttpScheduler</c> sends a requester put on the map as the body's <c>requestedBy</c>, not as job data.
+    /// </summary>
+    [Test]
+    public async Task HttpSchedulerSendsTheRequesterInItsOwnField()
+    {
+        List<JobDataMap?> received = [];
+        A.CallTo(() => FakeScheduler.TriggerJob(jobKeyOne, A<JobDataMap?>._, A<CancellationToken>._))
+            .Invokes((JobKey _, JobDataMap? map, CancellationToken _) => received.Add(map));
+
+        await HttpScheduler.TriggerJob(jobKeyOne, new TriggerJobOptions { RequestedBy = "carol", Data = new JobDataMap { ["TestKey"] = "TestValue" } });
+
+        received.Should().ContainSingle();
+        received[0]!.GetString(SchedulerConstants.RequestedBy).Should().Be("carol");
+        received[0]!.GetString("TestKey").Should().Be("TestValue");
+    }
+
+    /// <summary>
+    /// A 4.9 host reads the body with a record that has no <c>requestedBy</c>, and skips it: the run happens.
+    /// </summary>
+    [Test]
+    public void AHostThatPredatesTheRequesterReadsTheBodyWithoutIt()
+    {
+        System.Text.Json.JsonSerializerOptions options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            .ConfigureWireFormat(new Quartz.Serialization.SystemTextJson.SystemTextJsonSerializerRegistry());
+
+        TriggerJobRequest49? read = System.Text.Json.JsonSerializer.Deserialize<TriggerJobRequest49>(
+            """{"jobData":{"TestKey":"TestValue"},"requestedBy":"alice"}""", options);
+
+        read!.JobData.GetString("TestKey").Should().Be("TestValue");
+    }
+
+    /// <summary>The body a 4.9 host reads a trigger-now with.</summary>
+    private sealed record TriggerJobRequest49(JobDataMap JobData);
 
     [Test]
     public async Task InterruptJobShouldWork()

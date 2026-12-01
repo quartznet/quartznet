@@ -128,7 +128,8 @@ internal sealed class TriggerJobTool()
                             || await call.Scheduler.IsJobGroupPaused(jobKey.Group, cancellationToken).ConfigureAwait(false);
 
         // No body: the run takes the job's own data, and supplying data is an administrator's (SchedulerRoutes.RequiredAccess).
-        await SchedulerOperations.TriggerJob(call.Scheduler, jobKey, request: null, cancellationToken).ConfigureAwait(false);
+        // The run records the caller, as a pause through MCP does (#4504); an agent never acts for someone else.
+        await SchedulerOperations.TriggerJob(call.Scheduler, jobKey, request: null, Pauses.RequesterOf(call), cancellationToken).ConfigureAwait(false);
 
         string? note = storedPaused
             ? $"The run's trigger was stored paused, because trigger group {TriggerKey.DefaultGroup} or job group {jobKey.Group} is paused: it runs when the group is resumed."
@@ -181,12 +182,18 @@ internal static class Pauses
         PauseDetails details = new()
         {
             Reason = arguments.Reason.Trim(),
-            RequestedBy = call.Caller.Name + " via MCP",
+            RequestedBy = RequesterOf(call),
         };
 
         call.Note = AuditNote.PauseReason(details);
         return details;
     }
+
+    /// <summary>
+    /// Who a change made through MCP records as having asked for it: the caller, said to be through MCP, the same
+    /// for a pause and for a run (#4504).
+    /// </summary>
+    public static string RequesterOf(ToolCall call) => call.Caller.Name + " via MCP";
 }
 
 internal static class ChangeAnswers

@@ -335,7 +335,30 @@ internal record ScheduleJobsRequestItem(JobDetailDto Job, ITrigger[] Triggers) :
     }
 }
 
-internal record TriggerJobRequest(JobDataMap JobData);
+/// <summary>
+/// The optional body of a trigger-now: the firing's own job data, and who asked for it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="RequestedBy" /> is a field of its own rather than a job data key, so a request that names a
+/// requester and carries no job data stays at the <c>Operate</c> role the operation policy asks for a
+/// trigger-now with no data (#4504). Left out, the host records the authenticated user, as for a pause.
+/// </para>
+/// <para>
+/// A 4.9 host skips the member it does not know: the run happens, recorded without a requester.
+/// </para>
+/// </remarks>
+internal record TriggerJobRequest(JobDataMap? JobData, string? RequestedBy = null)
+{
+    /// <summary>
+    /// The requester the run records: the body's, or <paramref name="authenticatedUser" /> when the body names
+    /// nobody.
+    /// </summary>
+    public static string? RequesterOf(TriggerJobRequest? request, string? authenticatedUser)
+    {
+        return string.IsNullOrWhiteSpace(request?.RequestedBy) ? authenticatedUser : request.RequestedBy;
+    }
+}
 
 // When updating these, make same changes also into Quartz.AspNetCore.HttpApi.OpenApi.RescheduleJobRequest
 internal record RescheduleJobRequest(ITrigger NewTrigger) : IValidatable
@@ -379,6 +402,12 @@ internal sealed record BackfillRequest(DateTimeOffset? From, DateTimeOffset? To)
     public string? ExecutionGroup { get; init; }
 
     /// <summary>
+    /// Who asked for the backfill, recorded on each of its firings (#4504). Left out, the host records the
+    /// authenticated user, as for a trigger-now; a 4.9 host skips it.
+    /// </summary>
+    public string? RequestedBy { get; init; }
+
+    /// <summary>
     /// The body <c>HttpScheduler</c> sends: the range, and every option as the caller left it.
     /// </summary>
     public static BackfillRequest Create(DateTimeOffset from, DateTimeOffset to, BackfillOptions options)
@@ -387,13 +416,20 @@ internal sealed record BackfillRequest(DateTimeOffset? From, DateTimeOffset? To)
         {
             MaxSlots = options.MaxSlots,
             Spacing = options.Spacing,
-            ExecutionGroup = options.ExecutionGroup
+            ExecutionGroup = options.ExecutionGroup,
+            RequestedBy = options.RequestedBy
         };
     }
 
-    public BackfillOptions AsOptions()
+    /// <param name="authenticatedUser">The requester when the body names nobody, or <see langword="null" />.</param>
+    public BackfillOptions AsOptions(string? authenticatedUser = null)
     {
-        BackfillOptions options = new() { Spacing = Spacing.GetValueOrDefault(), ExecutionGroup = ExecutionGroup };
+        BackfillOptions options = new()
+        {
+            Spacing = Spacing.GetValueOrDefault(),
+            ExecutionGroup = ExecutionGroup,
+            RequestedBy = string.IsNullOrWhiteSpace(RequestedBy) ? authenticatedUser : RequestedBy
+        };
         return MaxSlots is { } maxSlots ? options with { MaxSlots = maxSlots } : options;
     }
 

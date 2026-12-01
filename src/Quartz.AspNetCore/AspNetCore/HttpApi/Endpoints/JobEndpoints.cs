@@ -413,12 +413,19 @@ internal static class JobEndpoints
     }
 
     /// <summary>
-    /// Fires a stored job now, with the job data the body carries.
+    /// Fires a stored job now, with the job data the body carries, recording who asked for it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The route needs <see cref="SchedulerAccess.Operate" />, which the operation policy has already
     /// asked; a body that carries job data is asked again at <see cref="SchedulerAccess.Administer" /> here,
     /// once it is read, because a stored <c>NativeJob</c> runs the command its job data names.
+    /// </para>
+    /// <para>
+    /// The run records the body's <c>requestedBy</c>, else the authenticated user, as a pause does (#4504). It
+    /// goes on the firing's copy of the data after the caller's own data has been judged, so it never raises
+    /// the role, and a dashboard calling with a service identity names its visitor.
+    /// </para>
     /// </remarks>
     [ProducesResponseType(StatusCodes.Status200OK)]
     private static async Task<IResult> TriggerJob(
@@ -442,8 +449,9 @@ internal static class JobEndpoints
             AuditNote.Add(httpContext, "with job data");
         }
 
+        string? requestedBy = TriggerJobRequest.RequesterOf(request, EndpointHelper.AuthenticatedUser(httpContext));
         return await EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.TriggerJob(scheduler, new JobKey(jobName, jobGroup), request, cancellationToken)).ConfigureAwait(false);
+            scheduler => SchedulerOperations.TriggerJob(scheduler, new JobKey(jobName, jobGroup), request, requestedBy, cancellationToken)).ConfigureAwait(false);
     }
 
     [ProducesResponseType(typeof(OperationAppliedResponse), StatusCodes.Status200OK)]

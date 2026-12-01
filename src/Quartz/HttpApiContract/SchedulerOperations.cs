@@ -660,9 +660,25 @@ internal static class SchedulerOperations
         return new AppliedJobKeysResponse([.. resumed.Select(KeyDto.Create)]);
     }
 
-    public static ValueTask TriggerJob(IScheduler scheduler, JobKey jobKey, TriggerJobRequest? request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Fires the job now with the body's job data, recording <paramref name="requestedBy" /> as who asked.
+    /// </summary>
+    /// <remarks>
+    /// The requester goes on the firing's own copy of the data, after the carrier has judged the caller's data
+    /// for the role it needs, so naming a requester never raises the role. A requester the body's data spelled
+    /// itself is replaced, or dropped when <paramref name="requestedBy" /> is blank (#4504).
+    /// </remarks>
+    /// <param name="scheduler">The scheduler to fire the job on.</param>
+    /// <param name="jobKey">The job to fire.</param>
+    /// <param name="request">The body, or <see langword="null" /> for none.</param>
+    /// <param name="requestedBy">
+    /// Who asked: the body's <see cref="TriggerJobRequest.RequestedBy" />, else the carrier's authenticated
+    /// caller; see <see cref="TriggerJobRequest.RequesterOf" />.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    public static ValueTask TriggerJob(IScheduler scheduler, JobKey jobKey, TriggerJobRequest? request, string? requestedBy, CancellationToken cancellationToken)
     {
-        return scheduler.TriggerJob(jobKey, request?.JobData, cancellationToken);
+        return scheduler.TriggerJob(jobKey, new TriggerJobOptions { Data = request?.JobData, RequestedBy = requestedBy }, cancellationToken);
     }
 
     public static async ValueTask<OperationAppliedResponse> InterruptJob(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken)
@@ -1108,12 +1124,13 @@ internal static class SchedulerOperations
     /// scheduler's current time, more slots than the options allow, an option out of range — rather than
     /// throwing them. Each is the request's, decided before anything is written, and is raised as
     /// <see cref="InvalidRequestException" /> with the extension's words. The scheduler's own failures while
-    /// scheduling stay its own.
+    /// scheduling stay its own. The backfill's requester is the body's, else <c>authenticatedUser</c> (#4504).
     /// </remarks>
     public static async ValueTask<BackfillResponse?> BackfillTrigger(
         IScheduler scheduler,
         TriggerKey triggerKey,
         BackfillRequest request,
+        string? authenticatedUser,
         CancellationToken cancellationToken)
     {
         BackfillOutcome outcome = await Backfilling.Run(
@@ -1121,7 +1138,7 @@ internal static class SchedulerOperations
             triggerKey,
             request.From.GetValueOrDefault(),
             request.To.GetValueOrDefault(),
-            request.AsOptions(),
+            request.AsOptions(authenticatedUser),
             cancellationToken).ConfigureAwait(false);
 
         if (outcome.Refusal is { } refusal)

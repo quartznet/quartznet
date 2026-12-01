@@ -24,7 +24,8 @@
       "dueTimeUtc": "2026-08-26T06:00:00+00:00",
       "startDelay": "00:00:02",
       "origin": "Backfill",
-      "exceptionType": "System.InvalidOperationException"
+      "exceptionType": "System.InvalidOperationException",
+      "requestedBy": null
     }
   ],
   "hasMore": false,

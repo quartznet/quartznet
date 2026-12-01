@@ -411,7 +411,12 @@ internal sealed class AgentCarrier
         handlers[SchedulerRoutes.ResumeJob] = call => call.Json(SchedulerOperations.ResumeJob(call.Scheduler, call.JobKey(), call.Token));
         handlers[SchedulerRoutes.ResumeJobs] = call => call.Json(SchedulerOperations.ResumeJobs(call.Scheduler, call.Groups(), call.Token));
         handlers[SchedulerRoutes.ResumeJobKeys] = call => call.Json(SchedulerOperations.ResumeJobKeys(call.Scheduler, call.Body<JobKeySetRequest>(), call.Token));
-        handlers[SchedulerRoutes.TriggerJob] = call => Call.Ok(SchedulerOperations.TriggerJob(call.Scheduler, call.JobKey(), call.OptionalBody<TriggerJobRequest>(), call.Token));
+        handlers[SchedulerRoutes.TriggerJob] = call =>
+        {
+            // The dashboard names its visitor in the body; the agent has no user of its own to fall back on.
+            TriggerJobRequest? request = call.OptionalBody<TriggerJobRequest>();
+            return Call.Ok(SchedulerOperations.TriggerJob(call.Scheduler, call.JobKey(), request, TriggerJobRequest.RequesterOf(request, authenticatedUser: null), call.Token));
+        };
         handlers[SchedulerRoutes.InterruptJob] = call => call.Json(SchedulerOperations.InterruptJob(call.Scheduler, call.JobKey(), call.Token));
         handlers[SchedulerRoutes.InterruptJobInstance] = call => call.Json(SchedulerOperations.InterruptJobInstance(call.Scheduler, call.Values["fireInstanceId"], call.Token));
         handlers[SchedulerRoutes.DeleteJob] = call => call.Json(SchedulerOperations.DeleteJob(call.Scheduler, call.JobKey(), call.Token));
@@ -490,7 +495,7 @@ internal sealed class AgentCarrier
         handlers[SchedulerRoutes.RescheduleJob] = call => call.Json(SchedulerOperations.RescheduleJob(call.Scheduler, call.TriggerKey(), call.Body<RescheduleJobRequest>(), call.Token));
         handlers[SchedulerRoutes.UpdateTriggerDetails] = call => call.Json(SchedulerOperations.UpdateTriggerDetails(call.Scheduler, call.TriggerKey(), call.Body<UpdateTriggerDetailsRequest>(), call.Token));
         handlers[SchedulerRoutes.BackfillTrigger] = call => call.JsonOrNotFound(
-            SchedulerOperations.BackfillTrigger(call.Scheduler, call.TriggerKey(), call.Body<BackfillRequest>(), call.Token),
+            SchedulerOperations.BackfillTrigger(call.Scheduler, call.TriggerKey(), call.Body<BackfillRequest>(), authenticatedUser: null, call.Token),
             () => NotFoundException.ForTrigger(call.TriggerKey()));
 
         // Calendars

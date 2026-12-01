@@ -1043,14 +1043,32 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A requester <see cref="TriggerJobOptions.RequestedBy" /> put on <paramref name="data" /> goes in the body's
+    /// <c>requestedBy</c> field rather than its job data, so a run that names a requester and carries no other data
+    /// stays at the host's <c>Operate</c> role (#4504). A 4.9 host ignores the field: the run happens, recorded
+    /// without a requester.
+    /// </remarks>
     public ValueTask TriggerJob(JobKey jobKey, JobDataMap? data = null, CancellationToken cancellationToken = default)
     {
-        if (data is null)
+        string? requestedBy = null;
+        if (data is not null && data.TryGetValue(SchedulerConstants.RequestedBy, out object? requester))
+        {
+            requestedBy = requester as string;
+            data = new JobDataMap((IDictionary<string, object?>) data);
+            data.Remove(SchedulerConstants.RequestedBy);
+            if (data.Count == 0)
+            {
+                data = null;
+            }
+        }
+
+        if (data is null && requestedBy is null)
         {
             return wire.Send(At(SchedulerRoutes.TriggerJob, jobKey), cancellationToken);
         }
 
-        var request = new TriggerJobRequest(data);
+        TriggerJobRequest request = new(data, requestedBy);
         return wire.Send(At(SchedulerRoutes.TriggerJob, jobKey), request, cancellationToken);
     }
 

@@ -63,6 +63,22 @@ public sealed class McpActionLogTest
         line.Message.Should().NotContain("fails on a database timeout", "the log line carries no argument");
     }
 
+    /// <summary>
+    /// A run through MCP names its caller as who asked for it, in the words a pause through MCP uses (#4504).
+    /// </summary>
+    [Test]
+    public async Task ARunThroughMcpNamesTheCallerAsItsRequester()
+    {
+        host = await McpTestHost.Start();
+        (JobKey job, TriggerKey _) = await host.ScheduleJob();
+        McpClient @operator = await host.Connect(RoleAuthenticationExtensions.Operator, clientName: "claude-code");
+
+        McpTestHost.Answer(await McpTestHost.Call(@operator, "trigger_job", new { scheduler = host.Scheduler.SchedulerName, group = job.Group, name = job.Name }));
+
+        ITrigger run = (await host.Scheduler.GetTriggersOfJob(job)).Should().ContainSingle(t => t.Key.Name.StartsWith("MT_", StringComparison.Ordinal)).Subject;
+        run.JobDataMap.GetString(SchedulerConstants.RequestedBy).Should().Be("quartz-operator-user via MCP");
+    }
+
     [Test]
     public async Task ARefusedChangeIsEnteredAsRefusedAndAReadIsNotEnteredAtAll()
     {
