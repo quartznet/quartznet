@@ -318,6 +318,24 @@ public class SharedComponentsTest
     }
 
     /// <summary>
+    /// Every key badge carries its break opportunities, and Chromium breaks at a <c>&lt;wbr&gt;</c> even under
+    /// <c>white-space: nowrap</c>: a key in a detail page's header, on History or on Execution detail wrapped although
+    /// it keeps one line there. The stylesheet switches them off, and back on in each listing that wraps a key.
+    /// </summary>
+    [TestCase(".qz-entity-table td.qz-col-key .qz-key-badge-value")]
+    [TestCase(".qz-executing-table td.qz-col-key .qz-key-badge-value")]
+    [TestCase(".qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value")]
+    public void OnlyAListingBreaksAKeyBetweenItsWords(string listingKey)
+    {
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+
+        Rule(css, ".qz-key-badge-value wbr").Should().Contain("display: none;",
+            "a key outside a listing keeps one line, which Chromium does not grant a <wbr> under nowrap");
+        Rule(css, listingKey).Should().Contain("white-space: normal;", "the listing wraps a key too long for its column");
+        Rule(css, listingKey + " wbr").Should().Contain("display: inline;", "a listing breaks a long key between its words");
+    }
+
+    /// <summary>
     /// Where a key may break: after a separator, which stays on the line it ends; before a capital that follows a
     /// lower-case letter or a digit; and before the last capital of an upper-case run, so an acronym stays whole.
     /// </summary>
