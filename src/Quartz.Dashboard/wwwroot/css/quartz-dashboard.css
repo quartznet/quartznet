@@ -1301,6 +1301,12 @@
     text-overflow: ellipsis;
 }
 
+/* The badge marks a break opportunity between each two of a key's words, and Chromium breaks at a <wbr> even under
+   white-space: nowrap. A key keeps one line except in a listing that wraps it, which switches them back on. */
+.qz-key-badge-value wbr {
+    display: none;
+}
+
 .qz-key-badge-copy {
     display: inline-flex;
     align-items: center;
@@ -1974,6 +1980,10 @@
     text-overflow: clip;
 }
 
+.qz-executing-table td.qz-col-key .qz-key-badge-value wbr {
+    display: inline;
+}
+
 .qz-executing-table .qz-col-node {
     width: 7.5rem;
     overflow-wrap: anywhere;
@@ -2399,6 +2409,10 @@
     white-space: normal;
     overflow-wrap: anywhere;
     text-overflow: clip;
+}
+
+.qz-entity-table td.qz-col-key .qz-key-badge-value wbr {
+    display: inline;
 }
 
 .qz-entity-table td.qz-col-actions {
@@ -5412,6 +5426,10 @@
     overflow-wrap: anywhere;
     text-overflow: clip;
     color: var(--qz-color-link);
+}
+
+.qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value wbr {
+    display: inline;
 }
 
 .qz-agenda-only-next {
