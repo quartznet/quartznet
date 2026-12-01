@@ -81,6 +81,8 @@
     "compression": "^1.8.2",
     "vue": "^3.5.42",
     "katex": "^0.18.2",
-    "follow-redirects": "^1.16.1"
+    "follow-redirects": "^1.16.1",
+    "cross-spawn": "^7.1.0",
+    "webpack-dev-middleware": "^7.4.6"
   }
 }
