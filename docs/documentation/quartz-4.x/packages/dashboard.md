@@ -1496,7 +1496,7 @@ services.AddQuartzDashboard(options =>
 
 | Option | Default | What it does |
 |---|---|---|
-| `ApplicationPath` | none | The sidebar's first row, *Back to …*, leads there: a path in the application, under the request's path base as `DashboardPath` is, or an absolute `http` or `https` URL. Anything else fails startup, naming the value. On the rail it is the arrow alone, named by its title |
+| `ApplicationPath` | none | The sidebar's first row, *Back to …*, leads there: a path in the application, under the request's path base as `DashboardPath` is, or an absolute `http` or `https` URL. Anything else, or a value with whitespace or a control character, fails startup, naming the value. On the rail it is the arrow alone, named by its title |
 | `ApplicationName` | none | The link reads *Back to Fueling admin*, and every tab title ends with the name: `Jobs · Quartz.NET · Fueling admin`. Without it the link reads *Back to application*, and the titles end with `Quartz.NET` |
 
 - The link is in the dashboard's own sidebar, so it is drawn when the dashboard owns its Blazor root. Integrated

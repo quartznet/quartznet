@@ -363,27 +363,36 @@ public static class QuartzDashboardServiceCollectionExtensions
 
     /// <summary>
     /// Whether <see cref="QuartzDashboardOptions.ApplicationPath" /> is one the sidebar's way back can go to: none, a
-    /// path in this application starting with a single <c>/</c>, or an absolute <c>http</c> or <c>https</c> URL.
+    /// path in this application starting with a single <c>/</c>, or an absolute <c>http</c> or <c>https</c> URL, with no
+    /// whitespace or control character in either.
     /// </summary>
     /// <remarks>
     /// A relative path would resolve against the dashboard's own address. <c>//host</c> is another site to a browser,
-    /// and so is <c>/\host</c>, since a browser reads a backslash in a web address as a slash. Tested as a path first:
-    /// on Unix <c>/admin</c> parses as an absolute <c>file</c> URI.
+    /// and so is <c>/\host</c>, since a browser reads a backslash in a web address as a slash, and so is
+    /// <c>/&lt;tab&gt;/host</c>, since a browser drops a tab or a line break from an address before reading it. Tested
+    /// as a path first: on Unix <c>/admin</c> parses as an absolute <c>file</c> URI.
     /// </remarks>
     internal static bool IsApplicationPath(string? value)
     {
-        string? trimmed = value?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
+        if (string.IsNullOrWhiteSpace(value))
         {
             return true;
         }
 
-        if (trimmed[0] == '/')
+        foreach (char character in value)
         {
-            return !trimmed.StartsWith("//", StringComparison.Ordinal) && !trimmed.Contains('\\', StringComparison.Ordinal);
+            if (char.IsWhiteSpace(character) || char.IsControl(character))
+            {
+                return false;
+            }
         }
 
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
+        if (value[0] == '/')
+        {
+            return !value.StartsWith("//", StringComparison.Ordinal) && !value.Contains('\\', StringComparison.Ordinal);
+        }
+
+        return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
 
@@ -398,7 +407,7 @@ public static class QuartzDashboardServiceCollectionExtensions
                 ? ValidateOptionsResult.Success
                 : ValidateOptionsResult.Fail(
                     $"ApplicationPath '{options.ApplicationPath}' is neither a path in this application starting with a single '/', "
-                    + "such as '/admin', nor an absolute http or https URL.");
+                    + "such as '/admin', nor an absolute http or https URL, with no whitespace or control character in it.");
         }
     }
 
