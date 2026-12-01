@@ -17,7 +17,7 @@
 
 <div class="qz-page">
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="RefreshAsync" />
-    <PageHeader Title="Execution History">
+    <PageHeader Title="Execution History" ChildContent="@(_thisNodeOnly ? ThisNodeOnlyNote : null)">
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" />
         </Actions>
@@ -80,7 +80,7 @@
                         class="qz-select"
                         value="@_appliedNodeFilter"
                         @onchange="OnNodeFilterChangedAsync">
-                    <option value="">All nodes</option>
+                    <option value="">@(_thisNodeOnly ? "This node" : "All nodes")</option>
                     @foreach (string node in NodeOptions())
                     {
                         <option value="@node">@node</option>
@@ -581,6 +581,20 @@
     /// </remarks>
     private readonly List<string> _clusterNodes = [];
     private string? _clusterNodesLoadedFor;
+
+    /// <summary>
+    /// Whether the history is this node's runs alone: kept in this process's memory, of a clustered scheduler. Read
+    /// once per scheduler, as the node listing is.
+    /// </summary>
+    private bool _thisNodeOnly;
+    private string? _historyScopeLoadedFor;
+
+    private static readonly RenderFragment ThisNodeOnlyNote = builder =>
+    {
+        builder.OpenComponent<HistoryScopeNote>(0);
+        builder.AddComponentParameter(1, nameof(HistoryScopeNote.TestId), "history-node-scope");
+        builder.CloseComponent();
+    };
     private bool _loadingInProgress;
 
     /// <summary>
@@ -806,6 +820,11 @@
             CancellationToken cancellationToken = _cancellation.Token;
             await Authorization.LoadOperations(schedulerName, cancellationToken);
             await LoadClusterNodesAsync(schedulerName, cancellationToken);
+            if (!string.Equals(_historyScopeLoadedFor, schedulerName, StringComparison.OrdinalIgnoreCase))
+            {
+                _thisNodeOnly = await HistoryScope.IsThisNodeOnly(Api, schedulerName, cancellationToken);
+                _historyScopeLoadedFor = schedulerName;
+            }
 
             DateTimeOffset now = Clock.GetUtcNow();
             _windowFrom = _appliedWindow.From(now);
@@ -1461,7 +1480,7 @@
     /// <summary>
     /// What the listing is narrowed to by node, in the words the stat cards and the summary both use.
     /// </summary>
-    private string NodeScopeLabel() => HasNodeFilter ? _appliedNodeFilter : "all nodes";
+    private string NodeScopeLabel() => HasNodeFilter ? _appliedNodeFilter : _thisNodeOnly ? "this node" : "all nodes";
 
     /// <summary>
     /// A stat card's title, carrying the scope the figure covers.

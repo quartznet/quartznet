@@ -28,7 +28,8 @@ using Quartz.Dashboard.Components.Layout;
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
 /// <summary>
-/// The sidebar: the way back to the application, the Overview at its head, the dashboard's sections under it.
+/// The sidebar: the way back to the application, the Overview at its head, the dashboard's sections under it, and the
+/// process that served the page at its foot.
 /// </summary>
 public class NavMenuTest
 {
@@ -118,15 +119,62 @@ public class NavMenuTest
         back.GetAttribute("title").Should().Be("Back to application");
         back.QuerySelector(".qz-sidebar-back-text")!.TextContent.Should().Be("Back to application");
 
+        HiddenOnTheRailButRead(".qz-sidebar-back-text");
+    }
+
+    /// <summary>
+    /// The sidebar's last row names the process that served the page: its machine name, which OpenTelemetry's
+    /// <c>host.name</c> and the usual log enrichers record, and in Kubernetes the pod's name. A screenshot of any page
+    /// then says which instance it came from (#4506).
+    /// </summary>
+    [Test]
+    public void TheFootNamesTheProcessThatServedThePage()
+    {
+        IRenderedComponent<NavMenu> menu = context.Render<NavMenu>();
+
+        IElement foot = menu.Find("[data-testid=served-by]");
+        foot.TextContent.Trim().Should().Be("Served by " + Environment.MachineName);
+        foot.GetAttribute("title").Should().Be("Served by " + Environment.MachineName);
+        foot.QuerySelector("svg")!.GetAttribute("aria-hidden").Should().Be("true");
+        menu.FindAll("nav ~ [data-testid=served-by]").Should().ContainSingle("it is the last row, under the navigation");
+    }
+
+    /// <summary>
+    /// On the rail the foot is its server icon, named by its title, and its words stay for a screen reader.
+    /// </summary>
+    [Test]
+    public void OnTheRailTheFootIsItsIconWithItsNameKept()
+    {
+        IRenderedComponent<NavMenu> menu = context.Render<NavMenu>(parameters => parameters.Add(x => x.Collapsed, true));
+
+        menu.Find("[data-testid=served-by] .qz-sidebar-foot-text").TextContent.Should().Be("Served by " + Environment.MachineName);
+        HiddenOnTheRailButRead(".qz-sidebar-foot-text");
+    }
+
+    /// <summary>
+    /// The stylesheet hides <paramref name="text" /> on the rail, collapsed or below 1024 px, the way a visually hidden
+    /// label is hidden: a screen reader still reads it, where the rail's navigation labels are not drawn at all.
+    /// </summary>
+    private static void HiddenOnTheRailButRead(string text)
+    {
         string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet()).Replace("\r\n", "\n", StringComparison.Ordinal);
-        string rail = Regex.Match(css, @"(?m)^\.qz-sidebar-collapsed \.qz-sidebar-back-text \{([^}]*)\}").Groups[1].Value;
-        rail.Should().Contain("clip: rect(0, 0, 0, 0);").And.NotContain("display: none",
-            "hidden from sight, not from a screen reader: the rail's navigation labels are not drawn at all");
+
+        string rail = RuleBodies(css, ".qz-sidebar-collapsed " + text).Should().ContainSingle().Subject;
+        rail.Should().Contain("clip: rect(0, 0, 0, 0);").And.NotContain("display: none");
 
         int narrow = css.IndexOf("26. RESPONSIVE", StringComparison.Ordinal);
         string responsive = css[narrow..css.IndexOf("27. Timeline", narrow, StringComparison.Ordinal)];
-        Regex.Match(responsive, @"\.qz-sidebar-back-text \{([^}]*)\}").Groups[1].Value.Should().Contain("clip: rect(0, 0, 0, 0);",
-            "below 1024 px the sidebar is the rail whatever the toggle says");
+        RuleBodies(responsive, text).Should().ContainSingle("below 1024 px the sidebar is the rail whatever the toggle says")
+            .Which.Should().Contain("clip: rect(0, 0, 0, 0);").And.NotContain("display: none");
+    }
+
+    /// <summary>The bodies of the rules whose selector list names <paramref name="selector" />.</summary>
+    private static List<string> RuleBodies(string css, string selector)
+    {
+        return Regex.Matches(css, @"(?m)^((?:[^{}\n]+,\n)*[^{}\n]+)\{([^}]*)\}")
+            .Where(rule => rule.Groups[1].Value.Split(',').Any(part => part.Trim() == selector))
+            .Select(static rule => rule.Groups[2].Value)
+            .ToList();
     }
 
     [Test]

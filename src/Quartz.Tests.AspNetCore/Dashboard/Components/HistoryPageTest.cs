@@ -42,6 +42,45 @@ public class HistoryPageTest
         context.Dispose();
     }
 
+    /// <summary>
+    /// A clustered scheduler whose history is in this process's memory has this node's runs alone, and the page says
+    /// so, and how to see every node's; the node filter's "all nodes" is this node then (#4506).
+    /// </summary>
+    [Test]
+    public void AClusterNodesInMemoryHistoryIsThisNodesAndThePageSaysSo()
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(historyInProcessMemory: true);
+        context.WithScheduler(clustered: true, persistent: true);
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => Regex.Replace(page.Find("[data-testid=history-node-scope]").TextContent, @"\s+", " ").Trim().Should().Be(
+            "This node's runs only: the history is kept in this process's memory. Add UseExecutionHistory() to the persistent store to see every node's."));
+        page.Find("#history-node-filter option").TextContent.Should().Be("This node");
+        page.Markup.Should().Contain("Node: this node");
+    }
+
+    /// <summary>
+    /// Anywhere else the page claims nothing: a history every node writes to, a scheduler that is not clustered, and a
+    /// client that cannot say where the history is.
+    /// </summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(null, true)]
+    public void OtherwiseThePageClaimsNoScope(bool? inMemory, bool clustered)
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(historyInProcessMemory: inMemory);
+        context.WithScheduler(clustered: clustered, persistent: clustered);
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Markup.Should().Contain("Node: all nodes"));
+        page.FindAll("[data-testid=history-node-scope]").Should().BeEmpty();
+        page.Find("#history-node-filter option").TextContent.Should().Be("All nodes");
+    }
+
     [Test]
     public void SubSecondDurationsAreShownInMilliseconds()
     {

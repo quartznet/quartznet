@@ -7,7 +7,14 @@
 @inject SchedulerState Scheduler
 
 <div class="qz-page">
-    <PageHeader Title="Action Log" />
+    <PageHeader Title="Action Log">
+        @* Whose log this is: a visitor behind a load balancer, looking for who paused a trigger, may be reading another
+           instance's. *@
+        <p class="qz-page-description" data-testid="action-log-scope">
+            Kept in this process's memory: the last @DashboardActionLogService.Capacity actions taken through
+            <strong>@Environment.MachineName</strong> since it started. Each instance of the application keeps its own.
+        </p>
+    </PageHeader>
 
     <FilterCard Label="Filter the action log" Id="action-log-filters" TestId="action-log-filters">
         <ChildContent>

@@ -50,10 +50,43 @@ public class LiveLogsPageTest
 
         LiveStatus(page).Should().Be("Streaming");
         page.Markup.Should().Contain("Listening to: " + TestData.SchedulerName);
-        page.Markup.Should().Contain("this node is " + TestData.SchedulerInstanceId,
-            "the stream is fed by every node running that scheduler, so the page has to say which of them "
-            + "its own process is");
+        page.FindAll("[data-testid=live-scope]").Should().BeEmpty("a scheduler that is not clustered is the only node there is");
     }
+
+    /// <summary>
+    /// A clustered scheduler reached as one node streams that node's events alone, and the page says so, naming the
+    /// node: behind a load balancer two refreshes can be two nodes (#4506).
+    /// </summary>
+    [Test]
+    public void AClusteredSchedulersPageSaysItShowsOneNodesEvents()
+    {
+        context.WithScheduler(clustered: true, persistent: true);
+
+        IRenderedComponent<LiveLogs> page = context.Render<LiveLogs>();
+
+        page.WaitForAssertion(() => Normalized(page.Find("[data-testid=live-scope]").TextContent).Should().Be(
+            "Events of node " + TestData.SchedulerInstanceId + " only. The cluster's other nodes raise their own, which this page does not show."));
+    }
+
+    /// <summary>
+    /// A cluster target merges its members' streams, so the page says every member's events are there.
+    /// </summary>
+    [Test]
+    public void AClusterTargetsPageSaysItInterleavesEveryMembersEvents()
+    {
+        context.WithScheduler(clustered: true, persistent: true, origin: SchedulerOrigin.Cluster, target: "w1+w2", members: ["w1", "w2"]);
+        context.SchedulerState.AvailableSchedulers =
+        [
+            TestData.Dashboard.SchedulerHeader(origin: SchedulerOrigin.Cluster, target: "w1+w2", members: ["w1", "w2"])
+        ];
+
+        IRenderedComponent<LiveLogs> page = context.Render<LiveLogs>();
+
+        page.WaitForAssertion(() => Normalized(page.Find("[data-testid=live-scope]").TextContent).Should().Be(
+            "Every member's events, interleaved; each names its node."));
+    }
+
+    private static string Normalized(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
 
     [Test]
     public void AnEventSaysWhichNodeRaisedIt()

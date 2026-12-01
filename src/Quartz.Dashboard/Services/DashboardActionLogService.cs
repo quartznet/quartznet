@@ -89,9 +89,12 @@ internal sealed record DashboardActionLogEntry(
 
 internal sealed class DashboardActionLogService
 {
+    /// <summary>How many actions the log keeps, which the Action Log page says.</summary>
+    internal const int Capacity = 250;
+
     private readonly List<DashboardActionLogEntry> entries = [];
     private readonly Lock syncRoot = new();
-    private readonly int maxEntries = 250;
+    private readonly int maxEntries = Capacity;
 
     /// <summary>
     /// Keeps one action, dropping the oldest once the bound is reached.

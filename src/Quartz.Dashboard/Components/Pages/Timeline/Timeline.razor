@@ -17,7 +17,7 @@
 <div class="qz-page qz-page-timeline">
     @* Ticks every second and reads when the Jobs or Triggers refresh chosen below is due. *@
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="TickAsync" Resume="ResumeAsync" />
-    <PageHeader Title="Timeline" HeadingCaptured="CaptureHeading">
+    <PageHeader Title="Timeline" HeadingCaptured="CaptureHeading" ChildContent="@(_thisNodeOnly ? ThisNodeOnlyNote : null)">
         <TitleAside>
             <span class="qz-tag qz-timeline-live" title="How often the runs on the chart are read again">@TriggersLiveBadge</span>
         </TitleAside>
