@@ -1239,6 +1239,31 @@ public class HistoryPageTest
             "the run was asked for, and a row written before 4.9 still says so by the manual flag it was written with");
     }
 
+    /// <summary>
+    /// A manual or backfill run's badge says who asked for it, in its tooltip and its accessible name (#4504).
+    /// </summary>
+    [Test]
+    public void ARunsBadgeSaysWhoAskedForIt()
+    {
+        GivenHistory(
+            Entry(100) with { Origin = FiringOrigin.Manual, Manual = true, RequestedBy = "alice" },
+            Entry(100) with { Origin = FiringOrigin.Backfill, RequestedBy = "ops" },
+            Entry(100) with { Origin = FiringOrigin.Manual, Manual = true });
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        IReadOnlyList<AngleSharp.Dom.IElement> manual = page.FindAll("[data-testid=history-manual]");
+        manual.Should().HaveCount(2);
+        manual[0].GetAttribute("title").Should().EndWith(". Requested by alice");
+        manual[0].TextContent.Should().Be("Manual, asked for by alice", "the badge's accessible name says who asked");
+        manual[0].QuerySelector(".qz-sr-only")!.TextContent.Should().Be(", asked for by alice",
+            "the badge stays one word wide on screen; the name is in its tooltip and read out after the word");
+        manual[1].GetAttribute("title").Should().NotContain("Requested by", "a run nobody named says nobody");
+        manual[1].TextContent.Should().Be("Manual");
+        page.Find("[data-testid=history-backfill]").TextContent.Should().Be("Backfill, asked for by ops");
+        page.Find("[data-testid=history-backfill]").GetAttribute("title").Should().EndWith(". Requested by ops");
+    }
+
     [Test]
     public void AnErrorCellShowsTheShortTypeWithTheWholeFailureInItsTitle()
     {

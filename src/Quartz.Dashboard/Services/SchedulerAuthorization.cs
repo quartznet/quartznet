@@ -280,6 +280,34 @@ internal sealed class SchedulerAuthorization
     }
 
     /// <summary>
+    /// The visitor's name, as a run the dashboard asks for records who asked for it, or <see langword="null" />
+    /// when the circuit names nobody (#4504).
+    /// </summary>
+    /// <remarks>
+    /// The name a pause records, through <c>DashboardActionLog.RequesterName</c>: the principal's
+    /// <see cref="System.Security.Principal.IIdentity.Name" />, blank read as nobody. Awaited here rather than read
+    /// off a completed task, because this is asked on the way to the scheduler, not inside a render. The client
+    /// is also called outside any circuit, where the server's provider refuses to answer: there is no visitor
+    /// there to name.
+    /// </remarks>
+    public async ValueTask<string?> RequesterName()
+    {
+        Task<AuthenticationState> pending;
+        try
+        {
+            pending = authenticationStateProvider.GetAuthenticationStateAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        AuthenticationState state = await pending.ConfigureAwait(false);
+        string? name = state.User.Identity?.Name;
+        return string.IsNullOrWhiteSpace(name) ? null : name;
+    }
+
+    /// <summary>
     /// Refuses <paramref name="route" /> on the scheduler <paramref name="identity" /> names when the
     /// visitor's role does not allow it, before anything reaches the scheduler. Asks nothing without an
     /// operation policy.

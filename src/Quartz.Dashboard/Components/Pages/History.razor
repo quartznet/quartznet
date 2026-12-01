@@ -281,14 +281,18 @@
                             <StateIndicator State="@RunResultDisplay.Label(entry)" />
                             @* The origin as a badge beside the result: Manual, as before, and Backfill.
                                Scheduled gets no badge. A row written before 4.9 carries no origin, and
-                               falls back to the Manual flag it was written with. *@
+                               falls back to the Manual flag it was written with. Who asked for the run
+                               (4.10) is in the tooltip and read out after the word, so the badge keeps
+                               its width. *@
                             @if (entry.Origin == FiringOrigin.Backfill)
                             {
-                                <span class="qz-run-badge" data-testid="history-backfill" title="A backfill of a slot the schedule had, not a firing of its schedule">Backfill</span>
+                                <span class="qz-run-badge" data-testid="history-backfill" title="@RequestedByTitle("A backfill of a slot the schedule had, not a firing of its schedule", entry.RequestedBy)">@("Backfill")@if (entry.RequestedBy is { Length: > 0 } backfillRequester)
+                                    {<span class="qz-sr-only">, asked for by @backfillRequester</span>}</span>
                             }
                             else if (entry.Origin == FiringOrigin.Manual || (entry.Origin is null && entry.Manual))
                             {
-                                <span class="qz-run-badge" data-testid="history-manual" title="Asked for with Trigger now or TriggerJob, not fired by a schedule">Manual</span>
+                                <span class="qz-run-badge" data-testid="history-manual" title="@RequestedByTitle("Asked for with Trigger now or TriggerJob, not fired by a schedule", entry.RequestedBy)">@("Manual")@if (entry.RequestedBy is { Length: > 0 } manualRequester)
+                                    {<span class="qz-sr-only">, asked for by @manualRequester</span>}</span>
                             }
                         </td>
                         <td class="qz-col-summary qz-history-summary">
@@ -1413,6 +1417,12 @@
         "backfill" => "Backfill",
         _ => origin
     };
+
+    /// <summary>
+    /// An origin badge's tooltip: what the origin means, and who asked for the run when somebody did (#4504).
+    /// </summary>
+    private static string RequestedByTitle(string meaning, string? requestedBy)
+        => string.IsNullOrWhiteSpace(requestedBy) ? meaning : meaning + ". Requested by " + requestedBy;
 
     /// <summary>
     /// Whether the row is an occurrence's last word: it failed, and the trigger did not answer with

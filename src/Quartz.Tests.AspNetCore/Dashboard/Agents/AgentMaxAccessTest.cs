@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 
 using Quartz.Dashboard.Services;
+using Quartz.Extensibility;
 using Quartz.Impl;
 using Quartz.Tests.AspNetCore.Support;
 
@@ -39,6 +40,28 @@ public sealed class AgentMaxAccessTest
                 "a stored NativeJob runs the command its job data names, so data is Administer");
 
         worker.Logs.WithEventId(9304).Should().HaveCount(2, "the agent logs what it turned away");
+    }
+
+    /// <summary>
+    /// A run that names who asked for it reaches an Operate agent, which records the requester on the worker's
+    /// history row: the requester travels as the request's own field, not as job data (#4504).
+    /// </summary>
+    [Test]
+    public async Task AnOperateAgentRunsAJobNamingARequesterAndItsHistoryNamesThem()
+    {
+        await using AgentDashboard dashboard = await AgentDashboard.Start();
+        AgentWorker worker = await dashboard.StartAgent("w1", options => options.MaxAccess = SchedulerAccess.Operate);
+        await worker.Scheduler.AddJob(JobBuilder.Create<DummyJob>().WithIdentity(Job).StoreDurably().Build());
+        IScheduler agent = dashboard.App.Services.GetRequiredService<ISchedulerRepository>().Lookup(AgentDashboard.SchedulerName, "w1")!;
+
+        await agent.TriggerJob(Job, new TriggerJobOptions { RequestedBy = "alice" });
+
+        PagedResult<DashboardHistoryEntry> history = await Eventually.Value(
+            () => dashboard.Client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = worker.Key, Origin = FiringOrigin.Manual }).AsTask(),
+            page => page.Items.Count > 0);
+        history.Items.Should().ContainSingle().Which.RequestedBy.Should().Be("alice",
+            "the worker recorded who asked, and the agent carried the row's requester back up");
+        worker.Logs.WithEventId(9304).Should().BeEmpty("a requester is not job data, so an Operate agent refused nothing");
     }
 
     [Test]
