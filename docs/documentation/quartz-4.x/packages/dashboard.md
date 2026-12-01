@@ -1511,7 +1511,8 @@ without further setup. Each row: job, trigger, node, fire time, duration, how la
 job's summary and metrics, and the error if any.
 
 - **Result**: *Succeeded*, *Skipped*, *Failed*, *Failed (retrying)* or *Cancelled*; a *Manual* badge on a run
-  asked for with *Trigger now*, and a *Backfill* badge on a run that filled a slot the schedule had. A row
+  asked for with *Trigger now*, and a *Backfill* badge on a run that filled a slot the schedule had. From 4.10
+  the badge's tooltip says who asked for the run, and a screen reader reads it after the word. A row
   written before 4.4 shows *Succeeded* or *Failed*. See [Job Outcomes](../how-tos/job-outcomes.md).
 - **Job and Trigger**: the name over its group. A key is never cut short: it wraps at its words. Each keeps at
   least 12rem (11.5rem below 1440px), and below that the table scrolls inside its card, never the page.
@@ -1542,13 +1543,18 @@ job's summary and metrics, and the error if any.
   another process whose host is older than 4.9 cannot filter by either, and the page says so.
 - **The execution page** names the occurrence the run serves by what it is, so that wherever it says *Due*,
   Fired minus Due is about *Started late by*. *Manual* is shown only on a row from before 4.9; *Origin* says it
-  on every later one.
+  on every later one. From 4.10, *Requested by* under it names who asked for a manual or backfill run, or a dash.
 
   | The run | The row | *Started late by* is measured from |
   |---|---|---|
   | Scheduled, manual, or a plain recovery | *Due* | that time |
   | A backfill | *Slot*, the slot it filled | when the backfill ran it |
   | A retry, a misfire catch-up, or a recovery of either | *Occurrence* | when that attempt was due: after the backoff, when the misfire policy moved it |
+
+- **Who asked**, from 4.10: *Run now*, *Run again* and *Backfill…* record the signed-in visitor as the run's
+  requester, the name a pause records. It is not job data, so an operator may still run a job now. With the
+  database history, run [`4.10/add_execution_requested_by_<db>.sql`](../../database/schema-changes.md#version-4-10).
+  See [Who asked for the run](../how-tos/one-off-job.md#who-asked-for-the-run).
 
 - **Run again**, on those failed rows, fires the job through `IScheduler.TriggerJob`. It is logged in the
   [action log](#action-log) and hidden in [read-only](#read-only-mode) mode. A row that will be retried has no

@@ -52,7 +52,8 @@ editing.
 | 4.3 | 4.4 / 4.5 | Nothing mandatory. [4.4](#version-4-4) only with `UseExecutionHistory()` |
 | 4.3 / 4.4 / 4.5 | 4.6+ | [4.6](#version-4-6): the version, interrupt and misfire threshold columns **mandatory**, the history indexes optional; [4.4](#version-4-4) only with `UseExecutionHistory()`; then [4.7](#version-4-7) for 4.7+; then [4.9](#version-4-9) for 4.9+ |
 | 4.6 | 4.7+ | [4.7](#version-4-7): the fixed-delay column, **mandatory**; then [4.9](#version-4-9) for 4.9+ |
-| 4.7 / 4.8 | 4.9+ | [4.9](#version-4-9): the occurrence columns, **mandatory**; the trigger status table only with `UseExecutionHistory()`; the misfire history's trigger index optional |
+| 4.7 / 4.8 | 4.9+ | [4.9](#version-4-9): the occurrence columns, **mandatory**; the trigger status table only with `UseExecutionHistory()`; the misfire history's trigger index optional; then [4.10](#version-4-10) for 4.10+ |
+| 4.9 | 4.10+ | Nothing mandatory. [4.10](#version-4-10) only with `UseExecutionHistory()` |
 
 ## Upgrading to 4.x is mandatory
 
@@ -955,6 +956,39 @@ On `QRTZ_TRIGGERS` that stalls every node's firing. Run them in a maintenance wi
 - The startup schema check, Quartz.Weasel.MySQL and `MoveQuartzTablesFromAppAny` accept `BLOB` on these columns.
   None of them widens a column. Quartz.Weasel.MySQL also leaves a hand-widened `LONGBLOB` alone.
 - Keep a large map small where you can: see [What does not belong in job data](../quartz-4.x/tutorial/job-data-map.md#what-does-not-belong-in-job-data).
+
+## Version 4.10
+
+One script, optional: only for a store configured with `UseExecutionHistory()`
+([#4504](https://github.com/quartznet/quartznet/issues/4504)).
+
+| Script | Status | Adds |
+|---|---|---|
+| [`migrations/4.10/add_execution_requested_by_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.10) | Optional: only with `UseExecutionHistory()` | `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY` |
+
+### The requester column
+
+`REQUESTED_BY` is who asked for a manual or backfill run: what `TriggerJobOptions.RequestedBy` or
+`BackfillOptions.RequestedBy` named, or the caller the HTTP API, MCP or the dashboard recorded. A user name, or
+an application's own audit entry id, cut to 200 characters.
+
+- The width and type of `PAUSED_BY`, which records the same fact for a pause. Oracle and Firebird declare
+  it in bytes, 800, as they declare `PAUSED_BY`.
+- Nullable, no default, no index: a scheduled run names nobody, a row a 4.9 node wrote leaves it `NULL`, and
+  nothing searches on it. The History page shows a dash for a requester it does not have.
+- `QRTZ_FIRED_TRIGGERS` gets no column. The requester rides on the manual trigger's own job data, which
+  every store keeps and every retry and recovery copies.
+- A store configured with `UseExecutionHistory()` refuses to start without it; the startup check names the
+  column and the script. No other store probes for it.
+
+### Rolling 4.9 → 4.10
+
+Run the script at any time, before the first 4.10 node with `UseExecutionHistory()` starts. A 4.9 node writes
+history rows that name their own columns and leave `REQUESTED_BY` `NULL`, and never reads it. A run a 4.10
+node asked for and a 4.9 node fired runs, and its row names nobody; the requester stays on the trigger's data,
+so a 4.10 node that recovers that firing records it.
+
+A fresh install from `database/tables/`, and `ProvisionSchema()`, create the column.
 
 ## See also
 

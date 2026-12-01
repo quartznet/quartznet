@@ -117,6 +117,7 @@ file whose suffix matches your database: `_sqlServer`, `_postgres`, `_mysql_inno
 | [`4.9`](migrations/4.9) | `add_fired_trigger_occurrence_<db>.sql`: `OCCURRENCE_TIME` and `RETRY_ATTEMPT` on `QRTZ_FIRED_TRIGGERS`, the occurrence a firing serves and which attempt at it this is (#4272) | **Required on 4.9+**, safe during a mixed 4.8/4.9 window; a 4.8 node never names the columns, so its firings recover at the time the attempt was due with attempt `0` | all | `main` only |
 | [`4.9`](migrations/4.9) | `add_execution_due_delay_origin_<db>.sql`: `DUE_TIME`, `START_DELAY`, `ORIGIN` and `EXCEPTION_TYPE` on `QRTZ_EXECUTION_HISTORY`, when a run was due, how late it started, why it ran and the type of what it threw (#4333) | **Optional**: needed only with `UseExecutionHistory()`; safe under a mixed cluster, since a 4.8 node writes its rows without them and never reads them | all | `main` only |
 | [`4.9`](migrations/4.9) | `add_misfire_history_trigger_index_<db>.sql`: `IDX_QRTZ_MH_TRIG_TIME` on `QRTZ_MISFIRE_HISTORY`, a trigger's misfires read by seek rather than by walking the scheduler's (#4479) | **Optional, recommended with `UseExecutionHistory()`**: without it the History page's per-trigger misfires, read with their backfills, are slower than 4.8's; changes nothing on a database without the misfire history table, except on SQLite; safe under a mixed cluster | all | `main` only |
+| [`4.10`](migrations/4.10) | `add_execution_requested_by_<db>.sql`: `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY`, who asked for a manual or backfill run (#4504) | **Optional**: needed only with `UseExecutionHistory()`; safe under a mixed cluster, since a 4.9 node writes its rows without it and never reads it | all | `main` only |
 
 ### Upgrading 3.x → 4.x is mandatory
 
@@ -303,6 +304,20 @@ them. Run it when you want a cluster-wide execution history, at any time, or nev
   table, so run it there only on a database that has one. On a large table SQL Server builds it offline unless you
   add `WITH (ONLINE = ON)`, and MySQL builds it in place; the misfire history is bounded by its retention.
 - A fresh install from [`tables/`](tables), and `ProvisionSchema()`, already have every column, the table and the index.
+
+### Upgrading 4.9 → 4.10
+
+[`migrations/4.10`](migrations/4.10) holds one optional file.
+
+| File | Status | What |
+|---|---|---|
+| `add_execution_requested_by_<db>.sql` | Optional | `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY`: who asked for a manual or backfill run, the width and type of `PAUSED_BY`. Needed only with `UseExecutionHistory()`, which refuses to start without it. |
+
+- **Run it at any time.** The column is nullable with no default. A 4.9 node writes history rows that leave it
+  `NULL`, and never reads it; a 4.10 node's History page shows a dash for a requester it does not have.
+- **Safe under a mixed cluster.** The requester rides on the manual trigger's job data, not on
+  `QRTZ_FIRED_TRIGGERS`: a run a 4.10 node asked for and a 4.9 node fired runs, recorded without a requester.
+- A fresh install from [`tables/`](tables), and `ProvisionSchema()`, already have the column.
 
 ## Where these files moved
 

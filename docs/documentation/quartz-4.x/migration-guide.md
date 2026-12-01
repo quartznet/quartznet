@@ -18,7 +18,7 @@ If you are a new user starting with the latest version, you don't need to follow
 | An application's code from 3.x | [Package Changes](#package-changes): the first error a mixed 3.x/4.x project shows is a package problem. Then [The road from 3.x, phase by phase](#the-road-from-3-x-phase-by-phase) |
 | An F# application | [Upgrading an F# project](#upgrading-an-f-project) first. F# reports the same upgrade as more errors than it has causes |
 | From a 4.0 alpha or beta | [Appendix: if you ran a 4.0 pre-release](#appendix-if-you-ran-a-4-0-pre-release) |
-| From 4.9 | [Upgrading from 4.9 to 4.10](#upgrading-from-4-9-to-4-10). A job that reports `JobRunReport.Failed` now fails to the scheduler too |
+| From 4.9 | [Upgrading from 4.9 to 4.10](#upgrading-from-4-9-to-4-10). A job that reports `JobRunReport.Failed` now fails to the scheduler too. Its database migration is needed only with the database execution history |
 | From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the others only with the database execution history. Then 4.9 to 4.10 |
 | From 4.7 | [Upgrading from 4.7 to 4.8](#upgrading-from-4-7-to-4-8). Then 4.8 to 4.9 |
 | From 4.6 | [Upgrading from 4.6 to 4.7](#upgrading-from-4-6-to-4-7). It has a database migration. Then 4.7 to 4.8 |
@@ -36,6 +36,15 @@ The compiler finds most of the 3.x → 4.0 work.
 
 An application on 4.9 compiles on 4.10 unchanged.
 
+| Migration, in [`database/migrations/4.10/`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.10) | Adds, nullable |
+|---|---|
+| `add_execution_requested_by_<db>.sql` | `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY`: who asked for a manual or backfill run (#4504) — only with `UseExecutionHistory()` |
+
+Run it before the first 4.10 node with `UseExecutionHistory()` starts; it runs at any time while 4.9 nodes are up. A
+4.9 node writes its history rows with the column `NULL` and never reads it. A run a 4.10 node asked for and a 4.9 node
+fired runs, and its row names nobody; the requester stays on the trigger's data, so a 4.10 node that recovers that
+firing records it. See [Version 4.10](../database/schema-changes.md#version-4-10).
+
 | Changed | What to check |
 |---|---|
 | A run that sets `JobRunReport.Failed` and returns (#4503) | **A failure to the scheduler, not only to the history.** `context.Outcome` and `FiringResult.Outcome` are `Failed`. `OnFailure` continuations and `JobChainingJobListener` links run, and `OnSuccess` ones no longer do. `JobWasExecuted` is handed a `JobExecutionException` whose `InnerException` is the new `JobReportedFailureException`, with the summary as the message. The span ends in `Error`, and the span and `quartz.job.execution.duration` carry `error.type = Quartz.JobReportedFailureException`. It is still not retried, and raises no `TriggerRetriesExhausted`. A chain that should run whatever the outcome uses `OnAnyOutcome`. Throwing a `JobExecutionException` beside the report, the 4.9 workaround, still works and still retries. Until every node runs 4.10, a firing a 4.9 node runs keeps 4.9's behaviour; a wait on 4.10 reads it as `Failed`. A wait running on 4.9, on a 4.9 node or through a 4.9 `HttpScheduler`, still reads a 4.10 node's reported failure as `Succeeded`. See [Report or throw](how-tos/job-outcomes.md#report-or-throw) |
@@ -44,12 +53,27 @@ An application on 4.9 compiles on 4.10 unchanged.
 | The dashboard's Overview (#4506) | Named *Overview* in its heading, its menu item and its tab, where it was *Quartz Dashboard* and *Dashboard*; the menu's *Overview* section label is gone. It opens on the scheduler's controls, a group named *Scheduler controls*: the *Scheduler status* row is gone, since the header shows the status. A UI test that looks for the old heading or menu item looks for *Overview*. See [Overview](packages/dashboard.md#overview) |
 | What the dashboard says about one process (#4506) | The sidebar's foot reads *Served by* and the machine name. Live Logs of a clustered scheduler reached as one node says *Events of node … only*, where it said *this node is …* beside every scheduler's name; a cluster target's says its members' events are interleaved. The Action Log and the Overview's *Recent admin actions* say they are this process's. History and the Timeline of a clustered scheduler whose history is in this process's memory say they show this node's runs, and History's node filter reads *This node*. See [Live Logs](packages/dashboard.md#live-logs) |
 | The dashboard's tab title (#4506) | Each page names the browser's tab and history entry, `Jobs · Quartz.NET`, and a detail page its thing first, `reports.nightly · Job · Quartz.NET`; the standalone document's static `<title>Quartz.NET Dashboard</title>` is gone. Integrated into an application's Blazor root, the title reaches the application's `HeadOutlet`. See [The pages](packages/dashboard.md#the-pages) |
+| `UsePersistentStore(s => s.UseExecutionHistory())` (#4504) | Refuses to start without `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY`, naming [`database/migrations/4.10/add_execution_requested_by_<db>.sql`](../database/schema-changes.md#version-4-10). With `Quartz.EntityFrameworkCore`, `dotnet ef migrations add` writes the `AddColumn`. A store keeping no history needs nothing |
+| A manual run's trigger data (#4504) | A run asked for with `TriggerJobOptions.RequestedBy`, or through the HTTP API, MCP or the dashboard, carries `QRTZ_REQUESTED_BY` on its trigger's `JobDataMap`, beside `QRTZ_MANUAL_TRIGGER`, so `MergedJobDataMap` shows one more key. A backfill's slots carry the backfill's own requester, and drop one the original trigger's data held |
+| The HTTP API's trigger-now and backfill, MCP's `trigger_job`, the dashboard's *Run now*, *Run again* and *Backfill…* (#4504) | Record who asked: the body's `requestedBy`, else the authenticated user; MCP's caller, as `<name> via MCP`, the words its pauses use; the dashboard's signed-in visitor. A requester is not job data: a trigger-now with a requester and no job data stays at `Operate`. A 4.9 host ignores `requestedBy`, and the run happens without one. See [Who asked for the run](how-tos/one-off-job.md#who-asked-for-the-run) |
+| `FiringOccurrence` equality (#4504) | Includes `RequestedBy`. Two manual runs of one job asked for in the same instant by two people are two occurrences. Retries and recoveries carry the same requester, so deduplication per occurrence is unchanged |
 
 | Added | What it is |
 |---|---|
 | `JobReportedFailureException` | `sealed`, a `SchedulerException`, never thrown: the `InnerException` of the `JobExecutionException` a job listener is handed for a run that reported `JobRunReport.Failed`. `Report` is the job's `IJobRunReport`; the message is its summary. See [Report or throw](how-tos/job-outcomes.md#report-or-throw) |
 | `QuartzDashboardOptions.ApplicationPath` | `Quartz.Dashboard`, `string?`, `null`: where the sidebar's *Back to …* link goes (#4506), a path in the application under the request's path base, or an absolute `http` or `https` URL. Anything else, or a value with whitespace or a control character, fails startup, naming the value. `null` draws no link. See [Inside an application](packages/dashboard.md#inside-an-application) |
 | `QuartzDashboardOptions.ApplicationName` | `Quartz.Dashboard`, `string?`, `null`: the application's name, in that link, *Back to Fueling admin*, and at the end of every tab title, `Jobs · Quartz.NET · Fueling admin` |
+| `TriggerJobOptions` | `readonly record struct`: `Data`, `RequestedBy`, `TriggerKey`, all `init`, and `MaxRequestedByLength` (`200`). What a manual firing says about itself; `default` is `TriggerJob` with no data. See [Who asked for the run](how-tos/one-off-job.md#who-asked-for-the-run) |
+| `SchedulerJobExtensions.TriggerJob(this IScheduler, JobKey, TriggerJobOptions, CancellationToken)` | Fires a stored job now with the options' data and requester. Without `TriggerKey`, it is `IScheduler.TriggerJob` with a copy of the data that carries the requester; with it, the named-key `TriggerJob` |
+| `SchedulerJobExtensions.TriggerJob<TInput>(this IScheduler, JobKey, TInput, TriggerJobOptions, CancellationToken)` | The same with a typed input, answering the trigger's key |
+| `SchedulerWaitExtensions.TriggerJobAndWait(this IScheduler, JobKey, TriggerJobOptions, TimeSpan, CancellationToken)`, `TriggerJobAndWait<TInput>(this IScheduler, JobKey, TInput, TriggerJobOptions, TimeSpan, CancellationToken)` | The same, waiting for how the run ended. A `TriggerKey` already stored is refused before anything runs |
+| `FiringOccurrence.RequestedBy` | `string?`, `init`: who asked for a `Manual` or `Backfill` firing; `null` for `Schedule` and for a firing nobody named |
+| `ExecutionHistoryEntry.RequestedBy` | `string?`, `init`: the occurrence's requester, as the row records it. `null` on a scheduled run and on a row written before 4.10 |
+| `BackfillOptions.RequestedBy` | `string?`, `init`: who asked for the backfill, recorded on each of its firings |
+| `DashboardHistoryEntry.RequestedBy` | `Quartz.Dashboard`, `ExecutionHistoryEntry.RequestedBy` carried over. `null` from a host older than 4.10 |
+| `AdoConstants.ColumnRequestedBy` | `"REQUESTED_BY"` |
+| HTTP API `requestedBy` | On the body of `POST …/jobs/{jobGroup}/{jobName}/trigger` and `POST …/triggers/{triggerGroup}/{triggerName}/backfill`, and on an execution of `…/history/executions`. See [Who asked for a run](packages/http-api.md#who-asked-for-a-run) |
+| Dashboard: *Requested by* | On History's *Manual* and *Backfill* badges, in the tooltip and read after the word, and under the run page's *Origin*. See [Execution history and misfires](packages/dashboard.md#execution-history-and-misfires) |
 
 ## Upgrading from 4.8 to 4.9
 

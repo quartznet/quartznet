@@ -305,6 +305,63 @@ public async ValueTask<FiringResult> RunOnce(IScheduler scheduler, string reques
 ```
 <!-- endSnippet -->
 
+## Who asked for the run
+
+From 4.10. `TriggerJobOptions` names who asked for a manual run. The history row records it as `RequestedBy`,
+and the dashboard shows it on History and the run's page.
+
+<!-- snippet: sample_one_off_job_requested_by -->
+```csharp
+app.MapPost("/admin/jobs/{group}/{name}/run", async (string group, string name, HttpContext http, IScheduler scheduler, CancellationToken cancellationToken) =>
+{
+    // Who asked: the signed-in user here, or your own audit entry's id. Recorded on the run's history row.
+    TriggerJobOptions options = new() { RequestedBy = http.User.Identity?.Name };
+    await scheduler.TriggerJob(new JobKey(name, group), options, cancellationToken);
+    return Results.Accepted();
+});
+```
+<!-- endSnippet -->
+
+The job reads it from its occurrence:
+
+<!-- snippet: sample_one_off_job_requested_by_in_the_job -->
+```csharp
+public sealed class AuditedExportJob(ILogger<AuditedExportJob> logger) : IJob
+{
+    public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        FiringOccurrence occurrence = context.GetOccurrence();
+        if (occurrence.Origin != FiringOrigin.Schedule)
+        {
+            // A manual run or a backfill: who asked for it, or null when nobody was named.
+            logger.LogInformation("Export asked for by {RequestedBy}", occurrence.RequestedBy ?? "(nobody named)");
+        }
+
+        return default;
+    }
+}
+```
+<!-- endSnippet -->
+
+| `TriggerJobOptions` | Meaning |
+|---|---|
+| `RequestedBy` | a user name, or your application's own audit entry id: opaque to Quartz, cut to 200 characters. Blank records nobody |
+| `Data` | the firing's own job data, copied onto its trigger |
+| `TriggerKey` | the key the trigger is stored under, refused when taken, as in [Naming the trigger's key](#naming-the-trigger-s-key); `null` for an `MT_` one |
+
+* **Every way of asking takes it:** `TriggerJob(jobKey, options)`, `TriggerJob(jobKey, input, options)`,
+  `TriggerJobAndWait(jobKey, options, timeout)` and `TriggerJobAndWait(jobKey, input, options, timeout)`.
+  `default` options is `TriggerJob` with no data.
+* **It rides on the trigger's own data**, under `QRTZ_REQUESTED_BY`, beside the manual mark: every store keeps it,
+  and every retry and recovery of the run names the same requester. `MergedJobDataMap` shows it.
+* **`FiringOccurrence.RequestedBy`** names it for a manual run and a backfill, and is `null` for a scheduled
+  firing. It is part of the occurrence's equality.
+* **The HTTP API, MCP and the dashboard fill it in.** The HTTP API records the body's `requestedBy`, else the
+  authenticated user; MCP its caller, as `<name> via MCP`; the dashboard its visitor. It is not job data, so a
+  run that names a requester and carries no data stays at the `Operate` role.
+* **A backfill records its own:** [`BackfillOptions.RequestedBy`](backfill.md#options).
+* With the database history, run [`4.10/add_execution_requested_by_<db>.sql`](../../database/schema-changes.md#version-4-10).
+
 ## Scheduling the same name twice
 
 `OnConflict` decides what a call does when a firing is already scheduled under its `Name`:
