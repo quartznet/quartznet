@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 using AngleSharp.Dom;
 
@@ -54,7 +55,7 @@ public class JobsPageTest
 
     /// <summary>
     /// Each group's table sits in the shared in-card scroller, so a phone scrolls the table and not the whole content
-    /// panel: the table keeps 760px below a 1024px window.
+    /// panel: the table keeps 872px below a 1024px window.
     /// </summary>
     [Test]
     public void EachGroupsTableScrollsInsideItsCard()
@@ -649,9 +650,13 @@ public class JobsPageTest
         GivenJobs(TestData.Dashboard.JobKeys("reports", 3));
 
         // Health is judged from the same history the run statuses are read from, so a source that answers one answers
-        // both; the chip sits beside the failing badge.
+        // both; the chip sits under the failing badge.
+        DateTimeOffset failedAt = new(2030, 1, 1, 12, 0, 0, TimeSpan.Zero);
         A.CallTo(() => context.Api.GetJobRunStatuses(A<string>._, A<IReadOnlyCollection<JobKeyDto>>._, A<CancellationToken>._))
-            .Returns(new List<JobRunStatus>());
+            .Returns(new List<JobRunStatus>
+            {
+                new(TestData.SchedulerName, new JobKey("job-1", "reports"), failedAt, JobRunResult.Failed) { ConsecutiveFailures = 8 }
+            });
         A.CallTo(() => context.Api.GetJobHealth(A<string>._, A<JobHealthQuery>._, A<CancellationToken>._))
             .Returns(new List<JobHealth>
             {
@@ -679,10 +684,16 @@ public class JobsPageTest
         IRenderedComponent<Jobs> page = context.Render<Jobs>();
 
         page.TextOfAll("th").Should().Contain("Succeeds within");
-        page.TextOfAll(".qz-job-succeeds-within").Should().Equal(["1.02:00:00", "01:00:00", "—"], "a job held to no window has a dash");
+        page.TextOfAll(".qz-job-succeeds-within").Select(Words).Should().Equal(["26 h", "1 h", "—"],
+            "a window reads as the dashboard's durations do, and a job held to no window has a dash");
+        page.Find(".qz-job-succeeds-within span").GetAttribute("title").Should().Be("1.02:00:00; Unhealthy when late",
+            "the exact window, as configuration spells it, is the title");
         IElement chip = page.Find("[data-testid=job-health-chip]");
         chip.TextContent.Trim().Should().Be("Unhealthy");
-        chip.GetAttribute("title").Should().Be("no success in 1.02:00:00; trigger in ERROR: reports.nightly");
+        Words(chip.GetAttribute("title")!).Should().Be("no success in 26 h; trigger in ERROR: reports.nightly");
+        IElement stack = page.Find(".qz-job-failing .qz-job-failing-stack");
+        stack.Children.Select(child => child.ClassList.Contains("qz-failing-badge") ? "badge" : child.ClassList.Contains("qz-job-health-chip") ? "chip" : "?")
+            .Should().Equal(["badge", "chip"], "the badge and the chip stack in one column, the badge first");
         page.FindAll("[data-testid=job-health-chip]").Should().HaveCount(1, "a healthy job wears no chip");
 
         A.CallTo(() => context.Api.GetJobHealth(
@@ -690,6 +701,29 @@ public class JobsPageTest
                 A<JobHealthQuery>.That.Matches(query => query.IncludeHealthy && query.Jobs != null && query.Jobs.Count == 3),
                 A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
+    }
+
+    /// <summary>
+    /// The Failing cell holds the failing badge and, for a job late or in error, the status chip. Side by side they were
+    /// wider than the column, which a fixed-layout table does not grow, and the chip ran over Succeeds within. bUnit has no
+    /// layout, so the stack and the column's width are held here by arithmetic on the stylesheet, and measured in a
+    /// browser.
+    /// </summary>
+    [Test]
+    public void TheFailingBadgeAndTheChipStackInAColumnWideEnoughForEither()
+    {
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+
+        Regex.Match(css, @"(?m)^\.qz-job-failing-stack \{([^}]*)\}").Groups[1].Value.Should()
+            .Contain("display: flex;").And.Contain("flex-direction: column;", "one under the other, never side by side");
+
+        string failing = Regex.Match(css, @"(?m)^\.qz-jobs-table th\.qz-col-failing,\s*\.qz-jobs-table td\.qz-col-failing \{([^}]*)\}").Groups[1].Value;
+        int width = int.Parse(Regex.Match(failing, @"width: (\d+)px;").Groups[1].Value, CultureInfo.InvariantCulture);
+        (width - 2 * 8).Should().BeGreaterThanOrEqualTo(96,
+            "inside its 8px paddings the column holds a three-digit badge, failing ×123, about 92px with its border, and the 60px chip");
+
+        string window = Regex.Match(css, @"(?m)^\.qz-jobs-table th\.qz-col-succeeds-within,\s*\.qz-jobs-table td\.qz-col-succeeds-within \{([^}]*)\}").Groups[1].Value;
+        window.Should().MatchRegex(@"width: \d+px;", "the window column has a width of its own, not the last run's 168px");
     }
 
     [Test]
@@ -951,4 +985,7 @@ public class JobsPageTest
             .QuerySelector(".qz-row .qz-state-indicator")?
             .GetAttribute("title");
     }
+
+    /// <summary>A window's words with their no-break spaces read as spaces.</summary>
+    private static string Words(string text) => text.Replace(DisplayValueHelper.NoBreakSpace, ' ').Trim();
 }

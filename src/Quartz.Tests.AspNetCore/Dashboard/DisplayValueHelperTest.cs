@@ -69,6 +69,23 @@ public sealed class DisplayValueHelperTest
             "the only breakable space is between two number-and-unit parts");
     }
 
+    [TestCase(30_000, "30 s")]
+    [TestCase(60_000, "1 min")]
+    [TestCase(90_000, "1 min 30 s")]
+    [TestCase(600_000, "10 min")]
+    [TestCase(3_600_000, "1 h")]
+    [TestCase(5_400_000, "1 h 30 min")]
+    [TestCase(93_600_000, "26 h")]
+    [TestCase(172_800_000, "2 d")]
+    [TestCase(273_600_000, "3 d 4 h")]
+    public void ASuccessWindowIsWrittenInWordsWithoutAZeroPart(long milliseconds, string expected)
+    {
+        string formatted = DisplayValueHelper.FormatWindow(TimeSpan.FromMilliseconds(milliseconds));
+
+        formatted.Replace(DisplayValueHelper.NoBreakSpace, ' ').Should().Be(expected,
+            "a window is read as the dashboard's other durations are, never as a clock: 26 hours is 26 h, not 1.02:00:00");
+    }
+
     [Test]
     public void AFormatterThatChartsDurationsKeepsTheFraction()
     {

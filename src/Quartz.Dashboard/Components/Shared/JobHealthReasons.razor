@@ -57,8 +57,12 @@
         string judged = reason.LastSucceededAtUtc is null && reason.JudgedFromUtc is { } since
             ? "; no success is recorded, so it is judged from " + Scheduler.FormatInSelectedTimeZone(since, "u") + ", when this process first evaluated it"
             : "";
-        return "Must succeed within " + Span(reason.SucceededWithin) + judged;
+        return "Must succeed within " + Span(reason.SucceededWithin) + " (" + Exact(reason.SucceededWithin) + ")" + judged;
     }
 
-    internal static string Span(TimeSpan? span) => span is { } value ? value.ToString("c", CultureInfo.InvariantCulture) : "—";
+    /// <summary>A window in the dashboard's duration words, <c>26 h</c>: <see cref="DisplayValueHelper.FormatWindow" />.</summary>
+    internal static string Span(TimeSpan? span) => span is { } value ? DisplayValueHelper.FormatWindow(value) : "—";
+
+    /// <summary>The window exactly, <c>1.02:00:00</c>, as configuration and the job's data spell it: for a title.</summary>
+    internal static string Exact(TimeSpan? span) => span is { } value ? value.ToString("c", CultureInfo.InvariantCulture) : "—";
 }

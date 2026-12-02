@@ -103,7 +103,7 @@
                                 }
                                 @if (_healthShown)
                                 {
-                                    <th class="qz-col-run qz-col-succeeds-within">Succeeds within</th>
+                                    <th class="qz-col-succeeds-within">Succeeds within</th>
                                 }
                                 @if (HasRowActions)
                                 {
@@ -158,6 +158,9 @@
                                             }
                                         </td>
                                         <td class="qz-col-failing qz-job-failing" @onkeydown:stopPropagation="true">
+                                            @* The badge and the chip stacked, one under the other, so the cell is as wide as the wider of
+                                               them rather than both side by side, which ran into the next column. *@
+                                            <span class="qz-job-failing-stack">
                                             @if (status is { ConsecutiveFailures: > 0 })
                                             {
                                                 <a class="qz-failing-badge"
@@ -170,14 +173,15 @@
                                             {
                                                 <span class="qz-job-health-chip" title="@why" data-testid="job-health-chip"><StateIndicator State="@attention.Status.ToString()" /></span>
                                             }
+                                            </span>
                                         </td>
                                     }
                                     @if (_healthShown)
                                     {
-                                        <td class="qz-col-run qz-col-succeeds-within qz-job-succeeds-within">
+                                        <td class="qz-col-succeeds-within qz-job-succeeds-within">
                                             @if (_health.GetValueOrDefault(job)?.Requirement is { } requirement)
                                             {
-                                                <span title="@(requirement.Status + " when late")">@JobHealthReasons.Span(requirement.Within)</span>
+                                                <span title="@(JobHealthReasons.Exact(requirement.Within) + "; " + requirement.Status + " when late")">@JobHealthReasons.Span(requirement.Within)</span>
                                             }
                                             else
                                             {

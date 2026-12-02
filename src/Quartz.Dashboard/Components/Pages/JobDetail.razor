@@ -82,6 +82,13 @@
             </table>
         </div>
 
+        @* Whether the job needs attention, and the window it is held to (#4502): the verdict, so above the runs it is made
+           from. Left out where the source cannot say. *@
+        @if (_health is { } health)
+        {
+            <JobHealthPanel Health="@health" />
+        }
+
         @if (_statusKept)
         {
             <h2>Runs</h2>
@@ -150,12 +157,6 @@
                     </table>
                 </div>
             }
-        }
-
-        @* Whether the job needs attention, and the window it is held to (#4502); left out where the source cannot say. *@
-        @if (_health is { } health)
-        {
-            <JobHealthPanel Health="@health" />
         }
 
         @* The job's runs over time, read with the window chosen here; left out where the source cannot count. *@

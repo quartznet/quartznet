@@ -170,6 +170,41 @@ internal static class DisplayValueHelper
             + second.ToString(CultureInfo.InvariantCulture) + NoBreakSpace + secondUnit;
     }
 
+    /// <summary>
+    /// A window a job must have succeeded within (#4502), in the words <see cref="FormatLateness" /> uses, with a zero
+    /// second part left out: <c>1 min</c>, <c>1 min 30 s</c>, <c>26 h</c>, <c>1 h 30 min</c>, and days from two days up,
+    /// <c>3 d 4 h</c>.
+    /// </summary>
+    /// <remarks>
+    /// Hours up to two days, because a window is chosen as a schedule plus slack, and <c>26 h</c> is how one is said
+    /// and configured. Each number is joined to its unit by a no-break space, as <see cref="FormatLateness" /> joins it.
+    /// </remarks>
+    public static string FormatWindow(TimeSpan window)
+    {
+        if (window < TimeSpan.FromMinutes(1))
+        {
+            return FormatDuration(window).Replace(' ', NoBreakSpace);
+        }
+
+        if (window < TimeSpan.FromHours(1))
+        {
+            return Units(window.Minutes, "min", window.Seconds, "s");
+        }
+
+        if (window < TimeSpan.FromDays(2))
+        {
+            return Units((int) window.TotalHours, "h", window.Minutes, "min");
+        }
+
+        return Units((int) window.TotalDays, "d", window.Hours, "h");
+
+        static string Units(int first, string firstUnit, int second, string secondUnit)
+        {
+            string head = first.ToString(CultureInfo.InvariantCulture) + NoBreakSpace + firstUnit;
+            return second == 0 ? head : head + " " + second.ToString(CultureInfo.InvariantCulture) + NoBreakSpace + secondUnit;
+        }
+    }
+
     /// <summary>The space between a number and its unit, which a line never breaks at.</summary>
     public const char NoBreakSpace = ' ';
 
