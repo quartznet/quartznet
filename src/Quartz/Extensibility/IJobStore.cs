@@ -188,8 +188,14 @@ public interface IJobStore
     /// <see cref="ITrigger" />s that reference them.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The default implementation walks the set one key at a time. A store overrides it to do the
     /// walk inside a single lock or connection scope; the answer must not change when it does.
+    /// </para>
+    /// <para>
+    /// As with <see cref="DeleteJob" />, the scheduler announces each deleted job, so the store announces none,
+    /// not even as the orphan of its own triggers' removal.
+    /// </para>
     /// </remarks>
     /// <returns>
     /// The keys this call removed, in the order they were given. A key that names no job is simply
@@ -209,7 +215,7 @@ public interface IJobStore
     /// The default implementation lists the matching keys and then deletes them, which is two
     /// operations and so lets a job added in between escape. A store overrides it to resolve the
     /// keys and delete them under the same lock or connection scope; the answer must not change
-    /// when it does.
+    /// when it does. The store announces none of the jobs it deletes, as for the key set.
     /// </remarks>
     /// <returns>
     /// The keys this call removed. A group that matched nothing contributes nothing — an empty
@@ -416,6 +422,9 @@ public interface IJobStore
     /// Clear (delete!) all scheduling data - all <see cref="IJob"/>s, <see cref="ITrigger" />s and
     /// <see cref="ICalendar" />s.
     /// </summary>
+    /// <remarks>
+    /// The scheduler announces the clearing once, so the store announces none of the jobs it removes.
+    /// </remarks>
     ValueTask Clear(CancellationToken cancellationToken = default);
 
     /// <summary>

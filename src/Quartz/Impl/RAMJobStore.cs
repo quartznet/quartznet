@@ -338,8 +338,10 @@ public sealed class RAMJobStore : IJobStore
                 {
                     // keepDependants, although this is a removal: everything awaiting anything is
                     // about to be removed too, so settling each one would park triggers in error and
-                    // announce it, moments before deleting them.
-                    RemoveTriggerNoLock(key, removeOrphanedJob: true, keepExecutions: false, keepDependants: true, ref pending);
+                    // announce it, moments before deleting them. And no orphaned job: the jobs go
+                    // below, unannounced, as the persistent store clears them, since the scheduler
+                    // announces the clearing once.
+                    RemoveTriggerNoLock(key, removeOrphanedJob: false, keepExecutions: false, keepDependants: true, ref pending);
                 }
             }
 
