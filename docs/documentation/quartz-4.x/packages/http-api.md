@@ -1761,8 +1761,7 @@ contract.
 The server writes its errors from generated `ProblemDetails` metadata, behind reflection, so a trimmed or native
 AOT host answers them without it. The endpoints describe themselves to an OpenAPI generator the same way, so
 such a host generates its OpenAPI document from 4.9.2. A native canary runs the server and the client on every
-pull request; see
-[Publishing Trimmed and Native AOT](../how-tos/trimming-and-native-aot.md#the-worked-example).
+pull request; see [Publishing Trimmed and Native AOT](../how-tos/trimming-and-native-aot.md#the-worked-example).
 
 ## Production hardening
 
