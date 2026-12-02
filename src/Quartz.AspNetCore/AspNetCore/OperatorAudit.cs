@@ -119,8 +119,8 @@ internal sealed class OperatorAudit
             if (!decision.Allowed)
             {
                 AuditVerdict refused = new(action, decision);
-                await Record(auditors, action, new OperatorActionOutcome(OperatorActionResult.Refused) { Message = refused.Reason }, log).ConfigureAwait(false);
-                return refused;
+                bool recorded = await Record(auditors, action, new OperatorActionOutcome(OperatorActionResult.Refused) { Message = refused.Reason }, log).ConfigureAwait(false);
+                return refused with { Recorded = recorded };
             }
 
             if (decision.RequestedBy is { } requester)
@@ -188,6 +188,12 @@ internal readonly record struct AuditVerdict(OperatorAction Action, OperatorActi
 
     /// <summary>The requester an auditor named, or <see langword="null" /> when none did.</summary>
     public string? NamedRequester => Decision.RequestedBy;
+
+    /// <summary>
+    /// Whether every auditor recorded a refusal: <see langword="false" /> when one threw while recording it. Always
+    /// <see langword="true" /> for an action allowed, whose record is still to come.
+    /// </summary>
+    public bool Recorded { get; init; } = true;
 }
 
 /// <summary>
