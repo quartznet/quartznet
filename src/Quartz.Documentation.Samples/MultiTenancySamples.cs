@@ -243,7 +243,7 @@ public static class MultiTenancySamples
         {
             // Read on every fire: a tenant added since the last fire is in this one.
             IReadOnlyList<string> active = await tenants.GetActive(cancellationToken);
-            List<string> failed = [];
+            List<JobRunItem> items = new(active.Count);
 
             foreach (string tenant in active)
             {
@@ -253,20 +253,19 @@ public static class MultiTenancySamples
                 try
                 {
                     await RunTenant(tenant, cancellationToken);
+                    items.Add(JobRunItem.Succeeded(tenant));
                 }
                 catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     // One tenant's failure neither stops the others nor makes a retry re-run them all.
                     logger.LogError(e, "Nightly report failed for tenant {Tenant}", tenant);
-                    failed.Add(tenant);
+                    items.Add(JobRunItem.Failed(tenant, e.Message));
                 }
             }
 
-            JobRunReport report = failed.Count == 0
-                ? JobRunReport.Succeeded($"{active.Count} tenants")
-                : JobRunReport.Failed($"{failed.Count} of {active.Count} tenants failed: {string.Join(", ", failed)}");
-
-            context.Result = report.With("tenants", active.Count).With("failed", failed.Count);
+            // Failed when a tenant failed; the history row lists each tenant, and its summary starts
+            // "1 of 20 items failed: acme."
+            context.Result = JobRunReport.FromItems(items);
         }
 
         private async ValueTask RunTenant(string tenant, CancellationToken cancellationToken)

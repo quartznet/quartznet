@@ -126,7 +126,7 @@ The two choices, for a run of 20 tenants with 1 failed:
 * A reported failure is not retried. Catch per item, and never catch an `OperationCanceledException`.
 * Only `JobRunReport` carries items. `IJobRunReport` has no such member, so a report class of your own records
   none.
-* For the fan-out model this serves, see [Multi-Tenancy](../multi-tenancy.md).
+* For the fan-out model this serves, see [One job over every tenant](../multi-tenancy.md#one-job-over-every-tenant).
 
 ## Which result is recorded
 
