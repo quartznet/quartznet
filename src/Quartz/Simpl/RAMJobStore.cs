@@ -200,7 +200,9 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
                 var keys = GetTriggerKeysInternal(GroupMatcher<TriggerKey>.GroupEquals(group));
                 foreach (TriggerKey key in keys)
                 {
-                    RemoveTriggerInternal(key);
+                    // No orphaned job: the jobs go below, unannounced, as the persistent store clears them, since the
+                    // scheduler announces the clearing once.
+                    RemoveTriggerInternal(key, removeOrphanedJob: false);
                 }
             }
             // delete jobs
@@ -337,10 +339,13 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
         lock (lockObject)
         {
             bool found = false;
+            // The job goes below, with its triggers, so their removal must not first remove a non-durable job as their
+            // orphan: that would announce JobDeleted from here, and the scheduler announces the deletion it asked for. The
+            // persistent store deletes a job's triggers the same way.
             var triggersForJob = GetTriggersForJobInternal(jobKey);
             foreach (IOperableTrigger trigger in triggersForJob)
             {
-                RemoveTriggerInternal(trigger.Key);
+                RemoveTriggerInternal(trigger.Key, removeOrphanedJob: false);
                 found = true;
             }
 
