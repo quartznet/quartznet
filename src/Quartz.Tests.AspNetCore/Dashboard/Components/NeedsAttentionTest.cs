@@ -237,7 +237,7 @@ public class NeedsAttentionTest
         error.GetAttribute("href").Should().Be("quartz/triggers/reports/hourly", "the trigger's page explains the state and offers the reset");
 
         IElement late = panel.Find("[data-testid=job-health-late]");
-        late.TextContent.Trim().Should().Be("no success in 1.02:00:00");
+        late.TextContent.Trim().Replace(DisplayValueHelper.NoBreakSpace, ' ').Should().Be("no success in 26 h", "a window reads as the dashboard's durations do");
         late.ClassList.Should().Contain("qz-health-reason-error", "an unhealthy window wears the danger colour");
         late.NextElementSibling!.TextContent.Trim().Should().Be("last " + context.SchedulerState.FormatInSelectedTimeZone(TestData.Dashboard.FiredAt, "u"),
             "the last success is shown in the selected time zone");

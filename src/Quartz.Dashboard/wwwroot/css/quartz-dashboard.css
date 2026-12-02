@@ -2258,10 +2258,26 @@
     white-space: nowrap;
 }
 
-/* The Jobs page's chip beside the failing badge: late or in error, which the Failing column does not say. */
+/* The Jobs page's Failing cell: the failing badge with, under it, the status chip of a job late or in error, which the
+   badge does not say. Stacked, so the column is as wide as the wider of the two, never both side by side. */
+.qz-job-failing-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--qz-space-xs);
+}
+
 .qz-job-health-chip {
-    margin-left: var(--qz-space-xs);
     white-space: nowrap;
+}
+
+/* Job Detail's window line: one flex line, centred, so the status indicator sits on the words' line. An inline-flex
+   indicator whose first item is its dot takes the dot's bottom edge for its baseline, and sat below the text. */
+.qz-job-health-window-line {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.35em;
 }
 
 /* ==========================================================================
@@ -2570,11 +2586,26 @@
     font-size: var(--qz-font-size-sm);
 }
 
+/* The Failing cell stacks the badge over the status chip (.qz-job-failing-stack), so the column holds the wider of the
+   two: a badge of three digits, failing ×123, is about 92px with its border, and the Unhealthy chip about 60px. */
 .qz-jobs-table th.qz-col-failing,
 .qz-jobs-table td.qz-col-failing {
+    width: 112px;
+    padding-left: var(--qz-space-sm);
+    padding-right: var(--qz-space-sm);
+}
+
+/* Succeeds within: a window in words, 26 h or 1 h 30 min, under a heading that takes two lines. */
+.qz-jobs-table th.qz-col-succeeds-within,
+.qz-jobs-table td.qz-col-succeeds-within {
     width: 96px;
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
+}
+
+.qz-jobs-table td.qz-col-succeeds-within {
+    font-size: var(--qz-font-size-sm);
+    white-space: nowrap;
 }
 
 .qz-jobs-table th.qz-col-actions,
@@ -2603,12 +2634,12 @@
     }
 }
 
-/* With the sidebar a rail, the fixed columns take 484px and the key would get what is left, which on a phone
-   is nothing. The key keeps 276px and the table scrolls inside its card, in .qz-table-scroll, rather than take the
-   content panel sideways with it. */
+/* With the sidebar a rail, the fixed columns take 596px with Failing and Succeeds within, and the key would get what is
+   left, which on a phone is nothing. The key keeps 276px and the table scrolls inside its card, in .qz-table-scroll,
+   rather than take the content panel sideways with it. */
 @media (max-width: 1024px) {
     .qz-jobs-table {
-        min-width: 760px;
+        min-width: 872px;
     }
 }
 
@@ -2619,6 +2650,11 @@
 @media (min-width: 768px) and (max-width: 939px) {
     .qz-jobs-table {
         min-width: 0;
+    }
+
+    /* The window is on the job's own page; here the key needs the room. */
+    .qz-jobs-table .qz-col-succeeds-within {
+        display: none;
     }
 
     .qz-jobs-table th.qz-col-run,

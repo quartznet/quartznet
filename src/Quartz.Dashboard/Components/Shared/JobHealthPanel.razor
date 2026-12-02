@@ -30,9 +30,13 @@
                 <td class="qz-job-health-window" data-testid="job-health-window">
                     @if (Health.Requirement is { } requirement)
                     {
-                        <span>must succeed within @JobHealthReasons.Span(requirement.Within); </span>
-                        <StateIndicator State="@requirement.Status.ToString()" />
-                        <span> when late</span>
+                        @* One flex line, centred, so the status sits on the words' line rather than below it: an inline-flex
+                           indicator whose first item is its dot has that dot's bottom edge for a baseline. *@
+                        <span class="qz-job-health-window-line" title="@JobHealthReasons.Exact(requirement.Within)">
+                            <span>must succeed within @JobHealthReasons.Span(requirement.Within);</span>
+                            <StateIndicator State="@requirement.Status.ToString()" />
+                            <span>when late</span>
+                        </span>
                     }
                     else
                     {

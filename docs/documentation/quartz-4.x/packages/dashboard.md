@@ -1628,18 +1628,19 @@ why: the answer `GetJobHealth` gives, which the health check gives too.
 |---|---|
 | *failing ×N* | The job's final failures in History |
 | *trigger in ERROR: group.name* | The trigger's page, where *Why isn't it firing?* explains the state and offers the reset |
-| *no success in 1.02:00:00* | Nothing; beside it, the last success in the dashboard's time zone, or *never succeeded*. *Unhealthy* windows wear the danger colour |
+| *no success in 26 h* | Nothing; beside it, the last success in the dashboard's time zone, or *never succeeded*. *Unhealthy* windows wear the danger colour |
 
 | Page | Shows | Read |
 |---|---|---|
 | Overview | [Needs attention](#needs-attention): the 10 gravest jobs with their status and reasons | Every job's answer, every five seconds |
-| Job Detail | A *Health* panel: the status, the reasons, and the window, *must succeed within 1.02:00:00; Unhealthy when late*, or *no success window* | The job alone, with the healthy answered |
-| Jobs | A *Succeeds within* column, and a status chip beside the failing badge while a job is late or has a trigger in `ERROR` | One read per page, with the healthy answered |
+| Job Detail | A *Health* panel above *Runs*: the status, the reasons, and the window, *must succeed within 26 h; Unhealthy when late*, or *no success window* | The job alone, with the healthy answered |
+| Jobs | A *Succeeds within* column, and a status chip under the failing badge while a job is late or has a trigger in `ERROR` | One read per page, with the healthy answered |
 
 - **A source that cannot say leaves it out**: a host older than 4.10, an `IQuartzApiClient` of your own, a history
   that keeps no per-job status. The Overview shows its 4.9 failing jobs instead.
 - **Windows are not edited here.** A job declares one in code, or the health check's `RequiredJobs` configures one.
   The job data map shows the `QRTZ_SUCCESS_WITHIN` keys read-only, as every `QRTZ_` key.
+- **A window reads as a duration**, *1 min*, *26 h*, *3 d 4 h*; hover for the exact value, `1.02:00:00`.
 - Over HTTP and through an agent, the host answers with its own requirements. On a [store-attached](#store-attached-targets)
   window, the dashboard judges the stored jobs from the database's history.
 
