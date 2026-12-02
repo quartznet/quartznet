@@ -17,6 +17,9 @@
  */
 #endregion
 
+using System.Globalization;
+using System.Text;
+
 namespace Quartz;
 
 /// <summary>
@@ -221,6 +224,37 @@ public sealed record JobRunReport : IJobRunReport
         }
 
         return report with { Result = anySucceeded ? JobRunResult.Succeeded : JobRunResult.Skipped };
+    }
+
+    /// <summary>
+    /// The members <c>ToString</c> prints, as the compiler would print them but for <see cref="Items" />, which it
+    /// would print as the type of the array: how many items there were and how many failed, <c>Items = 20 (1 failed)</c>.
+    /// </summary>
+    /// <remarks>
+    /// The history-logging plugins log a run's result as its text, so this is the line an operator reads.
+    /// </remarks>
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Result = ").Append(Result.ToString());
+        builder.Append(", Summary = ").Append(Summary);
+        builder.Append(", Metrics = ").Append(Metrics);
+        builder.Append(", Items = ");
+
+        if (items is not null)
+        {
+            int failed = 0;
+            foreach (JobRunItem item in items)
+            {
+                if (item.Result == JobRunResult.Failed)
+                {
+                    failed++;
+                }
+            }
+
+            builder.Append(CultureInfo.InvariantCulture, $"{items.Length} ({failed} failed)");
+        }
+
+        return true;
     }
 
     private static JobRunItem[]? Copy(IReadOnlyList<JobRunItem>? value)

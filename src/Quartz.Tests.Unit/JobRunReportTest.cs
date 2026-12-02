@@ -182,6 +182,21 @@ public sealed class JobRunReportTest
         fromItems.Should().Throw<ArgumentException>();
     }
 
+    /// <summary>
+    /// The history-logging plugins print the report with <c>ToString</c>: its items read as how many there were and how
+    /// many failed, not as the type of the array that holds them.
+    /// </summary>
+    [Test]
+    public void ItsTextSaysHowManyItemsThereWereAndHowManyFailed()
+    {
+        JobRunReport report = JobRunReport.FromItems([JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme")], "nightly");
+
+        Convert.ToString(report, System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "JobRunReport { Result = Failed, Summary = nightly, Metrics = , Items = 2 (1 failed) }");
+        JobRunReport.Succeeded("done").With("rows", 3).ToString().Should().StartWith("JobRunReport { Result = Succeeded, Summary = done, Metrics = ")
+            .And.EndWith(", Items =  }", "a report without items prints as the record always has");
+    }
+
     [Test]
     public void ItIsTheShippedReport()
     {
