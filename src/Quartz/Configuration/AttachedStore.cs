@@ -115,7 +115,9 @@ internal sealed class AttachedStore : IAsyncDisposable
     /// <param name="configure">
     /// The store recipe, which is the cluster's own: the dialect, the table prefix, the serializer and
     /// any custom trigger serializers. A window that read the blobs with a different configuration
-    /// would fail on the first trigger it did not recognise.
+    /// would fail on the first trigger it did not recognise. Its connections may come from the
+    /// application's container — a registered or keyed <c>DbDataSource</c>, or a connection string named
+    /// in its configuration — which the probe and every window look through after their own.
     /// </param>
     /// <param name="application">The container the windows are added to and read from.</param>
     public AttachedStore(string target, Action<IPersistentStoreBuilder> configure, IServiceProvider application)
@@ -348,6 +350,12 @@ internal sealed class AttachedStore : IAsyncDisposable
             services.AddSingleton(timeProvider);
         }
 
+        // The connections likewise: the recipe is the nodes' own, and theirs very often takes a data source
+        // the application registered, or a connection string named in the application's configuration. The
+        // link is what the store builder looks through after this container, as it does in a window (#4518).
+        // What it resolves there stays the application's, and disposing the probe leaves it alone.
+        services.AddSingleton(new ApplicationLink(application));
+
         new QuartzBuilder(services, schedulerKey: null)
             .ConfigureScheduler(static options => options.InstanceName = ProbeSchedulerName)
             .UsePersistentStore(configure);
@@ -423,7 +431,8 @@ internal sealed class AttachedStore : IAsyncDisposable
         disposed = true;
 
         // The windows are the runtime's and go down with it or with the host; this owns the probe, and
-        // the probe owns a connection provider of its own.
+        // the probe owns a connection provider of its own. Not a data source it took from the application:
+        // the probe's container did not create that one, so disposing the probe leaves it open.
         (History as IDisposable)?.Dispose();
 
         if (probe is not null)
