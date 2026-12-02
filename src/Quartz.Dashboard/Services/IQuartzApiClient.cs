@@ -772,6 +772,33 @@ public interface IQuartzApiClient
     }
 
     /// <summary>
+    /// Which of the scheduler's jobs need attention, and why, as
+    /// <see cref="SchedulerJobHealthExtensions.GetJobHealth" /> answers it: failing, a trigger in <c>ERROR</c>, or no
+    /// success within the job's window. Gravest first, then by group and name.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// What the Overview's <em>Needs attention</em> reads for every job, the Job Detail page's <em>Health</em> panel for
+    /// its job, and the Jobs page for its page of jobs, with <see cref="JobHealthQuery.IncludeHealthy" />. Over HTTP and
+    /// through an agent it is the <c>…/jobs/health</c> routes, answered by the host. A history that keeps no per-job
+    /// status, or a host older than 4.10, raises <see cref="NotSupportedException" />: the Overview falls back to the
+    /// failing jobs from <see cref="QueryJobRunStatuses" />, and the other pages leave the part out.
+    /// </para>
+    /// <para>
+    /// A default interface member, added in 4.10. The default reports the datum as unavailable with
+    /// <see cref="NotSupportedException" />.
+    /// </para>
+    /// </remarks>
+    /// <param name="schedulerName">The scheduler's key, as every page spells it.</param>
+    /// <param name="query">Which jobs to answer for, and whether the healthy are answered too.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<List<JobHealth>> GetJobHealth(string schedulerName, JobHealthQuery query, CancellationToken cancellationToken = default)
+    {
+        return ValueTask.FromException<List<JobHealth>>(new NotSupportedException(
+            "This dashboard's data source cannot say which jobs need attention: its IQuartzApiClient does not implement GetJobHealth."));
+    }
+
+    /// <summary>
     /// One page of the scheduler's per-trigger run statuses — each trigger's last run, and how many of its
     /// occurrences in a row have failed — by trigger group and then name, as
     /// <see cref="Extensibility.IExecutionHistoryStore.QueryTriggerRunStatuses" /> answers it.

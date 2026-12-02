@@ -412,7 +412,8 @@ Measured on 1,000,000 rows over 30 days:
 | Where | What |
 |---|---|
 | History page | The result, the summary, a chip per metric and a *Manual* badge on each row. Filters for results, for one job or trigger and for a window. A chart of runs over time. See [Execution history and misfires](../packages/dashboard.md#execution-history-and-misfires) |
-| Jobs page | *Last run*, *Last success* and *failing ×N* per job. See [Job run status](../packages/dashboard.md#job-run-status) |
+| Jobs page | *Last run*, *Last success* and *failing ×N* per job, and from 4.10 *Succeeds within*. See [Job run status](../packages/dashboard.md#job-run-status) |
+| Overview, Job Detail | From 4.10, the jobs that [need attention](#jobs-that-need-attention), and a *Health* panel. See [Job health](../packages/dashboard.md#job-health) |
 | Job Detail page | A *Runs* panel and the job's chart. *View execution history* opens that job's rows only |
 | Execution page | The result, the summary, a table of metrics, *Manual*, the fire instance id and the input. *Run again* on a final failure, for a job [still stored](#record-a-run-s-input) |
 | HTTP API | The members on each row, `input` on one execution, the filters, the `…/history/job-status` routes and `…/history/statistics`. See [Execution history](../packages/http-api.md#execution-history) |

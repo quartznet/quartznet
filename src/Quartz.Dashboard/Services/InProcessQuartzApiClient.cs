@@ -1135,6 +1135,20 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     }
 
     /// <remarks>
+    /// Judged as the HTTP API judges it (#4502): a scheduler in another process is asked through its route, so its host
+    /// answers with its own requirements; a scheduler of this process, a window included, is judged here from the store
+    /// the history is read from. A history that keeps no status raises <see cref="NotSupportedException" />, as the
+    /// interface's default does.
+    /// </remarks>
+    public async ValueTask<List<JobHealth>> GetJobHealth(string schedulerName, JobHealthQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        IScheduler scheduler = await ResolveScheduler(schedulerName, cancellationToken).ConfigureAwait(false);
+        return await JobHealthReading.Read(scheduler, () => HistoryFor(schedulerName).Store, query, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <remarks>
     /// Read from the store the history is read from, as the job statuses are: a scheduler in another process is
     /// answered by its host, in one request for the page's triggers. A store that keeps no trigger status raises
     /// <see cref="NotSupportedException" />, as the interface's default does.

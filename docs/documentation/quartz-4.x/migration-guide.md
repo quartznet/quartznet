@@ -84,6 +84,7 @@ firing records it. See [Version 4.10](../database/schema-changes.md#version-4-10
 | `JobSuccessRequirement` | `readonly record struct (TimeSpan Within, HealthStatus Status)`: a job's window and what it is while the window has passed |
 | `SchedulerConstants.SuccessWithin`, `SchedulerConstants.SuccessWithinStatus` | `QRTZ_SUCCESS_WITHIN` and `QRTZ_SUCCESS_WITHIN_STATUS`: the job data keys the window is stored under, as strings. No migration; a 4.9 node keeps them as data |
 | HTTP API `GET …/jobs/health`, `POST …/jobs/health/fetch` | The answer over HTTP and through a dashboard agent, `View`; the fetch is a read a read-only API serves. A host older than 4.10 answers `404`, or `405` to the fetch. See [Jobs that need attention](packages/http-api.md#jobs-that-need-attention) |
+| `IQuartzApiClient.GetJobHealth(string schedulerName, JobHealthQuery, CancellationToken)` | `Quartz.Dashboard`. Default interface member: which jobs need attention, as `GetJobHealth`. The default throws `NotSupportedException`: the Overview falls back to its 4.9 failing jobs, and Job Detail's *Health* panel and the Jobs page's *Succeeds within* column are left out. See [Job health](packages/dashboard.md#job-health) |
 | MCP tool `list_jobs_needing_attention` | A read tool: `Quartz.Mcp` has 20 tools, eleven of them reads. See [Tools](packages/mcp.md#tools) |
 | Log event `4037` | The health check leaves out the windows jobs declare, because the history keeps no per-job status (warning, once). See [Log Events](log-events.md) |
 

@@ -1,0 +1,50 @@
+@using Microsoft.Extensions.Diagnostics.HealthChecks
+@using Quartz
+@using Quartz.Dashboard.Services
+
+@* The Job Detail page's Health panel (#4502): the job's verdict, why, and the window it is held to. One read of
+   GetJobHealth for the job; the page leaves the panel out where the source cannot answer. *@
+<h2>Health</h2>
+<div class="qz-table-scroll">
+    <table class="qz-table" data-testid="job-health">
+        <tbody>
+            <tr>
+                <th>Status</th>
+                <td class="qz-job-health-status"><StateIndicator State="@Health.Status.ToString()" /></td>
+            </tr>
+            <tr>
+                <th>Why</th>
+                <td class="qz-job-health-why">
+                    @if (Health.Reasons.Count == 0)
+                    {
+                        <span class="qz-muted">Nothing needs attention.</span>
+                    }
+                    else
+                    {
+                        <JobHealthReasons Health="@Health" />
+                    }
+                </td>
+            </tr>
+            <tr>
+                <th>Success window</th>
+                <td class="qz-job-health-window" data-testid="job-health-window">
+                    @if (Health.Requirement is { } requirement)
+                    {
+                        <span>must succeed within @JobHealthReasons.Span(requirement.Within); </span>
+                        <StateIndicator State="@requirement.Status.ToString()" />
+                        <span> when late</span>
+                    }
+                    else
+                    {
+                        <span class="qz-muted">no success window</span>
+                    }
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public JobHealth Health { get; set; } = null!;
+}

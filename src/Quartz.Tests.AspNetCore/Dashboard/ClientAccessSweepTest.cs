@@ -111,6 +111,7 @@ public class ClientAccessSweepTest
             "GetFireInstanceLog",
             "GetJobDetail",
             "GetJobGroupPause",
+            "GetJobHealth",
             "GetJobRunStatus",
             "GetJobRunStatuses",
             "GetScheduler",
