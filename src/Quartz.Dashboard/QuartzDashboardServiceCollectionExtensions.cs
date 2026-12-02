@@ -56,7 +56,10 @@ public static class QuartzDashboardServiceCollectionExtensions
 
         AddBlazorServer(services);
 
-        services.AddSignalR();
+        // AddSignalRCore, because the Blazor Server registration above, the application's or the dashboard's, has
+        // registered SignalR whole: AddSignalR again would set WebSocketOptions.KeepAliveInterval to zero once more,
+        // after a keep-alive the application configured for its own WebSockets since.
+        services.AddSignalRCore();
         services.AddHttpContextAccessor();
 
         services.TryAddScoped<IQuartzApiClient, InProcessQuartzApiClient>();
