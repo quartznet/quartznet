@@ -29,11 +29,33 @@ internal enum ToastLevel
 
 internal sealed record ToastMessage(int Id, string Message, ToastLevel Level);
 
+/// <summary>
+/// The circuit's toasts: at most five on screen, each removed after its lifetime.
+/// </summary>
+/// <remarks>
+/// A success or a note goes after <see cref="ShortLifetime" />: it confirms what the page already shows. A warning or
+/// an error stays <see cref="LongLifetime" />, because it is what the visitor has to read: a refusal and its reason, a
+/// failure, an audit record that could not be written (#4505). The lifetimes run on the container's
+/// <see cref="TimeProvider" />.
+/// </remarks>
 internal sealed class ToastService
 {
+    /// <summary>How long a success or a note stays.</summary>
+    internal static readonly TimeSpan ShortLifetime = TimeSpan.FromSeconds(4);
+
+    /// <summary>How long a warning or an error stays.</summary>
+    internal static readonly TimeSpan LongLifetime = TimeSpan.FromSeconds(10);
+
     private readonly Lock gate = new();
     private readonly List<ToastMessage> messages = [];
+    private readonly TimeProvider timeProvider;
     private int nextId;
+
+    /// <param name="timeProvider">The clock the lifetimes run on; the system's when the container has none.</param>
+    public ToastService(TimeProvider? timeProvider = null)
+    {
+        this.timeProvider = timeProvider ?? TimeProvider.System;
+    }
 
     public event EventHandler? Changed;
 
@@ -59,7 +81,8 @@ internal sealed class ToastService
     }
 
     /// <summary>
-    /// Something the page declined to do, and why: nothing was sent, so nothing failed.
+    /// Something the visitor has to notice that is not a failure of what they asked: a request the page declined and
+    /// why, or a change whose audit record could not be written.
     /// </summary>
     public void Warning(string message)
     {
@@ -104,12 +127,18 @@ internal sealed class ToastService
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
-        _ = RemoveAfterDelay(id, TimeSpan.FromSeconds(4));
+        _ = RemoveAfterDelay(id, Lifetime(level));
+    }
+
+    /// <summary>How long a toast of <paramref name="level" /> stays.</summary>
+    internal static TimeSpan Lifetime(ToastLevel level)
+    {
+        return level is ToastLevel.Warning or ToastLevel.Error ? LongLifetime : ShortLifetime;
     }
 
     private async Task RemoveAfterDelay(int id, TimeSpan delay)
     {
-        await Task.Delay(delay).ConfigureAwait(false);
+        await Task.Delay(delay, timeProvider).ConfigureAwait(false);
         Dismiss(id);
     }
 }
