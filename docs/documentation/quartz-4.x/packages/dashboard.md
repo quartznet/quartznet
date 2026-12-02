@@ -1225,10 +1225,10 @@ store-attached target talks to no node.
 
 ### What a window is
 
-A *window* is a scheduler this process builds over the same store, with
-[`ZeroSizeThreadPool`](../how-tos/external-leader.md), and never starts (its store refuses to). It is the
-documented admin-process pattern (a process that writes a schedule for others to run) plus discovery and
-presentation.
+A *window* is a scheduler this process builds over the same store, with `ZeroSizeThreadPool` and
+`UseClusterObserver()`: it never starts (its store refuses to) and is never listed as a node. It is the
+documented [admin-process pattern](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule) (a
+process that writes a schedule for others to run) plus discovery and presentation.
 
 Discovery queries distinct `SCHED_NAME` values in `QRTZ_SCHEDULER_STATE`, `QRTZ_TRIGGERS` and
 `QRTZ_JOB_DETAILS`. A name in any of them is a scheduler: a non-clustered scheduler writes no check-in row, and

@@ -95,6 +95,9 @@ firing records it. See [Version 4.10](../database/schema-changes.md#version-4-10
 | `OperatorActionOutcome`, `OperatorActionResult` | `Quartz.AspNetCore`: how an action ended, `Done`, `NotApplied`, `Refused` or `Failed`, with `Message` and `Exception` |
 | `OperatorChannel` | `Quartz.AspNetCore`: `Dashboard`, `HttpApi`, `Mcp`. Public, in namespace `Quartz`; internal before |
 | Log events `9015`–`9017`, `9119`–`9121`, `9505`, `9506` | An auditor's refusal over the HTTP API and on the dashboard, and an auditor that threw while deciding or while recording, on each surface. See [Log Events](log-events.md) |
+| `AdoJobStoreOptions.ClusterObserver` | `bool`, `false`: a scheduler that shares a cluster's store and scheduler name without being a node, such as an admin process (#4519). `Start()` throws a `SchedulerException` before the store's start-up, clustered or not, and the scheduler stays `Created`. `QueryClusterNodes()` lists the nodes that check in, never this one. Public; internal before, set only on a dashboard's store-attached window. Bound from `Quartz:JobStore:ClusterObserver`. See [A process that only writes the schedule](how-tos/external-leader.md#a-process-that-only-writes-the-schedule) |
+| `ClusterObserverExtensions.UseClusterObserver(this IPersistentStoreBuilder)` | A new static class. Sets it: `UsePersistentStore(store => store.UseClusterObserver())`. Pair it with `UseThreadPool<ZeroSizeThreadPool>()`, which alone does not stop a start, and leave a hosted service's `AutoStart` off |
+| Flat key `quartz.jobStore.clusterObserver` | The same setting, in a properties file. See [Legacy property keys](configuration/reference.md#legacy-property-keys) |
 
 ## Upgrading from 4.8 to 4.9
 
