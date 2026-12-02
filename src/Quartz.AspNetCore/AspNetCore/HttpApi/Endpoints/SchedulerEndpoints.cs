@@ -337,7 +337,7 @@ internal static class SchedulerEndpoints
     {
         PauseDetails? details = EndpointHelper.PauseDetailsFor(request, httpContext);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseAll(scheduler, details, cancellationToken));
+            scheduler => SchedulerOperations.PauseAll(scheduler, HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     [ProducesResponseType(StatusCodes.Status200OK)]

@@ -102,6 +102,7 @@ internal static class CalendarEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.AddCalendar(scheduler, request, cancellationToken));
     }

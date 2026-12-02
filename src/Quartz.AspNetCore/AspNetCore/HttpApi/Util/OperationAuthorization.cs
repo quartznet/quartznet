@@ -195,6 +195,7 @@ internal static class OperationAuthorization
         }
 
         context.RequestServices.GetService<MutationAudit>()?.Refused(context, operation, key.Key, access);
+        await HttpOperatorAudit.RecordRefusal(context, route, key, access).ConfigureAwait(false);
         return Forbidden(operation, key.Key, access);
     }
 
@@ -215,5 +216,20 @@ internal static class OperationAuthorization
     internal static string Detail(string operation, string schedulerName, SchedulerAccess access)
     {
         return $"Not authorized for {operation} on scheduler {schedulerName}: it needs {access}";
+    }
+
+    /// <summary>
+    /// The refusal of the application's <see cref="IOperatorActionAuditor" />, in the shape of a role refusal, with
+    /// the auditor's reason where the role would be (#4505).
+    /// </summary>
+    internal static IResult Forbidden(string operation, string schedulerName, string reason)
+    {
+        return ContractProblem.Problem(Detail(operation, schedulerName, reason), StatusCodes.Status403Forbidden);
+    }
+
+    /// <inheritdoc cref="Forbidden(string, string, string)" />
+    internal static string Detail(string operation, string schedulerName, string reason)
+    {
+        return $"Not authorized for {operation} on scheduler {schedulerName}: {reason}";
     }
 }

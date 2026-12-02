@@ -191,9 +191,12 @@ internal static class Pauses
 
     /// <summary>
     /// Who a change made through MCP records as having asked for it: the caller, said to be through MCP, the same
-    /// for a pause and for a run (#4504).
+    /// for a pause and for a run (#4504) — or the requester the application's audit named in its place (#4505).
     /// </summary>
-    public static string RequesterOf(ToolCall call) => call.Caller.Name + " via MCP";
+    public static string RequesterOf(ToolCall call) => call.NamedRequester ?? RequesterOf(call.Caller);
+
+    /// <summary>The caller, said to be through MCP: who a run or a pause records before an auditor names another.</summary>
+    public static string RequesterOf(McpCaller caller) => caller.Name + " via MCP";
 }
 
 internal static class ChangeAnswers

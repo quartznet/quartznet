@@ -269,6 +269,56 @@ public sealed class WireCarrierEquivalenceTest
     }
 
     /// <summary>
+    /// The same sweep, with the application's <see cref="IOperatorActionAuditor" /> registered (#4505): every
+    /// mutating route a member sends asks the auditor once, as the route, and tells it once how it ended; no read
+    /// asks it. Every mutating route of the catalogue is sent by some member.
+    /// </summary>
+    [Test]
+    public async Task EveryMutatingRouteIsAuthorizedAndRecordedOnceByTheApplicationsAudit()
+    {
+        RecordingAuditor auditor = new();
+        await using WebApplicationFactory<Program> audited = root.WithWebHostBuilder(builder => builder.ConfigureServices(
+            services => services.AddSingleton<IOperatorActionAuditor>(auditor)));
+
+        ISchedulerRepository repository = audited.Services.GetRequiredService<ISchedulerRepository>();
+        foreach (IScheduler bound in repository.LookupAll())
+        {
+            repository.Remove(bound.SchedulerName);
+        }
+
+        repository.Bind(new LogAnsweringScheduler(answering));
+
+        using HttpClient client = audited.CreateClient();
+        await using HttpScheduler through = new(TestData.SchedulerName, new HttpWireTransport(client), jsonSerializerOptions: null, serializerRegistry: null);
+
+        HashSet<string> covered = [];
+        using (new AssertionScope())
+        {
+            foreach ((string signature, Row row) in OverTheWire(Plain))
+            {
+                auditor.Clear();
+
+                Func<Task> call = () => row.Invoke(through);
+                await call.Should().NotThrowAsync($"{signature} is answered with a success with an auditor that allows it");
+
+                List<string> changes = row.Routes.Where(static route => route.Mutates).Select(static route => route.Name).ToList();
+                covered.UnionWith(changes);
+
+                auditor.Asked.Select(static action => action.Operation).Should().Equal(changes,
+                    $"{signature} sends {(changes.Count == 0 ? "only reads, which never reach an auditor" : string.Join(" then ", changes))}");
+                auditor.Asked.Should().OnlyContain(action => action.Channel == OperatorChannel.HttpApi && action.SchedulerName == TestData.SchedulerName);
+                auditor.Recorded.Select(static record => record.Action.Operation).Should().Equal(changes, $"each change {signature} sends is recorded once");
+                auditor.Recorded.Should().OnlyContain(
+                    static record => record.Outcome.Result == OperatorActionResult.Done || record.Outcome.Result == OperatorActionResult.NotApplied,
+                    $"the host answered every change {signature} sends");
+            }
+        }
+
+        covered.Should().BeEquivalentTo(SchedulerRoutes.All.Where(static route => route.Mutates).Select(static route => route.Name),
+            "every mutating route of the catalogue reaches the application's audit");
+    }
+
+    /// <summary>
     /// The same sweep as the HTTP one, through an in-memory <see cref="AgentCarrier" /> rather than a
     /// host: every member <see cref="HttpScheduler" /> implements is answered with a success by the
     /// carrier's entry for the route it sends.

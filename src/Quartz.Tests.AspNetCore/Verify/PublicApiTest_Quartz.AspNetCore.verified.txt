@@ -1,6 +1,57 @@
 ﻿[assembly: System.Resources.NeutralResourcesLanguage("en-US")]
 namespace Quartz
 {
+    public interface IOperatorActionAuditor
+    {
+        System.Threading.Tasks.ValueTask<Quartz.OperatorActionDecision> Authorize(Quartz.OperatorAction action, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.ValueTask Record(Quartz.OperatorAction action, Quartz.OperatorActionOutcome outcome, System.Threading.CancellationToken cancellationToken = default);
+    }
+    public sealed record OperatorAction : System.IEquatable<Quartz.OperatorAction>
+    {
+        public OperatorAction() { }
+        public required Quartz.SchedulerAccess Access { get; init; }
+        public string? CalendarName { get; init; }
+        public required Quartz.OperatorChannel Channel { get; init; }
+        public string? Client { get; init; }
+        public string? FireInstanceId { get; init; }
+        public Quartz.NameMatcher? Group { get; init; }
+        public System.Collections.Generic.IReadOnlyList<Quartz.JobKey> Jobs { get; init; }
+        public required string Operation { get; init; }
+        public string? Reason { get; init; }
+        public string? RequestedBy { get; init; }
+        public required string SchedulerName { get; init; }
+        public string? Target { get; init; }
+        public System.Collections.Generic.IReadOnlyList<Quartz.TriggerKey> Triggers { get; init; }
+        public required System.Security.Claims.ClaimsPrincipal User { get; init; }
+    }
+    public readonly record struct OperatorActionDecision : System.IEquatable<Quartz.OperatorActionDecision>
+    {
+        public bool Allowed { get; }
+        public string? Reason { get; }
+        public string? RequestedBy { get; }
+        public static Quartz.OperatorActionDecision Allow(string? requestedBy = null) { }
+        public static Quartz.OperatorActionDecision Refuse(string reason) { }
+    }
+    public sealed record OperatorActionOutcome : System.IEquatable<Quartz.OperatorActionOutcome>
+    {
+        public OperatorActionOutcome(Quartz.OperatorActionResult Result) { }
+        public System.Exception? Exception { get; init; }
+        public string? Message { get; init; }
+        public Quartz.OperatorActionResult Result { get; init; }
+    }
+    public enum OperatorActionResult
+    {
+        Done = 0,
+        NotApplied = 1,
+        Refused = 2,
+        Failed = 3,
+    }
+    public enum OperatorChannel
+    {
+        Dashboard = 0,
+        HttpApi = 1,
+        Mcp = 2,
+    }
     public static class QuartzAspNetCoreConfigurationExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddQuartzHttpApi(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Quartz.QuartzHttpApiOptions>? configure = null) { }

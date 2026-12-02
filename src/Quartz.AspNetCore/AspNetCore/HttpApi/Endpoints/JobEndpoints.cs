@@ -312,7 +312,7 @@ internal static class JobEndpoints
     {
         PauseDetails? details = EndpointHelper.PauseDetailsFor(request, httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseJob(scheduler, new JobKey(jobName, jobGroup), details, cancellationToken));
+            scheduler => SchedulerOperations.PauseJob(scheduler, new JobKey(jobName, jobGroup), HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     /// <summary>
@@ -338,7 +338,7 @@ internal static class JobEndpoints
         PauseDetails? details = EndpointHelper.PauseDetailsFor(request, httpContext);
         ListingParameters groups = ListingParameters.Groups(groupContains, groupEndsWith, groupStartsWith, groupEquals);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseJobs(scheduler, groups, details, cancellationToken));
+            scheduler => SchedulerOperations.PauseJobs(scheduler, groups, HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     /// <summary>
@@ -361,7 +361,7 @@ internal static class JobEndpoints
         EndpointHelper.AssertIsValid(request);
         PauseDetails? details = EndpointHelper.KeySetPauseDetailsFor(request, httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseJobKeys(scheduler, request, details, cancellationToken));
+            scheduler => SchedulerOperations.PauseJobKeys(scheduler, request, HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     [ProducesResponseType(typeof(OperationAppliedResponse), StatusCodes.Status200OK)]
@@ -408,6 +408,7 @@ internal static class JobEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ResumeJobKeys(scheduler, request, cancellationToken));
     }
@@ -439,19 +440,25 @@ internal static class JobEndpoints
         TriggerJobRequest? request = null,
         CancellationToken cancellationToken = default)
     {
+        // Said before the data is judged, so a refusal for the data is recorded with the run's requester too (#4505).
+        string? requestedBy = TriggerJobRequest.RequesterOf(request, EndpointHelper.AuthenticatedUser(httpContext));
+        bool carriesJobData = SchedulerRoutes.CarriesJobData(request?.JobData);
+        HttpOperatorAudit.Describe(httpContext, requestedBy, carriesJobData: carriesJobData);
+
         if (await OperationAuthorization.RefuseJobData(httpContext, schedulerName, request?.JobData, cancellationToken).ConfigureAwait(false) is { } refusal)
         {
             return refusal;
         }
 
-        if (SchedulerRoutes.CarriesJobData(request?.JobData))
+        if (carriesJobData)
         {
             AuditNote.Add(httpContext, "with job data");
         }
 
-        string? requestedBy = TriggerJobRequest.RequesterOf(request, EndpointHelper.AuthenticatedUser(httpContext));
+        // The requester is read when the run is made, after the application's audit, which may name another.
         return await EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.TriggerJob(scheduler, new JobKey(jobName, jobGroup), request, requestedBy, cancellationToken)).ConfigureAwait(false);
+            scheduler => SchedulerOperations.TriggerJob(
+                scheduler, new JobKey(jobName, jobGroup), request, HttpOperatorAudit.RequesterOf(httpContext, requestedBy), cancellationToken)).ConfigureAwait(false);
     }
 
     [ProducesResponseType(typeof(OperationAppliedResponse), StatusCodes.Status200OK)]
@@ -519,6 +526,7 @@ internal static class JobEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.DeleteJobs(scheduler, request, cancellationToken));
     }
@@ -560,6 +568,7 @@ internal static class JobEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.AddJob(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), cancellationToken));
     }

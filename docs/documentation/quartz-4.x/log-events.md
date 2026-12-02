@@ -417,6 +417,9 @@ matching on its text is not.
 | 9012 | Warning | `Quartz.AspNetCore` | `"Target {Target} refused {Operation} on scheduler {SchedulerName}: {Reason}"` |
 | 9013 | Error | `Quartz.AspNetCore` | `"Recording an operator action with {Recorder} failed"` |
 | 9014 | Error | `Quartz.AspNetCore` | `"Target {Target} did not serve {Operation} on scheduler {SchedulerName}: {Fault}, {Reason}"` |
+| 9015 | Warning | `Quartz.AspNetCore` | `"Api user {User} was refused {Operation} on scheduler {SchedulerName} by the application's audit: {Reason}"` |
+| 9016 | Error | `Quartz.AspNetCore` | `"Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerName}; the request was refused"` |
+| 9017 | Error | `Quartz.AspNetCore` | `"Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerName}, which ended {Result}"` |
 | 9100 | Information | `Quartz.Dashboard` | `"Dashboard user {User} performed {Action} on {Target} of scheduler {SchedulerName}: {Outcome} (origin {Origin}, node {Node})"` |
 | 9101 | Information | `Quartz.Dashboard` | `"Dashboard user {User} attempted {Action} on {Target} of scheduler {SchedulerName} and it failed: {Reason} (origin {Origin}, node {Node})"` |
 | 9102 | Debug | `Quartz.Dashboard` | `"Dashboard connection {ConnectionId} opened for user {User}"` |
@@ -436,6 +439,9 @@ matching on its text is not.
 | 9116 | Warning | `Quartz.Dashboard` | `"Agent {Target} missed {Missed} heartbeats; scheduler {SchedulerName} is reported Unknown"` |
 | 9117 | Error | `Quartz.Dashboard` | `"The agent liveness sweep failed; the next one runs in {Interval}"` |
 | 9118 | Warning | `Quartz.Dashboard` | `"Dashboard user {User} was refused {Action} on {Target} of scheduler {SchedulerName}: it needs {Access} (origin {Origin}, node {Node})"` |
+| 9119 | Warning | `Quartz.Dashboard` | `"Dashboard user {User} was refused {Action} on {Target} of scheduler {SchedulerName} by the application's audit: {Reason} (origin {Origin}, node {Node})"` |
+| 9120 | Error | `Quartz.Dashboard` | `"Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerName}; the action was refused"` |
+| 9121 | Error | `Quartz.Dashboard` | `"Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerName}, which ended {Result}"` |
 | 9200 | Warning | `Quartz.HttpClient` | `"Skipped live events of kind {Kind} from scheduler {SchedulerName}: this version of Quartz.HttpClient does not know the kind. Upgrade the client to receive them."` |
 | 9201 | Warning | `Quartz.HttpClient` | `"Skipped a live event of kind {Kind} from scheduler {SchedulerName} that could not be read."` |
 | 9202 | Warning | `Quartz.HttpClient` | `"Left a {Item} out of a listing from scheduler {SchedulerName}: its {EnumType} is {Name}, which this version of Quartz.HttpClient does not know. Upgrade the client to list it."` |
@@ -462,6 +468,8 @@ matching on its text is not.
 | 9502 | Warning | `Quartz.Mcp` | `"MCP user {User} was refused the confirmation of {Tool} on scheduler {SchedulerKey}: {Reason}"` |
 | 9503 | Warning | `Quartz.Mcp` | `"MCP user {User} was rate limited calling {Tool} on scheduler {SchedulerKey}: retry after {RetryAfterSeconds} s"` |
 | 9504 | Warning | `Quartz.Mcp` | `"MCP request refused: {Reason}"` |
+| 9505 | Error | `Quartz.Mcp` | `"Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerKey}; the call was refused"` |
+| 9506 | Error | `Quartz.Mcp` | `"Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerKey}, which ended {Result}"` |
 | 10000 | Information | `Quartz.Weasel` | `"Applied the schema changes scheduler '{SchedulerName}' needs to {Database} ({Difference})"` |
 | 10001 | Debug | `Quartz.Weasel` | `"The schema of scheduler '{SchedulerName}' in {Database} already matches the model"` |
 | 10002 | Information | `Quartz.Weasel` | `"Not applying the schema of scheduler '{SchedulerName}' at startup, because AutoCreate is {AutoCreate}; the store still validates it"` |

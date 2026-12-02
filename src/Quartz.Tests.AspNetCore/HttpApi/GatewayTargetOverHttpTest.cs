@@ -264,9 +264,9 @@ public sealed class GatewayTargetOverHttpTest
 
         recorder.Actions.Should().BeEquivalentTo(
         [
-            new Quartz.AspNetCore.OperatorAction(Quartz.AspNetCore.OperatorChannel.HttpApi, RoleAuthenticationExtensions.Operator + "-user",
+            new Quartz.AspNetCore.OperatorActionEntry(OperatorChannel.HttpApi, RoleAuthenticationExtensions.Operator + "-user",
                 $"{Target}/{TestData.SchedulerName}", "PauseTrigger", "reports.nightly", Succeeded: true),
-            new Quartz.AspNetCore.OperatorAction(Quartz.AspNetCore.OperatorChannel.HttpApi, RoleAuthenticationExtensions.Viewer + "-user",
+            new Quartz.AspNetCore.OperatorActionEntry(OperatorChannel.HttpApi, RoleAuthenticationExtensions.Viewer + "-user",
                 $"{Target}/{TestData.SchedulerName}", "PauseAll", $"{Target}/{TestData.SchedulerName}", Succeeded: false)
             {
                 Refused = true,
@@ -496,9 +496,9 @@ public sealed class GatewayTargetOverHttpTest
 
     private sealed class RecordingRecorder : Quartz.AspNetCore.IOperatorActionRecorder
     {
-        public List<Quartz.AspNetCore.OperatorAction> Actions { get; } = [];
+        public List<Quartz.AspNetCore.OperatorActionEntry> Actions { get; } = [];
 
-        public void Record(Quartz.AspNetCore.OperatorAction action)
+        public void Record(Quartz.AspNetCore.OperatorActionEntry action)
         {
             lock (Actions)
             {
@@ -509,7 +509,7 @@ public sealed class GatewayTargetOverHttpTest
 
     private sealed class ThrowingRecorder : Quartz.AspNetCore.IOperatorActionRecorder
     {
-        public void Record(Quartz.AspNetCore.OperatorAction action) => throw new InvalidOperationException("the recorder is broken");
+        public void Record(Quartz.AspNetCore.OperatorActionEntry action) => throw new InvalidOperationException("the recorder is broken");
     }
 
     /// <summary>

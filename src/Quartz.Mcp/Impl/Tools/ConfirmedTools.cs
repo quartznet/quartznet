@@ -92,7 +92,7 @@ internal sealed class RescheduleTool()
                 cancellationToken).ConfigureAwait(false);
         }
 
-        await Confirmations.Confirm(call, arguments, arguments.ConfirmationToken!, state).ConfigureAwait(false);
+        await Confirmations.Confirm(call, arguments, arguments.ConfirmationToken!, state, cancellationToken).ConfigureAwait(false);
 
         RescheduleJobResponse response = await SchedulerOperations.RescheduleJob(call.Scheduler, triggerKey, new RescheduleJobRequest(replacement), cancellationToken).ConfigureAwait(false);
         call.Applied = response.FirstFireTimeUtc is not null;
@@ -167,7 +167,7 @@ internal sealed class UnscheduleTool()
                 cancellationToken).ConfigureAwait(false);
         }
 
-        await Confirmations.Confirm(call, arguments, arguments.ConfirmationToken!, state).ConfigureAwait(false);
+        await Confirmations.Confirm(call, arguments, arguments.ConfirmationToken!, state, cancellationToken).ConfigureAwait(false);
 
         OperationAppliedResponse applied = await SchedulerOperations.UnscheduleJob(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false);
         call.Applied = applied.Applied;
@@ -223,10 +223,19 @@ internal static class Confirmations
     /// <summary>
     /// Holds a confirmed call to its token, in the order the token's checks are documented in: readable and
     /// unexpired, the same tool, scheduler, arguments and caller, the trigger in the state previewed, and not
-    /// confirmed before. The caller's role was asked again before this ran.
+    /// confirmed before. The caller's role was asked again before this ran. Then the application's auditors are
+    /// asked, so the change they authorize is the confirmed one, never the preview (#4505).
     /// </summary>
-    /// <exception cref="McpToolException">The confirmation is refused, logged as <c>9502</c> by its reason.</exception>
-    public static ValueTask Confirm(ToolCall call, McpArguments arguments, string token, string state)
+    /// <exception cref="McpToolException">
+    /// The confirmation is refused, logged as <c>9502</c> by its reason, or an auditor refused the change.
+    /// </exception>
+    public static async ValueTask Confirm(ToolCall call, McpArguments arguments, string token, string state, CancellationToken cancellationToken)
+    {
+        Check(call, arguments, token, state);
+        await call.Authorize(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void Check(ToolCall call, McpArguments arguments, string token, string state)
     {
         ConfirmationTokens tokens = call.Services.GetRequiredService<ConfirmationTokens>();
         string schedulerKey = call.Key!.Key;
@@ -251,8 +260,6 @@ internal static class Confirmations
         {
             throw Refused(call, "already used", "The confirmation was used already; preview again.");
         }
-
-        return ValueTask.CompletedTask;
     }
 
     private static McpToolException Refused(ToolCall call, string reason, string message)

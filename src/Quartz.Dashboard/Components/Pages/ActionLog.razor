@@ -5,6 +5,7 @@
 @implements IDisposable
 @inject DashboardActionLog ActionLogs
 @inject SchedulerState Scheduler
+@inject IServiceProvider Services
 
 <div class="qz-page">
     <PageHeader Title="Action Log">
@@ -13,6 +14,11 @@
         <p class="qz-page-description" data-testid="action-log-scope">
             Kept in this process's memory: the last @DashboardActionLogService.Capacity actions taken through
             <strong>@Environment.MachineName</strong> since it started. Each instance of the application keeps its own.
+            @* The application's durable record, when it registered one (#4505): the page is not the only trail. *@
+            @if (_audited)
+            {
+                <span data-testid="action-log-audit">Every action is also handed to the application's audit.</span>
+            }
         </p>
     </PageHeader>
 
@@ -148,9 +154,11 @@
 @code {
     private readonly List<DashboardActionLogEntry> _entries = [];
     private OperatorChannel? _via;
+    private bool _audited;
 
     protected override void OnInitialized()
     {
+        _audited = OperatorAudit.Of(Services) is not null;
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
         RefreshEntries();

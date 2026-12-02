@@ -25,8 +25,10 @@
 namespace Quartz.HttpApiContract;
 
 // When updating this, make same changes also into Quartz.AspNetCore.HttpApi.OpenApi.AddCalendarRequest
-internal record AddCalendarRequest(string CalendarName, ICalendar Calendar, bool Replace, bool UpdateTriggers) : IValidatable
+internal record AddCalendarRequest(string CalendarName, ICalendar Calendar, bool Replace, bool UpdateTriggers) : IValidatable, IOperatorActionSubject
 {
+    string? IOperatorActionSubject.SubjectCalendar() => CalendarName;
+
     public IEnumerable<string> Validate()
     {
         if (string.IsNullOrWhiteSpace(CalendarName))
@@ -41,9 +43,11 @@ internal record AddCalendarRequest(string CalendarName, ICalendar Calendar, bool
     }
 }
 
-internal record AddJobRequest(JobDetailDto Job, bool Replace, bool? StoreNonDurableWhileAwaitingScheduling) : IValidatable
+internal record AddJobRequest(JobDetailDto Job, bool Replace, bool? StoreNonDurableWhileAwaitingScheduling) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Job is null ? ["Missing job details"] : Job.Validate();
+
+    IEnumerable<JobKey> IOperatorActionSubject.SubjectJobs() => OperatorActionSubjectKeys.Job(Job) is { } key ? [key] : [];
 }
 
 internal record ExistsResponse(bool Exists);
@@ -96,17 +100,21 @@ internal record AffectedGroupsResponse(string[] Groups);
 /// <summary>
 /// The job keys a key-set pause or resume is aimed at.
 /// </summary>
-internal record JobKeySetRequest(KeyDto[] Jobs) : IValidatable
+internal record JobKeySetRequest(KeyDto[] Jobs) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Jobs is null ? ["Missing job keys"] : Jobs.SelectMany(x => x.Validate());
+
+    IEnumerable<JobKey> IOperatorActionSubject.SubjectJobs() => OperatorActionSubjectKeys.Jobs(Jobs);
 }
 
 /// <summary>
 /// The trigger keys a key-set pause, resume or error-state reset is aimed at.
 /// </summary>
-internal record TriggerKeySetRequest(KeyDto[] Triggers) : IValidatable
+internal record TriggerKeySetRequest(KeyDto[] Triggers) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Triggers is null ? ["Missing trigger keys"] : Triggers.SelectMany(x => x.Validate());
+
+    IEnumerable<TriggerKey> IOperatorActionSubject.SubjectTriggers() => OperatorActionSubjectKeys.Triggers(Triggers);
 }
 
 /// <summary>
@@ -116,9 +124,11 @@ internal record TriggerKeySetRequest(KeyDto[] Triggers) : IValidatable
 /// A superset of <see cref="JobKeySetRequest" />, so the body every client before 4.4 sent still binds, and
 /// a host before 4.4 reads this one as the keys alone.
 /// </remarks>
-internal sealed record JobKeySetPauseRequest(KeyDto[] Jobs, string? Reason = null, string? RequestedBy = null) : IValidatable
+internal sealed record JobKeySetPauseRequest(KeyDto[] Jobs, string? Reason = null, string? RequestedBy = null) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Jobs is null ? ["Missing job keys"] : Jobs.SelectMany(x => x.Validate());
+
+    IEnumerable<JobKey> IOperatorActionSubject.SubjectJobs() => OperatorActionSubjectKeys.Jobs(Jobs);
 
     /// <inheritdoc cref="KeySetPause.Details" />
     public PauseDetails? AsPauseDetails(string? authenticatedUser) => KeySetPause.Details(Reason, RequestedBy, authenticatedUser);
@@ -131,9 +141,11 @@ internal sealed record JobKeySetPauseRequest(KeyDto[] Jobs, string? Reason = nul
 /// A superset of <see cref="TriggerKeySetRequest" />, so the body every client before 4.4 sent still binds,
 /// and a host before 4.4 reads this one as the keys alone.
 /// </remarks>
-internal sealed record TriggerKeySetPauseRequest(KeyDto[] Triggers, string? Reason = null, string? RequestedBy = null) : IValidatable
+internal sealed record TriggerKeySetPauseRequest(KeyDto[] Triggers, string? Reason = null, string? RequestedBy = null) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Triggers is null ? ["Missing trigger keys"] : Triggers.SelectMany(x => x.Validate());
+
+    IEnumerable<TriggerKey> IOperatorActionSubject.SubjectTriggers() => OperatorActionSubjectKeys.Triggers(Triggers);
 
     /// <inheritdoc cref="KeySetPause.Details" />
     public PauseDetails? AsPauseDetails(string? authenticatedUser) => KeySetPause.Details(Reason, RequestedBy, authenticatedUser);
@@ -182,14 +194,20 @@ internal record AppliedJobKeysResponse(KeyDto[] Jobs);
 /// </summary>
 internal record AppliedTriggerKeysResponse(KeyDto[] Triggers);
 
-internal record DeleteJobsRequest(KeyDto[] Jobs) : IValidatable
+internal record DeleteJobsRequest(KeyDto[] Jobs) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Jobs is null ? ["Missing job keys"] : Jobs.SelectMany(x => x.Validate());
+
+    IEnumerable<JobKey> IOperatorActionSubject.SubjectJobs() => OperatorActionSubjectKeys.Jobs(Jobs);
 }
 
 // When updating this, make same changes also into Quartz.AspNetCore.HttpApi.OpenApi.ScheduleJobRequest
-internal record ScheduleJobRequest(ITrigger Trigger, JobDetailDto? Job, bool Replace = false) : IValidatable
+internal record ScheduleJobRequest(ITrigger Trigger, JobDetailDto? Job, bool Replace = false) : IValidatable, IOperatorActionSubject
 {
+    IEnumerable<JobKey> IOperatorActionSubject.SubjectJobs() => (OperatorActionSubjectKeys.Job(Job) ?? Trigger?.JobKey) is { } key ? [key] : [];
+
+    IEnumerable<TriggerKey> IOperatorActionSubject.SubjectTriggers() => Trigger?.Key is { } key ? [key] : [];
+
     /// <summary>
     /// What becomes of a trigger already stored under the key, when the trigger is scheduled on its own.
     /// </summary>
@@ -267,8 +285,14 @@ internal record ScheduleJobResponse(DateTimeOffset FirstFireTimeUtc)
 }
 
 // When updating these, make same changes also into Quartz.AspNetCore.HttpApi.OpenApi.ScheduleJobsRequest/ScheduleJobsRequestItem
-internal record ScheduleJobsRequest(ScheduleJobsRequestItem[] JobsAndTriggers, bool Replace) : IValidatable
+internal record ScheduleJobsRequest(ScheduleJobsRequestItem[] JobsAndTriggers, bool Replace) : IValidatable, IOperatorActionSubject
 {
+    IEnumerable<JobKey> IOperatorActionSubject.SubjectJobs() =>
+        JobsAndTriggers is null ? [] : JobsAndTriggers.Select(static x => OperatorActionSubjectKeys.Job(x?.Job)).OfType<JobKey>();
+
+    IEnumerable<TriggerKey> IOperatorActionSubject.SubjectTriggers() =>
+        JobsAndTriggers is null ? [] : JobsAndTriggers.SelectMany(static x => x?.Triggers ?? []).Select(static x => x?.Key).OfType<TriggerKey>();
+
     /// <inheritdoc cref="ScheduleJobRequest.Paused" />
     public bool Paused { get; init; }
 
@@ -380,9 +404,11 @@ internal record RescheduleJobResponse(DateTimeOffset? FirstFireTimeUtc);
 /// </summary>
 internal sealed record TriggerFireTimesResponse(DateTimeOffset[] FireTimesUtc);
 
-internal record UnscheduleJobsRequest(KeyDto[] Triggers) : IValidatable
+internal record UnscheduleJobsRequest(KeyDto[] Triggers) : IValidatable, IOperatorActionSubject
 {
     public IEnumerable<string> Validate() => Triggers is null ? ["Missing trigger keys"] : Triggers.SelectMany(x => x.Validate());
+
+    IEnumerable<TriggerKey> IOperatorActionSubject.SubjectTriggers() => OperatorActionSubjectKeys.Triggers(Triggers);
 }
 
 /// <summary>

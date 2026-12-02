@@ -150,6 +150,7 @@ internal sealed class EndpointHelper
 
         PauseDetails details = request.AsPauseDetails(AuthenticatedUser(context));
         AuditNote.Add(context, AuditNote.PauseReason(details));
+        HttpOperatorAudit.Describe(context, details.RequestedBy, details.Reason);
         return details;
     }
 
@@ -165,6 +166,8 @@ internal sealed class EndpointHelper
     {
         PauseDetails? details = request.AsPauseDetails(AuthenticatedUser(context));
         AuditNote.Add(context, AuditNote.PauseReason(details));
+        HttpOperatorAudit.Describe(context, request);
+        HttpOperatorAudit.Describe(context, details?.RequestedBy, details?.Reason);
         return details;
     }
 
@@ -173,6 +176,8 @@ internal sealed class EndpointHelper
     {
         PauseDetails? details = request.AsPauseDetails(AuthenticatedUser(context));
         AuditNote.Add(context, AuditNote.PauseReason(details));
+        HttpOperatorAudit.Describe(context, request);
+        HttpOperatorAudit.Describe(context, details?.RequestedBy, details?.Reason);
         return details;
     }
 
@@ -241,6 +246,13 @@ internal sealed class EndpointHelper
         ISchedulerRepository schedulerRepository,
         Func<SchedulerResolution, ValueTask<IResult>> action)
     {
+        // The application's audit, after every role and before the scheduler is looked up, so a refused caller
+        // cannot tell a missing scheduler from a refused change (#4505).
+        if (await HttpOperatorAudit.Authorize(context, schedulerName).ConfigureAwait(false) is { } refusal)
+        {
+            return refusal;
+        }
+
         SchedulerRef key = new(schedulerName, target);
         SchedulerWindowRegistry? windows = context.RequestServices.GetService<SchedulerWindowRegistry>();
 

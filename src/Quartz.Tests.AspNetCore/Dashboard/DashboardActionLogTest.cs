@@ -176,6 +176,31 @@ public class DashboardActionLogTest
             .And.OnlyContain(entry => entry.SchedulerName == "globex", "no scheduler named is every scheduler, newest first");
     }
 
+    /// <summary>
+    /// A refusal of the application's audit is entered as refused, with its reason as the message the toast showed,
+    /// and logged as <c>9119</c> with the reason where a role refusal's <c>9118</c> names the role (#4505).
+    /// </summary>
+    [Test]
+    public void AnAuditorsRefusalIsEnteredAsRefusedWithItsReason()
+    {
+        RecordingLogger logger = new();
+        DashboardActionLogService store = new();
+        DashboardActionLog log = Create(logger, userName: "ops@example.com", store);
+
+        log.Failed("acme", "PauseJob", "reports.nightly",
+            new OperationRefusedException("PauseJob", "acme", SchedulerAccess.Operate, "change freeze until 18:00"));
+
+        DashboardActionLogEntry entry = store.GetLatest().Should().ContainSingle().Which;
+        entry.Refused.Should().BeTrue();
+        entry.Succeeded.Should().BeFalse();
+        entry.Message.Should().Be("Not authorized for PauseJob on scheduler 'acme': change freeze until 18:00");
+
+        RecordedLog logged = logger.Entries.Should().ContainSingle().Which;
+        logged.EventId.Id.Should().Be(9119);
+        logged.Level.Should().Be(LogLevel.Warning);
+        logged.Message.Should().Contain("ops@example.com").And.Contain("by the application's audit: change freeze until 18:00");
+    }
+
     private const string Node = "acme-node-1";
 
     private static DashboardActionLog Create(

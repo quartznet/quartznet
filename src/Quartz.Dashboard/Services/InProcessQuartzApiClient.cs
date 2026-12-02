@@ -20,6 +20,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
+using Quartz.AspNetCore;
+
 using Quartz.Configuration;
 using Quartz.Extensibility;
 using Quartz.HttpApiContract;
@@ -48,6 +50,11 @@ namespace Quartz.Dashboard.Services;
 /// reason: each member that changes something names the HTTP API route it is, and is asked at that
 /// route's level before the scheduler is called, so a page that hides a button is not what makes the
 /// refusal hold.
+/// </para>
+/// <para>
+/// And the application's <see cref="IOperatorActionAuditor" />s are asked here, from 4.10, after the policy and
+/// before the scheduler, in the circuit's scope, and told how each change ended (#4505): every member that
+/// changes something goes through <see cref="Change{T}" />.
 /// </para>
 /// </remarks>
 internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScopeReader
@@ -154,50 +161,46 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         };
     }
 
-    public async ValueTask Start(string schedulerName, CancellationToken cancellationToken = default)
+    public ValueTask Start(string schedulerName, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveNodeLocal(schedulerName, SchedulerRoutes.Start, "start a scheduler", cancellationToken).ConfigureAwait(false);
-        await scheduler.Start(cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.Start, default,
+            (scheduler, _) => scheduler.Start(cancellationToken), cancellationToken, nodeLocal: "start a scheduler");
     }
 
-    public async ValueTask Standby(string schedulerName, CancellationToken cancellationToken = default)
+    public ValueTask Standby(string schedulerName, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveNodeLocal(schedulerName, SchedulerRoutes.Standby, "stand a scheduler down", cancellationToken).ConfigureAwait(false);
-        await scheduler.Standby(cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.Standby, default,
+            (scheduler, _) => scheduler.Standby(cancellationToken), cancellationToken, nodeLocal: "stand a scheduler down");
     }
 
-    public async ValueTask Shutdown(string schedulerName, CancellationToken cancellationToken = default)
+    public ValueTask Shutdown(string schedulerName, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveNodeLocal(schedulerName, SchedulerRoutes.Shutdown, "shut a scheduler down", cancellationToken).ConfigureAwait(false);
-        await scheduler.Shutdown(cancellationToken: cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.Shutdown, default,
+            (scheduler, _) => scheduler.Shutdown(cancellationToken: cancellationToken), cancellationToken, nodeLocal: "shut a scheduler down");
     }
 
-    public async ValueTask PauseAll(string schedulerName, CancellationToken cancellationToken = default)
+    public ValueTask PauseAll(string schedulerName, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseAll, cancellationToken).ConfigureAwait(false);
-        await scheduler.PauseAll(cancellationToken).ConfigureAwait(false);
+        return PauseAllWith(schedulerName, details: null, cancellationToken);
     }
 
     /// <summary>
     /// <see cref="PauseAll" /> when <paramref name="details" /> says nothing — no reason typed, and nobody
     /// signed in — so such a pause is the one the dashboard made before a pause could say anything.
     /// </summary>
-    public async ValueTask PauseAllWith(string schedulerName, PauseDetails? details, CancellationToken cancellationToken = default)
+    public ValueTask PauseAllWith(string schedulerName, PauseDetails? details, CancellationToken cancellationToken = default)
     {
-        if (PauseDetails.SaysNothing(details))
-        {
-            await PauseAll(schedulerName, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseAll, cancellationToken).ConfigureAwait(false);
-        await scheduler.PauseAllWith(details, cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.PauseAll, new ActionSubject().Pausing(details),
+            (scheduler, subject) => PauseOf(details, subject) is { } pause
+                ? scheduler.PauseAllWith(pause, cancellationToken)
+                : scheduler.PauseAll(cancellationToken),
+            cancellationToken);
     }
 
-    public async ValueTask ResumeAll(string schedulerName, CancellationToken cancellationToken = default)
+    public ValueTask ResumeAll(string schedulerName, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResumeAll, cancellationToken).ConfigureAwait(false);
-        await scheduler.ResumeAll(cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.ResumeAll, default,
+            (scheduler, _) => scheduler.ResumeAll(cancellationToken), cancellationToken);
     }
 
     public async ValueTask<PagedResult<JobKeyDto>> QueryJobs(string schedulerName, DashboardJobQuery query, CancellationToken cancellationToken = default)
@@ -416,24 +419,22 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         return items;
     }
 
-    public async ValueTask<bool> PauseJob(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> PauseJob(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseJob, cancellationToken).ConfigureAwait(false);
-        return await scheduler.PauseJob(AsJobKey(key), cancellationToken).ConfigureAwait(false);
+        return PauseJobWith(schedulerName, key, details: null, cancellationToken);
     }
 
     /// <summary>
     /// <see cref="PauseJob" /> when <paramref name="details" /> says nothing, as <see cref="PauseAllWith" /> is.
     /// </summary>
-    public async ValueTask<bool> PauseJobWith(string schedulerName, JobKeyDto key, PauseDetails? details, CancellationToken cancellationToken = default)
+    public ValueTask<bool> PauseJobWith(string schedulerName, JobKeyDto key, PauseDetails? details, CancellationToken cancellationToken = default)
     {
-        if (PauseDetails.SaysNothing(details))
-        {
-            return await PauseJob(schedulerName, key, cancellationToken).ConfigureAwait(false);
-        }
-
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseJob, cancellationToken).ConfigureAwait(false);
-        return await scheduler.PauseJobWith(AsJobKey(key), details, cancellationToken).ConfigureAwait(false);
+        JobKey jobKey = AsJobKey(key);
+        return Change(schedulerName, SchedulerRoutes.PauseJob, ActionSubject.ForJob(jobKey).Pausing(details),
+            (scheduler, subject) => PauseOf(details, subject) is { } pause
+                ? scheduler.PauseJobWith(jobKey, pause, cancellationToken)
+                : scheduler.PauseJob(jobKey, cancellationToken),
+            static paused => paused, cancellationToken);
     }
 
     public async ValueTask<PauseInfo?> GetTriggerGroupPause(string schedulerName, string groupName, CancellationToken cancellationToken = default)
@@ -448,10 +449,11 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         return await scheduler.GetJobGroupPause(groupName, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<bool> ResumeJob(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> ResumeJob(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResumeJob, cancellationToken).ConfigureAwait(false);
-        return await scheduler.ResumeJob(AsJobKey(key), cancellationToken).ConfigureAwait(false);
+        JobKey jobKey = AsJobKey(key);
+        return Change(schedulerName, SchedulerRoutes.ResumeJob, ActionSubject.ForJob(jobKey),
+            (scheduler, _) => scheduler.ResumeJob(jobKey, cancellationToken), static resumed => resumed, cancellationToken);
     }
 
     /// <remarks>
@@ -462,15 +464,18 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// <para>
     /// The run records the visitor as who asked for it (#4504): Run now and Run again on every page come through
     /// here. The role is judged on the page's own data first, so the visitor's name never raises it; a scheduler in
-    /// another process gets it as the request's <c>requestedBy</c>, not as job data.
+    /// another process gets it as the request's <c>requestedBy</c>, not as job data. An auditor may name another
+    /// requester (#4505).
     /// </para>
     /// </remarks>
     public async ValueTask TriggerJob(string schedulerName, JobKeyDto key, JobDataMap? jobDataMap = null, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(
-            schedulerName, SchedulerRoutes.TriggerJob, cancellationToken, carriesJobData: SchedulerRoutes.CarriesJobData(jobDataMap)).ConfigureAwait(false);
+        JobKey jobKey = AsJobKey(key);
         string? visitor = await authorization.RequesterName().ConfigureAwait(false);
-        await scheduler.TriggerJob(AsJobKey(key), new TriggerJobOptions { Data = jobDataMap, RequestedBy = visitor }, cancellationToken).ConfigureAwait(false);
+        await Change(schedulerName, SchedulerRoutes.TriggerJob, ActionSubject.ForJob(jobKey) with { RequestedBy = visitor },
+            (scheduler, subject) => scheduler.TriggerJob(jobKey, new TriggerJobOptions { Data = jobDataMap, RequestedBy = subject.RequestedBy }, cancellationToken),
+            cancellationToken,
+            carriesJobData: SchedulerRoutes.CarriesJobData(jobDataMap)).ConfigureAwait(false);
     }
 
     /// <remarks>
@@ -478,19 +483,20 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// reaches every one. Allowed on a window too (#4141): it records a request on each firing's row, which
     /// the node running it reads after its next check-in, and refuses a firing on a node that never would.
     /// </remarks>
-    public async ValueTask<bool> Interrupt(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> Interrupt(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.InterruptJob, cancellationToken).ConfigureAwait(false);
-        return await scheduler.Interrupt(AsJobKey(key), cancellationToken).ConfigureAwait(false);
+        JobKey jobKey = AsJobKey(key);
+        return Change(schedulerName, SchedulerRoutes.InterruptJob, ActionSubject.ForJob(jobKey),
+            (scheduler, _) => scheduler.Interrupt(jobKey, cancellationToken), static interrupted => interrupted, cancellationToken);
     }
 
     /// <remarks>
     /// Allowed on a cluster and on a window, as <see cref="Interrupt" /> is.
     /// </remarks>
-    public async ValueTask<bool> InterruptFireInstance(string schedulerName, string fireInstanceId, CancellationToken cancellationToken = default)
+    public ValueTask<bool> InterruptFireInstance(string schedulerName, string fireInstanceId, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.InterruptJobInstance, cancellationToken).ConfigureAwait(false);
-        return await scheduler.InterruptFireInstance(fireInstanceId, cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.InterruptJobInstance, new ActionSubject { FireInstanceId = fireInstanceId },
+            (scheduler, _) => scheduler.InterruptFireInstance(fireInstanceId, cancellationToken), static interrupted => interrupted, cancellationToken);
     }
 
     /// <remarks>
@@ -537,24 +543,29 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         };
     }
 
-    public async ValueTask<bool> DeleteJob(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> DeleteJob(string schedulerName, JobKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.DeleteJob, cancellationToken).ConfigureAwait(false);
-        return await scheduler.DeleteJob(AsJobKey(key), cancellationToken).ConfigureAwait(false);
+        JobKey jobKey = AsJobKey(key);
+        return Change(schedulerName, SchedulerRoutes.DeleteJob, ActionSubject.ForJob(jobKey),
+            (scheduler, _) => scheduler.DeleteJob(jobKey, cancellationToken), static deleted => deleted, cancellationToken);
     }
 
-    public async ValueTask AddJob(string schedulerName, AddJobRequest request, CancellationToken cancellationToken = default)
+    public ValueTask AddJob(string schedulerName, AddJobRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.AddJob, cancellationToken).ConfigureAwait(false);
-        IJobDetail jobDetail = BuildJobDetail(request.Job);
-        AddJobOptions options = new()
-        {
-            Replace = request.Replace,
-            StoreNonDurableWhileAwaitingScheduling = request.StoreNonDurableWhileAwaitingScheduling.GetValueOrDefault(),
-        };
+        return Change(schedulerName, SchedulerRoutes.AddJob, new ActionSubject { Jobs = JobOf(request.Job) },
+            (scheduler, _) =>
+            {
+                IJobDetail jobDetail = BuildJobDetail(request.Job);
+                AddJobOptions options = new()
+                {
+                    Replace = request.Replace,
+                    StoreNonDurableWhileAwaitingScheduling = request.StoreNonDurableWhileAwaitingScheduling.GetValueOrDefault(),
+                };
 
-        await scheduler.AddJob(jobDetail, options, cancellationToken).ConfigureAwait(false);
+                return scheduler.AddJob(jobDetail, options, cancellationToken);
+            },
+            cancellationToken);
     }
 
     public async ValueTask<PagedResult<TriggerHeaderDto>> QueryTriggers(
@@ -721,24 +732,22 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         };
     }
 
-    public async ValueTask<bool> PauseTrigger(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> PauseTrigger(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseTrigger, cancellationToken).ConfigureAwait(false);
-        return await scheduler.PauseTrigger(AsTriggerKey(key), cancellationToken).ConfigureAwait(false);
+        return PauseTriggerWith(schedulerName, key, details: null, cancellationToken);
     }
 
     /// <summary>
     /// <see cref="PauseTrigger" /> when <paramref name="details" /> says nothing, as <see cref="PauseAllWith" /> is.
     /// </summary>
-    public async ValueTask<bool> PauseTriggerWith(string schedulerName, TriggerKeyDto key, PauseDetails? details, CancellationToken cancellationToken = default)
+    public ValueTask<bool> PauseTriggerWith(string schedulerName, TriggerKeyDto key, PauseDetails? details, CancellationToken cancellationToken = default)
     {
-        if (PauseDetails.SaysNothing(details))
-        {
-            return await PauseTrigger(schedulerName, key, cancellationToken).ConfigureAwait(false);
-        }
-
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseTrigger, cancellationToken).ConfigureAwait(false);
-        return await scheduler.PauseTriggerWith(AsTriggerKey(key), details, cancellationToken).ConfigureAwait(false);
+        TriggerKey triggerKey = AsTriggerKey(key);
+        return Change(schedulerName, SchedulerRoutes.PauseTrigger, ActionSubject.ForTrigger(triggerKey).Pausing(details),
+            (scheduler, subject) => PauseOf(details, subject) is { } pause
+                ? scheduler.PauseTriggerWith(triggerKey, pause, cancellationToken)
+                : scheduler.PauseTrigger(triggerKey, cancellationToken),
+            static paused => paused, cancellationToken);
     }
 
     public async ValueTask<PauseInfo?> GetTriggerPause(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
@@ -762,39 +771,39 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         return await StartupDeclarations.IsDeclaredAtStartup(resolved.Scheduler, AsTriggerKey(key), cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<bool> ResumeTrigger(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> ResumeTrigger(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResumeTrigger, cancellationToken).ConfigureAwait(false);
-        return await scheduler.ResumeTrigger(AsTriggerKey(key), cancellationToken).ConfigureAwait(false);
+        TriggerKey triggerKey = AsTriggerKey(key);
+        return Change(schedulerName, SchedulerRoutes.ResumeTrigger, ActionSubject.ForTrigger(triggerKey),
+            (scheduler, _) => scheduler.ResumeTrigger(triggerKey, cancellationToken), static resumed => resumed, cancellationToken);
     }
 
-    public async ValueTask<bool> ResetTriggerFromErrorState(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> ResetTriggerFromErrorState(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResetTriggerFromErrorState, cancellationToken).ConfigureAwait(false);
-        return await scheduler.ResetTriggerFromErrorState(AsTriggerKey(key), cancellationToken).ConfigureAwait(false);
+        TriggerKey triggerKey = AsTriggerKey(key);
+        return Change(schedulerName, SchedulerRoutes.ResetTriggerFromErrorState, ActionSubject.ForTrigger(triggerKey),
+            (scheduler, _) => scheduler.ResetTriggerFromErrorState(triggerKey, cancellationToken), static reset => reset, cancellationToken);
     }
 
     /// <remarks>
     /// A write to the store, like pausing, so a window may make it: whichever node fires the trigger next
     /// reads what was written. Over HTTP it is the <c>update-details</c> route.
     /// </remarks>
-    public async ValueTask<bool> UpdateTriggerDetails(string schedulerName, TriggerKeyDto key, TriggerDetailsUpdate update, CancellationToken cancellationToken = default)
+    public ValueTask<bool> UpdateTriggerDetails(string schedulerName, TriggerKeyDto key, TriggerDetailsUpdate update, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(update);
         TriggerKey triggerKey = AsTriggerKey(key);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.UpdateTriggerDetails, cancellationToken).ConfigureAwait(false);
-        return await scheduler.UpdateTriggerDetails(triggerKey, update, cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.UpdateTriggerDetails, ActionSubject.ForTrigger(triggerKey),
+            (scheduler, _) => scheduler.UpdateTriggerDetails(triggerKey, update, cancellationToken), static updated => updated, cancellationToken);
     }
 
     /// <remarks>
     /// The scheduler's own key-set member, so a selection is one call — one store transaction in process,
     /// one <c>…/triggers/keys/pause</c> request over HTTP — rather than a call per row.
     /// </remarks>
-    public async ValueTask<List<TriggerKeyDto>> PauseTriggers(string schedulerName, IReadOnlyCollection<TriggerKeyDto> triggerKeys, CancellationToken cancellationToken = default)
+    public ValueTask<List<TriggerKeyDto>> PauseTriggers(string schedulerName, IReadOnlyCollection<TriggerKeyDto> triggerKeys, CancellationToken cancellationToken = default)
     {
-        TriggerKey[] keys = AsTriggerKeys(triggerKeys);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseTriggerKeys, cancellationToken).ConfigureAwait(false);
-        return AsTriggerKeyDtos(await scheduler.PauseTriggers(keys, cancellationToken).ConfigureAwait(false));
+        return PauseTriggersWith(schedulerName, triggerKeys, details: null, cancellationToken);
     }
 
     /// <remarks>
@@ -804,14 +813,13 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// </remarks>
     public async ValueTask<List<TriggerKeyDto>> PauseTriggersWith(string schedulerName, IReadOnlyCollection<TriggerKeyDto> triggerKeys, PauseDetails? details, CancellationToken cancellationToken = default)
     {
-        if (PauseDetails.SaysNothing(details))
-        {
-            return await PauseTriggers(schedulerName, triggerKeys, cancellationToken).ConfigureAwait(false);
-        }
-
         TriggerKey[] keys = AsTriggerKeys(triggerKeys);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseTriggerKeys, cancellationToken).ConfigureAwait(false);
-        return AsTriggerKeyDtos(await scheduler.PauseTriggersWith(keys, details, cancellationToken).ConfigureAwait(false));
+        List<TriggerKey> paused = await Change(schedulerName, SchedulerRoutes.PauseTriggerKeys, new ActionSubject { Triggers = keys }.Pausing(details),
+            (scheduler, subject) => PauseOf(details, subject) is { } pause
+                ? scheduler.PauseTriggersWith(keys, pause, cancellationToken)
+                : scheduler.PauseTriggers(keys, cancellationToken),
+            static applied => applied.Count > 0, cancellationToken).ConfigureAwait(false);
+        return AsTriggerKeyDtos(paused);
     }
 
     /// <remarks>
@@ -821,10 +829,11 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     public async ValueTask<List<JobKeyDto>> PauseJobsWith(string schedulerName, IReadOnlyCollection<JobKeyDto> jobKeys, PauseDetails? details, CancellationToken cancellationToken = default)
     {
         JobKey[] keys = AsJobKeys(jobKeys);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseJobKeys, cancellationToken).ConfigureAwait(false);
-        List<JobKey> paused = PauseDetails.SaysNothing(details)
-            ? await scheduler.PauseJobs(keys, cancellationToken).ConfigureAwait(false)
-            : await scheduler.PauseJobsWith(keys, details, cancellationToken).ConfigureAwait(false);
+        List<JobKey> paused = await Change(schedulerName, SchedulerRoutes.PauseJobKeys, new ActionSubject { Jobs = keys }.Pausing(details),
+            (scheduler, subject) => PauseOf(details, subject) is { } pause
+                ? scheduler.PauseJobsWith(keys, pause, cancellationToken)
+                : scheduler.PauseJobs(keys, cancellationToken),
+            static applied => applied.Count > 0, cancellationToken).ConfigureAwait(false);
         return AsJobKeyDtos(paused);
     }
 
@@ -832,16 +841,18 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     public async ValueTask<List<TriggerKeyDto>> ResumeTriggers(string schedulerName, IReadOnlyCollection<TriggerKeyDto> triggerKeys, CancellationToken cancellationToken = default)
     {
         TriggerKey[] keys = AsTriggerKeys(triggerKeys);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResumeTriggerKeys, cancellationToken).ConfigureAwait(false);
-        return AsTriggerKeyDtos(await scheduler.ResumeTriggers(keys, cancellationToken).ConfigureAwait(false));
+        List<TriggerKey> resumed = await Change(schedulerName, SchedulerRoutes.ResumeTriggerKeys, new ActionSubject { Triggers = keys },
+            (scheduler, _) => scheduler.ResumeTriggers(keys, cancellationToken), static applied => applied.Count > 0, cancellationToken).ConfigureAwait(false);
+        return AsTriggerKeyDtos(resumed);
     }
 
     /// <inheritdoc cref="PauseTriggers" />
     public async ValueTask<List<TriggerKeyDto>> UnscheduleJobs(string schedulerName, IReadOnlyCollection<TriggerKeyDto> triggerKeys, CancellationToken cancellationToken = default)
     {
         TriggerKey[] keys = AsTriggerKeys(triggerKeys);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.UnscheduleJobs, cancellationToken).ConfigureAwait(false);
-        return AsTriggerKeyDtos(await scheduler.UnscheduleJobs(keys, cancellationToken).ConfigureAwait(false));
+        List<TriggerKey> unscheduled = await Change(schedulerName, SchedulerRoutes.UnscheduleJobs, new ActionSubject { Triggers = keys },
+            (scheduler, _) => scheduler.UnscheduleJobs(keys, cancellationToken), static applied => applied.Count > 0, cancellationToken).ConfigureAwait(false);
+        return AsTriggerKeyDtos(unscheduled);
     }
 
     /// <remarks>
@@ -850,31 +861,35 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// when the details say nothing, as <see cref="PauseJobsWith" /> does, <see cref="IScheduler.PauseJobGroupsWith" />
     /// otherwise.
     /// </remarks>
-    public async ValueTask PauseJobGroupWith(string schedulerName, string groupName, PauseDetails? details, CancellationToken cancellationToken = default)
+    public ValueTask PauseJobGroupWith(string schedulerName, string groupName, PauseDetails? details, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(groupName);
         GroupMatcher<JobKey> group = GroupMatcher<JobKey>.GroupEquals(groupName);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseJobs, cancellationToken).ConfigureAwait(false);
-        if (PauseDetails.SaysNothing(details))
-        {
-            await scheduler.PauseJobGroups(group, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await scheduler.PauseJobGroupsWith(group, details, cancellationToken).ConfigureAwait(false);
-        }
+        return Change(schedulerName, SchedulerRoutes.PauseJobs, new ActionSubject { Group = NameMatcher.NameEquals(groupName) }.Pausing(details),
+            async (scheduler, subject) =>
+            {
+                if (PauseOf(details, subject) is { } pause)
+                {
+                    await scheduler.PauseJobGroupsWith(group, pause, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await scheduler.PauseJobGroups(group, cancellationToken).ConfigureAwait(false);
+                }
+            },
+            cancellationToken);
     }
 
     /// <remarks>
     /// <see cref="IScheduler.ResumeJobGroups" /> with an equality matcher: the group's pause is forgotten
     /// whatever made it, and every job in it resumed.
     /// </remarks>
-    public async ValueTask ResumeJobGroup(string schedulerName, string groupName, CancellationToken cancellationToken = default)
+    public ValueTask ResumeJobGroup(string schedulerName, string groupName, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(groupName);
         GroupMatcher<JobKey> group = GroupMatcher<JobKey>.GroupEquals(groupName);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResumeJobs, cancellationToken).ConfigureAwait(false);
-        await scheduler.ResumeJobGroups(group, cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.ResumeJobs, new ActionSubject { Group = NameMatcher.NameEquals(groupName) },
+            async (scheduler, _) => await scheduler.ResumeJobGroups(group, cancellationToken).ConfigureAwait(false), cancellationToken);
     }
 
     /// <remarks>
@@ -882,37 +897,41 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// <see cref="IScheduler.PauseTriggerGroupsWith" /> with an equality matcher, one <c>…/triggers/pause</c>
     /// request over HTTP.
     /// </remarks>
-    public async ValueTask PauseTriggerGroupWith(string schedulerName, string groupName, PauseDetails? details, CancellationToken cancellationToken = default)
+    public ValueTask PauseTriggerGroupWith(string schedulerName, string groupName, PauseDetails? details, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(groupName);
         GroupMatcher<TriggerKey> group = GroupMatcher<TriggerKey>.GroupEquals(groupName);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.PauseTriggers, cancellationToken).ConfigureAwait(false);
-        if (PauseDetails.SaysNothing(details))
-        {
-            await scheduler.PauseTriggerGroups(group, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await scheduler.PauseTriggerGroupsWith(group, details, cancellationToken).ConfigureAwait(false);
-        }
+        return Change(schedulerName, SchedulerRoutes.PauseTriggers, new ActionSubject { Group = NameMatcher.NameEquals(groupName) }.Pausing(details),
+            async (scheduler, subject) =>
+            {
+                if (PauseOf(details, subject) is { } pause)
+                {
+                    await scheduler.PauseTriggerGroupsWith(group, pause, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await scheduler.PauseTriggerGroups(group, cancellationToken).ConfigureAwait(false);
+                }
+            },
+            cancellationToken);
     }
 
     /// <remarks>
     /// <see cref="IScheduler.ResumeTriggerGroups" /> with an equality matcher, as <see cref="ResumeJobGroup" /> is.
     /// </remarks>
-    public async ValueTask ResumeTriggerGroup(string schedulerName, string groupName, CancellationToken cancellationToken = default)
+    public ValueTask ResumeTriggerGroup(string schedulerName, string groupName, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(groupName);
         GroupMatcher<TriggerKey> group = GroupMatcher<TriggerKey>.GroupEquals(groupName);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ResumeTriggers, cancellationToken).ConfigureAwait(false);
-        await scheduler.ResumeTriggerGroups(group, cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.ResumeTriggers, new ActionSubject { Group = NameMatcher.NameEquals(groupName) },
+            async (scheduler, _) => await scheduler.ResumeTriggerGroups(group, cancellationToken).ConfigureAwait(false), cancellationToken);
     }
 
     /// <remarks>
     /// The extension over whichever scheduler the name resolves to, so a scheduler in another process is
     /// backfilled by one request to its host, which <c>HttpScheduler</c> sends. A write to the store, like
     /// pausing, so a window may make it: the nodes sharing the store fire the slots. Each slot records the
-    /// visitor as who asked for it, unless the page named somebody (#4504).
+    /// visitor as who asked for it, unless the page named somebody (#4504), or an auditor did (#4505).
     /// </remarks>
     public async ValueTask<BackfillResult> Backfill(
         string schedulerName,
@@ -923,44 +942,63 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         CancellationToken cancellationToken = default)
     {
         TriggerKey key = AsTriggerKey(triggerKey);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.BackfillTrigger, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(options.RequestedBy))
-        {
-            options = options with { RequestedBy = await authorization.RequesterName().ConfigureAwait(false) };
-        }
+        string? requestedBy = string.IsNullOrWhiteSpace(options.RequestedBy)
+            ? await authorization.RequesterName().ConfigureAwait(false)
+            : options.RequestedBy;
 
-        return await scheduler.Backfill(key, from, until, options, cancellationToken).ConfigureAwait(false);
+        return await Change(schedulerName, SchedulerRoutes.BackfillTrigger, ActionSubject.ForTrigger(key) with { RequestedBy = requestedBy },
+            (scheduler, subject) => scheduler.Backfill(key, from, until, options with { RequestedBy = subject.RequestedBy }, cancellationToken),
+            static _ => true, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask ScheduleJob(string schedulerName, ScheduleJobRequest request, CancellationToken cancellationToken = default)
+    public ValueTask ScheduleJob(string schedulerName, ScheduleJobRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.ScheduleJob, cancellationToken).ConfigureAwait(false);
-        ScheduleJobOptions options = request.Paused is { } paused
-            ? new ScheduleJobOptions { Paused = true, PauseReason = paused.Reason, PauseRequestedBy = paused.RequestedBy }
-            : default;
-
-        if (request.Job is null)
+        ITrigger trigger = request.Trigger;
+        JobKey[]? jobs = JobOf(request.Job);
+        if (jobs is null && trigger.JobKey is { } jobKey)
         {
-            await ScheduleTriggerOnly(scheduler, request.Trigger, options, cancellationToken).ConfigureAwait(false);
-            return;
+            jobs = [jobKey];
         }
 
-        IJobDetail jobDetail = BuildJobDetail(request.Job);
-        await ScheduleJobWithTrigger(scheduler, jobDetail, request.Trigger, options, cancellationToken).ConfigureAwait(false);
+        ActionSubject subject = new()
+        {
+            Jobs = jobs,
+            Triggers = trigger.Key is { } triggerKey ? new[] { triggerKey } : null,
+        };
+
+        return Change(schedulerName, SchedulerRoutes.ScheduleJob, subject,
+            async (scheduler, _) =>
+            {
+                ScheduleJobOptions options = request.Paused is { } paused
+                    ? new ScheduleJobOptions { Paused = true, PauseReason = paused.Reason, PauseRequestedBy = paused.RequestedBy }
+                    : default;
+
+                if (request.Job is null)
+                {
+                    await ScheduleTriggerOnly(scheduler, request.Trigger, options, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                IJobDetail jobDetail = BuildJobDetail(request.Job);
+                await ScheduleJobWithTrigger(scheduler, jobDetail, request.Trigger, options, cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
     }
 
-    public async ValueTask<bool> UnscheduleJob(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
+    public ValueTask<bool> UnscheduleJob(string schedulerName, TriggerKeyDto key, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.UnscheduleJob, cancellationToken).ConfigureAwait(false);
-        return await scheduler.UnscheduleJob(AsTriggerKey(key), cancellationToken).ConfigureAwait(false);
+        TriggerKey triggerKey = AsTriggerKey(key);
+        return Change(schedulerName, SchedulerRoutes.UnscheduleJob, ActionSubject.ForTrigger(triggerKey),
+            (scheduler, _) => scheduler.UnscheduleJob(triggerKey, cancellationToken), static unscheduled => unscheduled, cancellationToken);
     }
 
-    public async ValueTask RescheduleJob(string schedulerName, TriggerKeyDto key, RescheduleRequest request, CancellationToken cancellationToken = default)
+    public ValueTask RescheduleJob(string schedulerName, TriggerKeyDto key, RescheduleRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.RescheduleJob, cancellationToken).ConfigureAwait(false);
-        await RescheduleTrigger(scheduler, AsTriggerKey(key), request.NewTrigger, cancellationToken).ConfigureAwait(false);
+        TriggerKey triggerKey = AsTriggerKey(key);
+        return Change(schedulerName, SchedulerRoutes.RescheduleJob, ActionSubject.ForTrigger(triggerKey),
+            (scheduler, _) => RescheduleTrigger(scheduler, triggerKey, request.NewTrigger, cancellationToken), cancellationToken);
     }
 
     public async ValueTask<List<string>> GetCalendarNames(string schedulerName, CancellationToken cancellationToken = default)
@@ -994,21 +1032,22 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         return calendar;
     }
 
-    public async ValueTask AddCalendar(string schedulerName, AddCalendarRequest request, CancellationToken cancellationToken = default)
+    public ValueTask AddCalendar(string schedulerName, AddCalendarRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.AddCalendar, cancellationToken).ConfigureAwait(false);
-        await scheduler.AddCalendar(
-            request.CalendarName,
-            request.Calendar,
-            new AddCalendarOptions { Replace = request.Replace, UpdateTriggers = request.UpdateTriggers },
-            cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.AddCalendar, new ActionSubject { CalendarName = request.CalendarName },
+            (scheduler, _) => scheduler.AddCalendar(
+                request.CalendarName,
+                request.Calendar,
+                new AddCalendarOptions { Replace = request.Replace, UpdateTriggers = request.UpdateTriggers },
+                cancellationToken),
+            cancellationToken);
     }
 
-    public async ValueTask<bool> DeleteCalendar(string schedulerName, string calendarName, CancellationToken cancellationToken = default)
+    public ValueTask<bool> DeleteCalendar(string schedulerName, string calendarName, CancellationToken cancellationToken = default)
     {
-        IScheduler scheduler = await ResolveAllowed(schedulerName, SchedulerRoutes.DeleteCalendar, cancellationToken).ConfigureAwait(false);
-        return await scheduler.DeleteCalendar(calendarName, cancellationToken).ConfigureAwait(false);
+        return Change(schedulerName, SchedulerRoutes.DeleteCalendar, new ActionSubject { CalendarName = calendarName },
+            (scheduler, _) => scheduler.DeleteCalendar(calendarName, cancellationToken), static deleted => deleted, cancellationToken);
     }
 
     /// <remarks>
@@ -1420,40 +1459,144 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     }
 
     /// <summary>
-    /// Resolves a key for a verb that belongs to one process — start, stand-by, shutdown — once the call
-    /// is allowed, refusing a window and a cluster, neither of which is one.
+    /// Makes a change that answers nothing: <see cref="Change{T}" />, recorded as done when it returns.
     /// </summary>
-    private async ValueTask<IScheduler> ResolveNodeLocal(string schedulerName, WireRoute route, string what, CancellationToken cancellationToken)
+    private async ValueTask Change(
+        string schedulerName,
+        WireRoute route,
+        ActionSubject subject,
+        Func<IScheduler, ActionSubject, ValueTask> change,
+        CancellationToken cancellationToken,
+        bool carriesJobData = false,
+        string? nodeLocal = null)
     {
-        SchedulerResolution resolved = await ResolveFor(schedulerName, route, carriesJobData: false, cancellationToken).ConfigureAwait(false);
-        EnsureNotAWindow(resolved, what);
-        EnsureNotACluster(resolved, what);
-        return resolved.Scheduler;
+        await Change(
+            schedulerName,
+            route,
+            subject,
+            async (scheduler, audited) =>
+            {
+                await change(scheduler, audited).ConfigureAwait(false);
+                return true;
+            },
+            static _ => true,
+            cancellationToken,
+            carriesJobData,
+            nodeLocal).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// The scheduler a call that changes something is made on, once the call is allowed. Every mutating
-    /// member of this client goes through here.
+    /// Makes a change on the scheduler <paramref name="schedulerName" /> names, as <paramref name="route" />. Every
+    /// mutating member of this client goes through here.
     /// </summary>
-    private async ValueTask<IScheduler> ResolveAllowed(string schedulerName, WireRoute route, CancellationToken cancellationToken, bool carriesJobData = false)
-    {
-        SchedulerResolution resolved = await ResolveFor(schedulerName, route, carriesJobData, cancellationToken).ConfigureAwait(false);
-        return resolved.Scheduler;
-    }
-
-    /// <summary>
-    /// Refuses a call that changes something, in order: <see cref="QuartzDashboardOptions.ReadOnly" />,
-    /// which asks nothing, before the key is resolved, as it always was; the scheduler policy as the key is
-    /// resolved; then <see cref="QuartzDashboardOptions.OperationAuthorizationPolicy" /> at the level
-    /// <paramref name="route" /> needs. All before anything reaches the scheduler, so a refused call is
-    /// never sent to a scheduler in another process.
-    /// </summary>
-    private async ValueTask<SchedulerResolution> ResolveFor(string schedulerName, WireRoute route, bool carriesJobData, CancellationToken cancellationToken)
+    /// <remarks>
+    /// <para>
+    /// Refused in order: <see cref="QuartzDashboardOptions.ReadOnly" />, which asks nothing, before the key is
+    /// resolved, as it always was; the scheduler policy as the key is resolved; then
+    /// <see cref="QuartzDashboardOptions.OperationAuthorizationPolicy" /> at the level <paramref name="route" />
+    /// needs; then, for a verb that belongs to one process (<paramref name="nodeLocal" />), a window or a cluster;
+    /// and last the application's <see cref="IOperatorActionAuditor" />s. All before anything reaches the scheduler,
+    /// so a refused call is never sent to a scheduler in another process.
+    /// </para>
+    /// <para>
+    /// With an auditor registered, a role's refusal is recorded to it as refused, an auditor's refusal raises
+    /// <see cref="OperationRefusedException" /> with its reason, which the pages show as they show a role's, and how
+    /// the change ended is recorded once it has: done, not applied when <paramref name="applied" /> says the answer
+    /// changed nothing, or failed. A record that failed adds a warning toast: the change stands.
+    /// <paramref name="change" /> is handed the subject as authorized, whose requester an auditor may have named.
+    /// </para>
+    /// </remarks>
+    private async ValueTask<T> Change<T>(
+        string schedulerName,
+        WireRoute route,
+        ActionSubject subject,
+        Func<IScheduler, ActionSubject, ValueTask<T>> change,
+        Func<T, bool> applied,
+        CancellationToken cancellationToken,
+        bool carriesJobData = false,
+        string? nodeLocal = null)
     {
         EnsureWritable();
         SchedulerResolution resolved = await Resolve(schedulerName, cancellationToken).ConfigureAwait(false);
-        await authorization.EnsureAllowed(resolved.Ref, route, carriesJobData, cancellationToken).ConfigureAwait(false);
-        return resolved;
+        OperatorAudit? audit = OperatorAudit.Of(serviceProvider);
+
+        try
+        {
+            await authorization.EnsureAllowed(resolved.Ref, route, carriesJobData, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationRefusedException refusal) when (audit is not null)
+        {
+            OperatorAction refused = subject.ToAction(OperatorChannel.Dashboard, await authorization.Visitor().ConfigureAwait(false), route, refusal.Required, resolved.Ref);
+            await audit.Record(serviceProvider, refused, new OperatorActionOutcome(OperatorActionResult.Refused) { Message = $"needs {refusal.Required}" }, AuditLog)
+                .ConfigureAwait(false);
+            throw;
+        }
+
+        if (nodeLocal is not null)
+        {
+            EnsureNotAWindow(resolved, nodeLocal);
+            EnsureNotACluster(resolved, nodeLocal);
+        }
+
+        if (audit is null)
+        {
+            return await change(resolved.Scheduler, subject).ConfigureAwait(false);
+        }
+
+        SchedulerAccess access = SchedulerRoutes.RequiredAccess(route, carriesJobData);
+        OperatorAction action = subject.ToAction(OperatorChannel.Dashboard, await authorization.Visitor().ConfigureAwait(false), route, access, resolved.Ref);
+        AuditVerdict verdict = await audit.Authorize(serviceProvider, action, AuditLog, cancellationToken).ConfigureAwait(false);
+        if (!verdict.Allowed)
+        {
+            throw new OperationRefusedException(route.Name, resolved.Ref.Key, access, verdict.Reason);
+        }
+
+        T result;
+        try
+        {
+            result = await change(resolved.Scheduler, subject with { RequestedBy = verdict.Action.RequestedBy }).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            await audit.Record(
+                serviceProvider,
+                verdict.Action,
+                new OperatorActionOutcome(OperatorActionResult.Failed) { Message = exception.Message, Exception = exception },
+                AuditLog).ConfigureAwait(false);
+            throw;
+        }
+
+        OperatorActionOutcome outcome = new(applied(result) ? OperatorActionResult.Done : OperatorActionResult.NotApplied);
+        if (!await audit.Record(serviceProvider, verdict.Action, outcome, AuditLog).ConfigureAwait(false))
+        {
+            serviceProvider.GetService<ToastService>()?.Warning(AuditFailedWarning(route.Name));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The warning a visitor is shown when a change was made and the application's audit could not record it.
+    /// </summary>
+    internal static string AuditFailedWarning(string operation) => $"{operation} was done, but the application's audit could not record it.";
+
+    /// <summary>Where an auditor that threw is logged: <c>9120</c> and <c>9121</c>.</summary>
+    private IOperatorAuditLog AuditLog => serviceProvider.GetService<DashboardAuditLog>() ?? new DashboardAuditLog(Microsoft.Extensions.Logging.Abstractions.NullLogger<DashboardActionLog>.Instance);
+
+    /// <summary>
+    /// The pause the scheduler is asked to make — <paramref name="details" />, with the requester an auditor named —
+    /// or <see langword="null" /> for the reasonless pause, when it says nothing.
+    /// </summary>
+    private static PauseDetails? PauseOf(PauseDetails? details, ActionSubject subject)
+    {
+        PauseDetails? pause = ActionSubject.PauseFor(details, subject.RequestedBy);
+        return PauseDetails.SaysNothing(pause) ? null : pause;
+    }
+
+    /// <summary>The job a page's job form names, for the action's subject.</summary>
+    private static JobKey[]? JobOf(JobDetailDto? job)
+    {
+        return job is null || string.IsNullOrWhiteSpace(job.Name) ? null : [new JobKey(job.Name, job.Group)];
     }
 
     /// <summary>

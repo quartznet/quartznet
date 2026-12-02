@@ -42,7 +42,7 @@ namespace Quartz.AspNetCore.HttpApi.Util;
 /// every mutation.
 /// </para>
 /// </remarks>
-internal sealed class MutationAudit
+internal sealed class MutationAudit : IOperatorAuditLog
 {
     private readonly ILogger logger;
     private readonly IOperatorActionRecorder[] recorders;
@@ -83,7 +83,7 @@ internal sealed class MutationAudit
 
         // What the handler said about the change, in the dashboard's words, and whether the answer said nothing
         // was applied — which the dashboard's own entries record as not done.
-        Notify(new OperatorAction(OperatorChannel.HttpApi, user, schedulerKey, operation, Subject(context, schedulerKey), Succeeded: !AuditNote.WasNotApplied(context))
+        Notify(new OperatorActionEntry(OperatorChannel.HttpApi, user, schedulerKey, operation, Subject(context, schedulerKey), Succeeded: !AuditNote.WasNotApplied(context))
         {
             Message = AuditNote.Read(context)
         });
@@ -104,12 +104,48 @@ internal sealed class MutationAudit
         string user = UserName(context);
         logger.OperationRefused(user, operation, schedulerName, access);
 
-        Notify(new OperatorAction(OperatorChannel.HttpApi, user, schedulerName, operation, Subject(context, schedulerName), Succeeded: false)
+        Notify(new OperatorActionEntry(OperatorChannel.HttpApi, user, schedulerName, operation, Subject(context, schedulerName), Succeeded: false)
         {
             Refused = true,
             Message = $"needs {access}"
         });
     }
+
+    /// <summary>
+    /// Records that the application's <see cref="IOperatorActionAuditor" /> refused <paramref name="context" />'s
+    /// change, saying <paramref name="reason" /> (#4505).
+    /// </summary>
+    /// <remarks>
+    /// The sibling of <see cref="Refused" />, for a refusal that came with a reason rather than a role: logged as
+    /// <c>9015</c> and entered in the Action Log as refused, with the reason as its message.
+    /// </remarks>
+    public void RefusedByAudit(HttpContext context, string operation, string schedulerKey, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        string user = UserName(context);
+        logger.RefusedByAudit(user, operation, schedulerKey, reason);
+
+        Notify(new OperatorActionEntry(OperatorChannel.HttpApi, user, schedulerKey, operation, Subject(context, schedulerKey), Succeeded: false)
+        {
+            Refused = true,
+            Message = reason
+        });
+    }
+
+    /// <inheritdoc />
+    public void AuthorizeFailed(string auditor, OperatorAction action, Exception exception)
+    {
+        logger.AuditorAuthorizeFailed(auditor, action.Operation, Key(action), exception);
+    }
+
+    /// <inheritdoc />
+    public void RecordFailed(string auditor, OperatorAction action, OperatorActionResult result, Exception exception)
+    {
+        logger.AuditorRecordFailed(auditor, action.Operation, Key(action), result, exception);
+    }
+
+    private static string Key(OperatorAction action) => new SchedulerRef(action.SchedulerName, action.Target).Key;
 
     /// <summary>
     /// Hands the action to every recorder, none of which may fail the request it describes.
@@ -118,7 +154,7 @@ internal sealed class MutationAudit
     /// After the log line, which is the record that has to exist: a recorder that throws is a bug in the
     /// recorder, and the change it describes has already been made.
     /// </remarks>
-    private void Notify(OperatorAction action)
+    private void Notify(OperatorActionEntry action)
     {
         foreach (IOperatorActionRecorder recorder in recorders)
         {

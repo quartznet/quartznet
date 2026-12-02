@@ -8,3 +8,7 @@
     "MCP user {User} was rate limited calling {Tool} on scheduler {SchedulerKey}: retry after {RetryAfterSeconds} s"
 9504  Warning  McpLog.RequestRefused
     "MCP request refused: {Reason}"
+9505  Error  McpLog.AuditorAuthorizeFailed
+    "Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerKey}; the call was refused"
+9506  Error  McpLog.AuditorRecordFailed
+    "Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerKey}, which ended {Result}"

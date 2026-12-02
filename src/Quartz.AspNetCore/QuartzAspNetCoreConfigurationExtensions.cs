@@ -57,6 +57,10 @@ public static class QuartzAspNetCoreConfigurationExtensions
         // what its own buttons did and nothing else.
         services.TryAddSingleton<MutationAudit>();
 
+        // The application's own audit: every IOperatorActionAuditor it registers is asked before a change and
+        // told after it (#4505). With none registered this costs a container lookup per change and nothing else.
+        services.TryAddSingleton<OperatorAudit>();
+
         // The API serves the history of what its schedulers have run, so something has to record it.
         // In memory and bounded, as the dashboard's has always been: a worker that maps the API answers
         // the history routes rather than answering them empty with nothing to say why. Idempotent, so an

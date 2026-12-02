@@ -56,7 +56,7 @@ internal sealed class HttpApiActionRecorder : IOperatorActionRecorder
         timeProvider = services.GetService<TimeProvider>() ?? TimeProvider.System;
     }
 
-    public void Record(OperatorAction action)
+    public void Record(OperatorActionEntry action)
     {
         ArgumentNullException.ThrowIfNull(action);
 

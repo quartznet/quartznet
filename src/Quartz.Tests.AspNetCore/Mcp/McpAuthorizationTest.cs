@@ -56,7 +56,7 @@ public sealed class McpAuthorizationTest
         (await host.Scheduler.GetTriggerState(trigger)).Should().Be(TriggerState.Normal, "a refused call reaches no scheduler");
 
         host.Logs.WithEventId(9501).Should().ContainSingle().Which.Properties["User"].Should().Be("quartz-viewer-user");
-        recorder.Actions.Should().ContainSingle().Which.Should().Match<OperatorAction>(action =>
+        recorder.Actions.Should().ContainSingle().Which.Should().Match<OperatorActionEntry>(action =>
             action.Via == OperatorChannel.Mcp && action.Refused && !action.Succeeded && action.User == "quartz-viewer-user"
             && action.Operation == "PauseTrigger" && action.Client == "test-agent/1.0");
     }
@@ -215,9 +215,9 @@ public sealed class McpAuthorizationTest
 /// <summary>Keeps every action an <see cref="IOperatorActionRecorder" /> is handed.</summary>
 internal sealed class RecordingRecorder : IOperatorActionRecorder
 {
-    private readonly List<OperatorAction> actions = [];
+    private readonly List<OperatorActionEntry> actions = [];
 
-    public List<OperatorAction> Actions
+    public List<OperatorActionEntry> Actions
     {
         get
         {
@@ -228,7 +228,7 @@ internal sealed class RecordingRecorder : IOperatorActionRecorder
         }
     }
 
-    public void Record(OperatorAction action)
+    public void Record(OperatorActionEntry action)
     {
         lock (actions)
         {

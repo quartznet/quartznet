@@ -37,7 +37,7 @@ namespace Quartz.Mcp.Impl;
 /// comes first and is the record that has to exist; a recorder that throws is logged as the HTTP API logs one, and
 /// never fails the call it describes.
 /// </remarks>
-internal sealed class McpRecords
+internal sealed class McpRecords : IOperatorAuditLog
 {
     private readonly ILogger logger;
     private readonly IOperatorActionRecorder[] recorders;
@@ -61,7 +61,7 @@ internal sealed class McpRecords
         string subject = call.Subject ?? key;
         logger.ToolChanged(call.Caller.Name, call.Caller.ClientOrUnknown, call.Tool.Name, key, subject);
 
-        Notify(new OperatorAction(OperatorChannel.Mcp, call.Caller.Name, key, Operation(call.Tool), subject, Succeeded: call.Applied)
+        Notify(new OperatorActionEntry(OperatorChannel.Mcp, call.Caller.Name, key, Operation(call.Tool), subject, Succeeded: call.Applied)
         {
             Client = call.Caller.Client,
             Message = call.Note,
@@ -77,7 +77,7 @@ internal sealed class McpRecords
 
         if (refusal.Action)
         {
-            Notify(new OperatorAction(OperatorChannel.Mcp, caller.Name, schedulerKey, Operation(tool), subject ?? schedulerKey, Succeeded: false)
+            Notify(new OperatorActionEntry(OperatorChannel.Mcp, caller.Name, schedulerKey, Operation(tool), subject ?? schedulerKey, Succeeded: false)
             {
                 Refused = true,
                 Client = caller.Client,
@@ -119,13 +119,25 @@ internal sealed class McpRecords
         }
     }
 
+    /// <inheritdoc />
+    public void AuthorizeFailed(string auditor, OperatorAction action, Exception exception)
+    {
+        logger.AuditorAuthorizeFailed(auditor, action.Operation, new SchedulerRef(action.SchedulerName, action.Target).Key, exception);
+    }
+
+    /// <inheritdoc />
+    public void RecordFailed(string auditor, OperatorAction action, OperatorActionResult result, Exception exception)
+    {
+        logger.AuditorRecordFailed(auditor, action.Operation, new SchedulerRef(action.SchedulerName, action.Target).Key, result, exception);
+    }
+
     /// <summary>
     /// What the Action Log calls the action: the name of the route the tool changes through, the word an HTTP API
     /// entry and the dashboard's own button use for the same change.
     /// </summary>
     internal static string Operation(QuartzTool tool) => tool.Routes[0].Name;
 
-    private void Notify(OperatorAction action)
+    private void Notify(OperatorActionEntry action)
     {
         foreach (IOperatorActionRecorder recorder in recorders)
         {
