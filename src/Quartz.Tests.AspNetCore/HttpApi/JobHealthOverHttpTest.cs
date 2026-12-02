@@ -96,15 +96,19 @@ public sealed class JobHealthOverHttpTest
         failing.GetProperty("lastFailureMessage").GetString().Should().Be("it broke");
     }
 
+    /// <summary>
+    /// The listing answers the jobs that need attention only, which is short by nature: an unpaged status of every job
+    /// is not offered at View access. How a page of jobs is, the healthy included, is the fetch's.
+    /// </summary>
     [Test]
-    public async Task IncludeHealthyAnswersForEveryJob()
+    public async Task TheListingNeverAnswersTheHealthy()
     {
         Api api = await StartApi();
 
         JobHealthDto[] answer = (await api.Client.GetFromJsonAsync<JobHealthDto[]>(
             $"schedulers/{api.SchedulerName}/jobs/health?includeHealthy=true", api.Wire))!;
 
-        answer.Select(x => (x.Job.Name, x.Status)).Should().Equal([("late", "Unhealthy"), ("failing", "Degraded"), ("fine", "Healthy")]);
+        answer.Select(x => x.Job.Name).Should().Equal(["late", "failing"], "the query string names nothing the route reads");
     }
 
     [Test]
@@ -133,6 +137,10 @@ public sealed class JobHealthOverHttpTest
 
         JobHealthQuery page = new() { Jobs = [Fine, Late], IncludeHealthy = true };
         (await client.GetJobHealth(page)).Should().BeEquivalentTo(await api.Scheduler.GetJobHealth(page), options => options.WithStrictOrdering());
+
+        // Every job with the healthy: the job listing a page at a time, each page fetched, ordered as one answer is.
+        JobHealthQuery every = new() { IncludeHealthy = true };
+        (await client.GetJobHealth(every)).Should().BeEquivalentTo(await api.Scheduler.GetJobHealth(every), options => options.WithStrictOrdering());
         (await client.GetJobHealth(new JobHealthQuery { Jobs = [] })).Should().BeEmpty("nothing is asked for no jobs");
     }
 

@@ -155,7 +155,7 @@ Every path below is prefixed `{ApiPath}/schedulers/{name}`.
 | `GET` | `…/jobs/{jobGroup}/{jobName}/triggers` | Every trigger pointing at that job |
 | `GET` | `…/jobs/fire-instances` | paged fire instances ([below](#fire-instances)) |
 | `GET` | `…/jobs/fire-instances/{fireInstanceId}/log` | The lines a running firing logged after `?after=`, read where it runs ([below](#a-running-firing-s-log)) |
-| `GET` | `…/jobs/health` | The jobs that [need attention](#jobs-that-need-attention), gravest first; `?includeHealthy=true` for every job. From 4.10 |
+| `GET` | `…/jobs/health` | The jobs that [need attention](#jobs-that-need-attention), gravest first. From 4.10 |
 | `POST` | `…/jobs/health/fetch` | Whether up to 1000 jobs need attention; a read. From 4.10 |
 | `POST` | `…/jobs/{jobGroup}/{jobName}/pause` | `{ applied }`; optional [reason body](#a-pause-can-say-why) |
 | `POST` | `…/jobs/pause` | `{ groups }`; group matcher in the query string; optional reason body |
@@ -912,8 +912,8 @@ From 4.10. What `scheduler.GetJobHealth()` answers in the host's process: each j
 
 | Route | Answers |
 |---|---|
-| `GET …/jobs/health` | The jobs that need attention, gravest first, then by group and name. `?includeHealthy=true` answers every job |
-| `POST …/jobs/health/fetch` | Body `{ "jobs": [ { "name", "group" } ], "includeHealthy": false }`, at most 1000 jobs. A read, served when `ReadOnly` |
+| `GET …/jobs/health` | The jobs that need attention, gravest first, then by group and name. Never the healthy: how a page of jobs is, every job of it, is the fetch's |
+| `POST …/jobs/health/fetch` | Body `{ "jobs": [ { "name", "group" } ], "includeHealthy": false }`, at most 1000 jobs; `true` answers the healthy of them too. A read, served when `ReadOnly` |
 
 ```json
 [

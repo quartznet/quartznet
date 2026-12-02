@@ -344,24 +344,26 @@ internal static class SchedulerOperations
     }
 
     /// <summary>
-    /// Which of the scheduler's jobs need attention, and why: every job when <paramref name="includeHealthy" /> is
-    /// set. Gravest first, then by group and name (#4502).
+    /// Which of the scheduler's jobs need attention, and why. Gravest first, then by group and name (#4502).
     /// </summary>
     /// <remarks>
     /// A scheduler reached through a proxy asks its host; a scheduler of this process, a window included, is judged
     /// here from <paramref name="history" />, read only then.
     /// </remarks>
     /// <exception cref="NotSupportedException">The history keeps no per-job status, or the host is older than 4.10.</exception>
+    /// <remarks>
+    /// The listing answers the jobs that need attention only, which is short by nature. How every job is, the healthy
+    /// included, is read a page at a time with <see cref="FetchJobHealth" />.
+    /// </remarks>
     public static async ValueTask<JobHealthDto[]> QueryJobHealth(
         IScheduler scheduler,
         Func<IExecutionHistoryStore> history,
-        bool includeHealthy,
         CancellationToken cancellationToken)
     {
         List<JobHealth> answer = await JobHealthReading.Read(
             scheduler,
             history,
-            new JobHealthQuery { IncludeHealthy = includeHealthy },
+            new JobHealthQuery(),
             cancellationToken).ConfigureAwait(false);
 
         return [.. answer.Select(JobHealthDto.Create)];
@@ -371,7 +373,11 @@ internal static class SchedulerOperations
     /// Which of the jobs the request names need attention, and why, or how every one of them is when it asks for the
     /// healthy too: the one read a page of jobs, or one job's page, makes (#4502).
     /// </summary>
-    /// <inheritdoc cref="QueryJobHealth" path="/remarks|/exception" />
+    /// <remarks>
+    /// A scheduler reached through a proxy asks its host; a scheduler of this process, a window included, is judged
+    /// here from <paramref name="history" />, read only then.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The history keeps no per-job status, or the host is older than 4.10.</exception>
     public static async ValueTask<JobHealthDto[]> FetchJobHealth(
         IScheduler scheduler,
         Func<IExecutionHistoryStore> history,

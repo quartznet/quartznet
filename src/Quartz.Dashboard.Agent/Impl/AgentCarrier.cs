@@ -367,7 +367,7 @@ internal sealed class AgentCarrier
             return call.Json(Served(() => SchedulerOperations.FetchJobRunStatuses(call.Scheduler, call.Carrier.History(), request, call.Token)));
         };
         handlers[SchedulerRoutes.QueryJobHealth] = call => call.Json(Served(() => SchedulerOperations.QueryJobHealth(
-            call.Scheduler, call.Carrier.History, call.Query.GetNullableBool("includeHealthy") ?? false, call.Token)));
+            call.Scheduler, call.Carrier.History, call.Token)));
         handlers[SchedulerRoutes.FetchJobHealth] = call =>
         {
             JobHealthFetchRequest request = call.Body<JobHealthFetchRequest>();

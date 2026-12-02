@@ -775,7 +775,8 @@ internal static class SchedulerEndpoints
     /// <remarks>
     /// <para>
     /// From 4.10 (#4502). The answer <c>scheduler.GetJobHealth()</c> gives in the scheduler's own process, the
-    /// Quartz health check's for the jobs it requires. <c>includeHealthy=true</c> answers for every job.
+    /// Quartz health check's for the jobs it requires. Only the jobs that need attention are listed; how every job of a
+    /// page is, the healthy included, is the fetch's.
     /// </para>
     /// <para>
     /// A history that keeps no per-job status answers <c>501</c>, naming <see cref="NotSupportedException" />. A
@@ -790,13 +791,11 @@ internal static class SchedulerEndpoints
         HttpContext httpContext,
         string schedulerName,
         [FromQuery(Name = HttpApiConstants.TargetQueryParameter)] string? target,
-        [Description("true to answer for every job, false (the default) for the jobs that need attention")] bool includeHealthy = false,
         CancellationToken cancellationToken = default)
     {
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, scheduler => Served(() => SchedulerOperations.QueryJobHealth(
             scheduler,
             () => HistoryFor(httpContext, historyStore, target, scheduler),
-            includeHealthy,
             cancellationToken)));
     }
 
