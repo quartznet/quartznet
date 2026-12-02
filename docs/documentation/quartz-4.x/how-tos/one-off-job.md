@@ -355,7 +355,7 @@ public sealed class AuditedExportJob(ILogger<AuditedExportJob> logger) : IJob
 * **It rides on the trigger's own data**, under `QRTZ_REQUESTED_BY`, beside the manual mark: every store keeps it,
   and every retry and recovery of the run names the same requester. `MergedJobDataMap` shows it.
 * **`FiringOccurrence.RequestedBy`** names it for a manual run and a backfill, and is `null` for a scheduled
-  firing. It is part of the occurrence's equality.
+  firing. It takes no part in the occurrence's equality: who asked is not which occurrence it is.
 * **The HTTP API, MCP and the dashboard fill it in.** The HTTP API records the body's `requestedBy`, else the
   authenticated user; MCP its caller, as `<name> via MCP`; the dashboard its visitor. It is not job data, so a
   run that names a requester and carries no data stays at the `Operate` role.

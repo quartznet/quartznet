@@ -1162,6 +1162,8 @@ From 4.10. `POST …/jobs/{jobGroup}/{jobName}/trigger` takes `requestedBy` besi
 - The run records it as its history row's [`requestedBy`](#execution-history), and the job reads it as
   `context.GetOccurrence().RequestedBy`. Left out or blank, the host records the authenticated user's name, as a
   pause does; a dashboard calling with a service identity names its visitor in the body.
+- It is the caller's word: the host does not check it against the authenticated user, as with a pause's
+  `requestedBy`. The audit line [`9007`](#production-hardening) names the authenticated caller.
 - It is not job data: a body with `requestedBy` and no `jobData` needs `Operate`, as an empty body does.
 - `HttpScheduler` sends `TriggerJobOptions.RequestedBy` here. A host older than 4.10 ignores the member: the run
   happens, recorded without a requester.

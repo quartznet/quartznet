@@ -607,6 +607,8 @@ namespace Quartz
         public bool Recovering { get; init; }
         public string? RequestedBy { get; init; }
         public int RetryAttempt { get; init; }
+        public bool Equals(Quartz.FiringOccurrence other) { }
+        public override int GetHashCode() { }
     }
     public enum FiringOrigin
     {
