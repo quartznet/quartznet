@@ -313,10 +313,9 @@ internal sealed class SchedulerScopedServiceProvider
     /// <see cref="DelegateJob" /> is the exception, and neither container builds it.
     /// </para>
     /// <para>
-    /// Options belong to whoever configured them. The tenant's own settings are its container's, and so
-    /// is anything Quartz declares, since the tenant is the only scheduler its container holds; an
-    /// application's options type is the application's, and reading it from the tenant would answer with
-    /// a freshly defaulted instance nobody configured.
+    /// Options belong to whoever configured them, which <see cref="ApplicationLink.Options" /> decides for
+    /// this and for every other lookup that asks a container built beside the application before the
+    /// application's.
     /// </para>
     /// <para>
     /// An <see cref="IEnumerable{T}" /> is the one shape where "the tenant answered nothing" and "the
@@ -340,14 +339,9 @@ internal sealed class SchedulerScopedServiceProvider
         {
             Type definition = serviceType.GetGenericTypeDefinition();
 
-            if (definition == typeof(IOptions<>)
-                || definition == typeof(IOptionsMonitor<>)
-                || definition == typeof(IOptionsSnapshot<>)
-                || definition == typeof(IOptionsFactory<>))
+            if (ApplicationLink.IsOptionsService(definition))
             {
-                return application.ConfiguresOptions(serviceType.GenericTypeArguments[0])
-                    ? inner.GetService(serviceType)
-                    : application.Application.GetService(serviceType);
+                return application.Options(inner, serviceType);
             }
 
             if (definition == typeof(IEnumerable<>))
@@ -577,6 +571,10 @@ internal sealed class SchedulerScopedServiceProvider
 /// application's data sources.
 /// </para>
 /// <para>
+/// Which of the two containers answers an options request is decided here, in <see cref="Options" />, for
+/// both of the lookups that ask a container built beside the application before the application's.
+/// </para>
+/// <para>
 /// A record so that <c>with</c> can re-point it at a scope's provider while keeping what was computed
 /// once for the generation.
 /// </para>
@@ -585,6 +583,45 @@ internal sealed class SchedulerScopedServiceProvider
 internal sealed record ApplicationLink(IServiceProvider Application)
 {
     private static readonly Assembly quartz = typeof(IScheduler).Assembly;
+
+    /// <summary>
+    /// The link a container built beside <paramref name="application" /> registers, once
+    /// <paramref name="services" /> holds everything that container will.
+    /// </summary>
+    public static ApplicationLink Beside(IServiceProvider application, IServiceCollection services)
+    {
+        return new ApplicationLink(application) { ConfiguredOptions = ConfiguredOptionsOf(services) };
+    }
+
+    /// <summary>
+    /// Whether a generic type definition is one of the services the options framework answers with.
+    /// </summary>
+    public static bool IsOptionsService(Type definition)
+    {
+        return definition == typeof(IOptions<>)
+            || definition == typeof(IOptionsMonitor<>)
+            || definition == typeof(IOptionsSnapshot<>)
+            || definition == typeof(IOptionsFactory<>);
+    }
+
+    /// <summary>
+    /// Answers a request for an options service from whichever container configured its options type:
+    /// <paramref name="own" />, the container built beside the application, when it did, and the
+    /// application's otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Decided rather than tried. A container answers an options request for a type nobody configured
+    /// with a freshly defaulted instance, never with nothing, so "the own container, then the application's"
+    /// would hand the application's settings over as a copy nobody wrote.
+    /// </remarks>
+    /// <param name="own">The container built beside the application.</param>
+    /// <param name="serviceType">An options service, closed over its options type.</param>
+    public object? Options(IServiceProvider own, Type serviceType)
+    {
+        return ConfiguresOptions(serviceType.GenericTypeArguments[0])
+            ? own.GetService(serviceType)
+            : Application.GetService(serviceType);
+    }
 
     /// <summary>
     /// The options types the tenant's own container configures, validates or post-configures.
@@ -609,6 +646,38 @@ internal sealed record ApplicationLink(IServiceProvider Application)
     public bool ConfiguresOptions(Type optionsType)
     {
         return optionsType.Assembly == quartz || ConfiguredOptions.Contains(optionsType);
+    }
+
+    /// <summary>
+    /// The options types a collection says something about, so that reading one of them resolves in the
+    /// container built from it rather than from the application.
+    /// </summary>
+    /// <remarks>
+    /// Read off the descriptors rather than probed for through the built container, because probing
+    /// means closing <c>IConfigureOptions&lt;&gt;</c> over a type known only at run time — which a
+    /// native AOT publish cannot do, and which this list gets for free by reading the closed generics
+    /// that are already there.
+    /// </remarks>
+    private static FrozenSet<Type> ConfiguredOptionsOf(IServiceCollection services)
+    {
+        HashSet<Type> configured = [];
+        foreach (ServiceDescriptor descriptor in services)
+        {
+            if (!descriptor.ServiceType.IsConstructedGenericType)
+            {
+                continue;
+            }
+
+            Type definition = descriptor.ServiceType.GetGenericTypeDefinition();
+            if (definition == typeof(IConfigureOptions<>)
+                || definition == typeof(IPostConfigureOptions<>)
+                || definition == typeof(IValidateOptions<>))
+            {
+                configured.Add(descriptor.ServiceType.GenericTypeArguments[0]);
+            }
+        }
+
+        return configured.ToFrozenSet();
     }
 }
 

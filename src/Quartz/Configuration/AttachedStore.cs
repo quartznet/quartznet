@@ -350,17 +350,18 @@ internal sealed class AttachedStore : IAsyncDisposable
             services.AddSingleton(timeProvider);
         }
 
-        // The connections likewise: the recipe is the nodes' own, and theirs very often takes a data source
-        // the application registered, or a connection string named in the application's configuration. The
-        // link is what the store builder looks through after this container, as it does in a window (#4518).
-        // What it resolves there stays the application's, and disposing the probe leaves it alone.
-        services.AddSingleton(new ApplicationLink(application));
-
         new QuartzBuilder(services, schedulerKey: null)
             .ConfigureScheduler(static options => options.InstanceName = ProbeSchedulerName)
             .UsePersistentStore(configure);
 
         services.AddQuartzScheduler();
+
+        // The connections likewise: the recipe is the nodes' own, and theirs very often takes a data source
+        // the application registered, its settings, or a connection string named in its configuration. The
+        // link is what the store builder looks through after this container, as it does in a window (#4518).
+        // Built once the recipe has run, so an options type the recipe configured itself is read here.
+        // What it resolves in the application stays the application's, and disposing the probe leaves it.
+        services.AddSingleton(ApplicationLink.Beside(application, services));
 
         ServiceProvider built = services.BuildServiceProvider();
         try
