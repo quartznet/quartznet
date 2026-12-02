@@ -259,12 +259,22 @@ public class PropertySettingJobFactory : SimpleJobFactory
     /// <summary>
     /// Sets the object properties.
     /// </summary>
+    /// <remarks>
+    /// A key Quartz writes for itself, one starting <c>QRTZ_</c>, is not a property of the job and is passed over:
+    /// with <see cref="Quartz.Impl.PropertyMismatchBehavior.Throw" />, the job input, a manual run's mark or a declared
+    /// success window would otherwise fail every firing that carries one (#4502).
+    /// </remarks>
     /// <param name="obj">The object to set properties to.</param>
     /// <param name="data">The data to set.</param>
     public virtual void SetObjectProperties(object obj, JobDataMap data)
     {
         foreach (string name in data.Keys)
         {
+            if (name.StartsWith(SchedulerConstants.ReservedKeyPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             SetObjectProperty(obj, name, data[name]);
         }
     }

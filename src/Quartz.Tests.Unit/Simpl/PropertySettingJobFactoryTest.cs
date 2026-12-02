@@ -162,6 +162,29 @@ public class PropertySettingJobFactoryTest
             + "the invariant culture to find IntValue");
     }
 
+    /// <summary>
+    /// A key Quartz writes for itself is no property of the job: with Throw, a declared success window, the job input or
+    /// a manual run's mark failed every firing that carried one (#4502).
+    /// </summary>
+    [Test]
+    public void QuartzsOwnKeysAreNotSetAsProperties()
+    {
+        JobDataMap jobDataMap = new()
+        {
+            [SchedulerConstants.SuccessWithin] = "01:00:00",
+            [SchedulerConstants.SuccessWithinStatus] = "Unhealthy",
+            [SchedulerConstants.JobInput] = "{}",
+            [SchedulerConstants.ManualTrigger] = "true",
+            ["intValue"] = 7
+        };
+        TestObject myObject = new();
+
+        Action act = () => factory.SetObjectProperties(myObject, jobDataMap);
+
+        act.Should().NotThrow("PropertyMismatchBehavior.Throw is about the application's own keys");
+        myObject.IntValue.Should().Be(7, "the application's own keys are still set");
+    }
+
     [Test]
     public void TestSetObjectPropsUnknownProperty()
     {
