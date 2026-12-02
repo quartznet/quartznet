@@ -1,4 +1,5 @@
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard;
 
@@ -36,6 +37,47 @@ public class RunResultDisplayTest
     {
         RunResultDisplay.Label((JobRunResult) 9).Should().Be("9",
             "calling it one of the four results it is not would be a lie about the run");
+    }
+
+    /// <summary>
+    /// The count line tallies each result from a whole list, says only the failures of a partial one, and names a run
+    /// over nothing (#4520).
+    /// </summary>
+    [Test]
+    public void TheItemCountLineSaysWhatTheRowCanCount()
+    {
+        DashboardHistoryEntry entry = TestData.Dashboard.HistoryEntry(TimeSpan.FromSeconds(1));
+
+        RunResultDisplay.ItemCountLine(entry).Should().BeNull("a run that reported no items has no line");
+        RunResultDisplay.ItemCountLine(entry with { Items = [], ItemCount = 0, FailedItemCount = 0 }).Should().Be("No items",
+            "a run over no tenants says so");
+        RunResultDisplay.ItemCountLine(entry with
+        {
+            Items = [JobRunItem.Failed("a"), new JobRunItem("b", JobRunResult.Cancelled), new JobRunItem("c", (JobRunResult) 9), JobRunItem.Succeeded("d")],
+            ItemCount = 4,
+            FailedItemCount = 1
+        }).Should().Be("4 items: 1 succeeded, 1 cancelled, 1 failed, 1 other",
+            "a result a newer host appended is counted, as something other than the four this version names");
+        RunResultDisplay.ItemCountLine(entry with { ItemCount = 1, FailedItemCount = 0 }).Should().Be("1 item: 0 failed",
+            "a listing carries the counts alone");
+        RunResultDisplay.FailedItemsChip(entry with { ItemCount = 2000, FailedItemCount = 3 }).Should().Be("3/2,000 items failed");
+        RunResultDisplay.FailedItemsText(entry with { ItemCount = 1, FailedItemCount = 1 }).Should().Be("1 of 1 item failed");
+        RunResultDisplay.FailedItemsChip(entry with { ItemCount = 2, FailedItemCount = 0 }).Should().BeNull("no item failed");
+    }
+
+    [Test]
+    public void APartialListThatCouldNotKeepEveryFailureSaysHowManyAreLeftOff()
+    {
+        DashboardHistoryEntry entry = TestData.Dashboard.HistoryEntry(TimeSpan.FromSeconds(1)) with
+        {
+            Items = [JobRunItem.Failed("a"), JobRunItem.Failed("b")],
+            ItemCount = 5000,
+            FailedItemCount = 900
+        };
+
+        RunResultDisplay.PartialItemsNote(entry).Should().Be(
+            "Showing the 2 items that fit of 5,000: all of them failed, and 898 more failed items are left off.");
+        RunResultDisplay.PartialItemsNote(entry with { ItemCount = 2 }).Should().BeNull("every item is listed");
     }
 
     [TestCase(MisfireReason.Missed, "Misfire")]

@@ -486,6 +486,58 @@ public abstract class ExecutionOutcomeRoundTripTest
     }
 
     /// <summary>
+    /// A run's items go into <c>ITEMS</c> as JSON through the large-text binding and come back on the single read
+    /// only, their counts on every read, and the failed-items filter is a predicate this dialect answers (#4520).
+    /// </summary>
+    /// <remarks>
+    /// The list is filled to its 16 KB with keys and messages outside ASCII, so it is longer than any string column
+    /// in characters of more than one byte once read back, and on Oracle past the 4,000 bytes a <c>Varchar2</c>
+    /// parameter holds.
+    /// </remarks>
+    [Test]
+    public async Task ARunsItemsAndTheirCountsRoundTripAndTheFailedItemsFilterNarrows()
+    {
+        RecordedItems recorded = ExecutionItemsWriter.Fit(Enumerable.Range(0, 2000)
+            .Select(i => i % 500 == 3
+                ? JobRunItem.Failed("Mandant-é日本-" + i.ToString(CultureInfo.InvariantCulture), "Zeitüberschreitung 日本")
+                : JobRunItem.Succeeded("Mandant-é日本-" + i.ToString(CultureInfo.InvariantCulture)))
+            .ToList());
+        ExecutionItemsWriter.Write(recorded.Items)!.Length.Should().BeGreaterThan(JobRunReport.MaxItemsLength - 200,
+            "the case is only worth having near the budget");
+
+        using AdoExecutionHistoryStore store = await CreateStore(_ => { });
+        await store.AddExecution(Run("tenants", "failed-by-items", Now.AddMinutes(-3), JobRunResult.Failed) with
+        {
+            Items = recorded.Items,
+            ItemCount = recorded.Count,
+            FailedItemCount = recorded.FailedCount
+        });
+        await store.AddExecution(Run("tenants", "all-fine", Now.AddMinutes(-2), JobRunResult.Succeeded) with
+        {
+            Items = [JobRunItem.Succeeded("acme")],
+            ItemCount = 1,
+            FailedItemCount = 0
+        });
+        await store.AddExecution(Run("plain", "no-items", Now.AddMinutes(-1), JobRunResult.Succeeded));
+
+        List<ExecutionHistoryEntry> rows = (await store.QueryExecutions(Query())).Items.ToList();
+        rows.Should().HaveCount(3);
+        rows.Should().OnlyContain(row => row.Items == null, "the listing leaves ITEMS out, as it leaves the log out");
+        rows.Single(row => row.EntryId == "failed-by-items").ItemCount.Should().Be(2000, "the counts are read from this dialect's integer");
+        rows.Single(row => row.EntryId == "failed-by-items").FailedItemCount.Should().Be(4);
+        rows.Single(row => row.EntryId == "no-items").ItemCount.Should().BeNull("a run with no items writes NULL");
+
+        ExecutionHistoryEntry read = await store.GetExecution(schedulerName, "failed-by-items");
+        read.Should().NotBeNull("on Oracle a Varchar2 parameter past 4,000 bytes into the CLOB fails the whole unit");
+        read.Items.Should().Equal(recorded.Items!, "the items come back as the recorder kept them, failed first");
+
+        (await store.QueryExecutions(Query() with { HasFailedItems = true })).Items.Select(row => row.EntryId)
+            .Should().Equal(["failed-by-items"]);
+        (await store.QueryExecutions(Query() with { HasFailedItems = false })).Items.Select(row => row.EntryId)
+            .Should().BeEquivalentTo(["all-fine", "no-items"], "a run with none failed, and one with no items, are the others");
+    }
+
+    /// <summary>
     /// The status row is inserted by a job's first run and updated by every later one, each kind of run
     /// through its own statement, and ends where <see cref="JobRunStatusFold" /> ends.
     /// </summary>
