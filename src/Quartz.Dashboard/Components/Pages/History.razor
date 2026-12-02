@@ -313,9 +313,12 @@
                             }
                             @* A run over items (4.10) says how many failed, under the result, or how many it had when none
                                did; its title is the count line. A row written before 4.10 has neither. *@
-                            @if (RunResultDisplay.FailedItemsChip(entry) is { } failedItems)
+                            @* A screen reader hears the total after the visible "1 failed", as it hears a badge's requester:
+                               beside a result, "1 failed" alone is ambiguous, and a title is no reliable name. The space is
+                               written out, since Razor drops the whitespace that leads an element's text. *@
+                            @if (RunResultDisplay.FailedItemsChip(entry) is { } failedItems && entry.ItemCount is { } itemTotal)
                             {
-                                <span class="@RunResultDisplay.FailedItemsChipClass(entry)" data-testid="history-failed-items" title="@RunResultDisplay.ItemCountLine(entry)">@failedItems</span>
+                                <span class="@RunResultDisplay.FailedItemsChipClass(entry)" data-testid="history-failed-items" title="@RunResultDisplay.ItemCountLine(entry)">@failedItems<span class="qz-sr-only">@(" of " + ItemsLabel(itemTotal))</span></span>
                             }
                             else if (entry.ItemCount is { } itemCount && itemCount > 0)
                             {
