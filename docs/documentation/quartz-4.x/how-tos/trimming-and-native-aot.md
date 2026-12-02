@@ -62,7 +62,7 @@ arrived in .NET 10, and many compatible libraries do not declare it. Treat the l
 | `Quartz.Plugins` | yes | yes | `Quartz.Trimming.Canary`: JSON and XML schedule files, structured job logging | nothing |
 | `Quartz.Plugins.TimeZoneConverter` | yes | yes | `Quartz.Trimming.Canary`, published without ICU: a zone only the converter resolves | nothing |
 | `Quartz.HttpClient` | yes | yes | `Quartz.Trimming.Canary.Wire`: drives the HTTP API over loopback, reads its event stream | nothing |
-| `Quartz.AspNetCore` | yes | yes | `Quartz.Trimming.Canary.Wire`: serves the HTTP API on Kestrel | nothing |
+| `Quartz.AspNetCore` | yes | yes | `Quartz.Trimming.Canary.Wire`: serves the HTTP API on Kestrel, and describes it to an OpenAPI generator | nothing |
 | `Quartz.Dashboard.Agent` | yes | yes | `Quartz.Trimming.Canary.Wire`: dials a hub, is driven down the tunnel | nothing |
 | `Quartz.Extensions.Redis` | yes | no: a canary needs a Redis server | — | nothing |
 | `Quartz.Aspire` | yes | no: its one path names a driver, which is `[RequiresUnreferencedCode]` | — | that call site, at your `AddQuartzPersistentStore` |
@@ -437,6 +437,9 @@ Each step is a round trip:
 | statistics | counts the run in buckets of a day |
 | delete | deletes the job, and its trigger with it |
 | newer-host | reads a listing carrying names this client has no member for |
+
+Then it does what an OpenAPI generator does. The API explorer describes the endpoints, and `JsonSchemaExporter`
+exports a schema for every type they name.
 
 Its host calls `AddJobType<TJob>()` for the job the client names, which is what a trimmed host serving the
 API has to do for every job type a caller may send.
