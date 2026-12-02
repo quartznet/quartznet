@@ -60,7 +60,7 @@ public class RunResultDisplayTest
             "a result a newer host appended is counted, as something other than the four this version names");
         RunResultDisplay.ItemCountLine(entry with { ItemCount = 1, FailedItemCount = 0 }).Should().Be("1 item: 0 failed",
             "a listing carries the counts alone");
-        RunResultDisplay.FailedItemsChip(entry with { ItemCount = 2000, FailedItemCount = 3 }).Should().Be("3/2,000 items failed");
+        RunResultDisplay.FailedItemsChip(entry with { ItemCount = 2000, FailedItemCount = 1234 }).Should().Be("1,234 failed");
         RunResultDisplay.FailedItemsText(entry with { ItemCount = 1, FailedItemCount = 1 }).Should().Be("1 of 1 item failed");
         RunResultDisplay.FailedItemsChip(entry with { ItemCount = 2, FailedItemCount = 0 }).Should().BeNull("no item failed");
     }
@@ -76,7 +76,7 @@ public class RunResultDisplayTest
         };
 
         RunResultDisplay.PartialItemsNote(entry).Should().Be(
-            "Showing the 2 items that fit of 5,000: all of them failed, and 898 more failed items are left off.");
+            "Showing 2 of 5,000 items, all of them failed; 898 more failed items are left off.");
         RunResultDisplay.PartialItemsNote(entry with { ItemCount = 2 }).Should().BeNull("every item is listed");
     }
 

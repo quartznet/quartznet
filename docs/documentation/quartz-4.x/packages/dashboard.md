@@ -1524,7 +1524,7 @@ job's summary and metrics, and the error if any.
   the badge's tooltip says who asked for the run, and a screen reader reads it after the word. A row
   written before 4.4 shows *Succeeded* or *Failed*. See [Job Outcomes](../how-tos/job-outcomes.md).
 - **Items**, from 4.10: a run that [reported items](../how-tos/job-outcomes.md#report-items) wears a chip under its
-  result, *1/20 items failed*, whose title is its count line; amber on a run the job counted a success, red on a
+  result, *1 failed*, whose title is its count line, *20 items: 1 failed*; amber on a run the job counted a success, red on a
   failed one. A run whose items all went well shows *20 items*.
 - **Job and Trigger**: the name over its group. A key is never cut short: it wraps at its words. Each keeps at
   least 12rem (11.5rem below 1440px), and below that the table scrolls inside its card, never the page.
@@ -1560,9 +1560,10 @@ job's summary and metrics, and the error if any.
 - **The execution page** names the occurrence the run serves by what it is, so that wherever it says *Due*,
   Fired minus Due is about *Started late by*. *Manual* is shown only on a row from before 4.9; *Origin* says it
   on every later one. From 4.10, *Requested by* under it names who asked for a manual or backfill run, or a dash.
-  From 4.10 a run with items says how many failed beside its result, *Failed · 1 of 20 items failed*, and an
+  From 4.10 a run with items says how many failed beside its result, *1 of 20 items failed*, and an
   *Items* section lists them under one count line, *20 items: 18 succeeded, 1 skipped, 1 failed*: key, result and
-  message, failed first. A row that kept only the items that fit 16 KB says how many it shows. A run without
+  message, failed first, in a box that scrolls past 60% of the window's height. A row that kept only the items that
+  fit 16 KB says how many it shows: *Showing 464 of 2,000 items; every failed item is listed first.* A run without
   items has no section.
 
   | The run | The row | *Started late by* is measured from |

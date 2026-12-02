@@ -317,8 +317,8 @@ public class ExecutionDetailPageTest
 
         page.WaitForAssertion(() =>
         {
-            Words(page.Find("[data-testid=execution-result]").TextContent).Should().Be("Failed · 1 of 20 items failed",
-                "the Result row says how many items failed beside the run's own result");
+            Words(page.Find("[data-testid=execution-result]").TextContent).Should().Be("Failed 1 of 20 items failed",
+                "the Result row says how many items failed beside the run's own result, as History's badges sit beside theirs");
             page.Find("[data-testid=execution-failed-items]").ClassList.Should().Contain("qz-item-chip-danger",
                 "on a failed run the count wears the failure's colour");
             page.Find("[data-testid=execution-item-count]").TextContent.Should().Be("20 items: 18 succeeded, 1 skipped, 1 failed");
@@ -352,8 +352,51 @@ public class ExecutionDetailPageTest
             page.Find("[data-testid=execution-item-count]").TextContent.Should().Be("2,000 items: 3 failed",
                 "with only some items at hand, the line says what the row counted whole");
             page.Find("[data-testid=execution-items-partial]").TextContent.Should().Be(
-                "Showing the 4 items that fit of 2,000: every failed item is listed first.");
+                "Showing 4 of 2,000 items; every failed item is listed first.");
             page.FindAll("[data-testid=execution-items] tbody tr").Should().HaveCount(4);
+        });
+    }
+
+    /// <summary>
+    /// A run of hundreds of items keeps its list in a box that scrolls, as the captured log does, with the count line
+    /// and the note over it, so Metrics and the log stay within reach; and the list's columns are the same from run to
+    /// run.
+    /// </summary>
+    [Test]
+    public void TheItemsListScrollsInABoxOfItsOwnUnderItsCountLineAndNote()
+    {
+        GivenExecution(Entry() with
+        {
+            Succeeded = false,
+            Result = JobRunResult.Failed,
+            Items = [JobRunItem.Failed("a"), .. Enumerable.Range(0, 463).Select(i => JobRunItem.Succeeded("tenant-" + i))],
+            ItemCount = 2000,
+            FailedItemCount = 1
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            IElement box = page.Find("[data-testid=execution-items-scroll]");
+            box.ClassList.Should().Contain("qz-items-scroll", "the box is bounded and scrolls, as the captured log is");
+            box.GetAttribute("tabindex").Should().Be("0", "a keyboard reaches the list to scroll it");
+            box.QuerySelector("[data-testid=execution-items]").Should().NotBeNull("the table is what scrolls");
+            box.QuerySelectorAll("tbody tr").Should().HaveCount(464);
+
+            IElement countLine = page.Find("[data-testid=execution-item-count]");
+            IElement note = page.Find("[data-testid=execution-items-partial]");
+            box.Contains(countLine).Should().BeFalse("the count line stays over the list");
+            box.Contains(note).Should().BeFalse("and so does the note");
+            countLine.ClassList.Should().Contain("qz-items-summary", "it sits under its heading as Metrics' text does under its own");
+            note.TextContent.Should().Be("Showing 464 of 2,000 items; every failed item is listed first.");
+            List<IElement> order = [.. page.FindAll("[data-testid=execution-item-count], [data-testid=execution-items-partial], [data-testid=execution-items-scroll]")];
+            order.Select(x => x.GetAttribute("data-testid")).Should().Equal(
+                ["execution-item-count", "execution-items-partial", "execution-items-scroll"]);
+
+            page.FindAll("[data-testid=execution-items] thead th").Select(th => th.ClassName ?? "").Should().Equal(
+                ["qz-items-col-key", "qz-items-col-result", ""], "the key and the result have widths of their own");
+            page.Find("[data-testid=execution-no-metrics]").Should().NotBeNull("Metrics follows the list");
         });
     }
 
@@ -372,7 +415,7 @@ public class ExecutionDetailPageTest
 
         page.WaitForAssertion(() =>
         {
-            Words(page.Find("[data-testid=execution-result]").TextContent).Should().Be("Succeeded · 1 of 2 items failed");
+            Words(page.Find("[data-testid=execution-result]").TextContent).Should().Be("Succeeded 1 of 2 items failed");
             page.Find("[data-testid=execution-failed-items]").ClassList.Should().Contain("qz-item-chip-warning",
                 "a run the job counted a success still had an item fail, which is not a clean run");
         });
