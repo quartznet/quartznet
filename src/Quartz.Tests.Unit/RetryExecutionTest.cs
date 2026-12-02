@@ -255,12 +255,14 @@ public sealed class RetryExecutionTest
         FiringOccurrence occurrence = attempts.Select(x => x with { RetryAttempt = 0 }).Distinct().Should().ContainSingle(
             "every attempt serves the one occurrence, for the one reason, whatever the clock said when it ran").Subject;
         occurrence.Origin.Should().Be(origin);
-        occurrence.RequestedBy.Should().Be(origin switch
+        string requester = origin switch
         {
             FiringOrigin.Manual => "alice",
             FiringOrigin.Backfill => "ops",
             _ => null
-        }, "a retry keeps its trigger's data, so every attempt names who asked for the run (#4504)");
+        };
+        attempts.Should().OnlyContain(x => x.RequestedBy == requester,
+            "a retry keeps its trigger's data, so every attempt names who asked for the run (#4504)");
         if (origin == FiringOrigin.Backfill)
         {
             occurrence.OccurrenceUtc.Should().Be(slot, "a backfill's retries stand in for its slot too");

@@ -109,10 +109,14 @@ public sealed class FiringOccurrenceRecoverySqliteTest
             _ => null
         };
 
-        original.Should().Be(new FiringOccurrence(origin == FiringOrigin.Backfill ? slot : dueAt, origin) { RequestedBy = requester },
-            "the premise: the firing left behind serves its own occurrence, and names who asked for it");
+        original.Should().Be(new FiringOccurrence(origin == FiringOrigin.Backfill ? slot : dueAt, origin),
+            "the premise: the firing left behind serves its own occurrence");
         recovered.Should().Be(original with { Recovering = true },
-            "a recovery runs that firing again: the same occurrence, for the same reason, asked for by the same caller (#4504)");
+            "a recovery runs that firing again: the same occurrence, for the same reason");
+
+        // Not part of the occurrence's equality, so asserted on its own (#4504).
+        original.RequestedBy.Should().Be(requester, "the premise: the firing left behind names who asked for it");
+        recovered.RequestedBy.Should().Be(requester, "a recovery runs that firing again, asked for by the same caller");
     }
 
     private const string ManualRequester = "alice";

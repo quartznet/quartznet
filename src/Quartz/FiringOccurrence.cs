@@ -66,9 +66,31 @@ public readonly record struct FiringOccurrence(DateTimeOffset OccurrenceUtc, Fir
     /// <see cref="FiringOrigin.Schedule" />, and for a firing nobody named.
     /// </summary>
     /// <remarks>
-    /// The same on every retry and recovery of the occurrence, which carry the trigger's data, so deduplication
-    /// by occurrence is unchanged. It is part of equality: two manual runs asked for in the same instant by two
-    /// people are two occurrences.
+    /// Not part of equality: who asked is not which occurrence it is. Two backfills of one slot, asked for by two
+    /// people, serve one occurrence and compare equal, so a consumer that deduplicates on the struct runs the slot
+    /// once. The same on every retry and recovery of the occurrence, which carry the trigger's data.
     /// </remarks>
     public string? RequestedBy { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="other" /> is the same occurrence, at the same attempt: every member but
+    /// <see cref="RequestedBy" />, which says who asked rather than which occurrence it is.
+    /// </summary>
+    /// <param name="other">The occurrence to compare with.</param>
+    public bool Equals(FiringOccurrence other)
+    {
+        return OccurrenceUtc.Equals(other.OccurrenceUtc)
+               && Origin == other.Origin
+               && RetryAttempt == other.RetryAttempt
+               && Recovering == other.Recovering;
+    }
+
+    /// <summary>
+    /// The hash of the members <see cref="Equals(FiringOccurrence)" /> compares: every member but
+    /// <see cref="RequestedBy" />.
+    /// </summary>
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(OccurrenceUtc, Origin, RetryAttempt, Recovering);
+    }
 }

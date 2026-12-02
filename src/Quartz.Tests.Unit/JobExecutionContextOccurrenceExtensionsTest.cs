@@ -141,8 +141,10 @@ public sealed class JobExecutionContextOccurrenceExtensionsTest
         trigger.JobDataMap[SchedulerConstants.RequestedBy] = "alice";
         using JobExecutionContextImpl context = Build(trigger);
 
-        context.GetOccurrence().Should().Be(new FiringOccurrence(due, FiringOrigin.Manual) { RequestedBy = "alice" },
-            "the requester rides on the manual trigger's own map, beside its mark (#4504)");
+        FiringOccurrence occurrence = context.GetOccurrence();
+
+        occurrence.Should().Be(new FiringOccurrence(due, FiringOrigin.Manual));
+        occurrence.RequestedBy.Should().Be("alice", "the requester rides on the manual trigger's own map, beside its mark (#4504)");
     }
 
     [Test]
@@ -182,7 +184,10 @@ public sealed class JobExecutionContextOccurrenceExtensionsTest
         trigger.JobDataMap[SchedulerConstants.RequestedBy] = "ops";
         using JobExecutionContextImpl context = Build(trigger);
 
-        context.GetOccurrence().Should().Be(new FiringOccurrence(slot, FiringOrigin.Backfill) { RequestedBy = "ops" });
+        FiringOccurrence occurrence = context.GetOccurrence();
+
+        occurrence.Should().Be(new FiringOccurrence(slot, FiringOrigin.Backfill));
+        occurrence.RequestedBy.Should().Be("ops");
     }
 
     [Test]
@@ -200,20 +205,34 @@ public sealed class JobExecutionContextOccurrenceExtensionsTest
         blankContext.GetOccurrence().RequestedBy.Should().BeNull();
     }
 
+    /// <summary>
+    /// Who asked is not part of which occurrence it is: alice's and bob's backfills of one slot serve one occurrence,
+    /// and a consumer deduplicating on the struct runs the slot once (#4504).
+    /// </summary>
     [Test]
-    public void TwoManualRunsAskedForAtOnceByTwoPeopleAreTwoOccurrences()
+    public void WhoAskedIsNotPartOfWhichOccurrenceItIs()
+    {
+        FiringOccurrence alice = new(slot, FiringOrigin.Backfill) { RequestedBy = "alice" };
+        FiringOccurrence bob = alice with { RequestedBy = "bob" };
+        FiringOccurrence nobody = alice with { RequestedBy = null };
+
+        alice.Should().Be(bob);
+        (alice == bob).Should().BeTrue();
+        alice.GetHashCode().Should().Be(bob.GetHashCode());
+        alice.GetHashCode().Should().Be(nobody.GetHashCode());
+        new HashSet<FiringOccurrence> { alice, bob, nobody }.Should().ContainSingle(
+            "a consumer that deduplicates on the occurrence runs the slot once, whoever asked");
+        alice.Should().NotBe(alice with { RetryAttempt = 1 }, "the members that name the occurrence still decide equality");
+    }
+
+    [Test]
+    public void ARetryNamesTheSameRequester()
     {
         ITrigger alice = Trigger(manual: "true");
         alice.JobDataMap[SchedulerConstants.RequestedBy] = "alice";
-        ITrigger bob = Trigger(manual: "true");
-        bob.JobDataMap[SchedulerConstants.RequestedBy] = "bob";
-        using JobExecutionContextImpl first = Build(alice);
-        using JobExecutionContextImpl second = Build(bob);
         using JobExecutionContextImpl retry = Build(alice, retryAttempt: 1);
 
-        first.GetOccurrence().Should().NotBe(second.GetOccurrence());
-        retry.GetOccurrence().Should().Be(first.GetOccurrence() with { RetryAttempt = 1 },
-            "a retry carries its trigger's data, so it names the same requester");
+        retry.GetOccurrence().RequestedBy.Should().Be("alice", "a retry carries its trigger's data, so it names the same requester");
     }
 
     [Test]
