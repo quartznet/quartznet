@@ -916,7 +916,8 @@ this". From 4.4, a pause given a reason carries it in the message as `reason: â€
   push the dashboard's own entries out of the 250.
 - Other nodes' and other dashboards' actions are not here, and nothing survives a restart. An API action is also
   logged as event `9007`, a refusal as `9009`. From 4.10 the page says so under its title, naming the process, and
-  the Overview's *Recent admin actions* says *This process only*.
+  the Overview's *Recent admin actions* says *This process only*. With an [auditor](#auditing-every-change)
+  registered it adds *Every action is also handed to the application's audit.*
 
 **Where each action landed:**
 
@@ -932,7 +933,7 @@ this". From 4.4, a pause given a reason carries it in the message as `reason: â€
 **Every entry is also logged** at `Information` through the application's `ILogger`: event `9100` on success,
 `9101` on failure, each naming the visitor, action, target and scheduler, ending with `(origin â€¦, node â€¦)`. An
 action an [operator role](#operator-roles) refused is *Refused* on the page and event `9118` at `Warning`, with
-the role it needed. This copy survives a restart. Connections opening and closing are logged at `Debug` (`9102`, `9103`). See
+the role it needed, or event `9119` with the reason an [auditor](#auditing-every-change) gave. This copy survives a restart. Connections opening and closing are logged at `Debug` (`9102`, `9103`). See
 [Log Events](../log-events.md).
 
 The visitor is `ClaimsPrincipal.Identity.Name`, or `(anonymous)` when nothing authenticated, which is every entry
@@ -1939,6 +1940,144 @@ builder.Services.AddQuartzDashboard(options =>
 
 Unset, every visitor may do everything `ReadOnly` allows, as in earlier releases.
 
+### Auditing every change
+
+From 4.10, an `IOperatorActionAuditor` is asked before every change an operator makes, and told how it ended: through
+the dashboard, the [HTTP API](http-api.md#auditing-every-change) and [MCP](mcp.md#auditing-every-change) alike, in the
+operator's scope. Register any number; none is registered by default, and without one nothing is asked.
+
+<!-- snippet: sample_dashboard_operator_action_auditor_registration -->
+```csharp
+// database: your provider, as in options => options.UseSqlServer(connectionString)
+builder.Services.AddDbContextFactory<AuditDbContext>(database);
+builder.Services.AddScoped<IOperatorActionAuditor, DatabaseAuditor>();
+```
+<!-- endSnippet -->
+
+| Member | Called | It may |
+|---|---|---|
+| `Authorize(action)` | After `ReadOnly` and the [operation policy](#operator-roles), before the scheduler | Refuse with a reason, or name the requester with `Allow(requestedBy)` |
+| `Record(action, outcome)` | Once the change ended, and once a role refused one | Write the record: `Done`, `NotApplied`, `Refused` or `Failed` |
+
+- **The action** is who (`User`, and on MCP the `Client` as stated), through what (`Channel`), the operation by its
+  route's name (`PauseJob`, as `SchedulerResource.Operation`), the role it needs (`Access`), the scheduler
+  (`SchedulerName`, `Target`), and what it names: `Jobs`, `Triggers`, the `Group` filter, `CalendarName`,
+  `FireInstanceId`. A selection is one action naming every key. A pause carries its `Reason`.
+- **`RequestedBy`** is who a run, a backfill or a pause records as having asked: the visitor here, the body's
+  `requestedBy` or the caller on the HTTP API, `<user> via MCP` on MCP. `Allow("audit:7")` records `audit:7`
+  instead, so the run or the pause leads back to the audit entry. `Record` gets the action with it.
+- **Each auditor is asked in registration order**, and the first refusal wins. Every auditor is told how the action
+  ended, the refusal included.
+- **A refusal looks like a role's**: the toast and the [Action Log](#action-log) entry say *Not authorized for
+  PauseJob on scheduler 'acme': {reason}*, the entry is *Refused*, and event `9119` is logged. Controls are drawn
+  from the role alone, so a button an auditor refuses is offered, and refused when pressed.
+- **An auditor that throws in `Authorize` refuses** the change: *the audit could not be written*, event `9120`.
+  One that throws in `Record` changes nothing, since the change was made: a warning toast, and event `9121`.
+- **`Record`'s token ends with the host**, not with the visitor's circuit: a closed tab is still recorded.
+- **Reads never reach an auditor**, nor does a change `ReadOnly` refuses.
+- **No hook joins the scheduler's transaction**: the store makes the change, often in another process. For audit
+  that must not miss a change, write the intent in `Authorize`, so that a failed write refuses, and complete it in
+  `Record`:
+
+<!-- snippet: sample_dashboard_operator_action_auditor -->
+```csharp
+public sealed class AuditEntry
+{
+    public long Id { get; set; }
+
+    public required string User { get; set; }
+
+    public required string Operation { get; set; }
+
+    public required string Scheduler { get; set; }
+
+    public DateTimeOffset AskedAtUtc { get; set; }
+
+    // Null until the change has ended
+    public string? Result { get; set; }
+
+    public string? Message { get; set; }
+}
+
+public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : DbContext(options)
+{
+    public DbSet<AuditEntry> Entries => Set<AuditEntry>();
+}
+
+public sealed class DatabaseAuditor(
+    IDbContextFactory<AuditDbContext> contexts,
+    IHostEnvironment environment,
+    TimeProvider time) : IOperatorActionAuditor
+{
+    private const string Prefix = "audit:";
+
+    public async ValueTask<OperatorActionDecision> Authorize(OperatorAction action, CancellationToken cancellationToken = default)
+    {
+        // A shared account names nobody
+        if (environment.IsProduction() && action.User.IsInRole("shared-account"))
+        {
+            return OperatorActionDecision.Refuse("a shared account may not change production; sign in as yourself");
+        }
+
+        // Over the HTTP API, requestedBy is the caller's word: hold it to who called. A dashboard calling this
+        // host names its visitor, so its own credential may name somebody else.
+        if (action.Channel == OperatorChannel.HttpApi
+            && action.RequestedBy is { } named
+            && named != action.User.Identity?.Name
+            && !action.User.IsInRole("quartz-dashboard"))
+        {
+            return OperatorActionDecision.Refuse("name yourself as the requester");
+        }
+
+        // The intent, before the change. If this throws, the change is refused.
+        await using AuditDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        AuditEntry entry = Entry(action);
+        db.Entries.Add(entry);
+        await db.SaveChangesAsync(cancellationToken);
+
+        // A run or a pause records this as its requester, which leads back to the entry
+        return OperatorActionDecision.Allow(Prefix + entry.Id);
+    }
+
+    public async ValueTask Record(OperatorAction action, OperatorActionOutcome outcome, CancellationToken cancellationToken = default)
+    {
+        await using AuditDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+
+        // The intent written above, or a new entry for a change refused before it was asked about
+        AuditEntry? entry = action.RequestedBy is { } requester
+                            && requester.StartsWith(Prefix, StringComparison.Ordinal)
+                            && long.TryParse(requester.AsSpan(Prefix.Length), out long id)
+            ? await db.Entries.FindAsync([id], cancellationToken)
+            : null;
+
+        if (entry is null)
+        {
+            entry = Entry(action);
+            db.Entries.Add(entry);
+        }
+
+        entry.Result = outcome.Result.ToString();
+        entry.Message = outcome.Message;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private AuditEntry Entry(OperatorAction action) => new()
+    {
+        User = action.User.Identity?.Name ?? "(anonymous)",
+        Operation = action.Operation,
+        Scheduler = action.SchedulerName,
+        AskedAtUtc = time.GetUtcNow(),
+    };
+}
+```
+<!-- endSnippet -->
+
+- **The circuit's scope lives as long as the browser tab.** Take an `IDbContextFactory<T>`, not a scoped
+  `DbContext`.
+- **A change to a scheduler in another process** is audited here, where the operator is, and again by that host's
+  auditors, which see the dashboard's credential as `User` and the operator in `RequestedBy`.
+- **The Action Log stays**, and says under its title that every action is also handed to the application's audit.
+
 ### Read-only mode
 
 `ReadOnly = true` hides every mutating control: pause, resume, trigger-now, trigger-with-overrides, reschedule,
@@ -2175,7 +2314,7 @@ shell without `ASPNETCORE_ENVIRONMENT`.
 - **Neither Live Logs nor the Action Log is the record.** Live Logs keeps a hundred events from page open; the
   Action Log keeps 250 from this process's dashboard. Neither survives a restart or is lossless; use
   [metrics](opentelemetry-integration.md) for anything you need to go back to. The `ILogger` copy of Action Log
-  entries does survive.
+  entries does survive. For a durable record of every change, register an [auditor](#auditing-every-change).
 - **The Timeline reads at most 500 runs, and its name filter at most 500 triggers.** A window with more runs
   shows the latest 500 and says so. The name filter's trigger-name matches stop at 500, so some may be
   missing; its job-name matches are not capped. See [Timeline](#timeline).

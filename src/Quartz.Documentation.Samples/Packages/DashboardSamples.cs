@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Quartz.Documentation.Samples.Packages;
 
@@ -298,6 +300,17 @@ public static class DashboardSamples
         #endregion
     }
 
+    public static void OperatorActionAuditor(WebApplicationBuilder builder, Action<DbContextOptionsBuilder> database)
+    {
+        #region sample_dashboard_operator_action_auditor_registration
+
+        // database: your provider, as in options => options.UseSqlServer(connectionString)
+        builder.Services.AddDbContextFactory<AuditDbContext>(database);
+        builder.Services.AddScoped<IOperatorActionAuditor, DatabaseAuditor>();
+
+        #endregion
+    }
+
     public static void AcceptAgents(WebApplicationBuilder builder)
     {
         #region sample_dashboard_accept_agents
@@ -404,3 +417,96 @@ public static class DashboardSamples
         #endregion
     }
 }
+
+#region sample_dashboard_operator_action_auditor
+
+public sealed class AuditEntry
+{
+    public long Id { get; set; }
+
+    public required string User { get; set; }
+
+    public required string Operation { get; set; }
+
+    public required string Scheduler { get; set; }
+
+    public DateTimeOffset AskedAtUtc { get; set; }
+
+    // Null until the change has ended
+    public string? Result { get; set; }
+
+    public string? Message { get; set; }
+}
+
+public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : DbContext(options)
+{
+    public DbSet<AuditEntry> Entries => Set<AuditEntry>();
+}
+
+public sealed class DatabaseAuditor(
+    IDbContextFactory<AuditDbContext> contexts,
+    IHostEnvironment environment,
+    TimeProvider time) : IOperatorActionAuditor
+{
+    private const string Prefix = "audit:";
+
+    public async ValueTask<OperatorActionDecision> Authorize(OperatorAction action, CancellationToken cancellationToken = default)
+    {
+        // A shared account names nobody
+        if (environment.IsProduction() && action.User.IsInRole("shared-account"))
+        {
+            return OperatorActionDecision.Refuse("a shared account may not change production; sign in as yourself");
+        }
+
+        // Over the HTTP API, requestedBy is the caller's word: hold it to who called. A dashboard calling this
+        // host names its visitor, so its own credential may name somebody else.
+        if (action.Channel == OperatorChannel.HttpApi
+            && action.RequestedBy is { } named
+            && named != action.User.Identity?.Name
+            && !action.User.IsInRole("quartz-dashboard"))
+        {
+            return OperatorActionDecision.Refuse("name yourself as the requester");
+        }
+
+        // The intent, before the change. If this throws, the change is refused.
+        await using AuditDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        AuditEntry entry = Entry(action);
+        db.Entries.Add(entry);
+        await db.SaveChangesAsync(cancellationToken);
+
+        // A run or a pause records this as its requester, which leads back to the entry
+        return OperatorActionDecision.Allow(Prefix + entry.Id);
+    }
+
+    public async ValueTask Record(OperatorAction action, OperatorActionOutcome outcome, CancellationToken cancellationToken = default)
+    {
+        await using AuditDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+
+        // The intent written above, or a new entry for a change refused before it was asked about
+        AuditEntry? entry = action.RequestedBy is { } requester
+                            && requester.StartsWith(Prefix, StringComparison.Ordinal)
+                            && long.TryParse(requester.AsSpan(Prefix.Length), out long id)
+            ? await db.Entries.FindAsync([id], cancellationToken)
+            : null;
+
+        if (entry is null)
+        {
+            entry = Entry(action);
+            db.Entries.Add(entry);
+        }
+
+        entry.Result = outcome.Result.ToString();
+        entry.Message = outcome.Message;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private AuditEntry Entry(OperatorAction action) => new()
+    {
+        User = action.User.Identity?.Name ?? "(anonymous)",
+        Operation = action.Operation,
+        Scheduler = action.SchedulerName,
+        AskedAtUtc = time.GetUtcNow(),
+    };
+}
+
+#endregion
