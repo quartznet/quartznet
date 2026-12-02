@@ -159,9 +159,15 @@ public interface IJobStore
     /// it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// If removal of the <see cref="IJob" /> results in an empty group, the
     /// group should be removed from the <see cref="IJobStore" />'s list of
     /// known group names.
+    /// </para>
+    /// <para>
+    /// The scheduler announces the deleted job, so the store does not: its triggers go with it, not as
+    /// triggers whose removal deletes and announces it as an orphan.
+    /// </para>
     /// </remarks>
     /// <returns>
     /// 	<see langword="true" /> if a <see cref="IJob" /> with the given name and
@@ -171,6 +177,14 @@ public interface IJobStore
         JobKey jobKey,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Remove (delete) the <see cref="IJob" />s with the given keys, and any
+    /// <see cref="ITrigger" />s that reference them.
+    /// </summary>
+    /// <remarks>
+    /// As with <see cref="RemoveJob" />, the scheduler announces each deleted job, so the store announces none,
+    /// not even as the orphan of its own triggers' removal.
+    /// </remarks>
     Task<bool> RemoveJobs(
         IReadOnlyCollection<JobKey> jobKeys,
         CancellationToken cancellationToken = default);
@@ -211,7 +225,9 @@ public interface IJobStore
     /// <para>
     /// If removal of the <see cref="ITrigger" /> results in an 'orphaned' <see cref="IJob" />
     /// that is not 'durable', then the <see cref="IJob" /> should be deleted
-    /// also.
+    /// also, and announced through <see cref="ISchedulerSignaler.NotifySchedulerListenersJobDeleted" />:
+    /// nothing else tells the listeners, because the scheduler announces only a job it deletes with
+    /// <see cref="RemoveJob" />.
     /// </para>
     /// </remarks>
     /// <returns>
@@ -291,6 +307,7 @@ public interface IJobStore
     /// <see cref="ICalendar" />s.
     /// </summary>
     /// <remarks>
+    /// The scheduler announces the clearing once, so the store announces none of the jobs it removes.
     /// </remarks>
     Task ClearAllSchedulingData(CancellationToken cancellationToken = default);
 

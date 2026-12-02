@@ -769,12 +769,21 @@ public class QuartzScheduler :
             }
         }
 
-        result = await resources.JobStore.RemoveJob(jobKey, cancellationToken).ConfigureAwait(false) || result;
+        bool jobDeleted = await resources.JobStore.RemoveJob(jobKey, cancellationToken).ConfigureAwait(false);
+        result = jobDeleted || result;
         if (result)
         {
             NotifySchedulerThread(null);
+        }
+
+        // Whoever removes the job announces it. A non-durable job goes with its last trigger above, as its orphan, and
+        // the store announced that removal, as it does when the trigger finishes its last firing. So this call announces
+        // only a job its own RemoveJob removed: announcing an orphaned one again told the listeners twice.
+        if (jobDeleted)
+        {
             await NotifySchedulerListenersJobDeleted(jobKey, cancellationToken).ConfigureAwait(false);
         }
+
         return result;
     }
 
