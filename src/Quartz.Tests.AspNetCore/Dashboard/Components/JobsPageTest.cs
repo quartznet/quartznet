@@ -724,6 +724,14 @@ public class JobsPageTest
 
         string window = Regex.Match(css, @"(?m)^\.qz-jobs-table th\.qz-col-succeeds-within,\s*\.qz-jobs-table td\.qz-col-succeeds-within \{([^}]*)\}").Groups[1].Value;
         window.Should().MatchRegex(@"width: \d+px;", "the window column has a width of its own, not the last run's 168px");
+
+        // Every heading keeps one line (.qz-table thead th is nowrap), and SUCCEEDS WITHIN on one line, about 105px in the
+        // headings' tracked capitals, is wider than the 96px column and ran into ACTIONS. Its two words wrap, as the
+        // Agenda's Execution group heading does, each narrower than the column inside its paddings.
+        Regex.Match(css, @"(?m)^\.qz-table-header th,\s*\.qz-table thead th \{([^}]*)\}").Groups[1].Value.Should()
+            .Contain("white-space: nowrap;", "the shared rule this heading has to override");
+        Regex.Match(css, @"(?m)^\.qz-jobs-table th\.qz-col-succeeds-within \{([^}]*)\}").Groups[1].Value.Should()
+            .Contain("white-space: normal;", "the heading wraps between its words rather than running into the next column");
     }
 
     [Test]

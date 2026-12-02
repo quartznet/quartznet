@@ -2608,6 +2608,12 @@
     white-space: nowrap;
 }
 
+/* Its heading wraps between its words onto two lines, as the Agenda's Execution group does: on the one line every
+   heading keeps, SUCCEEDS WITHIN is wider than the column and ran into ACTIONS. */
+.qz-jobs-table th.qz-col-succeeds-within {
+    white-space: normal;
+}
+
 .qz-jobs-table th.qz-col-actions,
 .qz-jobs-table td.qz-col-actions {
     width: 220px;
