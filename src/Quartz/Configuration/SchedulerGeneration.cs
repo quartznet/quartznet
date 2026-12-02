@@ -247,7 +247,7 @@ internal sealed class SchedulerGeneration : IAsyncDisposable
             services.RemoveAll(containerWide);
         }
 
-        services.AddSingleton(new ApplicationLink(application) { ConfiguredOptions = ConfiguredOptions(services) });
+        services.AddSingleton(ApplicationLink.Beside(application, services));
 
         // ValidateOnBuild would check every constructor against this collection alone, and half of what
         // a tenant's components take is the application's - so it would refuse a graph that resolves
@@ -360,38 +360,6 @@ internal sealed class SchedulerGeneration : IAsyncDisposable
                 services.AddSingleton(instance);
             }
         }
-    }
-
-    /// <summary>
-    /// The options types this collection says something about, so that reading one of them resolves
-    /// here rather than from the application.
-    /// </summary>
-    /// <remarks>
-    /// Read off the descriptors rather than probed for through the built container, because probing
-    /// means closing <c>IConfigureOptions&lt;&gt;</c> over a type known only at run time — which a
-    /// native AOT publish cannot do, and which this list gets for free by reading the closed generics
-    /// that are already there.
-    /// </remarks>
-    private static FrozenSet<Type> ConfiguredOptions(IServiceCollection services)
-    {
-        HashSet<Type> configured = [];
-        foreach (ServiceDescriptor descriptor in services)
-        {
-            if (!descriptor.ServiceType.IsConstructedGenericType)
-            {
-                continue;
-            }
-
-            Type definition = descriptor.ServiceType.GetGenericTypeDefinition();
-            if (definition == typeof(IConfigureOptions<>)
-                || definition == typeof(IPostConfigureOptions<>)
-                || definition == typeof(IValidateOptions<>))
-            {
-                configured.Add(descriptor.ServiceType.GenericTypeArguments[0]);
-            }
-        }
-
-        return configured.ToFrozenSet();
     }
 
     /// <summary>
