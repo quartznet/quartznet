@@ -232,7 +232,7 @@ never in a message.
 | Event | Level | When |
 |---|---|---|
 | `9500` | Information | A tool changed something: the user, the client, the tool, the key, the subject |
-| `9501` | Warning | A call was refused before it reached a scheduler |
+| `9501` | Warning | A call was refused before it reached a scheduler, by a role, a setting or the application's auditor |
 | `9502` | Warning | A confirmation was refused, by the class of its reason |
 | `9503` | Warning | A caller reached `MaxChangesPerMinute`, once per window |
 | `9504` | Warning | The request guard refused a request |
