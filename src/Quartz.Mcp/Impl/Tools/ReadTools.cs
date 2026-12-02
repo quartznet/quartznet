@@ -478,7 +478,7 @@ internal sealed class ListJobsNeedingAttentionTool()
 {
     protected override async ValueTask<JobsNeedingAttentionAnswer> Run(ToolCall call, SchedulerArguments arguments, CancellationToken cancellationToken)
     {
-        JobHealthDto[] jobs = await SchedulerOperations.QueryJobHealth(call.Scheduler, call.History, includeHealthy: false, cancellationToken).ConfigureAwait(false);
+        JobHealthDto[] jobs = await SchedulerOperations.QueryJobHealth(call.Scheduler, call.History, cancellationToken).ConfigureAwait(false);
 
         JobAttentionRow[] rows = [.. jobs.Take(McpLimits.MaxTake).Select(static job => new JobAttentionRow(
             job.Job.Group,

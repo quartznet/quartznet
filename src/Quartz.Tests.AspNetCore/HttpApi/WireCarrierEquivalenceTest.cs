@@ -653,7 +653,7 @@ public sealed class WireCarrierEquivalenceTest
         ["GetJobHealth(JobHealthQuery, CancellationToken)"] = new([SchedulerRoutes.QueryJobHealth, SchedulerRoutes.FetchJobHealth], async s =>
         {
             IJobHealthScheduler health = (IJobHealthScheduler) s;
-            await health.GetJobHealth(new JobHealthQuery { IncludeHealthy = true });
+            await health.GetJobHealth(new JobHealthQuery());
             await health.GetJobHealth(new JobHealthQuery { Jobs = [names.Job] });
         }),
         ["ResetTriggerFromErrorState(TriggerKey, CancellationToken)"] = new([SchedulerRoutes.ResetTriggerFromErrorState], s => s.ResetTriggerFromErrorState(names.Trigger).AsTask()),

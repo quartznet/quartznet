@@ -886,8 +886,9 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Every job is one <c>GET …/jobs/health</c>; a selection is one <c>POST …/jobs/health/fetch</c> per thousand
-    /// jobs.
+    /// The jobs that need attention are one <c>GET …/jobs/health</c>; a selection is one <c>POST …/jobs/health/fetch</c>
+    /// per thousand jobs. Every job with the healthy included, which the listing does not answer, is the job listing a
+    /// page at a time, each page fetched.
     /// </para>
     /// <para>
     /// A host older than 4.10, or an agent that does not serve the routes, answers <c>404</c> without problem details,
@@ -900,22 +901,18 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        if (query.Jobs is null)
+        if (query.Jobs is null && !query.IncludeHealthy)
         {
-            QueryStringBuilder parameters = new();
-            parameters.Add("includeHealthy", query.IncludeHealthy);
+            WireResponse response = await wire.Exchange(At(SchedulerRoutes.QueryJobHealth), cancellationToken).ConfigureAwait(false);
 
-            WireResponse response = await wire.Exchange(
-                At(SchedulerRoutes.QueryJobHealth).WithQuery(parameters.ToString()),
-                cancellationToken).ConfigureAwait(false);
-
-            List<JobHealth> all = [];
-            ReadJobHealth(response, all);
-            return all;
+            List<JobHealth> needing = [];
+            ReadJobHealth(response, needing);
+            return needing;
         }
 
+        IReadOnlyCollection<JobKey> jobs = query.Jobs ?? await EveryJob(cancellationToken).ConfigureAwait(false);
         List<JobHealth> answer = [];
-        KeyDto[] keys = [.. query.Jobs.Distinct().Select(KeyDto.Create)];
+        KeyDto[] keys = [.. jobs.Distinct().Select(KeyDto.Create)];
         foreach (KeyDto[] batch in keys.Chunk(MaxKeysPerHealthFetch))
         {
             WireResponse response = await wire.Exchange(
@@ -926,7 +923,7 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
             ReadJobHealth(response, answer);
         }
 
-        if (keys.Length > MaxKeysPerHealthFetch)
+        if (keys.Length > MaxKeysPerHealthFetch || query.Jobs is null)
         {
             // Each batch is ordered on its own; the whole is ordered as one answer is.
             answer = [.. answer
@@ -942,6 +939,26 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
     /// The most jobs one health fetch names: the host's limit on a fetch.
     /// </summary>
     private const int MaxKeysPerHealthFetch = 1000;
+
+    /// <summary>
+    /// Every stored job's key, read from the host's job listing a page of a thousand at a time.
+    /// </summary>
+    private async ValueTask<List<JobKey>> EveryJob(CancellationToken cancellationToken)
+    {
+        List<JobKey> keys = [];
+        int skip = 0;
+        while (true)
+        {
+            PagedResult<JobHeader> page = await QueryJobs(new JobQuery { Skip = skip, Take = MaxKeysPerHealthFetch }, cancellationToken).ConfigureAwait(false);
+            keys.AddRange(page.Items.Select(static header => header.Key));
+            if (!page.HasMore || page.Items.Count == 0)
+            {
+                return keys;
+            }
+
+            skip += page.Items.Count;
+        }
+    }
 
     /// <summary>
     /// Adds the host's answer to <paramref name="answer" />, or raises what the host's status says.
