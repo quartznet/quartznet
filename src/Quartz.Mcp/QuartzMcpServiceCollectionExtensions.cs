@@ -79,6 +79,7 @@ public static class QuartzMcpServiceCollectionExtensions
 
         services.TryAddSingleton<McpAccess>();
         services.TryAddSingleton<McpRecords>();
+        services.TryAddSingleton<Quartz.AspNetCore.OperatorAudit>();
         services.TryAddSingleton<ChangeRateLimiter>();
         services.TryAddSingleton<ConfirmationTokens>();
         services.TryAddSingleton<McpToolInvoker>();

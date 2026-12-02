@@ -114,6 +114,7 @@ internal static class EndpointConventionBuilderExtensions
         // Asked once and used twice: a mutating route is the one read-only refuses, and the one whose
         // success is audited. A read pays this one metadata lookup and nothing else.
         bool mutation = context.GetEndpoint()?.Metadata.GetMetadata<QuartzMutationMetadata>() is not null;
+        Exception? failure = null;
 
         try
         {
@@ -125,23 +126,37 @@ internal static class EndpointConventionBuilderExtensions
                 RecordMutation(context);
             }
         }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException abandoned) when (context.RequestAborted.IsCancellationRequested)
         {
             // The caller went away. Everything behind this wrapper abandons its work on
             // HttpContext.RequestAborted, so this is the ordinary end of a request that was cancelled
             // rather than a fault: a closed tab on the event stream would otherwise be logged as a server
             // error and answered with a 500 written onto a response whose headers have already gone.
+            failure = abandoned;
             context.RequestServices.GetService<ExceptionHandler>()?.HandleAbandonedRequest(context);
         }
         catch (Exception e)
         {
+            failure = e;
             var result = context.RequestServices.GetService<ExceptionHandler>()?.HandleException(e, context);
             if (result is null)
             {
+                if (mutation)
+                {
+                    await HttpOperatorAudit.Record(context, e).ConfigureAwait(false);
+                }
+
                 throw;
             }
 
             await result.ExecuteAsync(context).ConfigureAwait(false);
+        }
+
+        // The application's audit hears how a change it authorized ended, from the answer the caller got — and
+        // after a caller who went away too, whose change may have been made (#4505).
+        if (mutation)
+        {
+            await HttpOperatorAudit.Record(context, failure).ConfigureAwait(false);
         }
     }
 

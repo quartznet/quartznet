@@ -290,6 +290,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ResetTriggerKeysFromErrorState(scheduler, request, cancellationToken));
     }
@@ -316,7 +317,7 @@ internal static class TriggerEndpoints
     {
         PauseDetails? details = EndpointHelper.PauseDetailsFor(request, httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseTrigger(scheduler, new TriggerKey(triggerName, triggerGroup), details, cancellationToken));
+            scheduler => SchedulerOperations.PauseTrigger(scheduler, new TriggerKey(triggerName, triggerGroup), HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     /// <summary>
@@ -342,7 +343,7 @@ internal static class TriggerEndpoints
         PauseDetails? details = EndpointHelper.PauseDetailsFor(request, httpContext);
         ListingParameters groups = ListingParameters.Groups(groupContains, groupEndsWith, groupStartsWith, groupEquals);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseTriggers(scheduler, groups, details, cancellationToken));
+            scheduler => SchedulerOperations.PauseTriggers(scheduler, groups, HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     /// <summary>
@@ -366,7 +367,7 @@ internal static class TriggerEndpoints
         EndpointHelper.AssertIsValid(request);
         PauseDetails? details = EndpointHelper.KeySetPauseDetailsFor(request, httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.PauseTriggerKeys(scheduler, request, details, cancellationToken));
+            scheduler => SchedulerOperations.PauseTriggerKeys(scheduler, request, HttpOperatorAudit.PauseOf(httpContext, details), cancellationToken));
     }
 
     [ProducesResponseType(typeof(OperationAppliedResponse), StatusCodes.Status200OK)]
@@ -413,6 +414,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ResumeTriggerKeys(scheduler, request, cancellationToken));
     }
@@ -500,6 +502,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ScheduleJob(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), user, cancellationToken));
@@ -517,6 +520,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ScheduleJobs(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), user, cancellationToken));
@@ -557,6 +561,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        HttpOperatorAudit.Describe(httpContext, request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.UnscheduleJobs(scheduler, request, cancellationToken));
     }
@@ -660,10 +665,14 @@ internal static class TriggerEndpoints
     {
         EndpointHelper.AssertIsValid(request);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
+        HttpOperatorAudit.Describe(httpContext, string.IsNullOrWhiteSpace(request.RequestedBy) ? user : request.RequestedBy);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, async scheduler =>
         {
             TriggerKey triggerKey = new(triggerName, triggerGroup);
-            BackfillResponse result = await SchedulerOperations.BackfillTrigger(scheduler, triggerKey, request, user, cancellationToken).ConfigureAwait(false)
+
+            // A requester the application's audit named is recorded on each slot in place of the one asked for (#4505).
+            BackfillRequest audited = HttpOperatorAudit.RequesterOf(httpContext, requestedBy: null) is { } named ? request with { RequestedBy = named } : request;
+            BackfillResponse result = await SchedulerOperations.BackfillTrigger(scheduler, triggerKey, audited, user, cancellationToken).ConfigureAwait(false)
                                       ?? throw NotFoundException.ForTrigger(triggerKey);
 
             // The dashboard's own words for a backfill it ran.

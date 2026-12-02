@@ -28,3 +28,9 @@
     "Recording an operator action with {Recorder} failed"
 9014  Error  HttpApiLog.TargetFailed
     "Target {Target} did not serve {Operation} on scheduler {SchedulerName}: {Fault}, {Reason}"
+9015  Warning  HttpApiLog.RefusedByAudit
+    "Api user {User} was refused {Operation} on scheduler {SchedulerName} by the application's audit: {Reason}"
+9016  Error  HttpApiLog.AuditorAuthorizeFailed
+    "Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerName}; the request was refused"
+9017  Error  HttpApiLog.AuditorRecordFailed
+    "Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerName}, which ended {Result}"

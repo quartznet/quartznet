@@ -47,6 +47,10 @@ namespace Quartz.AspNetCore.HttpApi.Util;
 /// or failed — naming the target and never its address, and one says that something recording operator
 /// actions failed.
 /// </para>
+/// <para>
+/// From 4.10 three are the application's audit: a change its <c>IOperatorActionAuditor</c> refused, and an
+/// auditor that threw while deciding or while recording.
+/// </para>
 /// </remarks>
 internal static partial class HttpApiLog
 {
@@ -171,4 +175,25 @@ internal static partial class HttpApiLog
     /// </remarks>
     [LoggerMessage(EventId = 9013, Level = LogLevel.Error, Message = "Recording an operator action with {Recorder} failed")]
     public static partial void RecorderFailed(this ILogger logger, string recorder, Exception exception);
+
+    /// <remarks>
+    /// Warning, as <c>9009</c> is: the application's <c>IOperatorActionAuditor</c> refused the change, and the
+    /// caller was answered <c>403</c> with the reason. Added in 4.10.
+    /// </remarks>
+    [LoggerMessage(EventId = 9015, Level = LogLevel.Warning, Message = "Api user {User} was refused {Operation} on scheduler {SchedulerName} by the application's audit: {Reason}")]
+    public static partial void RefusedByAudit(this ILogger logger, string user, string operation, string schedulerName, string reason);
+
+    /// <remarks>
+    /// Error: an <c>IOperatorActionAuditor</c> threw instead of deciding, so the change was refused with "the audit
+    /// could not be written". Added in 4.10.
+    /// </remarks>
+    [LoggerMessage(EventId = 9016, Level = LogLevel.Error, Message = "Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerName}; the request was refused")]
+    public static partial void AuditorAuthorizeFailed(this ILogger logger, string auditor, string operation, string schedulerName, Exception exception);
+
+    /// <remarks>
+    /// Error: an <c>IOperatorActionAuditor</c> threw while recording how a change ended. The answer the caller got
+    /// stands, because the change had been made or refused already. Added in 4.10.
+    /// </remarks>
+    [LoggerMessage(EventId = 9017, Level = LogLevel.Error, Message = "Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerName}, which ended {Result}")]
+    public static partial void AuditorRecordFailed(this ILogger logger, string auditor, string operation, string schedulerName, OperatorActionResult result, Exception exception);
 }

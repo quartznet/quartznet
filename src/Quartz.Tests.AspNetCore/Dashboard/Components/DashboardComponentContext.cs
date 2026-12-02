@@ -59,13 +59,17 @@ internal sealed class DashboardComponentContext : BunitContext
     /// What the client says when asked whether a scheduler's history is kept in this process's memory, which only the
     /// in-process client can say; <see langword="null" />, a client that cannot say, as the fake alone is.
     /// </param>
+    /// <param name="services">
+    /// More registrations, made before anything is read from the container, which bunit refuses after the first read.
+    /// </param>
     public DashboardComponentContext(
         Action<QuartzDashboardOptions>? configure = null,
         bool registerEventSource = true,
         string? remoteEventSourceFor = null,
         string? rememberedScheduler = null,
         string? requestCookies = null,
-        bool? historyInProcessMemory = null)
+        bool? historyInProcessMemory = null,
+        Action<IServiceCollection>? services = null)
     {
         Options = new QuartzDashboardOptions();
         configure?.Invoke(Options);
@@ -216,6 +220,8 @@ internal sealed class DashboardComponentContext : BunitContext
         A.CallTo(() => Api.GetCalendar(A<string>._, A<string>._, A<CancellationToken>._))
             .Throws((string schedulerName, string calendarName, CancellationToken _) =>
                 new KeyNotFoundException($"Calendar '{calendarName}' was not found in scheduler '{schedulerName}'."));
+
+        services?.Invoke(Services);
 
         SchedulerState = Services.GetRequiredService<SchedulerState>();
         if (requestCookies is null)

@@ -46,8 +46,8 @@ public class ActionLogViaTest
     public void AnActionThroughTheHttpApiIsEnteredWithItsSurfaceAndItsUser()
     {
         HttpApiActionRecorder recorder = new(context.Services.GetRequiredService<DashboardActionLogService>(), context.Services);
-        recorder.Record(new OperatorAction(OperatorChannel.HttpApi, "deploy-bot", TestData.SchedulerName, "PauseTrigger", "reports.nightly", Succeeded: true));
-        recorder.Record(new OperatorAction(OperatorChannel.HttpApi, "intern", TestData.SchedulerName, "Shutdown", TestData.SchedulerName, Succeeded: false)
+        recorder.Record(new OperatorActionEntry(OperatorChannel.HttpApi, "deploy-bot", TestData.SchedulerName, "PauseTrigger", "reports.nightly", Succeeded: true));
+        recorder.Record(new OperatorActionEntry(OperatorChannel.HttpApi, "intern", TestData.SchedulerName, "Shutdown", TestData.SchedulerName, Succeeded: false)
         {
             Refused = true,
             Message = "needs Operate"
@@ -70,7 +70,7 @@ public class ActionLogViaTest
     public void TheViaFilterReadsOneSurfaceAlone()
     {
         HttpApiActionRecorder recorder = new(context.Services.GetRequiredService<DashboardActionLogService>(), context.Services);
-        recorder.Record(new OperatorAction(OperatorChannel.HttpApi, "deploy-bot", TestData.SchedulerName, "PauseTrigger", "reports.api", Succeeded: true));
+        recorder.Record(new OperatorActionEntry(OperatorChannel.HttpApi, "deploy-bot", TestData.SchedulerName, "PauseTrigger", "reports.api", Succeeded: true));
         context.ActionLog.Record(TestData.SchedulerName, "ResumeTrigger", "reports.page", succeeded: true);
 
         IRenderedComponent<ActionLog> page = context.Render<ActionLog>();
@@ -94,7 +94,7 @@ public class ActionLogViaTest
     public void AClientsNameIsShownAsItsOwnClaim()
     {
         HttpApiActionRecorder recorder = new(context.Services.GetRequiredService<DashboardActionLogService>(), context.Services);
-        recorder.Record(new OperatorAction(OperatorChannel.Mcp, "ops", TestData.SchedulerName, "PauseTrigger", "reports.nightly", Succeeded: true)
+        recorder.Record(new OperatorActionEntry(OperatorChannel.Mcp, "ops", TestData.SchedulerName, "PauseTrigger", "reports.nightly", Succeeded: true)
         {
             Client = "claude-code/2.1"
         });

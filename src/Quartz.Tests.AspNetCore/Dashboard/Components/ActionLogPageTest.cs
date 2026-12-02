@@ -21,7 +21,10 @@ using System.Text.RegularExpressions;
 
 using Bunit;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Quartz.Dashboard.Components.Pages;
+using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
@@ -57,5 +60,25 @@ public class ActionLogPageTest
         Regex.Replace(page.Find("[data-testid=action-log-scope]").TextContent, @"\s+", " ").Trim().Should().Be(
             "Kept in this process's memory: the last 250 actions taken through " + Environment.MachineName
             + " since it started. Each instance of the application keeps its own.");
+        page.FindAll("[data-testid=action-log-audit]").Should().BeEmpty("no auditor is registered, so the page is the only record it can name");
+    }
+
+    /// <summary>
+    /// With an <see cref="IOperatorActionAuditor" /> registered the page says it is not the only record: every
+    /// action is also handed to the application's audit (#4505).
+    /// </summary>
+    [Test]
+    public void WithAnAuditorTheLogSaysEveryActionIsAlsoHandedToTheApplicationsAudit()
+    {
+        using DashboardComponentContext audited = new(services: services =>
+        {
+            services.AddSingleton<Quartz.AspNetCore.OperatorAudit>();
+            services.AddSingleton<IOperatorActionAuditor>(new RecordingAuditor());
+        });
+        audited.WithScheduler();
+
+        IRenderedComponent<ActionLog> page = audited.Render<ActionLog>();
+
+        page.Find("[data-testid=action-log-audit]").TextContent.Should().Be("Every action is also handed to the application's audit.");
     }
 }

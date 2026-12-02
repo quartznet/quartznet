@@ -122,7 +122,8 @@ internal sealed class DashboardActionLog
     /// </summary>
     /// <remarks>
     /// A refusal is entered as refused rather than failed, and logged as <c>9118</c> instead of <c>9101</c>:
-    /// nothing went wrong, a rule the operator configured said no, and nothing reached the scheduler.
+    /// nothing went wrong, a rule the operator configured said no, and nothing reached the scheduler. A refusal
+    /// of the application's audit is logged as <c>9119</c>, with its reason.
     /// </remarks>
     public void Failed(
         string schedulerName,
@@ -160,7 +161,16 @@ internal sealed class DashboardActionLog
             Refused = true
         });
 
-        logger.ActionRefused(user, action, target, schedulerName, refusal.Required, header?.Origin.ToString() ?? Unknown, header?.SchedulerInstanceId ?? Unknown);
+        string origin = header?.Origin.ToString() ?? Unknown;
+        string node = header?.SchedulerInstanceId ?? Unknown;
+        if (refusal.Reason is { } reason)
+        {
+            logger.ActionRefusedByAudit(user, action, target, schedulerName, reason, origin, node);
+        }
+        else
+        {
+            logger.ActionRefused(user, action, target, schedulerName, refusal.Required, origin, node);
+        }
     }
 
     /// <inheritdoc cref="DashboardActionLogService.GetLatest(int)" />

@@ -73,4 +73,18 @@ internal static partial class McpLog
     /// </summary>
     [LoggerMessage(EventId = 9504, Level = LogLevel.Warning, Message = "MCP request refused: {Reason}")]
     public static partial void RequestRefused(this ILogger logger, string reason);
+
+    /// <summary>
+    /// An <c>IOperatorActionAuditor</c> threw instead of deciding, so the change was refused with "the audit could
+    /// not be written". Added in 4.10.
+    /// </summary>
+    [LoggerMessage(EventId = 9505, Level = LogLevel.Error, Message = "Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerKey}; the call was refused")]
+    public static partial void AuditorAuthorizeFailed(this ILogger logger, string auditor, string operation, string schedulerKey, Exception exception);
+
+    /// <summary>
+    /// An <c>IOperatorActionAuditor</c> threw while recording how a change ended; the answer the agent got stands.
+    /// Added in 4.10.
+    /// </summary>
+    [LoggerMessage(EventId = 9506, Level = LogLevel.Error, Message = "Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerKey}, which ended {Result}")]
+    public static partial void AuditorRecordFailed(this ILogger logger, string auditor, string operation, string schedulerKey, OperatorActionResult result, Exception exception);
 }

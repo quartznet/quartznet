@@ -194,6 +194,11 @@ public static class QuartzDashboardServiceCollectionExtensions
         // circuit's. Pages talk to this, which writes both the page's own log and the application's.
         services.TryAddScoped<DashboardActionLog>();
 
+        // The application's own audit, which every change the pages make is handed to besides the Action Log, in
+        // the circuit's scope (#4505). Asked by the in-process client, which is where every change goes through.
+        services.TryAddSingleton<OperatorAudit>();
+        services.TryAddSingleton<DashboardAuditLog>();
+
         // The dashboard installs no plugin of its own any more. Both of the ones it had are Quartz's now,
         // installed into every scheduler in the container by the two calls above: the execution recorder
         // whose rows the History page reads, and the event publisher whose stream the Live Logs page reads.

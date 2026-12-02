@@ -308,6 +308,26 @@ internal sealed class SchedulerAuthorization
     }
 
     /// <summary>
+    /// The visitor's principal, as the application's audit is handed it (#4505), or an anonymous one outside any
+    /// circuit, as <see cref="RequesterName" /> names nobody there.
+    /// </summary>
+    public async ValueTask<ClaimsPrincipal> Visitor()
+    {
+        Task<AuthenticationState> pending;
+        try
+        {
+            pending = authenticationStateProvider.GetAuthenticationStateAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            return new ClaimsPrincipal(new ClaimsIdentity());
+        }
+
+        AuthenticationState state = await pending.ConfigureAwait(false);
+        return state.User;
+    }
+
+    /// <summary>
     /// Refuses <paramref name="route" /> on the scheduler <paramref name="identity" /> names when the
     /// visitor's role does not allow it, before anything reaches the scheduler. Asks nothing without an
     /// operation policy.

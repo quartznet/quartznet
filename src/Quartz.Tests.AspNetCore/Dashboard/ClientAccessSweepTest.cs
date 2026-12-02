@@ -38,9 +38,10 @@ public class ClientAccessSweepTest
     private static readonly TriggerKeyDto Trigger = new("reports", "nightly");
 
     /// <summary>
-    /// Every mutating member, the route it is, and whether the call carries job data.
+    /// Every mutating member, the route it is, and whether the call carries job data. Also the sweep that holds every
+    /// member to the application's audit (<c>OperatorActionAuditorDashboardTest</c>).
     /// </summary>
-    private static readonly (string Member, WireRoute Route, bool Data, Func<InProcessQuartzApiClient, Task> Call)[] Operations =
+    internal static readonly (string Member, WireRoute Route, bool Data, Func<InProcessQuartzApiClient, Task> Call)[] Operations =
     [
         ("Start", Routes.Start, false, async client => await client.Start(SchedulerName)),
         ("Standby", Routes.Standby, false, async client => await client.Standby(SchedulerName)),
@@ -149,7 +150,7 @@ public class ClientAccessSweepTest
             .ToArray();
 
         unaccountedFor.Should().BeEmpty(
-            "a new mutating client member must go through ResolveAllowed and be added to the sweep; a member that only reads is added to the list of reads in this test");
+            "a new mutating client member must go through Change and be added to the sweep; a member that only reads is added to the list of reads in this test");
     }
 
     [TestCase(null)]

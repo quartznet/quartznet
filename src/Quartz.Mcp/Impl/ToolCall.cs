@@ -21,8 +21,11 @@
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.AspNetCore;
+using Quartz.AspNetCore.HttpApi.Util;
 using Quartz.Configuration;
 using Quartz.Extensibility;
+using Quartz.HttpApiContract;
 using Quartz.Impl;
 
 namespace Quartz.Mcp.Impl;
@@ -63,6 +66,66 @@ internal sealed class ToolCall
 
     /// <summary>What the record says beside the change: a pause's reason.</summary>
     public string? Note { get; set; }
+
+    /// <summary>
+    /// The change as the application's <see cref="IOperatorActionAuditor" />s authorized it, waiting for its record;
+    /// <see langword="null" /> before <see cref="Authorize" />, and with no auditor registered.
+    /// </summary>
+    public OperatorAction? Audited { get; private set; }
+
+    /// <summary>The requester an auditor named for the run or the pause, or <see langword="null" />.</summary>
+    public string? NamedRequester { get; private set; }
+
+    /// <summary>
+    /// Asks the application's auditors whether the change may go ahead: after every role, and for a confirmed tool
+    /// after its confirmation, so a preview is never audited (#4505).
+    /// </summary>
+    /// <exception cref="McpToolException">An auditor refused, answered as a role refusal is, with its reason.</exception>
+    public async ValueTask Authorize(CancellationToken cancellationToken)
+    {
+        if (Key is null || OperatorAudit.Of(Services) is not { } audit)
+        {
+            return;
+        }
+
+        McpRecords records = Services.GetRequiredService<McpRecords>();
+        WireRoute route = Tool.Routes[0];
+        OperatorAction action = McpToolInvoker.AuditSubjectOf(Tool, Arguments, Caller)
+            .ToAction(OperatorChannel.Mcp, Caller.User, route, SchedulerRoutes.RequiredAccess(route, carriesJobData: false), Key, Caller.Client);
+
+        AuditVerdict verdict = await audit.Authorize(Services, action, records, cancellationToken).ConfigureAwait(false);
+        if (!verdict.Allowed)
+        {
+            string message = OperationAuthorization.Detail(route.Name, Key.Key, verdict.Reason);
+            records.Refused(Caller, Tool, Key.Key, Subject, new AccessRefusal(McpErrorCodes.Forbidden, message, Action: true));
+            throw new McpToolException(McpErrorCodes.Forbidden, message);
+        }
+
+        Audited = verdict.Action;
+        NamedRequester = verdict.NamedRequester;
+    }
+
+    /// <summary>
+    /// Tells the auditors how the authorized change ended, once: done or not applied, or failed with
+    /// <paramref name="exception" />. Nothing for a change no auditor authorized.
+    /// </summary>
+    public async ValueTask RecordAudit(Exception? exception)
+    {
+        if (Audited is not { } action || OperatorAudit.Of(Services) is not { } audit)
+        {
+            return;
+        }
+
+        Audited = null;
+        OperatorActionOutcome outcome = exception switch
+        {
+            null => new OperatorActionOutcome(Applied ? OperatorActionResult.Done : OperatorActionResult.NotApplied) { Message = Note },
+            McpToolException { Code: McpErrorCodes.NotFound } notFound => new OperatorActionOutcome(OperatorActionResult.NotApplied) { Message = notFound.Message },
+            _ => new OperatorActionOutcome(OperatorActionResult.Failed) { Message = exception.Message, Exception = exception },
+        };
+
+        await audit.Record(Services, action, outcome, Services.GetRequiredService<McpRecords>()).ConfigureAwait(false);
+    }
 
     /// <summary>The time an answer is as of: the clock when the call's reads completed.</summary>
     public DateTimeOffset Now() => Clock.GetUtcNow();

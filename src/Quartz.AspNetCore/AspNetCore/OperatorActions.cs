@@ -22,31 +22,20 @@
 namespace Quartz.AspNetCore;
 
 /// <summary>
-/// The surface an operator acted through, which the dashboard's Action Log shows beside each entry.
-/// </summary>
-internal enum OperatorChannel
-{
-    /// <summary>A dashboard page's own button.</summary>
-    Dashboard,
-
-    /// <summary>A request to the HTTP API: a script, a pipeline, <c>HttpScheduler</c>.</summary>
-    HttpApi,
-
-    /// <summary>A tool an MCP client called.</summary>
-    Mcp,
-}
-
-/// <summary>
 /// One change an operator made, or reached for and was refused, through a surface other than the
-/// dashboard's pages.
+/// dashboard's pages, as the dashboard's Action Log enters it.
 /// </summary>
+/// <remarks>
+/// The Action Log's entry, not the application's record: <see cref="OperatorAction" /> is what an
+/// <see cref="IOperatorActionAuditor" /> is handed.
+/// </remarks>
 /// <param name="Via">The surface the action came through.</param>
 /// <param name="User">Who made it, or <c>(anonymous)</c> where nothing authenticated.</param>
 /// <param name="SchedulerKey">The scheduler's key, <c>w1/QuartzScheduler</c> for one behind a target.</param>
 /// <param name="Operation">The route's name: <c>PauseTrigger</c>, <c>Shutdown</c>.</param>
 /// <param name="Subject">What it was done to — a job, a trigger, a calendar — or the scheduler's key.</param>
 /// <param name="Succeeded">Whether it was done.</param>
-internal sealed record OperatorAction(
+internal sealed record OperatorActionEntry(
     OperatorChannel Via,
     string User,
     string SchedulerKey,
@@ -75,5 +64,5 @@ internal sealed record OperatorAction(
 /// </remarks>
 internal interface IOperatorActionRecorder
 {
-    void Record(OperatorAction action);
+    void Record(OperatorActionEntry action);
 }

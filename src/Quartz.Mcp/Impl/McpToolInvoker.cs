@@ -27,6 +27,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
+using Quartz.AspNetCore;
 using Quartz.AspNetCore.HttpApi.Util;
 using Quartz.Configuration;
 using Quartz.Extensibility;
@@ -117,6 +118,7 @@ internal sealed class McpToolInvoker
             else
             {
                 records.Refused(caller, tool, key.Key, subject, refusal);
+                await RecordRefusal(caller, services, tool, arguments, key, refusal).ConfigureAwait(false);
             }
 
             return Error(new McpError(refusal.Code, refusal.Message), key.Key);
@@ -169,21 +171,39 @@ internal sealed class McpToolInvoker
         JsonElement answer;
         try
         {
+            // A tool that confirms is audited inside Confirmations.Confirm, once its token holds: a preview changes
+            // nothing and is never audited.
+            if (call.Tool.Changes && !call.Tool.Confirms && !call.IsPreview)
+            {
+                await call.Authorize(cancellationToken).ConfigureAwait(false);
+            }
+
             answer = await call.Tool.Run(call, cancellationToken).ConfigureAwait(false);
         }
-        catch (McpToolException exception)
+        catch (Exception exception)
         {
-            return Error(new McpError(exception.Code, Truncate(exception.Message)), schedulerKey);
-        }
-        catch (Exception exception) when (Translated(call, exception, cancellationToken) is { } error)
-        {
-            return Error(error, schedulerKey);
+            // The application's audit hears how an authorized change ended whatever it is answered as.
+            await call.RecordAudit(exception).ConfigureAwait(false);
+
+            if (exception is McpToolException toolException)
+            {
+                return Error(new McpError(toolException.Code, Truncate(toolException.Message)), schedulerKey);
+            }
+
+            if (Translated(call, exception, cancellationToken) is { } error)
+            {
+                return Error(error, schedulerKey);
+            }
+
+            throw;
         }
 
         if (call.Tool.Changes && !call.IsPreview)
         {
             records.Changed(call);
         }
+
+        await call.RecordAudit(exception: null).ConfigureAwait(false);
 
         return new CallToolResult
         {
@@ -259,6 +279,47 @@ internal sealed class McpToolInvoker
     internal static SchedulerRef KeyOf(IServiceProvider services, ISchedulerRepository repository, string key)
     {
         return SchedulerLookup.PolicyKey(services, SchedulerLookup.Read(repository, key.Trim()));
+    }
+
+    /// <summary>
+    /// Tells the application's auditors that a role refused a change, as the Action Log is told.
+    /// </summary>
+    private ValueTask RecordRefusal(McpCaller caller, IServiceProvider services, QuartzTool tool, McpArguments arguments, SchedulerRef key, AccessRefusal refusal)
+    {
+        if (!refusal.Action || !tool.Changes || OperatorAudit.Of(services) is not { } audit)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        WireRoute route = tool.Routes[0];
+        OperatorAction action = AuditSubjectOf(tool, arguments, caller)
+            .ToAction(OperatorChannel.Mcp, caller.User, route, SchedulerRoutes.RequiredAccess(route, carriesJobData: false), key, caller.Client);
+        return Recorded(audit.Record(services, action, new OperatorActionOutcome(OperatorActionResult.Refused) { Message = refusal.Message }, records));
+
+        static async ValueTask Recorded(ValueTask<bool> recording) => await recording.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What a change names for the application's audit: its job or trigger, or its firing, and for a run or a pause
+    /// who it is recorded as asked for by and, for a pause, why.
+    /// </summary>
+    internal static ActionSubject AuditSubjectOf(QuartzTool tool, McpArguments arguments, McpCaller caller)
+    {
+        WireRoute route = tool.Routes[0];
+        return arguments switch
+        {
+            PauseArguments pause => (ReferenceEquals(route, SchedulerRoutes.PauseJob)
+                    ? ActionSubject.ForJob(new JobKey(pause.Name, pause.Group))
+                    : ActionSubject.ForTrigger(new TriggerKey(pause.Name, pause.Group)))
+                with { RequestedBy = Tools.Pauses.RequesterOf(caller), Reason = pause.Reason?.Trim() },
+            JobArguments job when ReferenceEquals(route, SchedulerRoutes.TriggerJob) => ActionSubject.ForJob(job.AsJobKey()) with { RequestedBy = Tools.Pauses.RequesterOf(caller) },
+            JobArguments job => ActionSubject.ForJob(job.AsJobKey()),
+            TriggerArguments trigger => ActionSubject.ForTrigger(trigger.AsTriggerKey()),
+            RescheduleArguments reschedule => ActionSubject.ForTrigger(reschedule.AsTriggerKey()),
+            UnscheduleArguments unschedule => ActionSubject.ForTrigger(unschedule.AsTriggerKey()),
+            InterruptArguments interrupt => new ActionSubject { FireInstanceId = interrupt.FireInstanceId },
+            _ => default,
+        };
     }
 
     /// <summary>

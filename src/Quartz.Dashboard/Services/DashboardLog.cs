@@ -143,4 +143,25 @@ internal static partial class DashboardLog
     /// </remarks>
     [LoggerMessage(EventId = 9118, Level = LogLevel.Warning, Message = "Dashboard user {User} was refused {Action} on {Target} of scheduler {SchedulerName}: it needs {Access} (origin {Origin}, node {Node})")]
     public static partial void ActionRefused(this ILogger logger, string user, string action, string target, string schedulerName, SchedulerAccess access, string origin, string node);
+
+    /// <remarks>
+    /// The sibling of <c>9118</c> for an action the application's <c>IOperatorActionAuditor</c> refused, with the
+    /// reason it gave in place of a role. Nothing reached the scheduler. Added in 4.10.
+    /// </remarks>
+    [LoggerMessage(EventId = 9119, Level = LogLevel.Warning, Message = "Dashboard user {User} was refused {Action} on {Target} of scheduler {SchedulerName} by the application's audit: {Reason} (origin {Origin}, node {Node})")]
+    public static partial void ActionRefusedByAudit(this ILogger logger, string user, string action, string target, string schedulerName, string reason, string origin, string node);
+
+    /// <remarks>
+    /// Error: an <c>IOperatorActionAuditor</c> threw instead of deciding, so the visitor's action was refused with
+    /// "the audit could not be written". Added in 4.10.
+    /// </remarks>
+    [LoggerMessage(EventId = 9120, Level = LogLevel.Error, Message = "Auditor {Auditor} failed to authorize {Operation} on scheduler {SchedulerName}; the action was refused")]
+    public static partial void AuditorAuthorizeFailed(this ILogger logger, string auditor, string operation, string schedulerName, Exception exception);
+
+    /// <remarks>
+    /// Error: an <c>IOperatorActionAuditor</c> threw while recording how a visitor's action ended. The action stands,
+    /// and the visitor is warned that its audit failed. Added in 4.10.
+    /// </remarks>
+    [LoggerMessage(EventId = 9121, Level = LogLevel.Error, Message = "Auditor {Auditor} failed to record {Operation} on scheduler {SchedulerName}, which ended {Result}")]
+    public static partial void AuditorRecordFailed(this ILogger logger, string auditor, string operation, string schedulerName, OperatorActionResult result, Exception exception);
 }
