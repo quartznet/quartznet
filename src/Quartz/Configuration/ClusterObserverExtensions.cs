@@ -46,8 +46,9 @@ public static class ClusterObserverExtensions
     /// <para>
     /// Pair it with <c>UseThreadPool&lt;ZeroSizeThreadPool&gt;()</c>, which keeps the process from
     /// creating threads, and leave a hosted service's <c>AutoStart</c> off. The pool alone does not
-    /// stop a start: the store's start-up recovers the cluster's in-flight firings, and a clustered
-    /// store checks in as a node, before the pool is asked for anything.
+    /// stop a start: before the pool is asked for anything, a store that is not clustered recovers the
+    /// cluster's in-flight firings, and a clustered one checks in as a node and recovers at its first
+    /// check-in.
     /// </para>
     /// </remarks>
     /// <param name="builder">The store being configured.</param>
