@@ -1966,7 +1966,10 @@ builder.Services.AddScoped<IOperatorActionAuditor, DatabaseAuditor>();
   `FireInstanceId`. A selection is one action naming every key. A pause carries its `Reason`.
 - **`RequestedBy`** is who a run, a backfill or a pause records as having asked: the visitor here, the body's
   `requestedBy` or the caller on the HTTP API, `<user> via MCP` on MCP. `Allow("audit:7")` records `audit:7`
-  instead, so the run or the pause leads back to the audit entry. `Record` gets the action with it.
+  instead, so the run or the pause leads back to the audit entry. `Record` gets the action with it. A refused
+  action reaches `Record` with the requester as asked, not one an auditor allowed: an HTTP caller can send
+  `requestedBy: "audit:3"`, so an auditor that finds its entry by it checks the entry is still open and this
+  action's, as the sample does.
 - **Each auditor is asked in registration order**, and the first refusal wins. Every auditor is told how the action
   ended, the refusal included.
 - **A refusal looks like a role's**: the toast and the [Action Log](#action-log) entry say *Not authorized for
@@ -2046,14 +2049,15 @@ public sealed class DatabaseAuditor(
     {
         await using AuditDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
 
-        // The intent written above, or a new entry for a change refused before it was asked about
+        // On a refusal the requester is the one asked for, which a caller may have spelled like an entry's id.
+        // So the intent written above is completed only while it is open and this action's.
         AuditEntry? entry = action.RequestedBy is { } requester
                             && requester.StartsWith(Prefix, StringComparison.Ordinal)
                             && long.TryParse(requester.AsSpan(Prefix.Length), out long id)
             ? await db.Entries.FindAsync([id], cancellationToken)
             : null;
 
-        if (entry is null)
+        if (entry is null || !IsOpenFor(entry, action))
         {
             entry = Entry(action);
             db.Entries.Add(entry);
@@ -2064,9 +2068,17 @@ public sealed class DatabaseAuditor(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    private static bool IsOpenFor(AuditEntry entry, OperatorAction action) =>
+        entry.Result is null
+        && entry.User == UserOf(action)
+        && entry.Operation == action.Operation
+        && entry.Scheduler == action.SchedulerName;
+
+    private static string UserOf(OperatorAction action) => action.User.Identity?.Name ?? "(anonymous)";
+
     private AuditEntry Entry(OperatorAction action) => new()
     {
-        User = action.User.Identity?.Name ?? "(anonymous)",
+        User = UserOf(action),
         Operation = action.Operation,
         Scheduler = action.SchedulerName,
         AskedAtUtc = time.GetUtcNow(),
@@ -2077,8 +2089,9 @@ public sealed class DatabaseAuditor(
 
 - **The circuit's scope lives as long as the browser tab.** Take an `IDbContextFactory<T>`, not a scoped
   `DbContext`.
-- **A change to a scheduler in another process** is audited here, where the operator is, and again by that host's
-  auditors, which see the dashboard's credential as `User` and the operator in `RequestedBy`.
+- **A change to a scheduler in another process** is audited here, where the operator is. Behind an HTTP target it is
+  audited again by that host's auditors, which see the dashboard's credential as `User` and the operator in
+  `RequestedBy`. An agent's host is not asked: the agent applies the change itself.
 - **The Action Log stays**, and says under its title that every action is also handed to the application's audit.
 
 ### Read-only mode

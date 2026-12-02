@@ -482,14 +482,15 @@ public sealed class DatabaseAuditor(
     {
         await using AuditDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
 
-        // The intent written above, or a new entry for a change refused before it was asked about
+        // On a refusal the requester is the one asked for, which a caller may have spelled like an entry's id.
+        // So the intent written above is completed only while it is open and this action's.
         AuditEntry? entry = action.RequestedBy is { } requester
                             && requester.StartsWith(Prefix, StringComparison.Ordinal)
                             && long.TryParse(requester.AsSpan(Prefix.Length), out long id)
             ? await db.Entries.FindAsync([id], cancellationToken)
             : null;
 
-        if (entry is null)
+        if (entry is null || !IsOpenFor(entry, action))
         {
             entry = Entry(action);
             db.Entries.Add(entry);
@@ -500,9 +501,17 @@ public sealed class DatabaseAuditor(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    private static bool IsOpenFor(AuditEntry entry, OperatorAction action) =>
+        entry.Result is null
+        && entry.User == UserOf(action)
+        && entry.Operation == action.Operation
+        && entry.Scheduler == action.SchedulerName;
+
+    private static string UserOf(OperatorAction action) => action.User.Identity?.Name ?? "(anonymous)";
+
     private AuditEntry Entry(OperatorAction action) => new()
     {
-        User = action.User.Identity?.Name ?? "(anonymous)",
+        User = UserOf(action),
         Operation = action.Operation,
         Scheduler = action.SchedulerName,
         AskedAtUtc = time.GetUtcNow(),
