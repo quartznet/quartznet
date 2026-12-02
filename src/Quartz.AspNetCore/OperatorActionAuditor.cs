@@ -34,9 +34,9 @@ namespace Quartz;
 /// after <c>ReadOnly</c> and the operation policy, and the first refusal wins. Reads never reach an auditor.
 /// </para>
 /// <para>
-/// A change made through the dashboard to a scheduler in another process is audited here, where the operator is,
-/// and again by that host's own auditors, which see the dashboard's credential as the user and the operator's
-/// name as the requester.
+/// A change made through the dashboard to a scheduler in another process is audited here, where the operator is.
+/// Behind an HTTP target it is audited again by that host's own auditors, which see the dashboard's credential as the
+/// user and the operator's name as the requester. An agent's host is not asked: the agent applies the change itself.
 /// </para>
 /// <para>
 /// No hook can join the scheduler's transaction: the store makes the change, often in another process. For audit
@@ -67,11 +67,13 @@ public interface IOperatorActionAuditor
     /// </summary>
     /// <remarks>
     /// Called for every action that reached <see cref="Authorize" />, every auditor's refusal included, and for
-    /// every change a role refused before it. The action carries the requester the scheduler recorded. The token
-    /// is not the request's: an operator who closed the page still gets the record. An auditor that throws is
-    /// logged and changes nothing the operator is told, because the change has been made.
+    /// every change a role refused before it. An action that went ahead carries the requester the scheduler recorded;
+    /// a refused one carries the requester as asked, the caller's word, not one an auditor allowed, so a requester that
+    /// reads like an id <see cref="Authorize" /> handed out does not prove that it is one. The token is not the
+    /// request's: an operator who closed the page still gets the record. An auditor that throws is logged and changes
+    /// nothing the operator is told, because the change has been made.
     /// </remarks>
-    /// <param name="action">The change, as it was authorized.</param>
+    /// <param name="action">The change, as it was authorized, or as it was asked when it was refused.</param>
     /// <param name="outcome">How it ended.</param>
     /// <param name="cancellationToken">Ends only when the host stops.</param>
     ValueTask Record(OperatorAction action, OperatorActionOutcome outcome, CancellationToken cancellationToken = default);
@@ -142,7 +144,9 @@ public sealed record OperatorAction
     /// </summary>
     /// <remarks>
     /// On the HTTP API it is the caller's word. <see cref="User" /> is who called, so an auditor that must refuse a
-    /// caller naming somebody else compares the two.
+    /// caller naming somebody else compares the two. On a refusal <see cref="IOperatorActionAuditor.Record" /> receives
+    /// the requester as asked, not one an auditor allowed: a caller can send a value shaped like an auditor's own
+    /// id, so an auditor that finds its entry by it checks that the entry is still open and is this action's.
     /// </remarks>
     public string? RequestedBy { get; init; }
 
