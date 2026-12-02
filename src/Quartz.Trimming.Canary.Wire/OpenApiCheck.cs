@@ -19,7 +19,6 @@
 
 #endregion
 
-using System.IO.Pipelines;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
@@ -133,8 +132,8 @@ internal static class OpenApiCheck
 
     /// <summary>
     /// The types the OpenAPI package asks a schema for: each JSON request body, each route, query and header
-    /// parameter, and each response that has content. Also each request type an endpoint's <c>[Consumes]</c>
-    /// names, which the API explorer passes over when the handler binds a body of its own.
+    /// parameter, and each response that has content. Also each request type an endpoint's <c>[Consumes]</c> or
+    /// <c>Accepts</c> names, all of them, which the API explorer passes over when the handler binds a body of its own.
     /// </summary>
     private static List<Type> DescribedTypes(List<ApiDescription> descriptions)
     {
@@ -145,7 +144,9 @@ internal static class OpenApiCheck
             {
                 if (parameter.Source == BindingSource.Body)
                 {
-                    if (parameter.Type is { } bodyType && bodyType != typeof(Stream) && bodyType != typeof(PipeReader))
+                    // A Stream or PipeReader body as well: the package asks the exporter for its schema and rewrites
+                    // it as binary only afterwards, so a body type without metadata throws whatever it is.
+                    if (parameter.Type is { } bodyType)
                     {
                         types.Add(bodyType);
                     }
@@ -168,9 +169,12 @@ internal static class OpenApiCheck
                 }
             }
 
-            if (description.ActionDescriptor.EndpointMetadata.OfType<IAcceptsMetadata>().LastOrDefault()?.RequestType is { } requestType)
+            foreach (IAcceptsMetadata accepts in description.ActionDescriptor.EndpointMetadata.OfType<IAcceptsMetadata>())
             {
-                types.Add(requestType);
+                if (accepts.RequestType is { } requestType)
+                {
+                    types.Add(requestType);
+                }
             }
         }
 

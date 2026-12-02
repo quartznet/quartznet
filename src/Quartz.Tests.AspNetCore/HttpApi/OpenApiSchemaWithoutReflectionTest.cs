@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
@@ -153,7 +152,7 @@ public sealed class OpenApiSchemaWithoutReflectionTest
     /// <summary>
     /// The types <c>Microsoft.AspNetCore.OpenApi</c> asks a schema for, from the descriptions of the endpoints
     /// Quartz mapped: each JSON request body, each route, query and header parameter, and each response that
-    /// has content. Also each request type an endpoint's <c>[Consumes]</c> names.
+    /// has content. Also every request type an endpoint's <c>[Consumes]</c> or <c>Accepts</c> names.
     /// </summary>
     private static List<Type> DescribedTypes(WebApplication app)
     {
@@ -172,7 +171,9 @@ public sealed class OpenApiSchemaWithoutReflectionTest
             {
                 if (parameter.Source == BindingSource.Body)
                 {
-                    if (parameter.Type is { } bodyType && bodyType != typeof(Stream) && bodyType != typeof(PipeReader))
+                    // A Stream or PipeReader body as well: the package asks the exporter for its schema and rewrites
+                    // it as binary only afterwards, so a body type without metadata throws whatever it is.
+                    if (parameter.Type is { } bodyType)
                     {
                         types.Add(bodyType);
                     }
@@ -197,11 +198,15 @@ public sealed class OpenApiSchemaWithoutReflectionTest
                 }
             }
 
-            // What [Consumes] names. The API explorer passes over it when the handler binds a body of its own,
-            // so the package does not ask for it, but a generator that reads the endpoint's metadata does.
-            if (description.ActionDescriptor.EndpointMetadata.OfType<IAcceptsMetadata>().LastOrDefault()?.RequestType is { } requestType)
+            // What every [Consumes] and Accepts names, not only the last. The API explorer passes over it when the
+            // handler binds a body of its own, so the package does not ask for it, but a generator that reads the
+            // endpoint's metadata does.
+            foreach (IAcceptsMetadata accepts in description.ActionDescriptor.EndpointMetadata.OfType<IAcceptsMetadata>())
             {
-                types.Add(requestType);
+                if (accepts.RequestType is { } requestType)
+                {
+                    types.Add(requestType);
+                }
             }
         }
 
