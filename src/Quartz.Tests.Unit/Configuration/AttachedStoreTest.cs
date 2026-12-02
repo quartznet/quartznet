@@ -19,11 +19,14 @@
 
 #endregion
 
+using System.Data.Common;
+
 using AwesomeAssertions.Execution;
 
 using FakeItEasy;
 
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -43,6 +46,9 @@ namespace Quartz.Tests.Unit.Configuration;
 /// </remarks>
 public sealed class AttachedStoreTest
 {
+    /// <summary>The key the application's data source is registered under, as a node's recipe names it.</summary>
+    private const string DataSourceKey = "scheduler";
+
     private SqliteTestDatabase database = null!;
 
     [SetUp]
@@ -303,6 +309,105 @@ public sealed class AttachedStoreTest
     }
 
     /// <summary>
+    /// The nodes' own recipe attaches as written when its connections come from the application's
+    /// container: discovery finds the scheduler, a window opens onto it, and the window reads the store.
+    /// </summary>
+    /// <remarks>
+    /// The probe and each window are containers Quartz builds beside the application's, and neither holds
+    /// the application's registrations. All three shapes used to fail the probe on discovery's first round,
+    /// so no window ever opened (#4518).
+    /// </remarks>
+    [TestCase(RegisteredDataSource.Keyed)]
+    [TestCase(RegisteredDataSource.Factory)]
+    [TestCase(RegisteredDataSource.Unkeyed)]
+    public async Task ADataSourceTheApplicationRegisteredOpensAWindowThatReadsTheStore(RegisteredDataSource shape)
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true);
+
+        await using ServiceProvider application = Application(services => RegisterDataSource(services, shape));
+        await using AttachedStore store = new("prod", RecipeOver(shape), application);
+
+        (await store.Synchronize()).Should().Equal(["alpha"],
+            "the probe finds the scheduler through the data source the application registered");
+
+        IScheduler window = application.GetRequiredService<ISchedulerRepository>().Lookup("alpha")!;
+
+        (await window.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().Equal([new JobKey("nightly", "batch")],
+            "the window reads the node's rows through the same data source");
+
+        ApplicationDataSource(application, shape).ConnectionsCreated.Should().BePositive(
+            "the connections are the application's data source's, not those of a copy the recipe made");
+    }
+
+    /// <summary>
+    /// A connection string named in the application's configuration reaches the probe and the windows too,
+    /// for the same reason: neither container holds the application's <see cref="IConfiguration" />.
+    /// </summary>
+    [Test]
+    public async Task AConnectionStringNamedInTheApplicationsConfigurationOpensAWindow()
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true);
+
+        await using ServiceProvider application = Application(services => services.AddSingleton<IConfiguration>(
+            new ConfigurationBuilder()
+                .AddInMemoryCollection([new KeyValuePair<string, string>("ConnectionStrings:scheduler", database.ConnectionString)])
+                .Build()));
+
+        await using AttachedStore store = new(
+            "prod",
+            static store => store.UseSqlite(db => db.ConnectionStringName = "scheduler"),
+            application);
+
+        (await store.Synchronize()).Should().Equal(["alpha"]);
+
+        IScheduler window = application.GetRequiredService<ISchedulerRepository>().Lookup("alpha")!;
+        (await window.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().Equal([new JobKey("nightly", "batch")]);
+    }
+
+    /// <summary>
+    /// A data source taken from the application stays the application's: closing a window, disposing the
+    /// probe and attaching the store again leave it open, and the next window reads through it.
+    /// </summary>
+    /// <remarks>
+    /// The window's container and the probe's are disposed when they are done with, and a container
+    /// disposes what it created. Neither created this data source, so neither may dispose it — a window
+    /// closing must not cut the application's own connections.
+    /// </remarks>
+    [TestCase(RegisteredDataSource.Keyed)]
+    [TestCase(RegisteredDataSource.Factory)]
+    [TestCase(RegisteredDataSource.Unkeyed)]
+    public async Task TheApplicationsDataSourceOutlivesTheWindowsAndTheProbe(RegisteredDataSource shape)
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true);
+
+        await using ServiceProvider application = Application(services => RegisterDataSource(services, shape));
+        RecordingDataSource dataSource = ApplicationDataSource(application, shape);
+        ISchedulerRuntime runtime = application.GetRequiredService<ISchedulerRuntime>();
+
+        await using (AttachedStore first = new("prod", RecipeOver(shape), application))
+        {
+            (await first.Synchronize()).Should().Equal(["alpha"]);
+            (await first.Synchronize()).Should().BeEmpty("a rediscovery round leaves an open window alone");
+
+            (await runtime.Remove("alpha")).Should().BeTrue("the window is a runtime scheduler, and removing it closes it");
+        }
+
+        dataSource.Disposed.Should().BeFalse(
+            "the closed window's container and the disposed probe's both reached this data source, and neither created it");
+
+        await using AttachedStore second = new("prod", RecipeOver(shape), application);
+
+        (await second.Synchronize()).Should().Equal(["alpha"],
+            "the store attached again rediscovers the scheduler through the same data source");
+
+        IScheduler window = application.GetRequiredService<ISchedulerRepository>().Lookup("alpha")!;
+        (await window.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().ContainSingle();
+
+        (await runtime.Remove("alpha")).Should().BeTrue();
+        dataSource.Disposed.Should().BeFalse("the application's data source is the application's to dispose");
+    }
+
+    /// <summary>
     /// A scheduler of another process, which is what leaves rows in the shared database.
     /// </summary>
     private async ValueTask<ServiceProvider> Node(string schedulerName, bool schedule)
@@ -341,13 +446,76 @@ public sealed class AttachedStoreTest
         return provider;
     }
 
-    /// <summary>The container the windows are added to: a scheduler of its own and nothing else.</summary>
-    private static ServiceProvider Application()
+    /// <summary>
+    /// The container the windows are added to: a scheduler of its own, and whatever else the case says the
+    /// application registered.
+    /// </summary>
+    private static ServiceProvider Application(Action<IServiceCollection> configure = null)
     {
         ServiceCollection services = new();
         services.AddLogging();
         services.AddQuartz("core", q => q.UseInMemoryStore());
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// Registers the application's data source in the shape the case names, through a factory so that the
+    /// application's container owns it.
+    /// </summary>
+    private void RegisterDataSource(IServiceCollection services, RegisteredDataSource shape)
+    {
+        string connectionString = database.ConnectionString;
+        switch (shape)
+        {
+            case RegisteredDataSource.Keyed:
+                services.AddKeyedSingleton<DbDataSource>(DataSourceKey, (_, _) => new RecordingDataSource(connectionString));
+                break;
+            case RegisteredDataSource.Factory:
+                // The concrete type, as an application resolves NpgsqlDataSource: a factory is how a data
+                // source registered as anything but DbDataSource is reached.
+                services.AddKeyedSingleton(DataSourceKey, (_, _) => new RecordingDataSource(connectionString));
+                break;
+            case RegisteredDataSource.Unkeyed:
+                services.AddSingleton<DbDataSource>(_ => new RecordingDataSource(connectionString));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(shape), shape, null);
+        }
+    }
+
+    /// <summary>
+    /// The nodes' own recipe for a data source of that shape, written exactly as a node writes it.
+    /// </summary>
+    private static Action<IPersistentStoreBuilder> RecipeOver(RegisteredDataSource shape)
+    {
+        return store => store.UseSqlite(db =>
+        {
+            switch (shape)
+            {
+                case RegisteredDataSource.Keyed:
+                    db.DataSourceServiceKey = DataSourceKey;
+                    break;
+                case RegisteredDataSource.Factory:
+                    db.DataSourceFactory = provider => provider.GetRequiredKeyedService<RecordingDataSource>(DataSourceKey);
+                    break;
+                case RegisteredDataSource.Unkeyed:
+                    db.UseRegisteredDataSource = true;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(shape), shape, null);
+            }
+        });
+    }
+
+    private static RecordingDataSource ApplicationDataSource(IServiceProvider application, RegisteredDataSource shape)
+    {
+        return shape switch
+        {
+            RegisteredDataSource.Keyed => (RecordingDataSource) application.GetRequiredKeyedService<DbDataSource>(DataSourceKey),
+            RegisteredDataSource.Factory => application.GetRequiredKeyedService<RecordingDataSource>(DataSourceKey),
+            _ => (RecordingDataSource) application.GetRequiredService<DbDataSource>(),
+        };
     }
 
     private void Recipe(IPersistentStoreBuilder store)
@@ -383,5 +551,21 @@ public sealed class AttachedStoreTest
         {
             return default;
         }
+    }
+
+    /// <summary>
+    /// How the application hands a store its connections, in the three shapes that reach the application's
+    /// container (#4518).
+    /// </summary>
+    public enum RegisteredDataSource
+    {
+        /// <summary><c>DataSourceServiceKey</c>: a keyed <see cref="DbDataSource" />.</summary>
+        Keyed,
+
+        /// <summary><c>DataSourceFactory</c>, resolving the data source from the provider it is handed.</summary>
+        Factory,
+
+        /// <summary><c>UseRegisteredDataSource</c>: the container's one unkeyed <see cref="DbDataSource" />.</summary>
+        Unkeyed,
     }
 }

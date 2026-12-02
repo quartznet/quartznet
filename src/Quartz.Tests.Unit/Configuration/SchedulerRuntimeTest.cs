@@ -1,3 +1,5 @@
+using System.Data.Common;
+
 using FakeItEasy;
 
 using Microsoft.Extensions.Configuration;
@@ -414,6 +416,95 @@ public sealed class SchedulerRuntimeTest
         listing.Select(x => x.Name).Should().Equal(["TheDefaultOne", "acme"],
             "a container with no runtime tenants answers exactly what it answered before this existed");
         listing.Should().OnlyContain(x => x.Origin == SchedulerOrigin.Container && x.Status == null);
+    }
+
+    /// <summary>
+    /// A tenant's recipe can take its connections from a data source the application registered, as the
+    /// same recipe given to <c>AddQuartz("acme", …)</c> does (#4518).
+    /// </summary>
+    /// <remarks>
+    /// The tenant's container holds only its own registrations, and its connection provider used to look
+    /// the data source up there alone, so the recipe failed to build. Removing the tenant releases its
+    /// container, which did not create the data source and so must not dispose it.
+    /// </remarks>
+    [Test]
+    public async Task ATenantTakesADataSourceTheApplicationRegistered()
+    {
+        using SqliteTestDatabase database = new("runtime-data-source");
+        using ServiceProvider provider = Container(services =>
+        {
+            services.AddQuartz("main", _ => { });
+            services.AddKeyedSingleton<DbDataSource>("acme", (_, _) => new RecordingDataSource(database.ConnectionString));
+        });
+
+        IScheduler tenant = await Add(provider, "acme", q => q.UsePersistentStore(store =>
+        {
+            store.UseSqlite(db => db.DataSourceServiceKey = "acme");
+            store.ProvisionSchema();
+        }), SchedulerAddOptions.WithoutStarting);
+
+        await tenant.AddJob(JobBuilder.Create<RuntimeJob>().WithIdentity("nightly", "batch").StoreDurably().Build());
+
+        RecordingDataSource dataSource = (RecordingDataSource) provider.GetRequiredKeyedService<DbDataSource>("acme");
+        dataSource.ConnectionsCreated.Should().BePositive("the tenant's store reached the database through the application's data source");
+
+        (await provider.GetRequiredService<ISchedulerRuntime>().Remove("acme")).Should().BeTrue();
+        dataSource.Disposed.Should().BeFalse("the data source is the application's, and removing a tenant releases only the tenant's container");
+    }
+
+    /// <summary>
+    /// A key neither container holds is refused, and the refusal says both were asked.
+    /// </summary>
+    [Test]
+    public async Task ADataSourceKeyNeitherContainerHoldsIsRefusedNamingBoth()
+    {
+        using ServiceProvider provider = Container(services => services.AddQuartz("main", _ => { }));
+
+        Func<Task> add = async () => await Add(provider, "acme", q => q.UsePersistentStore(store =>
+            store.UseSqlite(db => db.DataSourceServiceKey = "nowhere")), SchedulerAddOptions.WithoutStarting);
+
+        await add.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*DbDataSource*'nowhere'*own container*application's*",
+                "a tenant's recipe can be satisfied from either container, so a failure that named only one "
+                + "would send the reader to register it in the wrong place");
+    }
+
+    /// <summary>
+    /// A data source the tenant's own recipe registered is still the one it uses, ahead of an application's
+    /// under the same key.
+    /// </summary>
+    /// <remarks>
+    /// This worked before the application's container was asked at all, and asking the tenant's container
+    /// first is what keeps it working.
+    /// </remarks>
+    [Test]
+    public async Task ADataSourceTheTenantsRecipeRegisteredWinsOverTheApplications()
+    {
+        using SqliteTestDatabase applicationDatabase = new("runtime-application-data-source");
+        using SqliteTestDatabase tenantDatabase = new("runtime-tenant-data-source");
+        using ServiceProvider provider = Container(services =>
+        {
+            services.AddQuartz("main", _ => { });
+            services.AddKeyedSingleton<DbDataSource>("acme", (_, _) => new RecordingDataSource(applicationDatabase.ConnectionString));
+        });
+
+        RecordingDataSource ownDataSource = null;
+        IScheduler tenant = await Add(provider, "acme", q =>
+        {
+            q.Services.AddKeyedSingleton<DbDataSource>("acme", (_, _) => ownDataSource = new RecordingDataSource(tenantDatabase.ConnectionString));
+            q.UsePersistentStore(store =>
+            {
+                store.UseSqlite(db => db.DataSourceServiceKey = "acme");
+                store.ProvisionSchema();
+            });
+        }, SchedulerAddOptions.WithoutStarting);
+
+        await tenant.AddJob(JobBuilder.Create<RuntimeJob>().WithIdentity("nightly", "batch").StoreDurably().Build());
+
+        ownDataSource.Should().NotBeNull("the recipe's own data source is the one its store resolved");
+        ownDataSource.ConnectionsCreated.Should().BePositive();
+        ((RecordingDataSource) provider.GetRequiredKeyedService<DbDataSource>("acme")).ConnectionsCreated.Should().Be(0,
+            "the application's data source under the same key is only asked for when the tenant registered none");
     }
 
     private async Task<IScheduler> Add(

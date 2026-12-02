@@ -1321,10 +1321,13 @@ The window writes no check-in row and is never listed as a node; the Cluster pag
 
 ### Three things to get right
 
-- **Use the cluster's store recipe**: the same dialect,
+- **Use the cluster's store recipe, as the nodes write it**: the same dialect,
   [table prefix](../configuration/reference.md#persistent-job-store), serializer and
   `UseTriggerPersistenceDelegate` registrations. A mismatched serializer fails on the first trigger it cannot
-  rebuild.
+  rebuild. Connections from the application's container work unchanged: `DataSourceServiceKey`,
+  `UseRegisteredDataSource`, a `DataSourceFactory` resolving from the provider it is given, and
+  `ConnectionStringName`. Discovery and each window look there after their own container, and never dispose
+  the application's data source (4.10).
 - **`UseExecutionHistory()` on both sides.** The nodes must keep history in the database
   ([`UsePersistentStore(store => store.UseExecutionHistory())`](../tutorial/job-stores.md#execution-history-in-the-database)),
   and the attached store must say so too. Otherwise the History page says there is no history here. The window
