@@ -150,6 +150,18 @@ public sealed record DashboardHistoryEntry(
     /// <inheritdoc cref="ExecutionHistoryEntry.RequestedBy" />
     /// <remarks>Added in 4.10, non-positional like the 4.9 members above (#4504).</remarks>
     public string? RequestedBy { get; init; }
+
+    // The three members added for a run's items in 4.10 are ExecutionHistoryEntry's, carried over, and read the same
+    // (#4520): the items on the read of one execution, their counts on every row.
+
+    /// <inheritdoc cref="ExecutionHistoryEntry.Items" />
+    public List<JobRunItem>? Items { get; init; }
+
+    /// <inheritdoc cref="ExecutionHistoryEntry.ItemCount" />
+    public int? ItemCount { get; init; }
+
+    /// <inheritdoc cref="ExecutionHistoryEntry.FailedItemCount" />
+    public int? FailedItemCount { get; init; }
 }
 
 /// <summary>

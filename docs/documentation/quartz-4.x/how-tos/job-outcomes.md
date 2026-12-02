@@ -5,8 +5,9 @@ title: Job Outcomes
 
 # Job Outcomes
 
-A job can say what its run achieved: a result, a one-line summary and named metrics. The execution
-history records them, and keeps a status per job that outlives its rows.
+A job can say what its run achieved: a result, a one-line summary, named metrics, and for a run that works
+through tenants, files or accounts, what it achieved for each. The execution history records them, and keeps a
+status per job that outlives its rows.
 
 ## Report a result
 
@@ -43,6 +44,90 @@ public sealed class ReleaseStaleReservationsJob : IJob
 
 The history stores the integer. New members are appended; none is renumbered.
 
+## Report items
+
+A run that works through tenants, files or accounts reports each one as a `JobRunItem` (4.10):
+
+<!-- snippet: sample_job_outcome_items -->
+```csharp
+[DisallowConcurrentExecution]
+public sealed class SendInvoicesJob(ITenantDirectory tenants, IInvoiceSender invoices) : IJob
+{
+    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        ConcurrentBag<JobRunItem> items = [];
+
+        await Parallel.ForEachAsync(
+            await tenants.List(cancellationToken),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (tenant, token) =>
+            {
+                try
+                {
+                    int sent = await invoices.Send(tenant, token);
+                    items.Add(sent == 0 ? JobRunItem.Skipped(tenant, "no invoices due") : JobRunItem.Succeeded(tenant, $"{sent} sent"));
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // One tenant's failure is that tenant's item, not the run's exception.
+                    items.Add(JobRunItem.Failed(tenant, e.Message));
+                }
+            });
+
+        // Failed when any tenant failed, otherwise Succeeded, otherwise Skipped.
+        context.Result = JobRunReport.FromItems(items, "nightly invoices");
+    }
+}
+
+public interface ITenantDirectory
+{
+    ValueTask<IReadOnlyList<string>> List(CancellationToken cancellationToken);
+}
+
+public interface IInvoiceSender
+{
+    ValueTask<int> Send(string tenant, CancellationToken cancellationToken);
+}
+```
+<!-- endSnippet -->
+
+`FromItems` decides the run's result: `Failed` when any item failed, otherwise `Succeeded` when any succeeded,
+otherwise `Skipped`. To keep a run with failed items a success, report the items on a success:
+
+<!-- snippet: sample_job_outcome_items_success -->
+```csharp
+// Recorded and shown all the same, and the job's status and health stay green.
+context.Result = JobRunReport.Succeeded("nightly invoices") with { Items = items };
+```
+<!-- endSnippet -->
+
+The two choices, for a run of 20 tenants with 1 failed:
+
+| | `FromItems`: `Failed` | `Succeeded() with { Items = … }` |
+|---|---|---|
+| History row `Result` | `Failed` | `Succeeded` |
+| `ItemCount`, `FailedItemCount`, `Items` | 20, 1, failed first | The same |
+| Summary | `1 of 20 items failed: acme.`, then the job's own | The same |
+| `context.Outcome`, [continuations](job-continuations.md) | `Failed`, `OnFailure` | `Succeeded`, `OnSuccess` |
+| `jobException` in `JobWasExecuted` | A `JobReportedFailureException` whose message is the summary; its `Report` has the items | `null` |
+| Span status | `Error`, the summary as its description | As for a success |
+| [Job status](#read-a-job-s-status), [health](#jobs-that-need-attention) | `ConsecutiveFailures` +1; *Failing*, with the summary | Healthy; `LastSummary` is the summary |
+| `RequireSuccessWithin` | Not met while a tenant keeps failing | Met |
+| History result filter and chart | *Failed* | *Succeeded* |
+| History *With failed items* filter | Listed | Listed |
+
+* `FromItems` makes the job need attention while any item fails. A success with items keeps status and health
+  green, and leaves the failure in the history only.
+* `WithItem(key, result, message)` adds one item to a copy, and replaces one already under that key. Each call
+  copies the list: for many items, or a parallel loop, collect a list and use `FromItems` or
+  `with { Items = … }`. The report keeps a copy of the list it is given.
+* The tally names at most three keys: `5 of 9 items failed: a, b, c and 2 more.` It comes first, so a long summary
+  of the job's own is what the cut to 1,000 characters shortens.
+* A reported failure is not retried. Catch per item, and never catch an `OperationCanceledException`.
+* Only `JobRunReport` carries items. `IJobRunReport` has no such member, so a report class of your own records
+  none.
+* For the fan-out model this serves, see [Multi-Tenancy](../multi-tenancy.md).
+
 ## Which result is recorded
 
 The first rule that holds wins:
@@ -52,7 +137,8 @@ The first rule that holds wins:
 3. `context.Result` is an `IJobRunReport`: its `Result`.
 4. Otherwise: `Succeeded`.
 
-* The summary and metrics are recorded whichever rule wins.
+* The summary, metrics and items are recorded whichever rule wins. When an item failed, the recorded summary
+  starts with the tally, `1 of 20 items failed: acme.`, whatever the result.
 * Any other `context.Result` is ignored. `NativeJob` keeps an exit code there.
 * `ExecutionHistoryEntry.Succeeded` is `true` for `Succeeded` and `Skipped`.
 * The `quartz.job.execution.duration` histogram and the `Quartz.Job.Execute` span carry the same result,
@@ -92,6 +178,9 @@ Both are a failure to everything that hears of the run. Only a throw makes the s
 | `Summary` | 1,000 characters, `JobRunReport.MaxSummaryLength` | Cut, never inside a surrogate pair |
 | `Metrics` as JSON | 4,000 characters, `JobRunReport.MaxMetricsLength` | Dropped whole, with log event [`1059`](../log-events.md) |
 | A metric value | Its text must not throw | Metrics dropped whole, with log event [`1060`](../log-events.md), naming the metric. The run is still recorded |
+| `Items` as JSON | 16 KB, `JobRunReport.MaxItemsLength` | Failed items kept first, then cancelled, skipped and succeeded, each in the job's order; the rest left off. `ItemCount` and `FailedItemCount` still count every item |
+| An item's `Key` | 200 characters, `JobRunReport.MaxItemKeyLength` | Cut, never inside a surrogate pair |
+| An item's `Message` | 500 characters, `JobRunReport.MaxItemMessageLength` | Cut, never inside a surrogate pair |
 
 Metrics are written by value type, without reflection:
 
@@ -106,7 +195,9 @@ Metrics are written by value type, without reflection:
 | Enum | Its name |
 | Anything else | Its invariant-culture text |
 
-* Every character outside ASCII is escaped, so 4,000 characters is also 4,000 bytes.
+* Every character outside ASCII is escaped, so 4,000 characters is also 4,000 bytes, and 16 KB of items is 16 KB.
+* The in-memory history keeps each row's items, up to 16 KB a row: size `MaxEntriesPerScheduler` for jobs that
+  report many.
 * `With(name, value)` returns a copy. A name already present takes the new value.
 
 ## What else the history records
@@ -120,6 +211,7 @@ Metrics are written by value type, without reflection:
 | `Manual` | `true` for a run `IScheduler.TriggerJob` asked for |
 | `FireInstanceId` | The firing's id, as on its span and log scope. Not unique across restarts |
 | `Input`, `InputTooLarge` | The run's input, when the history [records inputs](#record-a-run-s-input) |
+| `Items`, `ItemCount`, `FailedItemCount` | From 4.10, the run's [items](#report-items), failed first, and how many there were and how many failed. `null` on a run with no items. A listing may leave `Items` out; `GetExecution` carries them |
 | The misfire feed | A vetoed firing, with `MisfireReason.Vetoed`. `CountMisfires` does not count it |
 
 `TriggerJob` marks its trigger with `SchedulerConstants.ManualTrigger` (`QRTZ_MANUAL_TRIGGER = "true"`) in
@@ -319,6 +411,7 @@ foreach (ExecutionHistoryEntry row in page.Items)
 | `FiredFrom` | Fired at or after, inclusive |
 | `FiredBefore` | Fired before, exclusive |
 | `Results` | `EffectiveResult` in the set. An empty set matches nothing |
+| `HasFailedItems` | At least one failed item (`true`), or none (`false`), whatever the result. A row with no items is one of the others. From 4.10 |
 
 * `MisfireHistoryQuery.Job` and, from 4.6, `MisfireHistoryQuery.Trigger` narrow the misfire feed the same way,
   and `MisfireHistoryQuery.Reasons` to some `MisfireReason`s. An empty set matches nothing. A row a 4.2 node
@@ -411,11 +504,11 @@ Measured on 1,000,000 rows over 30 days:
 
 | Where | What |
 |---|---|
-| History page | The result, the summary, a chip per metric and a *Manual* badge on each row. Filters for results, for one job or trigger and for a window. A chart of runs over time. See [Execution history and misfires](../packages/dashboard.md#execution-history-and-misfires) |
+| History page | The result, the summary, a chip per metric and a *Manual* badge on each row, and from 4.10 a run's failed-item count. Filters for results, for one job or trigger, for a window and for the runs with failed items. A chart of runs over time. See [Execution history and misfires](../packages/dashboard.md#execution-history-and-misfires) |
 | Jobs page | *Last run*, *Last success* and *failing ×N* per job, and from 4.10 *Succeeds within*. See [Job run status](../packages/dashboard.md#job-run-status) |
 | Overview, Job Detail | From 4.10, the jobs that [need attention](#jobs-that-need-attention), and a *Health* panel. See [Job health](../packages/dashboard.md#job-health) |
 | Job Detail page | A *Runs* panel and the job's chart. *View execution history* opens that job's rows only |
-| Execution page | The result, the summary, a table of metrics, *Manual*, the fire instance id and the input. *Run again* on a final failure, for a job [still stored](#record-a-run-s-input) |
+| Execution page | The result, the summary, a table of the run's items, a table of metrics, *Manual*, the fire instance id and the input. *Run again* on a final failure, for a job [still stored](#record-a-run-s-input) |
 | HTTP API | The members on each row, `input` on one execution, the filters, the `…/history/job-status` routes and `…/history/statistics`. See [Execution history](../packages/http-api.md#execution-history) |
 
 ```http
@@ -574,7 +667,10 @@ or under the scheduler's name for a named scheduler.
 ## A history store of your own
 
 * Keep `Result`, `Summary`, `MetricsJson`, `Manual`, `FireInstanceId`, `Input` and `InputTooLarge` on the rows
-  you store. The recorder sets them. Return `Input` from `GetExecution`; a listing may leave it out.
+  you store, and from 4.10 `Items`, `ItemCount` and `FailedItemCount`. The recorder sets them, the items already
+  fitted to their 16 KB. Return `Input` and `Items` from `GetExecution`; a listing may leave them out.
+* Apply `HasFailedItems` (4.10). A store that ignores it answers the History page's *With failed items* filter with
+  every row.
 * Apply the filters above, `MisfireHistoryQuery.Job`, `Trigger` and `Reasons`. A store that ignores `Trigger`
   or `FireInstanceId` answers a lookup with every row.
 * Count only `MisfireReason.Missed` rows in `CountMisfires`.

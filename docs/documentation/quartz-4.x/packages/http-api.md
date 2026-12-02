@@ -706,7 +706,7 @@ missed) is in the container's `IExecutionHistoryStore`, served by eight routes:
 | Path | Query | Answers |
 |---|---|---|
 | `GET {ApiPath}/schedulers/{name}/history/executions` | `skip`, `take`, `includeTotalCount`, `schedulerInstanceId`, `jobContains`, `triggerContains`, `failedFinally`, `origin`, `exceptionType`, and the [exact filters](#filtering-by-job-time-and-result) | A page of executions, newest first |
-| `GET {ApiPath}/schedulers/{name}/history/executions/{entryId}` | none | One execution, `log` and `input` included |
+| `GET {ApiPath}/schedulers/{name}/history/executions/{entryId}` | none | One execution, `log`, `input` and `items` included |
 | `GET {ApiPath}/schedulers/{name}/history/misfires` | `skip`, `take`, `includeTotalCount`, `schedulerInstanceId`, `triggerContains`, `jobGroup` + `jobName`, `triggerGroup` + `triggerName`, [`reasons`](#vetoes-are-listed-when-asked-for) | A page of misfires, newest first |
 | `GET {ApiPath}/schedulers/{name}/history/misfires/count` | `since`: a `DateTimeOffset`, required | `{ "count": 3 }`, `Missed` rows only |
 | `GET {ApiPath}/schedulers/{name}/history/job-status` | `skip`, `take`, `includeTotalCount`, `failing` | A page of [run statuses](#job-run-status) |
@@ -790,6 +790,18 @@ A 4.8 client ignores the four members, and a 4.8 host sends none.
 or backfill run; `null` on a scheduled run, on one nobody named, and on a row written before 4.10. See
 [Who asked for the run](../how-tos/one-off-job.md#who-asked-for-the-run).
 
+**What the run achieved for each item**, from 4.10. See [Report items](../how-tos/job-outcomes.md#report-items).
+
+| Member | What |
+|---|---|
+| `itemCount` | How many items the run reported, every one; `null` on a run with no items, and on a row written before 4.10 |
+| `failedItemCount` | How many of them failed; `null` as `itemCount` is |
+| `items` | The items, failed first, on `…/history/executions/{entryId}` only: `[{ "key": "acme", "result": "Failed", "message": "timed out" }]`; `null` on every listing row |
+
+- `itemCount` above the length of `items` means the row kept only the items that fit 16 KB.
+- A 4.9 client ignores the three members, and a 4.9 host sends none. `HttpExecutionHistoryStore` leaves out an
+  item whose `result` a newer host names and it cannot, and logs it once.
+
 To run a failure again with its input, `POST …/jobs/{jobGroup}/{jobName}/trigger` with `input` under the
 `QRTZ_JOB_INPUT` key of the body's `JobDataMap`. The dashboard does this through `AddQuartzHttpClient`.
 
@@ -808,10 +820,11 @@ On `…/history/executions`, from 4.4 unless the row says otherwise:
 | `results` | A result in the set: `?results=Failed,Cancelled` or `?results=Failed&results=Cancelled`. A row before 4.4 matches `Succeeded` or `Failed` |
 | `origin` | One origin: `?origin=Backfill`. From 4.9 |
 | `exceptionType` | The failures of one exception type, matched exactly by its full name: `?exceptionType=System.InvalidOperationException`. From 4.9 |
+| `failedItems` | `true`: the runs with at least one failed item, whatever their result; `false`: the others, a run with no items among them. Not `true` or `false` is `400`. From 4.10 |
 
 - A name that is no result is `400`, naming the ones that are. A name that is no origin is `400`, naming the ones that are.
 - `jobGroup` and `jobName`, and `triggerGroup` and `triggerName` with `includeBackfills`, narrow `…/history/misfires` too.
-- **A host before 4.4 ignores these parameters**, and one before 4.6 ignores the trigger and the firing, and one before 4.9 the origin, the exception type and `includeBackfills`; either
+- **A host before 4.4 ignores these parameters**, and one before 4.6 ignores the trigger and the firing, one before 4.9 the origin, the exception type and `includeBackfills`, and one before 4.10 `failedItems`; each
   answers every row. `HttpExecutionHistoryStore` reads the host's version from `GET {ApiPath}/schedulers/{name}`
   before its first filtered read, and throws `NotSupportedException` for an older host instead of sending the
   filter.

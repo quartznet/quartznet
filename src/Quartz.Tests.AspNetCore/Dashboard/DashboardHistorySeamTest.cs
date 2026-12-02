@@ -124,6 +124,36 @@ public sealed class DashboardHistorySeamTest
     }
 
     /// <summary>
+    /// A run's items and their counts, and the failed-items filter, survive the adapters in both directions (#4520).
+    /// </summary>
+    [Test]
+    public async Task ARunsItemsAndTheFailedItemsFilterSurviveBothAdapters()
+    {
+        ExecutionHistoryStoreOverDashboardStore quartzStore = new(TestData.Dashboard.HistoryStore());
+
+        await quartzStore.AddExecution(Execution("acme") with
+        {
+            EntryId = "entry-1",
+            Result = JobRunResult.Failed,
+            Items = [JobRunItem.Failed("tenant-a", "timed out"), JobRunItem.Succeeded("tenant-b")],
+            ItemCount = 2,
+            FailedItemCount = 1
+        });
+        await quartzStore.AddExecution(Execution("acme") with { EntryId = "entry-2" });
+
+        ExecutionHistoryEntry withFailed = (await quartzStore.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "acme", HasFailedItems = true }))
+            .Items.Should().ContainSingle("the filter reached the store, or the run without items would be here too").Subject;
+
+        withFailed.EntryId.Should().Be("entry-1");
+        withFailed.Items.Should().Equal(JobRunItem.Failed("tenant-a", "timed out"), JobRunItem.Succeeded("tenant-b"));
+        withFailed.ItemCount.Should().Be(2);
+        withFailed.FailedItemCount.Should().Be(1);
+
+        (await quartzStore.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "acme", HasFailedItems = false }))
+            .Items.Should().ContainSingle().Which.EntryId.Should().Be("entry-2");
+    }
+
+    /// <summary>
     /// The 4.6 lookups, by trigger and by firing, survive the adapters in both directions, on both feeds.
     /// </summary>
     [Test]

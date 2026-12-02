@@ -2178,6 +2178,54 @@
     white-space: nowrap;
 }
 
+/* How many of a run's items failed (#4520), beside its result: the danger tint on a failed run, and the warning tint on
+   one that still counts as a success, which only its items say went partly wrong. Tabular figures, so a column of
+   counts lines up. */
+.qz-item-chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: var(--qz-radius-sm);
+    font-size: var(--qz-font-size-xs);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+}
+
+.qz-item-chip-warning {
+    border: 1px solid color-mix(in srgb, var(--qz-color-warning) 30%, transparent);
+    background-color: var(--qz-color-warning-bg);
+    color: var(--qz-color-warning);
+}
+
+.qz-item-chip-danger {
+    border: 1px solid color-mix(in srgb, var(--qz-color-danger) 30%, transparent);
+    background-color: var(--qz-color-danger-bg);
+    color: var(--qz-color-danger-hover);
+}
+
+/* In the History listing's narrow result column the chip, or the plain count of a run with none failed, takes a line of
+   its own under the result and its badge; its title holds the count line. */
+.qz-history-table .qz-item-chip,
+.qz-history-table .qz-item-count {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 2px;
+    font-size: var(--qz-font-size-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* An execution's items: the key mono, the message wrapping as every value of the execution table does. */
+.qz-items-table td:first-child {
+    width: 30%;
+}
+
 /* What a run reported: its summary, then each metric as a chip. */
 .qz-history-summary-text {
     display: block;
