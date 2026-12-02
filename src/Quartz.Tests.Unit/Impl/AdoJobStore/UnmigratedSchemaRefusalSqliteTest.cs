@@ -769,6 +769,45 @@ public sealed class UnmigratedSchemaRefusalSqliteTest
     }
 
     /// <summary>
+    /// A history that ran the 4.10 requester script but not the items one lacks the item columns (#4520), and only a
+    /// store that keeps its history there notices.
+    /// </summary>
+    [Test]
+    public async Task AHistoryWithoutTheItemColumnsIsRefusedOnlyWhenTheHistoryIsOn()
+    {
+        Install43Schema(withHistory: true);
+        ApplyMigration(AdoConstants.Migration44ExecutionOutcome);
+        ApplyMigration("4.6", "add_execution_history_lookup_indexes_sqlite.sql");
+        ApplyMigration(AdoConstants.Migration49TriggerStatus);
+        ApplyMigration(AdoConstants.Migration49ExecutionHistory);
+        ApplyMigration(AdoConstants.Migration410ExecutionHistory);
+
+        Func<Task> withoutHistory = async () => await (await GetScheduler(
+            nameof(AHistoryWithoutTheItemColumnsIsRefusedOnlyWhenTheHistoryIsOn) + "-off", provision: false)).Shutdown();
+
+        await withoutHistory.Should().NotThrowAsync(
+            "a scheduler that keeps no history never writes the history's columns, so the items script is as optional as "
+            + "the history itself");
+
+        await container!.DisposeAsync();
+        container = null;
+
+        SchedulerException failure = await StartAndCatch(
+            nameof(AHistoryWithoutTheItemColumnsIsRefusedOnlyWhenTheHistoryIsOn) + "-on",
+            configure: store => store.UseExecutionHistory());
+
+        List<string> messages = [.. MessagesOf(failure)];
+        messages.Should().ContainMatch($"*{AdoConstants.ColumnItems} of table QRTZ_{AdoConstants.TableExecutionHistory}*",
+            "every history row a 4.10 store writes names the item columns, so a database without them is refused at startup "
+            + "rather than dropping every row at the first firing");
+        messages.Should().ContainMatch(
+            $"*{AdoConstants.ColumnItems} of table*the schema migration database/migrations/4.10/add_execution_items_sqlite.sql adds*",
+            "and the one script that adds them is the whole remedy");
+
+        ShouldNameEveryPathOnce(failure);
+    }
+
+    /// <summary>
     /// The columns 4.4 added are probed on their own, not only through the table the same script creates.
     /// </summary>
     [Test]

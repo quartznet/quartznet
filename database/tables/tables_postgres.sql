@@ -244,6 +244,9 @@ CREATE TABLE qrtz_execution_history
     origin INTEGER NULL,
     exception_type TEXT NULL,
     requested_by VARCHAR(200) NULL,
+    items TEXT NULL,
+    item_count INTEGER NULL,
+    failed_item_count INTEGER NULL,
     PRIMARY KEY (sched_name, entry_id)
 );
 

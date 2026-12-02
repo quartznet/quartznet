@@ -141,4 +141,15 @@ public sealed record ExecutionHistoryQuery : PagedQuery
     /// or every failure when null. A row written before 4.9 carries no type, and no type lists it.
     /// </summary>
     public string? ExceptionType { get; init; }
+
+    /// <summary>
+    /// Lists only the executions with at least one failed item (<see langword="true" />), only the others
+    /// (<see langword="false" />), or all of them (<see langword="null" />, the default).
+    /// </summary>
+    /// <remarks>
+    /// Matched on <see cref="ExecutionHistoryEntry.FailedItemCount" />, whatever the row's result: a run the job
+    /// counted a success with failed items is listed by <see langword="true" />. A row with no items, and a row written
+    /// before 4.10, is listed by <see langword="false" />. A history store of an application's own may ignore it.
+    /// </remarks>
+    public bool? HasFailedItems { get; init; }
 }

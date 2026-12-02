@@ -1850,37 +1850,38 @@ internal static class StdAdoConstants
     // -----------------------------------------------------------------------------------------
 
     public static readonly string SqlInsertExecutionHistory =
-        Invariant($"INSERT INTO {TablePrefixSubst}{AdoConstants.TableExecutionHistory} ({AdoConstants.ColumnSchedulerName}, {AdoConstants.ColumnEntryId}, {AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnFiredTime}, {AdoConstants.ColumnRunTime}, {AdoConstants.ColumnSucceeded}, {AdoConstants.ColumnErrorMessage}, {AdoConstants.ColumnRetryAttempt}, {AdoConstants.ColumnRetryScheduled}, {AdoConstants.ColumnExecutionLog}, {AdoConstants.ColumnResult}, {AdoConstants.ColumnSummary}, {AdoConstants.ColumnMetrics}, {AdoConstants.ColumnManual}, {AdoConstants.ColumnFireInstanceId}, {AdoConstants.ColumnJobInput}, {AdoConstants.ColumnJobInputTooLarge}, {AdoConstants.ColumnDueTime}, {AdoConstants.ColumnStartDelay}, {AdoConstants.ColumnOrigin}, {AdoConstants.ColumnExceptionType}, {AdoConstants.ColumnRequestedBy}) VALUES (@{SqlParameters.SchedulerName}, @{SqlParameters.EntryId}, @{SqlParameters.InstanceName}, @{SqlParameters.JobName}, @{SqlParameters.JobGroup}, @{SqlParameters.TriggerName}, @{SqlParameters.TriggerGroup}, @{SqlParameters.FiredTime}, @{SqlParameters.RunTime}, @{SqlParameters.Succeeded}, @{SqlParameters.ErrorMessage}, @{SqlParameters.HistoryRetryAttempt}, @{SqlParameters.HistoryRetryScheduled}, @{SqlParameters.ExecutionLog}, @{SqlParameters.HistoryResult}, @{SqlParameters.HistorySummary}, @{SqlParameters.HistoryMetrics}, @{SqlParameters.HistoryManual}, @{SqlParameters.HistoryFireInstanceId}, @{SqlParameters.HistoryJobInput}, @{SqlParameters.HistoryJobInputTooLarge}, @{SqlParameters.HistoryDueTime}, @{SqlParameters.HistoryStartDelay}, @{SqlParameters.HistoryOrigin}, @{SqlParameters.HistoryExceptionType}, @{SqlParameters.HistoryRequestedBy})");
+        Invariant($"INSERT INTO {TablePrefixSubst}{AdoConstants.TableExecutionHistory} ({AdoConstants.ColumnSchedulerName}, {AdoConstants.ColumnEntryId}, {AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnFiredTime}, {AdoConstants.ColumnRunTime}, {AdoConstants.ColumnSucceeded}, {AdoConstants.ColumnErrorMessage}, {AdoConstants.ColumnRetryAttempt}, {AdoConstants.ColumnRetryScheduled}, {AdoConstants.ColumnExecutionLog}, {AdoConstants.ColumnResult}, {AdoConstants.ColumnSummary}, {AdoConstants.ColumnMetrics}, {AdoConstants.ColumnManual}, {AdoConstants.ColumnFireInstanceId}, {AdoConstants.ColumnJobInput}, {AdoConstants.ColumnJobInputTooLarge}, {AdoConstants.ColumnDueTime}, {AdoConstants.ColumnStartDelay}, {AdoConstants.ColumnOrigin}, {AdoConstants.ColumnExceptionType}, {AdoConstants.ColumnRequestedBy}, {AdoConstants.ColumnItems}, {AdoConstants.ColumnItemCount}, {AdoConstants.ColumnFailedItemCount}) VALUES (@{SqlParameters.SchedulerName}, @{SqlParameters.EntryId}, @{SqlParameters.InstanceName}, @{SqlParameters.JobName}, @{SqlParameters.JobGroup}, @{SqlParameters.TriggerName}, @{SqlParameters.TriggerGroup}, @{SqlParameters.FiredTime}, @{SqlParameters.RunTime}, @{SqlParameters.Succeeded}, @{SqlParameters.ErrorMessage}, @{SqlParameters.HistoryRetryAttempt}, @{SqlParameters.HistoryRetryScheduled}, @{SqlParameters.ExecutionLog}, @{SqlParameters.HistoryResult}, @{SqlParameters.HistorySummary}, @{SqlParameters.HistoryMetrics}, @{SqlParameters.HistoryManual}, @{SqlParameters.HistoryFireInstanceId}, @{SqlParameters.HistoryJobInput}, @{SqlParameters.HistoryJobInputTooLarge}, @{SqlParameters.HistoryDueTime}, @{SqlParameters.HistoryStartDelay}, @{SqlParameters.HistoryOrigin}, @{SqlParameters.HistoryExceptionType}, @{SqlParameters.HistoryRequestedBy}, @{SqlParameters.HistoryItems}, @{SqlParameters.HistoryItemCount}, @{SqlParameters.HistoryFailedItemCount})");
 
     public static readonly string SqlInsertMisfireHistory =
         Invariant($"INSERT INTO {TablePrefixSubst}{AdoConstants.TableMisfireHistory} ({AdoConstants.ColumnSchedulerName}, {AdoConstants.ColumnEntryId}, {AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnMisfireTime}, {AdoConstants.ColumnScheduledTime}, {AdoConstants.ColumnMisfireReason}) VALUES (@{SqlParameters.SchedulerName}, @{SqlParameters.EntryId}, @{SqlParameters.InstanceName}, @{SqlParameters.TriggerName}, @{SqlParameters.TriggerGroup}, @{SqlParameters.JobName}, @{SqlParameters.JobGroup}, @{SqlParameters.MisfireTime}, @{SqlParameters.ScheduledTime}, @{SqlParameters.MisfireReason})");
 
     /// <summary>
-    /// The history listing: every column but <c>EXECUTION_LOG</c> and <c>JOB_INPUT</c>, which only
-    /// <see cref="SqlSelectExecutionHistoryEntry" /> reads, so a page does not carry every row's log and input.
+    /// The history listing: every column but <c>EXECUTION_LOG</c>, <c>JOB_INPUT</c> and <c>ITEMS</c>, which only
+    /// <see cref="SqlSelectExecutionHistoryEntry" /> reads, so a page does not carry every row's log, input and items.
     /// </summary>
     public static readonly string SqlSelectExecutionHistory =
         Invariant($"SELECT {ExecutionHistoryColumns} FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
 
     /// <summary>
-    /// One history row by its key, the captured log and the recorded input included: the read a detail
+    /// One history row by its key, the captured log, the recorded input and the items included: the read a detail
     /// page and Run again make. It keeps
     /// the age bound the listing applies, so a row the listing no longer shows is not found here either.
     /// </summary>
     public static readonly string SqlSelectExecutionHistoryEntry =
-        Invariant($"SELECT {ExecutionHistoryColumns}, {AdoConstants.ColumnExecutionLog}, {AdoConstants.ColumnJobInput} FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName} AND {AdoConstants.ColumnEntryId} = @{SqlParameters.EntryId} AND {AdoConstants.ColumnFiredTime} >= @{SqlParameters.HistoryCutoff}");
+        Invariant($"SELECT {ExecutionHistoryColumns}, {AdoConstants.ColumnExecutionLog}, {AdoConstants.ColumnJobInput}, {AdoConstants.ColumnItems} FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName} AND {AdoConstants.ColumnEntryId} = @{SqlParameters.EntryId} AND {AdoConstants.ColumnFiredTime} >= @{SqlParameters.HistoryCutoff}");
 
     /// <summary>
     /// The columns both history reads select. The first twelve are read by position, in this order; the
     /// 4.4 outcome and input columns, the 4.9 due-time, delay, origin and exception-type columns and the
-    /// 4.10 requester after them are found by name, so a statement that leaves them out still reads.
+    /// 4.10 requester and item counts after them are found by name, so a statement that leaves them out still
+    /// reads.
     /// </summary>
     /// <remarks>
     /// A constant rather than a static field, because the two statements above are initialized before
     /// a field declared here would be.
     /// </remarks>
     private const string ExecutionHistoryColumns =
-        $"{AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnFiredTime}, {AdoConstants.ColumnRunTime}, {AdoConstants.ColumnSucceeded}, {AdoConstants.ColumnErrorMessage}, {AdoConstants.ColumnRetryAttempt}, {AdoConstants.ColumnRetryScheduled}, {AdoConstants.ColumnEntryId}, {AdoConstants.ColumnResult}, {AdoConstants.ColumnSummary}, {AdoConstants.ColumnMetrics}, {AdoConstants.ColumnManual}, {AdoConstants.ColumnFireInstanceId}, {AdoConstants.ColumnJobInputTooLarge}, {AdoConstants.ColumnDueTime}, {AdoConstants.ColumnStartDelay}, {AdoConstants.ColumnOrigin}, {AdoConstants.ColumnExceptionType}, {AdoConstants.ColumnRequestedBy}";
+        $"{AdoConstants.ColumnInstanceName}, {AdoConstants.ColumnJobName}, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnTriggerName}, {AdoConstants.ColumnTriggerGroup}, {AdoConstants.ColumnFiredTime}, {AdoConstants.ColumnRunTime}, {AdoConstants.ColumnSucceeded}, {AdoConstants.ColumnErrorMessage}, {AdoConstants.ColumnRetryAttempt}, {AdoConstants.ColumnRetryScheduled}, {AdoConstants.ColumnEntryId}, {AdoConstants.ColumnResult}, {AdoConstants.ColumnSummary}, {AdoConstants.ColumnMetrics}, {AdoConstants.ColumnManual}, {AdoConstants.ColumnFireInstanceId}, {AdoConstants.ColumnJobInputTooLarge}, {AdoConstants.ColumnDueTime}, {AdoConstants.ColumnStartDelay}, {AdoConstants.ColumnOrigin}, {AdoConstants.ColumnExceptionType}, {AdoConstants.ColumnRequestedBy}, {AdoConstants.ColumnItemCount}, {AdoConstants.ColumnFailedItemCount}";
 
     public static readonly string SqlCountExecutionHistory =
         Invariant($"SELECT COUNT(*) FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
@@ -2159,6 +2160,14 @@ internal static class StdAdoConstants
     /// <summary>The executions that failed with one exception type, matched exactly: a row a 4.8 node wrote carries none, and matches none.</summary>
     public static readonly string SqlExecutionHistoryExceptionTypePredicate =
         Invariant($" AND {AdoConstants.ColumnExceptionType} = @{SqlParameters.HistoryExceptionType}");
+
+    /// <summary>The executions with at least one failed item, whatever their result: a row a 4.9 node wrote carries no count, and is not one.</summary>
+    public static readonly string SqlExecutionHistoryWithFailedItemsPredicate =
+        Invariant($" AND {AdoConstants.ColumnFailedItemCount} > 0");
+
+    /// <summary>Its complement: the executions with no failed item, those with no items and those a 4.9 node wrote included.</summary>
+    public static readonly string SqlExecutionHistoryWithoutFailedItemsPredicate =
+        Invariant($" AND ({AdoConstants.ColumnFailedItemCount} IS NULL OR {AdoConstants.ColumnFailedItemCount} = 0)");
 
     /// <summary>The rows that fired at or after an instant.</summary>
     public static readonly string SqlExecutionHistoryFiredFrom =

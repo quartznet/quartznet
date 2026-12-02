@@ -225,6 +225,9 @@ CREATE TABLE IF NOT EXISTS {0}execution_history (
   origin integer null,
   exception_type text null,
   requested_by varchar(200) null,
+  items text null,
+  item_count integer null,
+  failed_item_count integer null,
   primary key (sched_name,entry_id)
 );
 --;;

@@ -20,6 +20,9 @@ added: columns AppAny 0.6.3 never had, which the move adds
   AddColumn quartz.qrtz_fired_triggers.retry_attempt integer NULL
 
 left: harmless, a spelling of the same type, or a change that would narrow a column or rebuild a table
+  AddColumn quartz.qrtz_execution_history.failed_item_count integer NULL
+  AddColumn quartz.qrtz_execution_history.item_count integer NULL
+  AddColumn quartz.qrtz_execution_history.items text NULL
   AddColumn quartz.qrtz_execution_history.requested_by varchar(200) NULL
   AlterColumn quartz.qrtz_triggers.fixed_delay boolean NULL -> bool NULL
   AlterColumn quartz.qrtz_triggers.preferred_node_auto boolean NOT NULL DEFAULT False -> bool NOT NULL DEFAULT False

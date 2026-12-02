@@ -45,7 +45,7 @@ public sealed class JobReportedFailureException : SchedulerException
     internal const string NoSummaryMessage = "The job reported a failure and gave no summary.";
 
     internal JobReportedFailureException(IJobRunReport report)
-        : base(string.IsNullOrWhiteSpace(report.Summary) ? NoSummaryMessage : report.Summary)
+        : base(MessageOf(report))
     {
         Report = report;
     }
@@ -54,4 +54,10 @@ public sealed class JobReportedFailureException : SchedulerException
     /// The report the job set as <see cref="IJobExecutionContext.Result" />.
     /// </summary>
     public IJobRunReport Report { get; }
+
+    private static string MessageOf(IJobRunReport report)
+    {
+        string? summary = Impl.JobRunClassifier.SummaryOf(report);
+        return string.IsNullOrWhiteSpace(summary) ? NoSummaryMessage : summary;
+    }
 }

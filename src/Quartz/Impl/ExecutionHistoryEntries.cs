@@ -67,6 +67,7 @@ internal static class ExecutionHistoryEntries
         bool inputTooLarge = false)
     {
         JobRunClassification run = JobRunClassifier.Classify(context, jobException);
+        RecordedItems items = ExecutionItemsWriter.Fit(run.Items);
         FiringOccurrence occurrence = context.GetOccurrence();
         JobExecutionException? thrown = jobException is not null && !JobFailure.IsReported(jobException) ? jobException : null;
 
@@ -85,6 +86,11 @@ internal static class ExecutionHistoryEntries
             Result = run.Result,
             Summary = TextCut.ToFit(run.Summary, JobRunReport.MaxSummaryLength),
             MetricsJson = ExecutionMetricsWriter.Write(run.Metrics, logger, context.JobDetail.Key),
+
+            // The items, failed first and as many as fit their budget, and the counts of every one of them.
+            Items = items.Items,
+            ItemCount = items.Count,
+            FailedItemCount = items.FailedCount,
             Manual = ManualFiring.IsMarked(context.Trigger),
             FireInstanceId = context.FireInstanceId,
 

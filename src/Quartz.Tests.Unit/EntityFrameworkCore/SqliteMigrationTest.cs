@@ -135,9 +135,14 @@ public sealed class SqliteMigrationTest
 
             // The move brings the schema to 4.9 and no further. What a later release adds is the operation
             // `dotnet ef migrations add` writes into the application's own move migration, beside the move:
-            // 4.10's requester (#4504).
-            await ours.ExecuteAsync(ours.Migration(m => m.AddColumn<string>(
-                "REQUESTED_BY", "QRTZA_EXECUTION_HISTORY", type: "NVARCHAR(200)", nullable: true)));
+            // 4.10's requester (#4504) and item columns (#4520).
+            await ours.ExecuteAsync(ours.Migration(m =>
+            {
+                m.AddColumn<string>("REQUESTED_BY", "QRTZA_EXECUTION_HISTORY", type: "NVARCHAR(200)", nullable: true);
+                m.AddColumn<string>("ITEMS", "QRTZA_EXECUTION_HISTORY", type: "TEXT", nullable: true);
+                m.AddColumn<int>("ITEM_COUNT", "QRTZA_EXECUTION_HISTORY", type: "INTEGER", nullable: true);
+                m.AddColumn<int>("FAILED_ITEM_COUNT", "QRTZA_EXECUTION_HISTORY", type: "INTEGER", nullable: true);
+            }));
         }
 
         (await Triggers(database)).Where(t => t.StartsWith("QRTZA_", StringComparison.Ordinal)).Should().HaveCount(4);

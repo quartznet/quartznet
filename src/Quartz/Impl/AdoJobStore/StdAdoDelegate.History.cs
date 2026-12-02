@@ -189,6 +189,12 @@ public partial class StdAdoDelegate
 
             // Who asked for a manual or backfill run, cut to its column as PAUSED_BY is; null on a scheduled run.
             new SqlStatementParameter(SqlParameters.HistoryRequestedBy, CutToColumn(entry.RequestedBy, AdoConstants.ColumnRequestedBy, TriggerJobOptions.MaxRequestedByLength)),
+
+            // The run's items, a large object like the metrics, fitted to JobRunReport.MaxItemsLength by the
+            // writer whoever built the row, and their counts as given; all three null on a run with no items.
+            new SqlStatementParameter(SqlParameters.HistoryItems, ExecutionItemsWriter.Write(entry.Items), largeText),
+            new SqlStatementParameter(SqlParameters.HistoryItemCount, entry.ItemCount),
+            new SqlStatementParameter(SqlParameters.HistoryFailedItemCount, entry.FailedItemCount),
         ]);
     }
 
@@ -665,7 +671,7 @@ public partial class StdAdoDelegate
         return found;
     }
 
-    /// <summary>Reads one recorded execution by its key, its captured log and recorded input included.</summary>
+    /// <summary>Reads one recorded execution by its key, its captured log, recorded input and items included.</summary>
     /// <param name="conn">The unit of work, which is the history store's own connection.</param>
     /// <param name="schedulerName">The scheduler the execution belongs to.</param>
     /// <param name="entryId">The row's key.</param>
@@ -696,7 +702,8 @@ public partial class StdAdoDelegate
         return ReadExecutionHistoryEntry(rs, schedulerName, ExecutionHistoryOrdinals.Of(rs)) with
         {
             Log = ReadOptionalString(rs, OptionalOrdinal(rs, AdoConstants.ColumnExecutionLog)),
-            Input = ReadOptionalString(rs, OptionalOrdinal(rs, AdoConstants.ColumnJobInput))
+            Input = ReadOptionalString(rs, OptionalOrdinal(rs, AdoConstants.ColumnJobInput)),
+            Items = ExecutionItemsWriter.Read(ReadOptionalString(rs, OptionalOrdinal(rs, AdoConstants.ColumnItems)))
         };
     }
 
@@ -1734,6 +1741,7 @@ public partial class StdAdoDelegate
         AppendFireInstancePredicate(predicate, parameters, query.FireInstanceId);
         AppendOriginPredicate(predicate, parameters, query.Origin);
         AppendExceptionTypePredicate(predicate, parameters, query.ExceptionType);
+        AppendFailedItemsPredicate(predicate, query.HasFailedItems);
         AppendInstantPredicate(
             predicate,
             parameters,
@@ -1942,6 +1950,22 @@ public partial class StdAdoDelegate
 
         predicate.Append(StdAdoConstants.SqlExecutionHistoryExceptionTypePredicate);
         parameters.Add(new KeyValuePair<string, object?>(SqlParameters.HistoryExceptionType, exceptionType));
+    }
+
+    /// <summary>
+    /// Narrows an execution read to the runs with a failed item, or to the others. A literal comparison with zero
+    /// rather than a parameter: the count is an integer on every dialect.
+    /// </summary>
+    private static void AppendFailedItemsPredicate(StringBuilder predicate, bool? hasFailedItems)
+    {
+        if (hasFailedItems is not { } wanted)
+        {
+            return;
+        }
+
+        predicate.Append(wanted
+            ? StdAdoConstants.SqlExecutionHistoryWithFailedItemsPredicate
+            : StdAdoConstants.SqlExecutionHistoryWithoutFailedItemsPredicate);
     }
 
     /// <summary>Narrows a history read to the rows on one side of an instant.</summary>
@@ -2160,7 +2184,9 @@ public partial class StdAdoDelegate
             StartDelay = ReadOptionalDelay(rs, outcome.StartDelay),
             Origin = ReadOrigin(rs, outcome.Origin),
             ExceptionType = ReadOptionalString(rs, outcome.ExceptionType),
-            RequestedBy = ReadOptionalString(rs, outcome.RequestedBy)
+            RequestedBy = ReadOptionalString(rs, outcome.RequestedBy),
+            ItemCount = ReadOptionalInt(rs, outcome.ItemCount),
+            FailedItemCount = ReadOptionalInt(rs, outcome.FailedItemCount)
         };
     }
 
@@ -2232,6 +2258,13 @@ public partial class StdAdoDelegate
         return ordinal < 0 || rs.IsDBNull(ordinal) ? null : GetDateTimeFromDbValue(rs.GetValue(ordinal));
     }
 
+    /// <summary>An integer column's value, or <see langword="null" /> when it is null or not in the result set.</summary>
+    /// <remarks>Not <c>GetInt32</c>: Oracle hands back a decimal for a <c>NUMBER</c> column.</remarks>
+    private static int? ReadOptionalInt(DbDataReader rs, int ordinal)
+    {
+        return ordinal < 0 || rs.IsDBNull(ordinal) ? null : Convert.ToInt32(rs.GetValue(ordinal), CultureInfo.InvariantCulture);
+    }
+
     /// <summary>A ticks column's value as a <see cref="TimeSpan" />, or <see langword="null" /> when it is null or not in the result set.</summary>
     private static TimeSpan? ReadOptionalDelay(DbDataReader rs, int ordinal)
     {
@@ -2263,10 +2296,10 @@ public partial class StdAdoDelegate
     /// Found by name, once per read, as the acquisition's non-concurrency flag is: a statement written
     /// before 4.4 does not project them, and its rows still read, with no outcome. The 4.9 columns are
     /// found the same way, so a statement written before 4.9 reads with no due time, delay, origin or
-    /// exception type, and so is the 4.10 requester.
+    /// exception type, and so are the 4.10 requester and item counts.
     /// </remarks>
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct ExecutionHistoryOrdinals(int Result, int Summary, int Metrics, int Manual, int FireInstanceId, int InputTooLarge, int DueTime, int StartDelay, int Origin, int ExceptionType, int RequestedBy)
+    private readonly record struct ExecutionHistoryOrdinals(int Result, int Summary, int Metrics, int Manual, int FireInstanceId, int InputTooLarge, int DueTime, int StartDelay, int Origin, int ExceptionType, int RequestedBy, int ItemCount, int FailedItemCount)
     {
         public static ExecutionHistoryOrdinals Of(DbDataReader rs) => new(
             OptionalOrdinal(rs, AdoConstants.ColumnResult),
@@ -2279,7 +2312,9 @@ public partial class StdAdoDelegate
             OptionalOrdinal(rs, AdoConstants.ColumnStartDelay),
             OptionalOrdinal(rs, AdoConstants.ColumnOrigin),
             OptionalOrdinal(rs, AdoConstants.ColumnExceptionType),
-            OptionalOrdinal(rs, AdoConstants.ColumnRequestedBy));
+            OptionalOrdinal(rs, AdoConstants.ColumnRequestedBy),
+            OptionalOrdinal(rs, AdoConstants.ColumnItemCount),
+            OptionalOrdinal(rs, AdoConstants.ColumnFailedItemCount));
     }
 
     private MisfireHistoryEntry ReadMisfireHistoryEntry(DbDataReader rs, string schedulerName)

@@ -357,6 +357,15 @@ internal static class SqlParameters
     /// <summary>Who asked for a history row's run.</summary>
     public const string HistoryRequestedBy = "historyRequestedBy";
 
+    /// <summary>The items a history row's run reported, as JSON.</summary>
+    public const string HistoryItems = "historyItems";
+
+    /// <summary>How many items a history row's run reported.</summary>
+    public const string HistoryItemCount = "historyItemCount";
+
+    /// <summary>How many of a history row's items failed.</summary>
+    public const string HistoryFailedItemCount = "historyFailedItemCount";
+
     /// <summary>The group a backfill of a history read's trigger schedules its slots into.</summary>
     public const string HistoryBackfillGroup = "historyBackfillGroup";
 

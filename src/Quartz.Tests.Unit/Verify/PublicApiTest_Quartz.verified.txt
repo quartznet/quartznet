@@ -437,10 +437,13 @@ namespace Quartz
         public string? EntryId { get; init; }
         public string? ExceptionMessage { get; init; }
         public string? ExceptionType { get; init; }
+        public int? FailedItemCount { get; init; }
         public string? FireInstanceId { get; init; }
         public System.DateTimeOffset FiredAtUtc { get; init; }
         public string? Input { get; init; }
         public bool InputTooLarge { get; init; }
+        public int? ItemCount { get; init; }
+        public System.Collections.Generic.List<Quartz.JobRunItem>? Items { get; init; }
         public string JobGroup { get; init; }
         public string JobName { get; init; }
         public string? Log { get; init; }
@@ -479,6 +482,7 @@ namespace Quartz
         public string? FireInstanceId { get; init; }
         public System.DateTimeOffset? FiredBefore { get; init; }
         public System.DateTimeOffset? FiredFrom { get; init; }
+        public bool? HasFailedItems { get; init; }
         public bool IncludeBackfills { get; init; }
         public Quartz.JobKey? Job { get; init; }
         public string? JobContains { get; init; }
@@ -1329,16 +1333,32 @@ namespace Quartz
     {
         public Quartz.IJobRunReport Report { get; }
     }
+    public sealed record JobRunItem : System.IEquatable<Quartz.JobRunItem>
+    {
+        public JobRunItem(string key, Quartz.JobRunResult result, string? message = null) { }
+        public string Key { get; }
+        public string? Message { get; }
+        public Quartz.JobRunResult Result { get; }
+        public static Quartz.JobRunItem Failed(string key, string? message = null) { }
+        public static Quartz.JobRunItem Skipped(string key, string? message = null) { }
+        public static Quartz.JobRunItem Succeeded(string key, string? message = null) { }
+    }
     public sealed record JobRunReport : Quartz.IJobRunReport, System.IEquatable<Quartz.JobRunReport>
     {
+        public const int MaxItemKeyLength = 200;
+        public const int MaxItemMessageLength = 500;
+        public const int MaxItemsLength = 16384;
         public const int MaxMetricsLength = 4000;
         public const int MaxSummaryLength = 1000;
         public JobRunReport() { }
+        public System.Collections.Generic.IReadOnlyList<Quartz.JobRunItem>? Items { get; init; }
         public System.Collections.Generic.IReadOnlyDictionary<string, object?>? Metrics { get; init; }
         public Quartz.JobRunResult Result { get; init; }
         public string? Summary { get; init; }
         public Quartz.JobRunReport With(string name, object? value) { }
+        public Quartz.JobRunReport WithItem(string key, Quartz.JobRunResult result, string? message = null) { }
         public static Quartz.JobRunReport Failed(string? summary = null) { }
+        public static Quartz.JobRunReport FromItems(System.Collections.Generic.IEnumerable<Quartz.JobRunItem> items, string? summary = null) { }
         public static Quartz.JobRunReport Skipped(string? summary = null) { }
         public static Quartz.JobRunReport Succeeded(string? summary = null) { }
     }
@@ -2967,6 +2987,7 @@ namespace Quartz.Impl.AdoJobStore
         public const string ColumnExceptionType = "EXCEPTION_TYPE";
         public const string ColumnExecutionGroup = "EXECUTION_GROUP";
         public const string ColumnExecutionLog = "EXECUTION_LOG";
+        public const string ColumnFailedItemCount = "FAILED_ITEM_COUNT";
         public const string ColumnFailureCount = "FAILURE_COUNT";
         public const string ColumnFireInstanceId = "FIRE_INSTANCE_ID";
         public const string ColumnFiredTime = "FIRED_TIME";
@@ -2977,6 +2998,8 @@ namespace Quartz.Impl.AdoJobStore
         public const string ColumnIsDurable = "IS_DURABLE";
         public const string ColumnIsNonConcurrent = "IS_NONCONCURRENT";
         public const string ColumnIsUpdateData = "IS_UPDATE_DATA";
+        public const string ColumnItemCount = "ITEM_COUNT";
+        public const string ColumnItems = "ITEMS";
         public const string ColumnJobClass = "JOB_CLASS_NAME";
         public const string ColumnJobDataMap = "JOB_DATA";
         public const string ColumnJobGroup = "JOB_GROUP";
