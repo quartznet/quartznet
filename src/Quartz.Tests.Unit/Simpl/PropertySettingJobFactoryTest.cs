@@ -17,7 +17,11 @@
  */
 #endregion
 
+using System.Diagnostics;
+
 using FakeItEasy;
+
+using Microsoft.Extensions.DependencyInjection;
 
 using Quartz.Impl;
 using Quartz.Impl.Triggers;
@@ -183,6 +187,85 @@ public class PropertySettingJobFactoryTest
 
         act.Should().NotThrow("PropertyMismatchBehavior.Throw is about the application's own keys");
         myObject.IntValue.Should().Be(7, "the application's own keys are still set");
+    }
+
+    /// <summary>
+    /// <see cref="IScheduler.TriggerJob" /> marks its trigger <see cref="SchedulerConstants.ManualTrigger" />, so with
+    /// Throw every manual run failed before the job was built (#4502).
+    /// </summary>
+    [Test]
+    public async Task AManualRunIsBuiltWhenAMismatchThrows()
+    {
+        await using ServiceProvider container = ThrowingOnAMismatch();
+        IScheduler scheduler = await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        JobKey job = new("manual", "qrtz-keys");
+        await scheduler.AddJob(JobBuilder.Create<SampleJob>().WithIdentity(job).StoreDurably().Build());
+        await scheduler.Start();
+
+        try
+        {
+            FiringResult result = await scheduler.TriggerJobAndWait(job, TimeSpan.FromSeconds(30));
+
+            result.Outcome.Should().Be(ExecutionOutcome.Succeeded, $"the manual mark is Quartz's own, not a property of the job: {result.Message}");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: true);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="QuartzSchedulerOptions.PropagateTraceContext" />, on by default, leaves
+    /// <see cref="SchedulerConstants.TraceParent" /> on a trigger scheduled inside an activity, so with Throw every
+    /// firing of such a trigger failed before the job was built (#4502).
+    /// </summary>
+    [Test]
+    public async Task ATriggerScheduledInsideAnActivityFiresWhenAMismatchThrows()
+    {
+        await using ServiceProvider container = ThrowingOnAMismatch();
+        IScheduler scheduler = await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        JobKey job = new("traced", "qrtz-keys");
+        TriggerKey trigger = new("traced", "qrtz-keys");
+        await scheduler.AddJob(JobBuilder.Create<SampleJob>().WithIdentity(job).StoreDurably().Build());
+
+        using (Activity scheduling = new Activity("scheduling").SetIdFormat(ActivityIdFormat.W3C).Start())
+        {
+            await scheduler.ScheduleJob(TriggerBuilder.Create().WithIdentity(trigger).ForJob(job).StartNow().Build());
+        }
+
+        (await scheduler.GetTrigger(trigger))!.JobDataMap.Should().ContainKey(SchedulerConstants.TraceParent,
+            "the trigger was scheduled inside an activity");
+
+        await scheduler.Start();
+
+        try
+        {
+            FiringResult result = await scheduler.WaitForFiring(trigger, TimeSpan.FromSeconds(30));
+
+            result.Outcome.Should().Be(ExecutionOutcome.Succeeded, $"the trace context is Quartz's own, not a property of the job: {result.Message}");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: true);
+        }
+    }
+
+    private static ServiceProvider ThrowingOnAMismatch()
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddQuartzExecutionHistory();
+        services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options =>
+            {
+                options.InstanceName = "qrtz-keys-" + Guid.NewGuid().ToString("N");
+                options.IdleWaitTime = TimeSpan.FromSeconds(1);
+            });
+            q.UseJobFactory(new PropertySettingJobFactory { PropertyMismatchBehavior = PropertyMismatchBehavior.Throw });
+        });
+
+        return services.BuildServiceProvider();
     }
 
     [Test]
