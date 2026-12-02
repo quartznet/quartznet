@@ -164,6 +164,12 @@ public static class SchedulerConstants
     public const string ForceJobDataMapDirty = "QRTZ_FORCE_JOB_DATAMAP_DIRTY";
 
     /// <summary>
+    /// The prefix of every key Quartz writes into a job's or a trigger's data for itself: the job input, the manual
+    /// and backfill marks, the success window, the trace context. No job property is named for one.
+    /// </summary>
+    internal const string ReservedKeyPrefix = "QRTZ_";
+
+    /// <summary>
     /// The <see cref="JobDataMap" /> key an <see cref="IJob{TInput}" />'s input is carried under, on the
     /// job's own map or — overriding it — on the trigger's.
     /// </summary>
