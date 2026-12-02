@@ -554,7 +554,7 @@ public sealed class NightlyFanOutJob(
     {
         // Read on every fire: a tenant added since the last fire is in this one.
         IReadOnlyList<string> active = await tenants.GetActive(cancellationToken);
-        List<string> failed = [];
+        List<JobRunItem> items = new(active.Count);
 
         foreach (string tenant in active)
         {
@@ -564,20 +564,19 @@ public sealed class NightlyFanOutJob(
             try
             {
                 await RunTenant(tenant, cancellationToken);
+                items.Add(JobRunItem.Succeeded(tenant));
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 // One tenant's failure neither stops the others nor makes a retry re-run them all.
                 logger.LogError(e, "Nightly report failed for tenant {Tenant}", tenant);
-                failed.Add(tenant);
+                items.Add(JobRunItem.Failed(tenant, e.Message));
             }
         }
 
-        JobRunReport report = failed.Count == 0
-            ? JobRunReport.Succeeded($"{active.Count} tenants")
-            : JobRunReport.Failed($"{failed.Count} of {active.Count} tenants failed: {string.Join(", ", failed)}");
-
-        context.Result = report.With("tenants", active.Count).With("failed", failed.Count);
+        // Failed when a tenant failed; the history row lists each tenant, and its summary starts
+        // "1 of 20 items failed: acme."
+        context.Result = JobRunReport.FromItems(items);
     }
 
     private async ValueTask RunTenant(string tenant, CancellationToken cancellationToken)
@@ -611,9 +610,13 @@ public sealed class NightlyFanOutJob(
   next fire. A tenant removed is not, though a run already in progress may still reach it.
 - **One node runs the fire.** A cluster does not spread tenants over nodes. Execution groups, quotas, pausing
   and authorization apply to the job, never to one tenant.
-- **The history and health judge the fire.** There is one history row per fire, and its summary names the
-  failed tenants. `ConsecutiveFailures` and `RequireSuccessWithin` judge whole fires, so a fire with one
-  failed tenant is a failure, and the job [needs attention](how-tos/job-outcomes.md#jobs-that-need-attention).
+- **The history and health judge the fire.** There is one history row per fire. From 4.10 it lists each tenant
+  as an [item](how-tos/job-outcomes.md#report-items), failed first, and its summary starts with the tally,
+  `1 of 20 items failed: acme.` `ConsecutiveFailures` and `RequireSuccessWithin` judge whole fires, so with
+  `FromItems` a fire with one failed tenant is a failure, and the job
+  [needs attention](how-tos/job-outcomes.md#jobs-that-need-attention). To keep such a fire a success, report
+  `JobRunReport.Succeeded() with { Items = items }`: the failed tenant stays in the history and on the
+  History page's *With failed items* filter.
 - **Trace and log per tenant yourself.** An `Activity` the job starts nests under the run's
   `Quartz.Job.Execute` span; tag it with the tenant. A log scope per tenant, as above, names it on every line.
 
