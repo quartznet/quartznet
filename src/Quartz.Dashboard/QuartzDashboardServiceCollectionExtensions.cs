@@ -71,7 +71,9 @@ public static class QuartzDashboardServiceCollectionExtensions
     /// <para>
     /// An application that registered Blazor Server itself keeps that registration as it made it, with its circuit's
     /// and circuit hub's options, whichever of the two calls comes first: the dashboard renders with it rather than
-    /// registering Blazor Server again.
+    /// registering Blazor Server again. It keeps the <c>WebSocketOptions.KeepAliveInterval</c> it configured, too. An
+    /// application without Blazor Server does not: the Blazor Server this registers calls <c>AddSignalR</c>, which sets
+    /// the keep-alive to zero, so configure it after this call.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection.</param>
@@ -141,7 +143,10 @@ public static class QuartzDashboardServiceCollectionExtensions
         // depends on the build. Named per enum rather than a blanket converter, because these options
         // belong to the whole application's SignalR and a host's own hubs must keep their own format.
         // The agent hub's payloads are read the same way on both ends, which is what AgentProtocol says.
-        services.AddSignalR()
+        // AddSignalRCore, because the Blazor Server registration above, the application's or the dashboard's, has
+        // registered SignalR whole: AddSignalR again would set WebSocketOptions.KeepAliveInterval to zero once more,
+        // after a keep-alive the application configured for its own WebSockets since.
+        services.AddSignalRCore()
             .AddJsonProtocol(options =>
             {
                 options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter<SchedulerStatus>());
