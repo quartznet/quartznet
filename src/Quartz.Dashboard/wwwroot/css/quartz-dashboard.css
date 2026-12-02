@@ -2258,6 +2258,21 @@
     width: 128px;
 }
 
+/* The column header stays in view while the list scrolls under it. The table clips to its rounded corners with
+   overflow: clip rather than .qz-table's hidden, which would make the table a scroller of its own and hold the header
+   to the table instead of to the box. Each cell carries the header's background, which the thead paints and a sticky
+   cell leaves behind, and keeps its bottom border. */
+.qz-items-scroll > .qz-items-table {
+    overflow: clip;
+}
+
+.qz-items-scroll > .qz-items-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--qz-color-surface-alt);
+}
+
 /* What a run reported: its summary, then each metric as a chip. */
 .qz-history-summary-text {
     display: block;
