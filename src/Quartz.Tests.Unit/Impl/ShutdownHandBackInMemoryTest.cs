@@ -190,6 +190,30 @@ public sealed class ShutdownHandBackInMemoryTest
         run.Summary.Should().Be(expected);
     }
 
+    /// <summary>
+    /// A firing handed back with failed items says so first, then the tally (#4520): the longest tally there is, three
+    /// keys of 200 characters, still survives the cut to <see cref="JobRunReport.MaxSummaryLength" />.
+    /// </summary>
+    [Test]
+    public void AFiringHandedBackWithFailedItemsKeepsTheTallyThroughTheCut()
+    {
+        using JobExecutionContextImpl context = NewContext();
+        ((IInterruptableJobExecutionContext) context).InterruptForShutdown();
+        context.HandBack();
+        context.Settle(ExecutionOutcome.Cancelled, retryScheduled: false);
+        string[] keys = ["a", "b", "c", "d"];
+        context.Result = JobRunReport.FromItems(
+            [.. keys.Select(k => JobRunItem.Failed(new string(k[0], JobRunReport.MaxItemKeyLength))), JobRunItem.Succeeded("ok")],
+            new string('x', JobRunReport.MaxSummaryLength));
+
+        string summary = Quartz.Util.TextCut.ToFit(JobRunClassifier.Classify(context, jobException: null).Summary, JobRunReport.MaxSummaryLength)!;
+
+        string tally = $"4 of 5 items failed: {new string('a', 200)}, {new string('b', 200)}, {new string('c', 200)} and 1 more.";
+        summary.Should().StartWith(JobRunClassifier.HandedBackSummary + " " + tally,
+            "the hand-back sentence comes first, and the whole tally after it, ahead of the job's own summary the cut shortens")
+            .And.HaveLength(JobRunReport.MaxSummaryLength);
+    }
+
     private static JobExecutionContextImpl NewContext()
     {
         return new JobExecutionContextImpl(A.Fake<IScheduler>(), TestUtil.NewMinimalTriggerFiredBundle(), A.Fake<IJob>());

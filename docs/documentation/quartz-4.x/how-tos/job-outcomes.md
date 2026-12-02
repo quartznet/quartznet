@@ -57,25 +57,31 @@ public sealed class SendInvoicesJob(ITenantDirectory tenants, IInvoiceSender inv
     {
         ConcurrentBag<JobRunItem> items = [];
 
-        await Parallel.ForEachAsync(
-            await tenants.List(cancellationToken),
-            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
-            async (tenant, token) =>
-            {
-                try
+        try
+        {
+            await Parallel.ForEachAsync(
+                await tenants.List(cancellationToken),
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                async (tenant, token) =>
                 {
-                    int sent = await invoices.Send(tenant, token);
-                    items.Add(sent == 0 ? JobRunItem.Skipped(tenant, "no invoices due") : JobRunItem.Succeeded(tenant, $"{sent} sent"));
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    // One tenant's failure is that tenant's item, not the run's exception.
-                    items.Add(JobRunItem.Failed(tenant, e.Message));
-                }
-            });
-
-        // Failed when any tenant failed, otherwise Succeeded, otherwise Skipped.
-        context.Result = JobRunReport.FromItems(items, "nightly invoices");
+                    try
+                    {
+                        int sent = await invoices.Send(tenant, token);
+                        items.Add(sent == 0 ? JobRunItem.Skipped(tenant, "no invoices due") : JobRunItem.Succeeded(tenant, $"{sent} sent"));
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        // One tenant's failure is that tenant's item, not the run's exception.
+                        items.Add(JobRunItem.Failed(tenant, e.Message));
+                    }
+                });
+        }
+        finally
+        {
+            // Failed when any tenant failed, otherwise Succeeded, otherwise Skipped. Set even when the run is
+            // cancelled, which the history records as Cancelled with the tenants it finished.
+            context.Result = JobRunReport.FromItems(items, "nightly invoices");
+        }
     }
 }
 
@@ -138,7 +144,10 @@ The first rule that holds wins:
 4. Otherwise: `Succeeded`.
 
 * The summary, metrics and items are recorded whichever rule wins. When an item failed, the recorded summary
-  starts with the tally, `1 of 20 items failed: acme.`, whatever the result.
+  starts with the tally, `1 of 20 items failed: acme.`, whatever the result. A run
+  [handed back](retrying-failed-jobs.md#a-job-a-shutdown-stops) at a shutdown is the one exception: its summary starts
+  with `Handed back for recovery: …`, then the tally. That sentence is 63 characters, so the tally still survives the
+  cut to 1,000.
 * Any other `context.Result` is ignored. `NativeJob` keeps an exit code there.
 * `ExecutionHistoryEntry.Succeeded` is `true` for `Succeeded` and `Skipped`.
 * The `quartz.job.execution.duration` histogram and the `Quartz.Job.Execute` span carry the same result,
