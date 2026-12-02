@@ -579,7 +579,7 @@
     /// Read once per scheduler rather than on every refresh tick — on a persistent store it is a database
     /// read, and the page refreshes once a second.
     /// </remarks>
-    private readonly List<string> _clusterNodes = [];
+    private readonly List<ClusterNodeDto> _clusterNodes = [];
     private string? _clusterNodesLoadedFor;
 
     /// <summary>
@@ -1020,10 +1020,7 @@
 
         try
         {
-            foreach (ClusterNodeDto node in await Api.QueryClusterNodes(schedulerName, cancellationToken))
-            {
-                _clusterNodes.Add(node.InstanceId);
-            }
+            _clusterNodes.AddRange(await Api.QueryClusterNodes(schedulerName, cancellationToken));
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -1537,16 +1534,20 @@
     /// The nodes the filter offers: the cluster's, plus any the loaded rows name that it did not list —
     /// a node that has stopped checking in still has history worth reading.
     /// </summary>
+    /// <remarks>
+    /// While the history is this process's alone, the cluster's other nodes are left out: they recorded nothing here,
+    /// so choosing one would show an empty page, and the note above the page says why.
+    /// </remarks>
     private List<string> NodeOptions()
     {
         List<string> options = [];
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string node in _clusterNodes)
+        foreach (ClusterNodeDto node in _clusterNodes)
         {
-            if (!string.IsNullOrWhiteSpace(node) && seen.Add(node))
+            if ((!_thisNodeOnly || node.IsCurrentNode) && !string.IsNullOrWhiteSpace(node.InstanceId) && seen.Add(node.InstanceId))
             {
-                options.Add(node);
+                options.Add(node.InstanceId);
             }
         }
 
