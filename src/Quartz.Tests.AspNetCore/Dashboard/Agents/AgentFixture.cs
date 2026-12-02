@@ -342,9 +342,20 @@ internal sealed class AgentWorker : IAsyncDisposable
     }
 
     /// <summary>
-    /// Drops the connection without a goodbye and stops dialling: what a killed process looks like.
+    /// Drops the connection without a goodbye and stops dialling, what a killed process looks like, and waits
+    /// until the dashboard has seen the connection go.
     /// </summary>
-    public ValueTask Vanish() => Plugin.Vanish();
+    /// <remarks>
+    /// The dashboard hears of the drop in its hub's disconnect handler, after the agent has closed its side. A
+    /// request routed to the agent in between still goes down the dying connection and fails as a fault after it
+    /// was sent (502), not as an agent that is not connected (503). Every case is about the dashboard once it
+    /// knows, so the wait belongs to vanishing rather than to each test.
+    /// </remarks>
+    public async Task Vanish()
+    {
+        await Plugin.Vanish();
+        await Eventually.Until(() => dashboard.Registry.Find(Target) is not { ConnectionId: not null });
+    }
 
     public async ValueTask DisposeAsync()
     {
