@@ -123,6 +123,37 @@ public sealed class JobOutcomesSamples
         #endregion
     }
 
+    public static void DeclaringASuccessWindow(IHostApplicationBuilder builder)
+    {
+        #region sample_job_outcome_declared_window
+
+        builder.Services.AddQuartz(q =>
+        {
+            // Degraded once the reservations have not been released for two hours.
+            q.AddJob<ReleaseStaleReservationsJob>(job => job
+                .WithIdentity("release-stale", "billing")
+                .StoreDurably()
+                .RequireSuccessWithin(TimeSpan.FromHours(2)));
+        });
+
+        #endregion
+    }
+
+    public static async Task ListingTheJobsThatNeedAttention(IScheduler scheduler, CancellationToken cancellationToken)
+    {
+        #region sample_job_outcome_job_health
+
+        List<JobHealth> needAttention = await scheduler.GetJobHealth(cancellationToken: cancellationToken);
+        foreach (JobHealth job in needAttention)
+        {
+            // Failing, TriggerInError for each trigger in ERROR, NoSuccessWithin once its window has passed.
+            string why = string.Join(", ", job.Reasons.Select(reason => reason.Kind));
+            Console.WriteLine($"{job.Job} is {job.Status}: {why}");
+        }
+
+        #endregion
+    }
+
     public static void AlertingWhenAJobStopsSucceeding(IHostApplicationBuilder builder)
     {
         #region sample_job_outcome_health_check

@@ -35,7 +35,7 @@ namespace Quartz.Impl;
 /// <seealso cref="QuartzScheduler" />
 /// <author>James House</author>
 /// <author>Marko Lahma (.NET)</author>
-internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler
+internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler
 {
     internal readonly QuartzScheduler scheduler;
 
@@ -736,6 +736,15 @@ internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSo
     {
         cancellationToken.ThrowIfCancellationRequested();
         return new ValueTask<FireInstanceLog>(scheduler.ReadFireInstanceLog(request));
+    }
+
+    /// <summary>
+    /// Judged in this process, by its container's evaluator, from the history this scheduler's recorder writes
+    /// (#4502).
+    /// </summary>
+    ValueTask<List<JobHealth>> IJobHealthScheduler.GetJobHealth(JobHealthQuery query, CancellationToken cancellationToken)
+    {
+        return JobHealthReading.Local(this, scheduler.resources, query, cancellationToken);
     }
 
     /// <summary>

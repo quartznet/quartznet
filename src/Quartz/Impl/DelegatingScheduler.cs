@@ -10,7 +10,7 @@ namespace Quartz.Impl;
 /// Every member is <c>virtual</c>, and a member added to <see cref="IScheduler" /> lands here as one
 /// more forwarder — which is what keeps a decorator in somebody else's codebase compiling.
 /// </remarks>
-public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler
+public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler
 {
     private readonly IScheduler scheduler;
 
@@ -626,6 +626,20 @@ public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingF
         return EndsIn<IFireInstanceLogScheduler>()
             ? ((IFireInstanceLogScheduler) scheduler).ReadFireInstanceLog(request, cancellationToken)
             : ValueTask.FromException<FireInstanceLog>(FireInstanceLogs.CannotRead(InnermostScheduler()));
+    }
+
+    /// <summary>
+    /// Asks the scheduler this wrapping ends in which of its jobs need attention, when it can say (#4502).
+    /// </summary>
+    /// <remarks>
+    /// There is nothing to compose it from otherwise: the answer needs the history and the first-evaluation instants
+    /// of the process the scheduler belongs to, which no <see cref="IScheduler" /> member reads.
+    /// </remarks>
+    ValueTask<List<JobHealth>> IJobHealthScheduler.GetJobHealth(JobHealthQuery query, CancellationToken cancellationToken)
+    {
+        return EndsIn<IJobHealthScheduler>()
+            ? ((IJobHealthScheduler) scheduler).GetJobHealth(query, cancellationToken)
+            : ValueTask.FromException<List<JobHealth>>(SchedulerJobHealthExtensions.CannotAnswer(InnermostScheduler()));
     }
 
     /// <summary>

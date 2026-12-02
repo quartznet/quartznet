@@ -366,6 +366,14 @@ internal sealed class AgentCarrier
             AssertKeysToFetch(request.Jobs);
             return call.Json(Served(() => SchedulerOperations.FetchJobRunStatuses(call.Scheduler, call.Carrier.History(), request, call.Token)));
         };
+        handlers[SchedulerRoutes.QueryJobHealth] = call => call.Json(Served(() => SchedulerOperations.QueryJobHealth(
+            call.Scheduler, call.Carrier.History, call.Query.GetNullableBool("includeHealthy") ?? false, call.Token)));
+        handlers[SchedulerRoutes.FetchJobHealth] = call =>
+        {
+            JobHealthFetchRequest request = call.Body<JobHealthFetchRequest>();
+            AssertKeysToFetch(request.Jobs);
+            return call.Json(Served(() => SchedulerOperations.FetchJobHealth(call.Scheduler, call.Carrier.History, request, call.Token)));
+        };
         handlers[SchedulerRoutes.QueryTriggerRunStatuses] = call => call.Json(Served(() => SchedulerOperations.QueryTriggerRunStatuses(
             call.Scheduler, call.Carrier.History(), call.Listing(), call.Query.GetNullableBool("failing"), call.Token)));
         handlers[SchedulerRoutes.FetchTriggerRunStatuses] = call =>

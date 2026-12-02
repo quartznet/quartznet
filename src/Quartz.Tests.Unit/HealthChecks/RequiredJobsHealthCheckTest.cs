@@ -27,7 +27,11 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+
 using Quartz.Configuration;
+using Quartz.Diagnostics;
 using Quartz.Extensibility;
 
 namespace Quartz.Tests.Unit.HealthChecks;
@@ -71,7 +75,7 @@ public class RequiredJobsHealthCheckTest
 
         result.Status.Should().Be(HealthStatus.Degraded, "degraded is the default status of a requirement");
         result.Description.Should().Contain("'reports.nightly-report'").And.Contain("01:00:00")
-            .And.Contain("has not succeeded in the 01:01:00 since the check started watching it");
+            .And.Contain("has not succeeded in the 01:01:00 since this process started watching it");
         Entry(result, Nightly)["lastSucceededAtUtc"].Should().Be("never");
         Entry(result, Nightly)["consecutiveFailures"].Should().Be(0);
         Entry(result, Nightly)["succeededWithin"].Should().Be(TimeSpan.FromHours(1));
@@ -129,19 +133,109 @@ public class RequiredJobsHealthCheckTest
     }
 
     [Test]
-    public async Task AFailingJobThatHasNeverSucceededIsJudgedFromTheCheckStart()
+    public async Task AFailingRequiredJobIsDegradedInsideItsWindow()
+    {
+        await using RunningScheduler running = await RunningScheduler.Create(o => o.RequireSuccessWithin(Nightly, TimeSpan.FromHours(1), HealthStatus.Unhealthy));
+        await running.Record(Nightly, JobRunResult.Failed, Start.AddMinutes(-1));
+
+        HealthReportEntry failing = await running.Check();
+        failing.Status.Should().Be(
+            HealthStatus.Degraded,
+            "a required job whose latest occurrences failed needs attention before its window passes (#4502), and only "
+            + "degrades: the window's own status is for the window");
+        failing.Description.Should().Be(
+            $"Quartz scheduler '{running.Scheduler.SchedulerName}' requires job 'reports.nightly-report' to succeed within 01:00:00; its last run failed");
+        Entry(failing, Nightly)["reasons"].Should().BeEquivalentTo(new[] { "Failing" });
+
+        running.Clock.Advance(TimeSpan.FromHours(2));
+
+        HealthReportEntry result = await running.Check();
+        result.Status.Should().Be(HealthStatus.Unhealthy, "the window has passed too, and it asked for unhealthy");
+        result.Description.Should().Contain("since this process started watching it and its last run failed");
+        Entry(result, Nightly)["lastSucceededAtUtc"].Should().Be("never");
+        Entry(result, Nightly)["consecutiveFailures"].Should().Be(1);
+        Entry(result, Nightly)["reasons"].Should().BeEquivalentTo(new[] { "NoSuccessWithin", "Failing" }, options => options.WithStrictOrdering());
+    }
+
+    [Test]
+    public async Task AJobWithoutARequirementNeverMovesTheCheck()
     {
         await using RunningScheduler running = await RunningScheduler.Create(o => o.RequireSuccessWithin(Nightly, TimeSpan.FromHours(1)));
-        await running.Record(Nightly, JobRunResult.Failed, Start.AddMinutes(-1));
+        await running.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-1));
+
+        (await running.Check()).Status.Should().Be(
+            HealthStatus.Healthy,
+            "one flaky job nobody requires would otherwise hold every node of a cluster at degraded");
+    }
+
+    [Test]
+    public async Task ARequiredJobWithATriggerInErrorIsDegraded()
+    {
+        FakeTimeProvider clock = new(Start);
+        IScheduler scheduler = FakeRunningScheduler(clock, clustered: false);
+        A.CallTo(() => scheduler.QueryTriggers(A<TriggerQuery>._, A<CancellationToken>._)).Returns(new PagedResult<TriggerHeader>(
+            [new TriggerHeader(new TriggerKey("t", "reports"), Nightly, null, "SimpleTrigger", TriggerState.Error, Start, null, null, null, null, 5, null, null, 0)],
+            HasMore: false));
+
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton(FactoryFor(scheduler));
+        services.AddQuartzExecutionHistory();
+        services.AddHealthChecks().AddQuartz(o => o.RequireSuccessWithin(Nightly, TimeSpan.FromHours(1)));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        HealthReportEntry result = await Run(provider);
+
+        result.Status.Should().Be(HealthStatus.Degraded, "its trigger cannot fire until it is reset, however long its window is");
+        result.Description.Should().Contain("its trigger 'reports.t' is in ERROR");
+        Entry(result, Nightly)["reasons"].Should().BeEquivalentTo(new[] { "TriggerInError" });
+    }
+
+    [Test]
+    public async Task AWindowDeclaredOnTheJobIsRequiredByTheCheck()
+    {
+        await using RunningScheduler running = await RunningScheduler.Create(
+            static _ => { },
+            quartz: q => q.AddJob<DeclaringJob>(j => j.WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(1), HealthStatus.Unhealthy)));
 
         (await running.Check()).Status.Should().Be(HealthStatus.Healthy);
         running.Clock.Advance(TimeSpan.FromHours(2));
 
         HealthReportEntry result = await running.Check();
-        result.Status.Should().Be(HealthStatus.Degraded);
-        result.Description.Should().Contain("since the check started watching it and its last run failed");
-        Entry(result, Nightly)["lastSucceededAtUtc"].Should().Be("never");
-        Entry(result, Nightly)["consecutiveFailures"].Should().Be(1);
+        result.Status.Should().Be(HealthStatus.Unhealthy, "a job that declares a window is required by every Quartz health check of its scheduler");
+        result.Description.Should().Contain("'reports.nightly-report'").And.Contain("01:00:00");
+        Entry(result, Nightly)["succeededWithin"].Should().Be(TimeSpan.FromHours(1));
+    }
+
+    [Test]
+    public async Task TheCheckAndTheAnswerAgree()
+    {
+        await using RunningScheduler running = await RunningScheduler.Create(
+            o =>
+            {
+                o.RequireSuccessWithin(Hourly, TimeSpan.FromHours(1));
+                o.RequireSuccessWithin(Nightly, TimeSpan.FromMinutes(30), HealthStatus.Unhealthy);
+            },
+            quartz: q =>
+            {
+                q.AddJob<DeclaringJob>(j => j.WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromDays(1)));
+                q.AddJob<DeclaringJob>(j => j.WithIdentity(new JobKey("declared", "ops")).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(3)));
+            });
+        await running.Check();
+        await running.Record(Hourly, JobRunResult.Succeeded, Start.AddMinutes(-10));
+        await running.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-5));
+        running.Clock.Advance(TimeSpan.FromHours(4));
+        await running.Record(new JobKey("unrequired", "ops"), JobRunResult.Failed, running.Clock.GetUtcNow());
+
+        HealthReportEntry check = await running.Check();
+        List<JobHealth> answer = await running.Scheduler.GetJobHealth();
+
+        List<JobHealth> required = [.. answer.Where(x => x.Requirement is not null)];
+        check.Status.Should().Be(required[0].Status, "the check reports the gravest required job's status");
+        check.Data.Keys.Should().Equal(required.Select(x => x.Job.ToString()),
+            "the check names the jobs the answer names, in its order, the configured window winning for the nightly job");
+        required.Single(x => x.Job.Equals(Nightly)).Requirement.Should().Be(new JobSuccessRequirement(TimeSpan.FromMinutes(30), HealthStatus.Unhealthy));
+        answer.Select(x => x.Job.ToString()).Should().Contain("ops.unrequired", "the answer lists every job that needs attention, the check only the required");
     }
 
     [Test]
@@ -175,7 +269,7 @@ public class RequiredJobsHealthCheckTest
 
         result.Status.Should().Be(HealthStatus.Unhealthy);
         result.Description.Should().Contain("'reports.nightly-report'", "the job that made the verdict unhealthy is the one named")
-            .And.Contain("1 other required job has not succeeded within its window either");
+            .And.Contain("1 other required job needs attention too");
         result.Data.Keys.Should().BeEquivalentTo(["reports.nightly-report", "reports.hourly-sync"],
             "the data lists every late job, and only the late ones");
     }
@@ -194,8 +288,8 @@ public class RequiredJobsHealthCheckTest
 
         HealthReportEntry result = await running.Check();
 
-        result.Description.Should().Contain("'reports.nightly-report'", "among equals, the first required is named")
-            .And.Contain("2 other required jobs have not succeeded within their windows either");
+        result.Description.Should().Contain("'reports.hourly-sync'", "among equals, the first by group and name is named, as GetJobHealth orders them")
+            .And.Contain("2 other required jobs need attention too");
     }
 
     [Test]
@@ -467,7 +561,7 @@ public class RequiredJobsHealthCheckTest
             new SchedulerHealthCheckTarget(SchedulerName: null),
             hostedService,
             checkOptions,
-            new RequiredJobsBaseline());
+            new JobHealthEvaluators());
 
         HealthCheckResult result = await check.CheckHealthAsync(new HealthCheckContext());
 
@@ -600,12 +694,53 @@ public class RequiredJobsHealthCheckTest
     }
 
     [Test]
-    public void TheBaselineIsTheFirstInstantItWasAskedAt()
+    public async Task TheCheckAndTheDashboardJudgeANeverSucceededJobFromOneInstant()
     {
-        RequiredJobsBaseline baseline = new();
+        await using RunningScheduler running = await RunningScheduler.Create(o => o.RequireSuccessWithin(Nightly, TimeSpan.FromHours(1)));
 
-        baseline.Since(Start).Should().Be(Start);
-        baseline.Since(Start.AddHours(1)).Should().Be(Start, "the baseline is set once and kept for the registration");
+        (await running.Scheduler.GetJobHealth()).Should().BeEmpty("an in-process reader evaluates the job first");
+
+        running.Clock.Advance(TimeSpan.FromMinutes(61));
+        HealthReportEntry result = await running.Check();
+
+        result.Status.Should().Be(HealthStatus.Degraded,
+            "the check judges from the instant the scheduler's other reader first evaluated the job, not from its own first run");
+        result.Description.Should().Contain("has not succeeded in the 01:01:00 since this process started watching it");
+    }
+
+    [Test]
+    public async Task AWindowDeclaredWithNoHistoryIsLeftOutAndWarnedOfOnce()
+    {
+        using FakeLoggerProvider logs = new();
+        FakeTimeProvider clock = new(Start);
+
+        ServiceCollection services = new();
+        services.AddLogging(logging => logging.AddProvider(logs));
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddQuartz(q => q
+            .UseInMemoryStore()
+            .AddJob<DeclaringJob>(j => j.WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(1))));
+        services.AddHealthChecks().AddQuartz();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IStartupValidator>().Validate();
+        IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        await scheduler.Start();
+        try
+        {
+            clock.Advance(TimeSpan.FromHours(2));
+
+            (await Run(provider)).Status.Should().Be(HealthStatus.Healthy,
+                "a check cannot know of a declared window before the scheduler stores it, so it never fails for one it cannot judge");
+            (await Run(provider)).Status.Should().Be(HealthStatus.Healthy);
+
+            logs.Collector.GetSnapshot().Where(x => x.Id.Id == 4037).Should().ContainSingle()
+                .Which.Message.Should().Contain("RequireSuccessWithin").And.Contain("AddQuartzExecutionHistory()");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -692,7 +827,8 @@ public class RequiredJobsHealthCheckTest
 
         public static async Task<RunningScheduler> Create(
             Action<QuartzHealthCheckOptions> configure,
-            Action<IServiceCollection>? services = null)
+            Action<IServiceCollection>? services = null,
+            Action<IQuartzBuilder>? quartz = null)
         {
             FakeTimeProvider clock = new(Start);
 
@@ -700,7 +836,11 @@ public class RequiredJobsHealthCheckTest
             collection.AddLogging();
             collection.AddSingleton<TimeProvider>(clock);
             services?.Invoke(collection);
-            collection.AddQuartz(q => q.UseInMemoryStore());
+            collection.AddQuartz(q =>
+            {
+                q.UseInMemoryStore();
+                quartz?.Invoke(q);
+            });
             collection.AddQuartzExecutionHistory();
             collection.AddHealthChecks().AddQuartz(configure);
 
@@ -724,6 +864,11 @@ public class RequiredJobsHealthCheckTest
             await Scheduler.Shutdown(waitForJobsToComplete: false);
             await Provider.DisposeAsync();
         }
+    }
+
+    private sealed class DeclaringJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
     }
 
     /// <summary>

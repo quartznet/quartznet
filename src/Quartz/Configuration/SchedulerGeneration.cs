@@ -81,6 +81,10 @@ internal sealed class SchedulerGeneration : IAsyncDisposable
         typeof(SystemTextJsonSerializerRegistry),
         typeof(DbMetadataFactory),
         typeof(DbMetadataResolver),
+
+        // Which jobs need attention is judged once per scheduler name for the whole container (#4502): a tenant's
+        // check and the dashboard reading the tenant share the instant a never-succeeded job is judged from.
+        typeof(JobHealthEvaluators),
     ]);
 
     /// <summary>

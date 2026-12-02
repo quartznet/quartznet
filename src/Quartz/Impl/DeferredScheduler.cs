@@ -27,7 +27,7 @@ namespace Quartz.Impl;
 /// a registration always knows the name it was made under.
 /// </para>
 /// </remarks>
-internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IDisposable
+internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler, IDisposable
 {
     private readonly ISchedulerFactory factory;
     private readonly IOptionsMonitor<QuartzSchedulerOptions> options;
@@ -575,6 +575,16 @@ internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSourc
     {
         IScheduler target = await Resolve(cancellationToken).ConfigureAwait(false);
         return await FireInstanceLogs.Read(target, request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks the scheduler this handle resolves to: the <see cref="IScheduler" /> an application is injected answers
+    /// as the HTTP API, the agent and a dashboard in its process do (#4502).
+    /// </summary>
+    async ValueTask<List<JobHealth>> IJobHealthScheduler.GetJobHealth(JobHealthQuery query, CancellationToken cancellationToken)
+    {
+        IScheduler target = await Resolve(cancellationToken).ConfigureAwait(false);
+        return await target.GetJobHealth(query, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<PagedResult<JobGroup>> QueryJobGroups(JobGroupQuery query, CancellationToken cancellationToken = default)

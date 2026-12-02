@@ -85,7 +85,7 @@ internal static class McpCheck
         JsonElement result = await Call(siteRoot, """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""", cancellationToken).ConfigureAwait(false);
 
         JsonElement tools = result.GetProperty("tools");
-        Expect(tools.GetArrayLength() == 19, $"tools/list answered {tools.GetArrayLength()} tools to an administrator, not 19: {result}");
+        Expect(tools.GetArrayLength() == 20, $"tools/list answered {tools.GetArrayLength()} tools to an administrator, not 20: {result}");
 
         foreach (JsonElement tool in tools.EnumerateArray())
         {
@@ -94,7 +94,7 @@ internal static class McpCheck
                 $"{tool.GetProperty("name").GetString()}'s schema does not refuse unknown properties: {schema}");
         }
 
-        return "an administrator is offered the 19 tools, each schema written by JsonSchemaExporter with additionalProperties false";
+        return "an administrator is offered the 20 tools, each schema written by JsonSchemaExporter with additionalProperties false";
     }
 
     private static async Task<string> ListJobs(Uri siteRoot, CancellationToken cancellationToken)

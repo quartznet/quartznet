@@ -344,6 +344,50 @@ internal static class SchedulerOperations
     }
 
     /// <summary>
+    /// Which of the scheduler's jobs need attention, and why: every job when <paramref name="includeHealthy" /> is
+    /// set. Gravest first, then by group and name (#4502).
+    /// </summary>
+    /// <remarks>
+    /// A scheduler reached through a proxy asks its host; a scheduler of this process, a window included, is judged
+    /// here from <paramref name="history" />, read only then.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The history keeps no per-job status, or the host is older than 4.10.</exception>
+    public static async ValueTask<JobHealthDto[]> QueryJobHealth(
+        IScheduler scheduler,
+        Func<IExecutionHistoryStore> history,
+        bool includeHealthy,
+        CancellationToken cancellationToken)
+    {
+        List<JobHealth> answer = await JobHealthReading.Read(
+            scheduler,
+            history,
+            new JobHealthQuery { IncludeHealthy = includeHealthy },
+            cancellationToken).ConfigureAwait(false);
+
+        return [.. answer.Select(JobHealthDto.Create)];
+    }
+
+    /// <summary>
+    /// Which of the jobs the request names need attention, and why, or how every one of them is when it asks for the
+    /// healthy too: the one read a page of jobs, or one job's page, makes (#4502).
+    /// </summary>
+    /// <inheritdoc cref="QueryJobHealth" path="/remarks|/exception" />
+    public static async ValueTask<JobHealthDto[]> FetchJobHealth(
+        IScheduler scheduler,
+        Func<IExecutionHistoryStore> history,
+        JobHealthFetchRequest request,
+        CancellationToken cancellationToken)
+    {
+        List<JobHealth> answer = await JobHealthReading.Read(
+            scheduler,
+            history,
+            new JobHealthQuery { Jobs = [.. request.Jobs.Select(static x => x.AsJobKey())], IncludeHealthy = request.IncludeHealthy },
+            cancellationToken).ConfigureAwait(false);
+
+        return [.. answer.Select(JobHealthDto.Create)];
+    }
+
+    /// <summary>
     /// One page of the per-trigger run statuses <paramref name="history" /> keeps for the scheduler, by trigger
     /// group and then name; with <paramref name="failing" />, only the failing triggers or only the rest.
     /// </summary>

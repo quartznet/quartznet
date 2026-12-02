@@ -6,7 +6,7 @@ using Quartz.Mcp.Impl;
 namespace Quartz.Tests.AspNetCore.Mcp;
 
 /// <summary>
-/// M1: the nineteen tools are carriers of the HTTP API's catalogue, at its routes' levels, with annotations that say
+/// M1: the twenty tools are carriers of the HTTP API's catalogue, at its routes' levels, with annotations that say
 /// what they do, schemas that refuse what they do not name, and no argument that carries data.
 /// </summary>
 public sealed class McpToolCatalogueTest
@@ -23,6 +23,7 @@ public sealed class McpToolCatalogueTest
         ("list_executing", [nameof(SchedulerRoutes.QueryFireInstances)], SchedulerAccess.View),
         ("query_history", [nameof(SchedulerRoutes.QueryExecutionHistory)], SchedulerAccess.View),
         ("get_job_run_status", [nameof(SchedulerRoutes.GetJobRunStatus)], SchedulerAccess.View),
+        ("list_jobs_needing_attention", [nameof(SchedulerRoutes.QueryJobHealth)], SchedulerAccess.View),
         ("pause_trigger", [nameof(SchedulerRoutes.PauseTrigger)], SchedulerAccess.Operate),
         ("pause_job", [nameof(SchedulerRoutes.PauseJob)], SchedulerAccess.Operate),
         ("resume_trigger", [nameof(SchedulerRoutes.ResumeTrigger)], SchedulerAccess.Operate),
@@ -37,7 +38,7 @@ public sealed class McpToolCatalogueTest
     private static readonly QuartzTool[] Tools = QuartzTools.Create();
 
     [Test]
-    public void TheToolsAreTheNineteenOfTheDesignOnTheirRoutesAtTheirLevels()
+    public void TheToolsAreTheTwentyOfTheDesignOnTheirRoutesAtTheirLevels()
     {
         Tools.Select(static tool => (tool.Name, Routes: string.Join(",", tool.Routes.Select(static route => route.Name)), tool.Level))
             .Should().Equal(Expected.Select(static x => (x.Tool, string.Join(",", x.Routes), x.Level)));

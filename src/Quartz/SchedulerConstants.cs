@@ -185,6 +185,36 @@ public static class SchedulerConstants
     public const string JobInput = "QRTZ_JOB_INPUT";
 
     /// <summary>
+    /// The <see cref="JobDataMap" /> key on a job's own map that holds the window it must have succeeded within,
+    /// as a <see cref="TimeSpan" /> in constant (<c>"c"</c>) form (#4502).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A string, for the reason <see cref="JobInput" /> is one: it survives every path a job's data takes, so
+    /// every node and reader of a cluster sees the same window. A value that does not parse reads as no
+    /// requirement, and a 4.9 node keeps the key as data and ignores it.
+    /// </para>
+    /// <para>
+    /// Set it with <c>RequireSuccessWithin</c> on a job builder rather than by spelling this key, and read it with
+    /// <see cref="JobSuccessRequirementExtensions.GetSuccessRequirement" />.
+    /// </para>
+    /// </remarks>
+    /// <seealso cref="JobSuccessRequirementExtensions" />
+    /// <seealso cref="SuccessWithinStatus" />
+    public const string SuccessWithin = "QRTZ_SUCCESS_WITHIN";
+
+    /// <summary>
+    /// The <see cref="JobDataMap" /> key beside <see cref="SuccessWithin" /> that holds what the job is while its
+    /// window has passed: <c>Degraded</c> or <c>Unhealthy</c>, by name (#4502).
+    /// </summary>
+    /// <remarks>
+    /// Absent, or anything other than <c>Unhealthy</c>, reads as <c>Degraded</c>. Set it with
+    /// <c>RequireSuccessWithin</c> rather than by spelling this key.
+    /// </remarks>
+    /// <seealso cref="JobSuccessRequirementExtensions" />
+    public const string SuccessWithinStatus = "QRTZ_SUCCESS_WITHIN_STATUS";
+
+    /// <summary>
     /// The <see cref="IJobDetail" /> group the one-call
     /// <see cref="SchedulerJobExtensions.ScheduleJob{TJob, TInput}(IScheduler, TInput, DateTimeOffset, OneOffJobOptions, CancellationToken)" />
     /// overloads keep their durable jobs in — one per job type, named after the type.

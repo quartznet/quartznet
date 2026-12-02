@@ -174,9 +174,10 @@ public sealed class ReadOnlyApiTest
                 "POST /quartz-api/schedulers/{schedulerName}/jobs/fetch",
                 "POST /quartz-api/schedulers/{schedulerName}/triggers/fetch",
                 "POST /quartz-api/schedulers/{schedulerName}/history/job-status/fetch",
-                "POST /quartz-api/schedulers/{schedulerName}/history/trigger-status/fetch"
+                "POST /quartz-api/schedulers/{schedulerName}/history/trigger-status/fetch",
+                "POST /quartz-api/schedulers/{schedulerName}/jobs/health/fetch"
             ],
-            "the four fetches are the only routes that take a body without changing anything - every other "
+            "the five fetches are the only routes that take a body without changing anything - every other "
             + "non-GET route has to carry the marker, or QuartzHttpApiOptions.ReadOnly leaves it writable");
     }
 

@@ -467,6 +467,33 @@ internal sealed class GetJobRunStatusTool()
     }
 }
 
+internal sealed class ListJobsNeedingAttentionTool()
+    : QuartzTool<SchedulerArguments, JobsNeedingAttentionAnswer>(
+        "list_jobs_needing_attention",
+        "List jobs needing attention",
+        "Lists a scheduler's jobs that need attention, and why: failing, a trigger in ERROR, or no success within the window declared for them. Gravest first; the same answer as the scheduler's health check and the dashboard.",
+        [SchedulerRoutes.QueryJobHealth],
+        McpJsonContext.Default.SchedulerArguments,
+        McpJsonContext.Default.JobsNeedingAttentionAnswer)
+{
+    protected override async ValueTask<JobsNeedingAttentionAnswer> Run(ToolCall call, SchedulerArguments arguments, CancellationToken cancellationToken)
+    {
+        JobHealthDto[] jobs = await SchedulerOperations.QueryJobHealth(call.Scheduler, call.History, includeHealthy: false, cancellationToken).ConfigureAwait(false);
+
+        JobAttentionRow[] rows = [.. jobs.Take(McpLimits.MaxTake).Select(static job => new JobAttentionRow(
+            job.Job.Group,
+            job.Job.Name,
+            JobHealthDto.ParseStatus(job.Status),
+            [.. job.Reasons.Select(static reason => reason.AsReason()).OfType<JobHealthReason>().Select(Rows.AttentionReason)])
+        {
+            SucceedsWithin = job.Requirement?.Within,
+            LateStatus = job.Requirement is { } requirement ? JobHealthDto.ParseStatus(requirement.Status) : null,
+        })];
+
+        return new JobsNeedingAttentionAnswer(call.Now(), await call.Freshness(cancellationToken).ConfigureAwait(false), rows, jobs.Length > rows.Length);
+    }
+}
+
 /// <summary>
 /// The pages and rows the read tools share.
 /// </summary>
@@ -483,6 +510,23 @@ internal static class Listings
 
 internal static class Rows
 {
+    public static JobAttentionReasonRow AttentionReason(JobHealthReason reason)
+    {
+        (string? message, bool? truncated) = McpText.Cut(reason.LastFailureMessage, McpLimits.MaxErrorMessageLength);
+        return new JobAttentionReasonRow(reason.Kind, reason.Status)
+        {
+            ConsecutiveFailures = reason.Kind == JobHealthReasonKind.Failing ? reason.ConsecutiveFailures : null,
+            LastFailedAtUtc = reason.LastFailedAtUtc,
+            LastFailureMessage = message,
+            LastFailureMessageTruncated = truncated,
+            TriggerGroup = reason.Trigger?.Group,
+            TriggerName = reason.Trigger?.Name,
+            SucceededWithin = reason.SucceededWithin,
+            LastSucceededAtUtc = reason.LastSucceededAtUtc,
+            JudgedFromUtc = reason.JudgedFromUtc,
+        };
+    }
+
     public static RunStatusRow RunStatus(JobRunStatusDto status)
     {
         (string? message, bool? truncated) = McpText.Cut(status.LastFailureMessage, McpLimits.MaxErrorMessageLength);

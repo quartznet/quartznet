@@ -1246,6 +1246,40 @@ namespace Quartz
         public bool PersistJobDataAfterExecution { get; init; }
         public bool RequestsRecovery { get; init; }
     }
+    public sealed record JobHealth : System.IEquatable<Quartz.JobHealth>
+    {
+        public JobHealth() { }
+        public required Quartz.JobKey Job { get; init; }
+        public required System.Collections.Generic.List<Quartz.JobHealthReason> Reasons { get; init; }
+        public Quartz.JobSuccessRequirement? Requirement { get; init; }
+        public Quartz.JobRunStatus? RunStatus { get; init; }
+        public required Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus Status { get; init; }
+    }
+    public sealed record JobHealthQuery : System.IEquatable<Quartz.JobHealthQuery>
+    {
+        public JobHealthQuery() { }
+        public bool IncludeHealthy { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<Quartz.JobKey>? Jobs { get; init; }
+    }
+    public sealed record JobHealthReason : System.IEquatable<Quartz.JobHealthReason>
+    {
+        public JobHealthReason() { }
+        public int ConsecutiveFailures { get; init; }
+        public System.DateTimeOffset? JudgedFromUtc { get; init; }
+        public required Quartz.JobHealthReasonKind Kind { get; init; }
+        public System.DateTimeOffset? LastFailedAtUtc { get; init; }
+        public string? LastFailureMessage { get; init; }
+        public System.DateTimeOffset? LastSucceededAtUtc { get; init; }
+        public required Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus Status { get; init; }
+        public System.TimeSpan? SucceededWithin { get; init; }
+        public Quartz.TriggerKey? Trigger { get; init; }
+    }
+    public enum JobHealthReasonKind
+    {
+        Failing = 0,
+        TriggerInError = 1,
+        NoSuccessWithin = 2,
+    }
     public static class JobInputBuilderExtensions
     {
         public static Quartz.IJobConfigurator<TJob> UsingInput<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob, TInput>(this Quartz.IJobConfigurator<TJob> configurator, TInput input)
@@ -1335,6 +1369,20 @@ namespace Quartz
         public bool? Failing { get; init; }
         public System.Collections.Generic.IReadOnlyCollection<Quartz.JobKey>? Jobs { get; init; }
         public required string SchedulerName { get; init; }
+    }
+    public readonly record struct JobSuccessRequirement : System.IEquatable<Quartz.JobSuccessRequirement>
+    {
+        public JobSuccessRequirement(System.TimeSpan Within, Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus Status) { }
+        public Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus Status { get; init; }
+        public System.TimeSpan Within { get; init; }
+    }
+    public static class JobSuccessRequirementExtensions
+    {
+        public static Quartz.JobSuccessRequirement? GetSuccessRequirement(this Quartz.IJobDetail job) { }
+        public static Quartz.IJobConfigurator<TJob> RequireSuccessWithin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob>(this Quartz.IJobConfigurator<TJob> configurator, System.TimeSpan within, Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus status = 1)
+            where TJob : Quartz.IJob { }
+        public static Quartz.JobBuilder<TJob> RequireSuccessWithin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob>(this Quartz.JobBuilder<TJob> builder, System.TimeSpan within, Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus status = 1)
+            where TJob : Quartz.IJob { }
     }
     [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Interface)]
     public sealed class JobTimeoutAttribute : System.Attribute
@@ -1931,6 +1979,8 @@ namespace Quartz
         public const string ManualTrigger = "QRTZ_MANUAL_TRIGGER";
         public const string ScheduledJobGroup = "QRTZ_SCHEDULED";
         public const string StartupGroup = "QRTZ_STARTUP";
+        public const string SuccessWithin = "QRTZ_SUCCESS_WITHIN";
+        public const string SuccessWithinStatus = "QRTZ_SUCCESS_WITHIN_STATUS";
         public const string TraceParent = "QRTZ_TRACEPARENT";
         public const string TraceState = "QRTZ_TRACESTATE";
         public static Quartz.JobKey ScheduledJobKey<TJob>()
@@ -2016,6 +2066,10 @@ namespace Quartz
         public static System.Threading.Tasks.ValueTask TriggerJob(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, Quartz.JobDataMap? data, Quartz.TriggerKey triggerKey, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask<Quartz.TriggerKey> TriggerJob<TInput>(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, TInput input, System.Threading.CancellationToken cancellationToken = default) { }
         public static System.Threading.Tasks.ValueTask<Quartz.TriggerKey> TriggerJob<TInput>(this Quartz.IScheduler scheduler, Quartz.JobKey jobKey, TInput input, Quartz.TriggerJobOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public static class SchedulerJobHealthExtensions
+    {
+        public static System.Threading.Tasks.ValueTask<System.Collections.Generic.List<Quartz.JobHealth>> GetJobHealth(this Quartz.IScheduler scheduler, Quartz.JobHealthQuery? query = null, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed record SchedulerMetadata : System.IEquatable<Quartz.SchedulerMetadata>
     {
@@ -4056,6 +4110,7 @@ namespace Quartz.Impl
         // explicit interface implementation: Quartz.Impl.IBackfillingScheduler.Backfill(Quartz.TriggerKey, System.DateTimeOffset, System.DateTimeOffset, Quartz.BackfillOptions, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IFireInstanceLogScheduler.ReadFireInstanceLog(Quartz.Impl.FireInstanceLogRequest, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IFiringWaitingScheduler.Watch(Quartz.TriggerKey, System.Threading.CancellationToken)
+        // explicit interface implementation: Quartz.Impl.IJobHealthScheduler.GetJobHealth(Quartz.JobHealthQuery, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IScheduleDescribingScheduler.QueryDescribedTriggers(Quartz.TriggerQuery, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IStartupDeclarationsScheduler.IsDeclaredAtStartup(Quartz.TriggerKey, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IUpcomingFireTimesScheduler.GetUpcomingFireTimes(Quartz.TriggerKey, int, System.Threading.CancellationToken)

@@ -438,7 +438,7 @@ What you give up:
   most one interval.
 * **Reads lag by up to one interval.** The dashboard's History page, which refreshes every second, shows a
   run once its flush commits. The job pages, `GetJobRunStatus`, the HTTP API and
-  [`RequireSuccessWithin`](../how-tos/job-outcomes.md#alert-when-a-job-stops-succeeding) read the status as
+  [`RequireSuccessWithin`](../how-tos/job-outcomes.md#the-health-check) read the status as
   of the last flush. Keep a required window longer than the interval.
 * **The record lands after the trigger completes, not before.** A row and its status still commit
   together, a flush at a time.

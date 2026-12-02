@@ -484,6 +484,8 @@
     "Scheduler '{SchedulerName}' unscheduled trigger '{TriggerKey}' of job '{JobKey}': no declaration names it, and PruneUndeclaredInGroups lists the group '{OwnedGroup}'"
 4036  Error  ConfigurationLog.UndeclaredContentPruneFailed
     "Scheduler '{SchedulerName}' did not finish pruning the jobs and triggers no declaration names in the groups {OwnedGroups}; nothing else is deleted at this start, and the start goes on"
+4037  Warning  ConfigurationLog.DeclaredSuccessWindowsUnread
+    "The health check of scheduler '{SchedulerName}' leaves out the success windows its jobs declare with RequireSuccessWithin, because it cannot judge them: {Reason}"
 5000  Information  XmlSchedulingLog.ParsingFile
     "Parsing XML file: {FileName} with systemId: {SystemId}"
 5001  Information  XmlSchedulingLog.ParsingStream

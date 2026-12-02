@@ -102,7 +102,7 @@ builder.Services.AddQuartzHttpApi(options => options.ApiPath = "/ops/api");
 
 ## Every endpoint
 
-Seventy-six routes in four groups.
+Seventy-eight routes in four groups.
 
 - `{ApiPath}` is `/quartz-api` unless changed. `{name}` is the scheduler; every route but the first has one.
 - Every route with `{name}` is subject to [`SchedulerAuthorizationPolicy`](#authorizing-per-scheduler) when set.
@@ -142,7 +142,7 @@ Seventy-six routes in four groups.
 | `POST` | `{ApiPath}/schedulers/{name}/execution-limits` | empty; replaces the whole set |
 | `DELETE` | `{ApiPath}/schedulers/{name}/execution-limits` | empty; same as posting an empty set |
 
-### Jobs — 22
+### Jobs — 24
 
 Every path below is prefixed `{ApiPath}/schedulers/{name}`.
 
@@ -155,6 +155,8 @@ Every path below is prefixed `{ApiPath}/schedulers/{name}`.
 | `GET` | `…/jobs/{jobGroup}/{jobName}/triggers` | Every trigger pointing at that job |
 | `GET` | `…/jobs/fire-instances` | paged fire instances ([below](#fire-instances)) |
 | `GET` | `…/jobs/fire-instances/{fireInstanceId}/log` | The lines a running firing logged after `?after=`, read where it runs ([below](#a-running-firing-s-log)) |
+| `GET` | `…/jobs/health` | The jobs that [need attention](#jobs-that-need-attention), gravest first; `?includeHealthy=true` for every job. From 4.10 |
+| `POST` | `…/jobs/health/fetch` | Whether up to 1000 jobs need attention; a read. From 4.10 |
 | `POST` | `…/jobs/{jobGroup}/{jobName}/pause` | `{ applied }`; optional [reason body](#a-pause-can-say-why) |
 | `POST` | `…/jobs/pause` | `{ groups }`; group matcher in the query string; optional reason body |
 | `POST` | `…/jobs/keys/pause` | `{ jobs }`; key set in the body, with an optional [reason](#a-pause-can-say-why) |
@@ -902,6 +904,50 @@ same process reads the same store. When your store throws `NotSupportedException
 route answers `501` naming `NotSupportedException`, with the store's message as `detail`.
 `HttpExecutionHistoryStore` raises it again as `NotSupportedException`.
 
+### Jobs that need attention
+
+From 4.10. What `scheduler.GetJobHealth()` answers in the host's process: each job that is failing, has a trigger in
+`ERROR`, or has not succeeded within the window declared for it, and why. See
+[Jobs that need attention](../how-tos/job-outcomes.md#jobs-that-need-attention).
+
+| Route | Answers |
+|---|---|
+| `GET …/jobs/health` | The jobs that need attention, gravest first, then by group and name. `?includeHealthy=true` answers every job |
+| `POST …/jobs/health/fetch` | Body `{ "jobs": [ { "name", "group" } ], "includeHealthy": false }`, at most 1000 jobs. A read, served when `ReadOnly` |
+
+```json
+[
+  {
+    "job": { "name": "nightly-report", "group": "reports" },
+    "status": "Unhealthy",
+    "reasons": [
+      {
+        "kind": "NoSuccessWithin",
+        "status": "Unhealthy",
+        "consecutiveFailures": 0,
+        "succeededWithin": "1.02:00:00",
+        "lastSucceededAtUtc": "2026-11-30T01:00:00+00:00",
+        "judgedFromUtc": "2026-11-30T01:00:00+00:00"
+      }
+    ],
+    "requirement": { "within": "1.02:00:00", "status": "Unhealthy" },
+    "runStatus": { "job": { "name": "nightly-report", "group": "reports" }, "lastResult": "Succeeded" }
+  }
+]
+```
+
+- `status` and `kind` travel as names. A kind a reader does not know comes from a newer host; leave it out.
+- `runStatus` is the [job run status](#job-run-status) the verdict was made from (cut short above), `null` with no
+  recorded run. `requirement` is `null` for a job held to no window.
+- The host judges with its own health-check requirements and its own first-evaluation instants.
+
+| Case | Answer |
+|---|---|
+| The history keeps no per-job status | `501`, `Quartz-ExceptionType: NotSupportedException` |
+| A host before 4.10 | `404` without problem details to the listing; `404` or `405` to the fetch |
+
+`HttpScheduler` raises `NotSupportedException` for all three.
+
 ### Run statistics
 
 From 4.4. A scheduler's runs counted by result and timed, per bucket of fire time. See
@@ -1418,8 +1464,8 @@ services.AddQuartzHttpApi(options => options.ReadOnly = true);
 - Use it where the API only feeds a dashboard, a monitoring tool or a report. Route-level authorization would have
   to name thirty-odd routes.
 - **Mutation is decided per route, not per verb.** The fetches, `POST {ApiPath}/schedulers/{name}/jobs/fetch`,
-  `POST …/triggers/fetch`, `POST …/history/job-status/fetch` and `POST …/history/trigger-status/fetch`, are reads and
-  are served. Every other non-`GET`
+  `POST …/triggers/fetch`, `POST …/history/job-status/fetch`, `POST …/history/trigger-status/fetch` and
+  `POST …/jobs/health/fetch`, are reads and are served. Every other non-`GET`
   is refused, including pause, resume, interrupt and reset-from-error-state.
 - It binds only this API. The scheduler keeps firing, and a dashboard mapped beside it has its own
   [`QuartzDashboardOptions.ReadOnly`](dashboard.md#read-only-mode). A dashboard *fronting* this API from another
@@ -1470,7 +1516,7 @@ builder.Services.AddQuartzHttpApi(options => options.OperationAuthorizationPolic
 
 | Role | Operations |
 |---|---|
-| `View` | Every `GET`, and the four reads that take a body of keys: `FetchJobs`, `FetchTriggers`, `FetchJobRunStatuses`, `FetchTriggerRunStatuses` |
+| `View` | Every `GET`, and the five reads that take a body of keys: `FetchJobs`, `FetchTriggers`, `FetchJobRunStatuses`, `FetchTriggerRunStatuses`, `FetchJobHealth` |
 | `Operate` | `Start`, `Standby`, `PauseAll`, `ResumeAll`, `PauseJob`, `PauseJobs`, `PauseJobKeys`, `ResumeJob`, `ResumeJobs`, `ResumeJobKeys`, `PauseTrigger`, `PauseTriggers`, `PauseTriggerKeys`, `ResumeTrigger`, `ResumeTriggers`, `ResumeTriggerKeys`, `ResetTriggerFromErrorState`, `ResetTriggerKeysFromErrorState`, `InterruptJob`, `InterruptJobInstance`, `BackfillTrigger`, and `TriggerJob` without job data |
 | `Administer` | `Shutdown`, `Clear`, `SetExecutionLimits`, `ClearExecutionLimits`, `AddJob`, `DeleteJob`, `DeleteJobs`, `DeleteJobsByGroup`, `ScheduleJob`, `ScheduleJobs`, `UnscheduleJob`, `UnscheduleJobs`, `UnscheduleJobsByGroup`, `RescheduleJob`, `UpdateTriggerDetails`, `AddCalendar`, `DeleteCalendar`, and `TriggerJob` with job data |
 
@@ -1604,7 +1650,7 @@ POST /quartz-api/schedulers/reporting/triggers/nightly/at-midnight/pause?target=
 | Routes | Through `?target=<store>` |
 |---|---|
 | Reads: details, jobs, triggers, groups, states, pauses, calendars, fire times, upcoming fires, fire instances, cluster nodes | Served from the shared tables |
-| History, misfires, statistics, run statuses | Served when the store was attached with `UseExecutionHistory()`; otherwise `400` saying so |
+| History, misfires, statistics, run statuses, jobs needing attention | Served when the store was attached with `UseExecutionHistory()`; otherwise `400` saying so |
 | `GET …/events` | `501`: a database carries no event feed |
 | `GET …/jobs/fire-instances/{fireInstanceId}/log` | `Unreachable`: no process here runs the firing |
 | Pause, resume, trigger now, interrupt, reset from error, schedule, reschedule, unschedule, backfill, add or delete a job, calendars, `Clear` | Served: writes to the shared tables, honoured by whichever node picks the work up |

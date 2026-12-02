@@ -82,6 +82,13 @@ internal static class SchedulerEndpoints
         yield return builder.MapPost(options.PatternFor(SchedulerRoutes.FetchJobRunStatuses), FetchJobRunStatuses)
             .WithQuartzDefaults(SchedulerRoutes.FetchJobRunStatuses, "Get the run statuses of a set of jobs");
 
+        yield return builder.MapGet(options.PatternFor(SchedulerRoutes.QueryJobHealth), QueryJobHealth)
+            .WithQuartzDefaults(SchedulerRoutes.QueryJobHealth, "List the jobs that need attention, and why");
+
+        // A read that takes a body, as the job statuses' fetch is.
+        yield return builder.MapPost(options.PatternFor(SchedulerRoutes.FetchJobHealth), FetchJobHealth)
+            .WithQuartzDefaults(SchedulerRoutes.FetchJobHealth, "Get whether a set of jobs need attention, and why");
+
         yield return builder.MapGet(options.PatternFor(SchedulerRoutes.QueryTriggerRunStatuses), QueryTriggerRunStatuses)
             .WithQuartzDefaults(SchedulerRoutes.QueryTriggerRunStatuses, "Query the scheduler's per-trigger run statuses");
 
@@ -757,6 +764,66 @@ internal static class SchedulerEndpoints
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, scheduler => Served(() => SchedulerOperations.FetchJobRunStatuses(
             scheduler,
             HistoryFor(httpContext, historyStore, target, scheduler),
+            request,
+            cancellationToken)));
+    }
+
+    /// <summary>
+    /// Which of this scheduler's jobs need attention, and why: failing, a trigger in <c>ERROR</c>, or no success
+    /// within the window declared for the job. Gravest first, then by group and name.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// From 4.10 (#4502). The answer <c>scheduler.GetJobHealth()</c> gives in the scheduler's own process, the
+    /// Quartz health check's for the jobs it requires. <c>includeHealthy=true</c> answers for every job.
+    /// </para>
+    /// <para>
+    /// A history that keeps no per-job status answers <c>501</c>, naming <see cref="NotSupportedException" />. A
+    /// host older than 4.10 has no such route and answers <c>404</c> without problem details.
+    /// </para>
+    /// </remarks>
+    [ProducesResponseType(typeof(JobHealthDto[]), StatusCodes.Status200OK)]
+    private static Task<IResult> QueryJobHealth(
+        EndpointHelper endpointHelper,
+        ISchedulerRepository schedulerRepository,
+        IExecutionHistoryStore historyStore,
+        HttpContext httpContext,
+        string schedulerName,
+        [FromQuery(Name = HttpApiConstants.TargetQueryParameter)] string? target,
+        [Description("true to answer for every job, false (the default) for the jobs that need attention")] bool includeHealthy = false,
+        CancellationToken cancellationToken = default)
+    {
+        return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, scheduler => Served(() => SchedulerOperations.QueryJobHealth(
+            scheduler,
+            () => HistoryFor(httpContext, historyStore, target, scheduler),
+            includeHealthy,
+            cancellationToken)));
+    }
+
+    /// <summary>
+    /// Which of the jobs the body names need attention, and why — at most
+    /// <see cref="EndpointHelper.MaxKeysToFetch" /> of them; every one of them with <c>includeHealthy</c>.
+    /// </summary>
+    /// <remarks>
+    /// <inheritdoc cref="QueryJobHealth" path="/remarks" />
+    /// </remarks>
+    [ProducesResponseType(typeof(JobHealthDto[]), StatusCodes.Status200OK)]
+    private static Task<IResult> FetchJobHealth(
+        EndpointHelper endpointHelper,
+        ISchedulerRepository schedulerRepository,
+        IExecutionHistoryStore historyStore,
+        HttpContext httpContext,
+        string schedulerName,
+        [FromQuery(Name = HttpApiConstants.TargetQueryParameter)] string? target,
+        JobHealthFetchRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        EndpointHelper.AssertIsValid(request);
+        EndpointHelper.AssertKeysToFetch(request.Jobs);
+
+        return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, scheduler => Served(() => SchedulerOperations.FetchJobHealth(
+            scheduler,
+            () => HistoryFor(httpContext, historyStore, target, scheduler),
             request,
             cancellationToken)));
     }

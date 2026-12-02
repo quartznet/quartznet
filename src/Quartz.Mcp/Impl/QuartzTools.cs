@@ -30,7 +30,7 @@ using Quartz.Mcp.Impl.Tools;
 namespace Quartz.Mcp.Impl;
 
 /// <summary>
-/// The nineteen tools, and the <c>tools/list</c> filter that offers each caller the ones they can call.
+/// The twenty tools, and the <c>tools/list</c> filter that offers each caller the ones they can call.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -57,6 +57,7 @@ internal static class QuartzTools
         new ListExecutingTool(),
         new QueryHistoryTool(),
         new GetJobRunStatusTool(),
+        new ListJobsNeedingAttentionTool(),
         new PauseTriggerTool(),
         new PauseJobTool(),
         new ResumeTriggerTool(),

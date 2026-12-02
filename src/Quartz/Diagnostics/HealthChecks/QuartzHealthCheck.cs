@@ -2,9 +2,11 @@ using System.Globalization;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Quartz.Configuration;
+using Quartz.Diagnostics;
 using Quartz.Extensibility;
 using Quartz.Impl;
 using Quartz.Impl.AdoJobStore;
@@ -20,28 +22,6 @@ namespace Quartz;
 /// </remarks>
 internal sealed record SchedulerHealthCheckTarget(string? SchedulerName);
 
-/// <summary>
-/// When a health check registration first evaluated its required jobs: the instant a job with no recorded
-/// success is judged from.
-/// </summary>
-/// <remarks>
-/// One per registration rather than per check, because the health-check service builds a new check for
-/// every run, and a start that moved with each run would never let a window elapse.
-/// </remarks>
-internal sealed class RequiredJobsBaseline
-{
-    private long firstUtcTicks;
-
-    /// <summary>
-    /// The first instant this was asked at, which is <paramref name="now" /> the first time.
-    /// </summary>
-    public DateTimeOffset Since(DateTimeOffset now)
-    {
-        long first = Interlocked.CompareExchange(ref firstUtcTicks, now.UtcTicks, 0);
-        return first == 0 ? now : new DateTimeOffset(first, TimeSpan.Zero);
-    }
-}
-
 internal sealed class QuartzHealthCheck : IHealthCheck
 {
     /// <summary>
@@ -54,26 +34,31 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     private readonly SchedulerHealthCheckTarget target;
     private readonly IOptionsMonitor<QuartzHostedServiceOptions> hostedServiceOptions;
     private readonly IOptionsMonitor<QuartzHealthCheckOptions> checkOptions;
-    private readonly RequiredJobsBaseline baseline;
+    private readonly JobHealthEvaluators evaluators;
 
+    /// <remarks>
+    /// The evaluators are the container's, shared with every in-process reader of the same scheduler, so the check
+    /// judges a never-succeeded job from the instant they do. The health-check service builds a new check for every
+    /// run, and an instant that moved with each run would never let a window elapse.
+    /// </remarks>
     public QuartzHealthCheck(
         IServiceProvider serviceProvider,
         SchedulerHealthCheckTarget target,
         IOptionsMonitor<QuartzHostedServiceOptions> hostedServiceOptions,
         IOptionsMonitor<QuartzHealthCheckOptions> checkOptions,
-        RequiredJobsBaseline baseline)
+        JobHealthEvaluators evaluators)
     {
         ArgumentNullException.ThrowIfNull(serviceProvider);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(hostedServiceOptions);
         ArgumentNullException.ThrowIfNull(checkOptions);
-        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(evaluators);
 
         this.serviceProvider = serviceProvider;
         this.target = target;
         this.hostedServiceOptions = hostedServiceOptions;
         this.checkOptions = checkOptions;
-        this.baseline = baseline;
+        this.evaluators = evaluators;
     }
 
     async Task<HealthCheckResult> IHealthCheck.CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
@@ -237,7 +222,7 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     }
 
     /// <summary>
-    /// The scheduler's own verdict, made worse by any required job that has not succeeded within its window.
+    /// The scheduler's own verdict, made worse by any required job that needs attention.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -261,13 +246,7 @@ internal sealed class QuartzHealthCheck : IHealthCheck
             return verdict;
         }
 
-        List<RequiredJobOptions> required = CheckOptions().RequiredJobs;
-        if (required.Count == 0)
-        {
-            return verdict;
-        }
-
-        HealthCheckResult? jobs = await CheckRequiredJobs(scheduler, required, cancellationToken).ConfigureAwait(false);
+        HealthCheckResult? jobs = await CheckRequiredJobs(scheduler, cancellationToken).ConfigureAwait(false);
         if (jobs is not { } found)
         {
             return verdict;
@@ -294,122 +273,165 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     }
 
     /// <summary>
-    /// The required jobs that have not succeeded within their windows, or <see langword="null" /> when every
-    /// one has.
+    /// The required jobs that need attention, or <see langword="null" /> when none does.
     /// </summary>
     /// <remarks>
-    /// One status read for all of them, however many there are. A job with no recorded success is judged
-    /// from the first time this registration evaluated its requirements, so a process that has just started
-    /// gives each job one window to run in. A store that turns out to keep no status is a misconfiguration,
-    /// reported as unhealthy with what to do about it rather than read as every job being late.
+    /// <para>
+    /// A job is required when <see cref="QuartzHealthCheckOptions.RequiredJobs" /> names it or it declares a window
+    /// with <c>RequireSuccessWithin</c>; the configured entry wins for its job. Each is judged by the shared
+    /// evaluator, as <see cref="SchedulerJobHealthExtensions.GetJobHealth" /> judges it, so the check and the answer
+    /// cannot disagree: a passed window reports the requirement's status, and a job whose latest occurrences failed
+    /// or with a trigger in <see cref="TriggerState.Error" /> is degraded inside its window too (#4502). Jobs
+    /// without a requirement never move the check.
+    /// </para>
+    /// <para>
+    /// One status read for all of them, and one read of the triggers in error. A job with no recorded success is
+    /// judged from the first time this process evaluated it, so a process that has just started gives each job one
+    /// window to run in. A store that turns out to keep no status is a misconfiguration when requirements are
+    /// configured, reported as unhealthy with what to do about it rather than read as every job being late; windows
+    /// only jobs declare are left out instead, with a warning logged once, because a check cannot know of a
+    /// declared window before the scheduler stores it.
+    /// </para>
     /// </remarks>
-    private async ValueTask<HealthCheckResult?> CheckRequiredJobs(
-        IScheduler scheduler,
-        List<RequiredJobOptions> required,
-        CancellationToken cancellationToken)
+    private async ValueTask<HealthCheckResult?> CheckRequiredJobs(IScheduler scheduler, CancellationToken cancellationToken)
     {
         string name = scheduler.SchedulerName;
-        DateTimeOffset now = scheduler.TimeProvider.GetUtcNow();
-        DateTimeOffset watchedSince = baseline.Since(now);
-
-        // The last entry for a job wins, which is what "adding the same job twice replaces the first" means
-        // for a list that a configuration section and a callback can both have added to.
-        Dictionary<JobKey, RequiredJobOptions> requirements = [];
-        foreach (RequiredJobOptions requirement in required)
-        {
-            requirements[new JobKey(requirement.Name, requirement.Group)] = requirement;
-        }
+        List<RequiredJobOptions> configured = CheckOptions().RequiredJobs;
+        JobHealthEvaluator evaluator = evaluators.For(name);
 
         IExecutionHistoryStore? store = RequiredJobsHistory.Find(serviceProvider, target.SchedulerName, out string? refusal);
         if (store is null)
         {
-            return HealthCheckResult.Unhealthy(refusal);
+            if (configured.Count > 0)
+            {
+                return HealthCheckResult.Unhealthy(refusal);
+            }
+
+            await WarnOfUnreadableWindowsIfDeclared(scheduler, evaluator, refusal!, cancellationToken).ConfigureAwait(false);
+            return null;
         }
 
-        PagedResult<JobRunStatus> page;
+        List<JobHealth> answers;
         try
         {
-            page = await store.QueryJobRunStatuses(
-                new JobRunStatusQuery { SchedulerName = name, Jobs = [.. requirements.Keys], Take = requirements.Count },
-                cancellationToken).ConfigureAwait(false);
+            answers = await evaluator.EvaluateRequired(scheduler, store, configured, cancellationToken).ConfigureAwait(false);
         }
         catch (NotSupportedException e)
         {
             // Startup validation asks the store the same question about no jobs at all, which a store that
             // has to go elsewhere for its answer - a remote host older than 4.4 - can answer without going.
-            return HealthCheckResult.Unhealthy(RequiredJobsHistory.KeepsNoStatus(target.SchedulerName, store, e));
+            string keepsNoStatus = RequiredJobsHistory.KeepsNoStatus(target.SchedulerName, store, e);
+            if (configured.Count > 0)
+            {
+                return HealthCheckResult.Unhealthy(keepsNoStatus);
+            }
+
+            Warn(evaluator, name, keepsNoStatus);
+            return null;
         }
         catch (SchedulerException)
         {
-            return HealthCheckResult.Unhealthy($"Quartz scheduler '{name}' cannot read its jobs' run status from its execution history");
+            return HealthCheckResult.Unhealthy($"Quartz scheduler '{name}' cannot read its jobs' run status, trigger states or declared windows");
         }
 
-        Dictionary<JobKey, JobRunStatus> statuses = [];
-        foreach (JobRunStatus status in page.Items)
-        {
-            statuses[status.Job] = status;
-        }
-
-        List<LateJob> late = [];
-        foreach ((JobKey job, RequiredJobOptions requirement) in requirements)
-        {
-            JobRunStatus? status = statuses.GetValueOrDefault(job);
-            if (now - (status?.LastSucceededAtUtc ?? watchedSince) > requirement.SucceededWithin)
-            {
-                late.Add(new LateJob(job, requirement, status));
-            }
-        }
-
-        if (late.Count == 0)
+        if (answers.Count == 0)
         {
             return null;
         }
 
-        // HealthStatus counts down from Unhealthy, so ascending puts the gravest first; OrderBy is stable, so
-        // jobs of equal status keep the order they were required in.
-        late = [.. late.OrderBy(static x => x.Requirement.Status)];
-
+        DateTimeOffset now = scheduler.TimeProvider.GetUtcNow();
         Dictionary<string, object> data = [];
-        foreach (LateJob job in late)
+        foreach (JobHealth job in answers)
         {
             data[job.Job.ToString()] = new Dictionary<string, object>
             {
-                ["lastSucceededAtUtc"] = job.Status?.LastSucceededAtUtc is { } succeeded ? succeeded : "never",
-                ["consecutiveFailures"] = job.Status?.ConsecutiveFailures ?? 0,
-                ["succeededWithin"] = job.Requirement.SucceededWithin
+                ["lastSucceededAtUtc"] = job.RunStatus?.LastSucceededAtUtc is { } succeeded ? succeeded : "never",
+                ["consecutiveFailures"] = job.RunStatus?.ConsecutiveFailures ?? 0,
+                ["succeededWithin"] = job.Requirement.GetValueOrDefault().Within,
+                ["reasons"] = job.Reasons.Select(static reason => reason.Kind.ToString()).ToArray()
             };
         }
 
-        return new HealthCheckResult(late[0].Requirement.Status, Describe(name, late, now, watchedSince), exception: null, data);
+        // The evaluator answers gravest first, then by group and name, as GetJobHealth does.
+        return new HealthCheckResult(answers[0].Status, Describe(name, answers, now), exception: null, data);
     }
 
     /// <summary>
-    /// Names the first late job, says how late it is, and counts the others.
+    /// Says, once, that the windows the scheduler's jobs declare cannot be judged, when any job declares one.
     /// </summary>
-    private static string Describe(string name, List<LateJob> late, DateTimeOffset now, DateTimeOffset watchedSince)
+    /// <remarks>
+    /// The index of declared windows is the only way to know, and it is read at most once a minute; once the
+    /// warning is given, nothing is read for it again.
+    /// </remarks>
+    private async ValueTask WarnOfUnreadableWindowsIfDeclared(IScheduler scheduler, JobHealthEvaluator evaluator, string reason, CancellationToken cancellationToken)
     {
-        LateJob first = late[0];
-
-        string lastSuccess = first.Status?.LastSucceededAtUtc is { } last
-            ? $"it last succeeded {Span(now - last)} ago"
-            : $"it has not succeeded in the {Span(now - watchedSince)} since the check started watching it";
-
-        string failures = first.Status?.ConsecutiveFailures switch
+        if (evaluator.WarnedOfUnreadableWindows)
         {
-            null or 0 => "",
-            1 => " and its last run failed",
-            { } count => $" and its last {count} runs failed"
-        };
+            return;
+        }
 
-        string others = late.Count switch
+        try
+        {
+            if (!await evaluator.AnyDeclared(scheduler, cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+        catch (SchedulerException)
+        {
+            return;
+        }
+
+        Warn(evaluator, scheduler.SchedulerName, reason);
+    }
+
+    private void Warn(JobHealthEvaluator evaluator, string schedulerName, string reason)
+    {
+        if (evaluator.ShouldWarnOfUnreadableWindows())
+        {
+            serviceProvider.GetService<ILogger<QuartzHealthCheck>>()?.DeclaredSuccessWindowsUnread(schedulerName, reason);
+        }
+    }
+
+    /// <summary>
+    /// Names the gravest job, says what is wrong with it, and counts the others.
+    /// </summary>
+    private static string Describe(string name, List<JobHealth> answers, DateTimeOffset now)
+    {
+        JobHealth first = answers[0];
+        List<string> findings = [];
+
+        if (first.Reasons.FirstOrDefault(static x => x.Kind == JobHealthReasonKind.NoSuccessWithin) is { } late)
+        {
+            findings.Add(late.LastSucceededAtUtc is { } last
+                ? $"it last succeeded {Span(now - last)} ago"
+                : $"it has not succeeded in the {Span(now - late.JudgedFromUtc.GetValueOrDefault())} since this process started watching it");
+        }
+
+        if (first.Reasons.FirstOrDefault(static x => x.Kind == JobHealthReasonKind.Failing) is { } failing)
+        {
+            findings.Add(failing.ConsecutiveFailures == 1 ? "its last run failed" : $"its last {failing.ConsecutiveFailures} runs failed");
+        }
+
+        List<string> inError = [.. first.Reasons
+            .Where(static x => x.Kind == JobHealthReasonKind.TriggerInError && x.Trigger is not null)
+            .Select(static x => $"'{x.Trigger}'")];
+        if (inError.Count > 0)
+        {
+            findings.Add(inError.Count == 1
+                ? $"its trigger {inError[0]} is in ERROR"
+                : $"its triggers {string.Join(", ", inError)} are in ERROR");
+        }
+
+        string others = answers.Count switch
         {
             1 => "",
-            2 => ". 1 other required job has not succeeded within its window either",
-            _ => $". {late.Count - 1} other required jobs have not succeeded within their windows either"
+            2 => ". 1 other required job needs attention too",
+            _ => $". {answers.Count - 1} other required jobs need attention too"
         };
 
         return $"Quartz scheduler '{name}' requires job '{first.Job}' to succeed within "
-               + $"{Span(first.Requirement.SucceededWithin)}; {lastSuccess}{failures}{others}";
+               + $"{Span(first.Requirement.GetValueOrDefault().Within)}; {string.Join(" and ", findings)}{others}";
     }
 
     private static string Span(TimeSpan span) => span.ToString("c", CultureInfo.InvariantCulture);
@@ -418,11 +440,6 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// This check's options, read under its scheduler's name like every other per-scheduler setting.
     /// </summary>
     private QuartzHealthCheckOptions CheckOptions() => checkOptions.Get(target.SchedulerName ?? Options.DefaultName);
-
-    /// <summary>
-    /// A required job that has not succeeded within its window, with its status when the store has one.
-    /// </summary>
-    private readonly record struct LateJob(JobKey Job, RequiredJobOptions Requirement, JobRunStatus? Status);
 
     /// <summary>
     /// Whether this node's cluster manager is still checking in, or <see langword="null" /> when it is.

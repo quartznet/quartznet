@@ -196,4 +196,12 @@ internal static partial class ConfigurationLog
     /// </remarks>
     [LoggerMessage(EventId = 4036, Level = LogLevel.Error, Message = "Scheduler '{SchedulerName}' did not finish pruning the jobs and triggers no declaration names in the groups {OwnedGroups}; nothing else is deleted at this start, and the start goes on")]
     public static partial void UndeclaredContentPruneFailed(this ILogger logger, string schedulerName, string ownedGroups, Exception exception);
+
+    /// <summary>
+    /// The health check met jobs that declare a success window with <c>RequireSuccessWithin</c> and cannot judge
+    /// them, because the scheduler's history keeps no per-job status. Logged once per scheduler and process; the
+    /// windows are left out of the check rather than failing it (#4502).
+    /// </summary>
+    [LoggerMessage(EventId = 4037, Level = LogLevel.Warning, Message = "The health check of scheduler '{SchedulerName}' leaves out the success windows its jobs declare with RequireSuccessWithin, because it cannot judge them: {Reason}")]
+    public static partial void DeclaredSuccessWindowsUnread(this ILogger logger, string schedulerName, string reason);
 }

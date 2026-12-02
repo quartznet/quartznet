@@ -83,6 +83,7 @@ internal static class WireCheck
             ("running-log", () => RunningLog(scheduler, cancellationToken)),
             ("events", () => Events(subscription, cancellationToken)),
             ("history", () => History(history, cancellationToken)),
+            ("job-health", () => JobHealth(scheduler, cancellationToken)),
             ("statistics", () => Statistics(history, cancellationToken)),
             ("delete", () => Delete(scheduler, cancellationToken)),
             ("newer-host", () => NewerHostListing(newerHost.GetRequiredService<IScheduler>(), cancellationToken)),
@@ -337,6 +338,26 @@ internal static class WireCheck
         Expect(single.Log?.Contains(WireCanaryJob.LogLine, StringComparison.Ordinal) == true, $"the execution came back with the log '{single.Log}'.");
 
         return $"{JobKey} is listed as succeeded, and read back on its own with the line it logged";
+    }
+
+    /// <summary>
+    /// Whether the job needs attention, answered by the host (#4502): every job through the listing, and the job
+    /// through the fetch, the statuses and kinds travelling as names. The job succeeded, so it is healthy and carries
+    /// the run status the verdict was made from.
+    /// </summary>
+    private static async Task<string> JobHealth(IScheduler scheduler, CancellationToken cancellationToken)
+    {
+        List<Quartz.JobHealth> needing = await scheduler.GetJobHealth(cancellationToken: cancellationToken).ConfigureAwait(false);
+        Expect(needing.All(x => !x.Job.Equals(JobKey)), $"{JobKey} succeeded, and was still listed as needing attention.");
+
+        List<Quartz.JobHealth> asked = await scheduler.GetJobHealth(
+            new JobHealthQuery { Jobs = [JobKey], IncludeHealthy = true },
+            cancellationToken).ConfigureAwait(false);
+        Expect(asked.Count == 1 && asked[0].Job.Equals(JobKey), $"asked for {JobKey}, the host answered for {asked.Count} job(s).");
+        Expect(asked[0].Status == Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, $"{JobKey} came back {asked[0].Status}, not Healthy.");
+        Expect(asked[0].RunStatus?.LastResult == JobRunResult.Succeeded, $"{JobKey} came back with the last result {asked[0].RunStatus?.LastResult}.");
+
+        return $"{JobKey} is healthy, read through both health routes with its run status";
     }
 
     private static async Task<string> Statistics(IExecutionHistoryStore history, CancellationToken cancellationToken)

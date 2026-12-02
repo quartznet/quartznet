@@ -427,6 +427,16 @@ internal sealed class QuartzSchedulerResources
     /// </remarks>
     internal Func<IExecutionHistoryStore?>? ExecutionHistory { get; set; }
 
+    /// <summary>
+    /// How this scheduler judges which of its jobs need attention: its container's evaluator for its name, and the
+    /// health check's requirements for it (#4502).
+    /// </summary>
+    /// <remarks>
+    /// Set where the container builds the scheduler. A scheduler built without one judges with an evaluator of its
+    /// own and no configured requirements.
+    /// </remarks>
+    internal Diagnostics.JobHealthSource JobHealth { get; set; } = new(new Diagnostics.JobHealthEvaluator(), static () => []);
+
     internal ISchedulerRepository SchedulerRepository { get; set; }
 
     /// <summary>

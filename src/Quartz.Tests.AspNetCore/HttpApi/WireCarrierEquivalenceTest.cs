@@ -650,6 +650,12 @@ public sealed class WireCarrierEquivalenceTest
         ["QueryUpcomingFires(UpcomingFiresQuery, CancellationToken)"] = new([SchedulerRoutes.QueryUpcomingFires], s => ((IUpcomingFiresScheduler) s).QueryUpcomingFires(
             new UpcomingFiresQuery(null, TimeProvider.System.GetUtcNow().AddHours(1), "group", 10)).AsTask()),
         ["QueryDescribedTriggers(TriggerQuery, CancellationToken)"] = new([SchedulerRoutes.QueryTriggers], s => ((IScheduleDescribingScheduler) s).QueryDescribedTriggers(new TriggerQuery { Job = names.Job }).AsTask()),
+        ["GetJobHealth(JobHealthQuery, CancellationToken)"] = new([SchedulerRoutes.QueryJobHealth, SchedulerRoutes.FetchJobHealth], async s =>
+        {
+            IJobHealthScheduler health = (IJobHealthScheduler) s;
+            await health.GetJobHealth(new JobHealthQuery { IncludeHealthy = true });
+            await health.GetJobHealth(new JobHealthQuery { Jobs = [names.Job] });
+        }),
         ["ResetTriggerFromErrorState(TriggerKey, CancellationToken)"] = new([SchedulerRoutes.ResetTriggerFromErrorState], s => s.ResetTriggerFromErrorState(names.Trigger).AsTask()),
         ["ResetTriggersFromErrorState(IReadOnlyCollection<TriggerKey>, CancellationToken)"] = new([SchedulerRoutes.ResetTriggerKeysFromErrorState], s => s.ResetTriggersFromErrorState([names.Trigger]).AsTask()),
         ["Exists(JobKey, CancellationToken)"] = new([SchedulerRoutes.CheckJobExists], s => s.Exists(names.Job).AsTask()),
@@ -719,12 +725,13 @@ public sealed class WireCarrierEquivalenceTest
     /// one of <see cref="IScheduler" />'s it does not leave to a default body, and
     /// <see cref="IBackfillingScheduler.Backfill" />, <see cref="IUpcomingFireTimesScheduler.GetUpcomingFireTimes" />,
     /// <see cref="IUpcomingFiresScheduler.QueryUpcomingFires" />, <see cref="IScheduleDescribingScheduler.QueryDescribedTriggers" /> and
-    /// <see cref="IFireInstanceLogScheduler.ReadFireInstanceLog" />, the internal contracts the backfill and fire-times
-    /// extensions, the agenda, the described trigger listing and a running firing's log send to it.
+    /// <see cref="IFireInstanceLogScheduler.ReadFireInstanceLog" /> and <see cref="IJobHealthScheduler.GetJobHealth" />, the
+    /// internal contracts the backfill and fire-times extensions, the agenda, the described trigger listing, a running
+    /// firing's log and the jobs needing attention send to it.
     /// </summary>
     private static IEnumerable<MethodInfo> ImplementedMembers()
     {
-        foreach (Type contract in (Type[]) [typeof(IScheduler), typeof(IBackfillingScheduler), typeof(IUpcomingFireTimesScheduler), typeof(IUpcomingFiresScheduler), typeof(IScheduleDescribingScheduler), typeof(IFireInstanceLogScheduler)])
+        foreach (Type contract in (Type[]) [typeof(IScheduler), typeof(IBackfillingScheduler), typeof(IUpcomingFireTimesScheduler), typeof(IUpcomingFiresScheduler), typeof(IScheduleDescribingScheduler), typeof(IFireInstanceLogScheduler), typeof(IJobHealthScheduler)])
         {
             InterfaceMapping map = typeof(HttpScheduler).GetInterfaceMap(contract);
             for (int i = 0; i < map.TargetMethods.Length; i++)
@@ -787,8 +794,13 @@ public sealed class WireCarrierEquivalenceTest
     /// A decorator, so everything else is the fake's, as it was with the fake bound alone: the decorator's other
     /// capabilities end in the fake and compose over it.
     /// </remarks>
-    private sealed class LogAnsweringScheduler(IScheduler inner) : DelegatingScheduler(inner), IFireInstanceLogScheduler
+    private sealed class LogAnsweringScheduler(IScheduler inner) : DelegatingScheduler(inner), IFireInstanceLogScheduler, IJobHealthScheduler
     {
+        ValueTask<List<JobHealth>> IJobHealthScheduler.GetJobHealth(JobHealthQuery query, CancellationToken cancellationToken)
+        {
+            return new ValueTask<List<JobHealth>>([]);
+        }
+
         ValueTask<FireInstanceLog> IFireInstanceLogScheduler.ReadFireInstanceLog(FireInstanceLogRequest request, CancellationToken cancellationToken)
         {
             return new ValueTask<FireInstanceLog>(new FireInstanceLog(

@@ -113,6 +113,11 @@ internal static class QuartzServiceRegistration
         // "Another scheduler shares this database" is only knowable here, one level above the store.
         services.TryAddSingleton<SharedDatabaseValidator>();
 
+        // Which jobs need attention, judged once per scheduler name for the whole container: the health check and
+        // every in-process reader share the instant a never-succeeded job is judged from and the index of the
+        // windows jobs declare, so they answer alike (#4502). Holds nothing until it is asked.
+        services.TryAddSingleton<JobHealthEvaluators>();
+
         // The firing a component is serving, for components that are not handed the execution context.
         // Container-wide because a firing is a property of the asynchronous flow rather than of one
         // scheduler: a flow is inside at most one of them, whichever scheduler started it.
@@ -286,6 +291,7 @@ internal static class QuartzServiceRegistration
                 JobExecutionPipeline = pipeline,
                 CapturesExecutionLog = capturesExecutionLog,
                 DeclaredContent = DeclaredContent.For(provider.GetSchedulerOptions<QuartzOptions>(key).Scheduling, jobStore),
+                JobHealth = JobHealthSourceFor(provider, key, instanceName),
             };
 
             // Plugins are added by the scheduler factory rather than here, because those named by
@@ -337,6 +343,22 @@ internal static class QuartzServiceRegistration
         RegisteredJobTypes.Find(services)?.RegisterRequested(schedulerName);
 
         return services;
+    }
+
+    /// <summary>
+    /// How a scheduler judges its jobs' health: the container's evaluator for its name, and the requirements its
+    /// health check is configured with, read under the scheduler's registration name as the check reads them
+    /// (#4502).
+    /// </summary>
+    private static JobHealthSource JobHealthSourceFor(IServiceProvider provider, object? key, string instanceName)
+    {
+        JobHealthEvaluators evaluators = provider.GetService<JobHealthEvaluators>() ?? new JobHealthEvaluators();
+        IOptionsMonitor<QuartzHealthCheckOptions>? checks = provider.GetService<IOptionsMonitor<QuartzHealthCheckOptions>>();
+        string optionsName = key as string ?? Options.DefaultName;
+
+        return new JobHealthSource(
+            evaluators.For(instanceName),
+            checks is null ? static () => [] : () => checks.Get(optionsName).RequiredJobs);
     }
 
     /// <summary>
