@@ -145,6 +145,15 @@ rows with the four columns `NULL`. No store probes for the index. See [Version 4
 | A recovery of a retry or a misfire catch-up | Serves the occurrence and keeps `RetryAttempt`, for firings a 4.9 node recorded. A row a 4.8 node wrote recovers at the time the attempt was due with attempt `0`, as it always has |
 | `AttachStore`'s discovery and windows, and `ISchedulerRuntime.Add` (#4518) | From 4.9.2, a recipe's `DataSourceServiceKey`, `UseRegisteredDataSource`, `DataSourceFactory` provider and `ConnectionStringName`, and the `quartz.dataSource.<name>.connectionStringName` key, resolve from the scheduler's own container, then the application's; an options type a factory reads comes from whichever container configured it. Until 4.9.2, from its own alone, so a data source the application registered failed discovery on every round and no window opened. A recipe that closed over the application's `IServiceProvider` to get round it can be the nodes' own again. See [Store-attached targets](packages/dashboard.md#three-things-to-get-right) |
 
+From 4.9.2, an admin process can be a cluster observer, as a dashboard window is (#4519). An application on
+4.9.0 or 4.9.1 compiles on 4.9.2 unchanged.
+
+| Added in 4.9.2 | What it is |
+|---|---|
+| `AdoJobStoreOptions.ClusterObserver` | `bool`, `false`: a scheduler that shares a cluster's store and scheduler name without being a node, such as an admin process. `Start()` throws a `SchedulerException` before the store's start-up, clustered or not, and the scheduler stays `Created`. `QueryClusterNodes()` lists the nodes that check in, never this one. An interrupt records a request for a firing on a node with a live 4.6 or later check-in, and throws naming any other node. Public; internal before, set only on a dashboard's store-attached window. Bound from `Quartz:JobStore:ClusterObserver`. See [A process that only writes the schedule](how-tos/external-leader.md#a-process-that-only-writes-the-schedule) |
+| `ClusterObserverExtensions.UseClusterObserver(this IPersistentStoreBuilder)` | A new static class. Sets it: `UsePersistentStore(store => store.UseClusterObserver())`. Pair it with `UseThreadPool<ZeroSizeThreadPool>()`, which alone does not stop a start, and leave a hosted service's `AutoStart` off |
+| Flat key `quartz.jobStore.clusterObserver` | The same setting, in a properties file. See [Legacy property keys](configuration/reference.md#legacy-property-keys) |
+
 ## Upgrading from 4.7 to 4.8
 
 An application on 4.7 compiles on 4.8 unchanged. With no `OperationAuthorizationPolicy` set and the default

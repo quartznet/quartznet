@@ -167,18 +167,23 @@ builder.Services.AddQuartz(q =>
 | Call | What it does |
 |---|---|
 | `UseThreadPool<ZeroSizeThreadPool>()` | Creates no threads. The pool type is public for this |
-| `UseClusterObserver()` | Refuses `Start()`, and keeps this process out of `QueryClusterNodes()`. Added in 4.10 |
+| `UseClusterObserver()` | Refuses `Start()`, and keeps this process out of `QueryClusterNodes()`. Added in 4.9.2 |
 
 * **`ZeroSizeThreadPool` alone does not stop a start.** `Start()` runs the store's start-up before it asks
-  the pool for anything: recovery puts the nodes' `ACQUIRED` and `BLOCKED` triggers back to `WAITING` and
-  deletes the scheduler name's fired-trigger rows, so a firing in progress can run twice, and a clustered
-  store checks in as a node. Only then does the scheduling loop fail, at its first call to the pool.
+  the pool for anything. A store that is not clustered, as under an external election, puts the nodes'
+  `ACQUIRED` and `BLOCKED` triggers back to `WAITING` and deletes the scheduler name's fired-trigger rows,
+  so a firing in progress can run twice. A clustered store checks in as a node instead, and recovers at its
+  first check-in. Only then does the scheduling loop fail, at its first call to the pool.
 * **`UseClusterObserver()` refuses `Start()`** with a `SchedulerException` before any of that, and the
   scheduler stays `Created`, whoever calls it: the application, the HTTP API's start route, a hosted
   service. So register no hosted service, or one with `AutoStart = false`.
 * **`QueryClusterNodes()` lists the nodes that check in, never this process**, and none as
   `IsCurrentNode`. Without the switch, the asking process is listed first, checked in or not. A node that is
   not clustered writes no check-in, so under an external election the list is empty.
+* **`Interrupt(…)` and `InterruptFireInstance(…)` record a request** on a running firing, for its node to
+  act on at its next check-in, when that node's check-in is live and stamped 4.6 or later. Under an external
+  election the leader writes no check-in, so they throw a `SchedulerException` naming the node, where without
+  the switch they answer `false`. Interrupt through the leader itself: its HTTP API or its agent.
 * **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
   reference your job assemblies.
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.

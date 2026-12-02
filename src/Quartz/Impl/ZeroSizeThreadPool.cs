@@ -42,9 +42,11 @@ namespace Quartz.Impl;
 /// </para>
 /// <para>
 /// It does not stop a start. <c>Start()</c> runs the job store's start-up before it asks the pool
-/// for anything: a persistent store puts its scheduler name's <c>ACQUIRED</c> and <c>BLOCKED</c>
-/// triggers back to <c>WAITING</c> and deletes its fired-trigger rows, and a clustered one checks in
-/// as a node. Only then does the scheduling loop fail, at its first call to the pool. An admin
+/// for anything. A persistent store that is not clustered puts its scheduler name's <c>ACQUIRED</c>
+/// and <c>BLOCKED</c> triggers back to <c>WAITING</c> and deletes its fired-trigger rows; a clustered
+/// one recovers at its first check-in instead, as a node: the firings of its own instance id, of any
+/// node past its failure threshold, and of fired-trigger rows no check-in row owns. Only then does the
+/// scheduling loop fail, at its first call to the pool. An admin
 /// process sharing a cluster's store and scheduler name also calls
 /// <c>UsePersistentStore(store =&gt; store.UseClusterObserver())</c>, which refuses <c>Start()</c>
 /// before any of that and keeps the process out of the node listing.
