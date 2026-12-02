@@ -524,6 +524,18 @@ public class DashboardStylesheetTest
         Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should().Contain("display: inline-block;").And.Contain("max-width: 100%;");
     }
 
+    /// <summary>
+    /// The run page's values are callers' and jobs' text, which may have no break point: a 200-character requester kept
+    /// one line, and at 1440 its cell was 1635 px and the table 1797 px in a 1142 px page, so the content area scrolled
+    /// sideways and the status and *View job* left the screen (#4504). Every value cell wraps inside the page instead.
+    /// </summary>
+    [Test]
+    public void ARunsLongValuesWrapInsideTheRunPage()
+    {
+        Rules(Stylesheet(), ".qz-execution-table td").Should().ContainSingle()
+            .Which.Should().Contain("overflow-wrap: anywhere;");
+    }
+
     /// <summary>One rule for each selector the detail pages' summary uses, and never two blank lines in a row.</summary>
     [Test]
     public void TheStylesheetSaysEachThingOnce()

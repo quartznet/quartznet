@@ -80,7 +80,8 @@
             <p class="qz-muted" data-testid="execution-run-again-withheld">@RunAgainInput.InputNeedsAccess</p>
         }
 
-        <table class="qz-table">
+        @* Every value here can be a caller's or a job's text with no break point, so the cells wrap (qz-execution-table). *@
+        <table class="qz-table qz-execution-table">
             <tbody>
                 <tr><th>Job</th><td><KeyBadge GroupName="@_entry.JobGroup" ItemName="@_entry.JobName" /></td></tr>
                 <tr><th>Trigger</th><td><KeyBadge GroupName="@_entry.TriggerGroup" ItemName="@_entry.TriggerName" /></td></tr>
@@ -159,7 +160,7 @@
         }
         else
         {
-            <table class="qz-table" data-testid="execution-metrics">
+            <table class="qz-table qz-execution-table" data-testid="execution-metrics">
                 <thead>
                     <tr><th>Metric</th><th>Value</th></tr>
                 </thead>

@@ -1563,6 +1563,12 @@
     color: var(--qz-color-text);
 }
 
+/* An execution's details and metrics: a requester, a summary, an exception or a metric is a caller's or a job's text,
+   and may have no break point, so each value wraps inside its cell rather than widening the page. */
+.qz-execution-table td {
+    overflow-wrap: anywhere;
+}
+
 .qz-state-label {
     display: inline-flex;
     align-items: center;
