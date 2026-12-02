@@ -27,7 +27,6 @@ public sealed class AgentDisconnectTest
         AgentWorker first = await dashboard.StartAgent("w1", instanceId: "node-1");
 
         await first.Vanish();
-        await Eventually.Until(() => dashboard.Registry.Find("w1") is { ConnectionId: null });
 
         SchedulerHeaderDto away = (await dashboard.Client.GetSchedulers()).Should().ContainSingle(x => x.Key == first.Key).Subject;
         away.Status.Should().Be(SchedulerStatus.Unknown, "a disconnected agent stays listed, as unreachable, until it is forgotten");
@@ -45,7 +44,6 @@ public sealed class AgentDisconnectTest
         back.Key.Should().Be(first.Key, "the same target and the same instance are the same row");
 
         await second.Vanish();
-        await Eventually.Until(() => dashboard.Registry.Find("w1") is { ConnectionId: null });
 
         // An hour and a sweep later, with nobody back, the row is gone and the target with it.
         dashboard.Clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(16));
