@@ -206,7 +206,7 @@ services.AddQuartz(q => q.UsePersistentStore(store =>
 | `SchemaProvisioning` | `SchemaProvisioning` | `Validate` | At startup: `None` does nothing, `Validate` checks the expected tables exist, `CreateIfMissing` creates what is missing and then checks. |
 | `SelectWithLockSql` | string? | none | Overrides the row-lock statement; defaults to SQL Server's `WITH (UPDLOCK,ROWLOCK)` form on SQL Server. See [Locking](#locking). |
 | `OpenConnection` | bool | `false` | Whether the ambient-transaction store opens the connections it creates. See below. |
-| `ClusterObserver` | bool | `false` | A scheduler that shares a cluster's store and scheduler name without being a node: `Start()` is refused before the store's start-up, and `QueryClusterNodes()` lists the nodes that check in, never this one. `UseClusterObserver()` sets it. Added in 4.10. See [A process that only writes the schedule](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule). |
+| `ClusterObserver` | bool | `false` | A scheduler that shares a cluster's store and scheduler name without being a node: `Start()` is refused before the store's start-up, and `QueryClusterNodes()` lists the nodes that check in, never this one. `UseClusterObserver()` sets it. Added in 4.9.2. See [A process that only writes the schedule](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule). |
 
 - **`CommandTimeout`**: unset leaves each provider's default, usually 30 seconds. ADO.NET counts whole
   seconds, so the value is rounded **up** — `00:00:01.500` becomes 2 seconds — because rounding down
@@ -953,7 +953,7 @@ above and produces the same result.
 | `quartz.jobStore.schemaProvisioning` | `JobStore:SchemaProvisioning` — `None`, `Validate` or `Create` |
 | `quartz.jobStore.performSchemaValidation` | `JobStore:SchemaProvisioning` — `true` means `Validate`, `false` means `None`; the key above says all three |
 | `quartz.jobStore.executionHistory` | `UseExecutionHistory()` — keeps the execution history in this scheduler's database. Needs the history's tables and columns, from `database/migrations/4.2/add_execution_history_<db>.sql` onwards; see [Execution history in the database](../tutorial/job-stores.md#execution-history-in-the-database) |
-| `quartz.jobStore.clusterObserver` | `JobStore:ClusterObserver`, or `UseClusterObserver()` — refuses `Start()` and keeps this scheduler out of `QueryClusterNodes()`. Added in 4.10 |
+| `quartz.jobStore.clusterObserver` | `JobStore:ClusterObserver`, or `UseClusterObserver()` — refuses `Start()` and keeps this scheduler out of `QueryClusterNodes()`. Added in 4.9.2 |
 | `quartz.jobStore.useDBLocks` | `JobStore:UseDbLocks` |
 | `quartz.jobStore.lockOnInsert` | `JobStore:LockOnInsert` |
 | `quartz.jobStore.acquireTriggersWithinLock` | `JobStore:AcquireTriggersWithinLock` |
