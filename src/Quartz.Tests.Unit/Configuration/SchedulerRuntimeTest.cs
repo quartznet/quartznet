@@ -453,6 +453,48 @@ public sealed class SchedulerRuntimeTest
     }
 
     /// <summary>
+    /// A tenant configured by flat keys reads the connection string it names from the application's
+    /// configuration, as one configured in code does (#4518).
+    /// </summary>
+    /// <remarks>
+    /// The keys reach the store through <c>QuartzPropertyBridge</c>'s own connection provider, a second
+    /// place that read <see cref="IConfiguration" /> from the tenant's container alone. A tenant added with
+    /// <see cref="SchedulerAddOptions.Configuration" /> takes the same path, its section flattened to these
+    /// keys.
+    /// </remarks>
+    [Test]
+    public async Task ATenantConfiguredByKeysReadsTheConnectionStringItNamesFromTheApplication()
+    {
+        using SqliteTestDatabase database = new("runtime-connection-string-name");
+        using ServiceProvider provider = Container(services =>
+        {
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection([new KeyValuePair<string, string>("ConnectionStrings:scheduler", database.ConnectionString)])
+                .Build());
+            services.AddQuartz("main", _ => { });
+        });
+
+        IScheduler tenant = await Add(provider, "acme", options: new SchedulerAddOptions
+        {
+            CreateWithoutStarting = true,
+            Properties =
+            [
+                new KeyValuePair<string, string>("quartz.jobStore.type", "Quartz.Impl.AdoJobStore.LocalTransactionJobStore, Quartz"),
+                new KeyValuePair<string, string>("quartz.jobStore.driverDelegateType", "Quartz.Impl.AdoJobStore.SQLiteDelegate, Quartz"),
+                new KeyValuePair<string, string>("quartz.jobStore.dataSource", "default"),
+                new KeyValuePair<string, string>("quartz.jobStore.schemaProvisioning", "CreateIfMissing"),
+                new KeyValuePair<string, string>("quartz.dataSource.default.provider", "SQLite-Microsoft"),
+                new KeyValuePair<string, string>("quartz.dataSource.default.connectionStringName", "scheduler"),
+            ],
+        });
+
+        await tenant.AddJob(JobBuilder.Create<RuntimeJob>().WithIdentity("nightly", "batch").StoreDurably().Build());
+
+        (await tenant.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().Equal([new JobKey("nightly", "batch")],
+            "the tenant's store reached the database the application's configuration names");
+    }
+
+    /// <summary>
     /// A key neither container holds is refused, and the refusal says both were asked.
     /// </summary>
     [Test]

@@ -975,7 +975,12 @@ internal static class QuartzPropertyBridge
 
                 if (string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(dataSource.ConnectionStringName))
                 {
-                    connectionString = provider.GetService<IConfiguration>()?.GetConnectionString(dataSource.ConnectionStringName);
+                    // The application's configuration, after this container's own when it was built beside
+                    // the application, as the code-first store builder reads it (#4518): a runtime tenant
+                    // configured by these keys, or by a section flattened to them, names its connection
+                    // string there.
+                    connectionString = ApplicationFallbackServiceProvider.For(provider).GetService<IConfiguration>()
+                        ?.GetConnectionString(dataSource.ConnectionStringName);
                 }
 
                 if (string.IsNullOrWhiteSpace(connectionString))
