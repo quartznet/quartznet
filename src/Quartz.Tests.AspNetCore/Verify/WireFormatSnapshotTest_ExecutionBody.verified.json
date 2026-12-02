@@ -23,5 +23,8 @@
   "startDelay": null,
   "origin": null,
   "exceptionType": null,
-  "requestedBy": null
+  "requestedBy": null,
+  "items": null,
+  "itemCount": null,
+  "failedItemCount": null
 }

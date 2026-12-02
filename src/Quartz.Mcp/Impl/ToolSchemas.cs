@@ -58,6 +58,7 @@ internal static class ToolSchemas
         ["firedFrom"] = "Only runs fired at or after this instant.",
         ["firedBefore"] = "Only runs fired before this instant.",
         ["failedFinally"] = "true for only the occurrences that gave up after their retries; false for the rest.",
+        ["hasFailedItems"] = "true for only the runs with at least one failed item, whatever their result; false for the rest.",
         ["reason"] = $"Why, from {McpLimits.MinReasonLength} to {McpLimits.MaxReasonLength} characters. Written on the trigger with the caller's name and shown to whoever looks at it next.",
         ["fireInstanceId"] = "The running firing to interrupt, as list_executing gives it.",
         ["cronExpression"] = "The new schedule, as a Quartz cron expression with seconds: \"0 0 3 * * ?\" is every day at 03:00.",

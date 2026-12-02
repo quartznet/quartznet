@@ -28,7 +28,10 @@
       "startDelay": null,
       "origin": null,
       "exceptionType": null,
-      "requestedBy": "alice@example.com"
+      "requestedBy": "alice@example.com",
+      "items": null,
+      "itemCount": null,
+      "failedItemCount": null
     }
   ],
   "hasMore": false,

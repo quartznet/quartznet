@@ -90,6 +90,12 @@ internal sealed record HistoryParameters
     public string? ExceptionType { get; init; }
 
     /// <summary>
+    /// The <c>failedItems</c> parameter: only the runs with a failed item (<see langword="true" />), only the others
+    /// (<see langword="false" />), or every run when absent. From 4.10.
+    /// </summary>
+    public bool? FailedItems { get; init; }
+
+    /// <summary>
     /// The <c>reasons</c> parameter's values: <see cref="MisfireReason" /> names.
     /// </summary>
     public string[]? Reasons { get; init; }

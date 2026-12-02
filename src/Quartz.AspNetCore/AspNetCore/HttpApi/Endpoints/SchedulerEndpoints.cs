@@ -484,6 +484,11 @@ internal static class SchedulerEndpoints
     /// the slots backfilled for it, which are triggers of their own. A host before 4.9 ignores all three.
     /// </para>
     /// <para>
+    /// From 4.10, <c>failedItems=true</c> narrows to the runs with at least one failed item, whatever their result,
+    /// and <c>failedItems=false</c> to the others. A row carries <c>itemCount</c> and <c>failedItemCount</c>; the
+    /// single-entry route carries the <c>items</c> too. A host before 4.10 ignores the filter.
+    /// </para>
+    /// <para>
     /// A store that cannot answer the read answers <c>501</c>, naming <see cref="NotSupportedException" />, here
     /// as on every history route. Before 4.9 the execution and misfire routes answered <c>500</c>.
     /// </para>
@@ -514,6 +519,7 @@ internal static class SchedulerEndpoints
         [Description(OriginDescription)] string? origin = null,
         [Description(ExceptionTypeDescription)] string? exceptionType = null,
         [Description(IncludeBackfillsDescription)] bool includeBackfills = false,
+        [Description(FailedItemsDescription)] bool? failedItems = null,
         CancellationToken cancellationToken = default)
     {
         ListingParameters listing = endpointHelper.Listing(skip, take, includeTotalCount);
@@ -529,7 +535,8 @@ internal static class SchedulerEndpoints
             FiredBefore = firedBefore,
             Results = results,
             Origin = origin,
-            ExceptionType = exceptionType
+            ExceptionType = exceptionType,
+            FailedItems = failedItems
         };
 
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, scheduler => Served(() => SchedulerOperations.QueryExecutionHistory(
@@ -557,6 +564,8 @@ internal static class SchedulerEndpoints
     private const string ExceptionTypeDescription = "Only the executions that failed with this exception type, matched exactly by its full name";
 
     private const string IncludeBackfillsDescription = "With triggerGroup and triggerName, the slots backfilled for that trigger as well";
+
+    private const string FailedItemsDescription = "true for only the executions with at least one failed item, false for the others";
 
     private const string ReasonsDescription = "Only these reasons: Missed, Overlap, Vetoed. Repeated or comma-separated; "
                                               + "without it, Missed and Overlap, which every client can read";

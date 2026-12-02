@@ -100,6 +100,10 @@ internal static class ClientWireFormat
         options.Converters.Add(new ListingItemsConverter<TriggerRunStatusDto>(unknownNames, "trigger run status"));
         options.Converters.Add(new ListingItemsConverter<SchedulerHeaderDto>(unknownNames, "scheduler"));
 
+        // A run's items: one whose result a newer host names and this client cannot is left out of the run's list,
+        // whose counts still say how many there were.
+        options.Converters.Add(new ListingItemsConverter<JobRunItemDto>(unknownNames, "run item"));
+
         return options.ConfigureWireFormat(registry);
     }
 }

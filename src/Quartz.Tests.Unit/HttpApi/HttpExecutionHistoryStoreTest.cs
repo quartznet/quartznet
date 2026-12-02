@@ -889,6 +889,76 @@ public class HttpExecutionHistoryStoreTest
         entry.RequestedBy.Should().Be("alice@example.com");
     }
 
+    /// <summary>
+    /// What a 4.10 row adds travels with it: its items, on the single read, and their counts (#4520).
+    /// </summary>
+    [Test]
+    public async Task ARunsItemsAndTheirCountsTravelWithIt()
+    {
+        handler.Respond(HttpStatusCode.OK, """
+            {
+              "schedulerInstanceId": "node-a",
+              "jobGroup": "billing",
+              "jobName": "tenants",
+              "triggerGroup": "DEFAULT",
+              "triggerName": "nightly",
+              "firedAtUtc": "2026-09-01T12:00:02+00:00",
+              "duration": "00:00:00.2500000",
+              "succeeded": false,
+              "result": "Failed",
+              "summary": "1 of 2 items failed: acme.",
+              "entryId": "e-1",
+              "items": [
+                { "key": "acme", "result": "Failed", "message": "timed out" },
+                { "key": "globex", "result": "Succeeded" }
+              ],
+              "itemCount": 2,
+              "failedItemCount": 1
+            }
+            """);
+
+        ExecutionHistoryEntry entry = await Store().GetExecution("Remote", "e-1");
+
+        entry.Items.Should().Equal(JobRunItem.Failed("acme", "timed out"), JobRunItem.Succeeded("globex"));
+        entry.ItemCount.Should().Be(2);
+        entry.FailedItemCount.Should().Be(1);
+    }
+
+    [Test]
+    public async Task TheFailedItemsFilterIsSentToAHostThatReadsIt()
+    {
+        handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.10.0.0"));
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+
+        await Store().QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote", HasFailedItems = true });
+
+        handler.Requests.Should().Equal(
+        [
+            "GET http://localhost:8080/schedulers/Remote",
+            "GET http://localhost:8080/schedulers/Remote/history/executions?take=250&failedItems=true"
+        ], "the host's version is read before the first read naming a 4.10 filter");
+    }
+
+    /// <summary>
+    /// A 4.9 host ignores <c>failedItems</c>, so a filter sent to it would come back as every row, which reads as every
+    /// run having a failed item.
+    /// </summary>
+    [Test]
+    public async Task TheFailedItemsFilterIsRefusedBeforeItReachesAHostOlderThan410()
+    {
+        handler.RespondTo(DetailsPath, HttpStatusCode.OK, SchedulerDetails("4.9.1.0"));
+        handler.Respond(HttpStatusCode.OK, EmptyPage);
+
+        Func<Task> act = async () => await Store().QueryExecutions(new ExecutionHistoryQuery { SchedulerName = "Remote", HasFailedItems = false });
+
+        OlderHostException refusal = (await act.Should().ThrowAsync<OlderHostException>()
+            .WithMessage("*'Remote'*4.9.1.0*failed-items*4.10 or later*")).Which;
+        refusal.Required.Should().Be(new Version(4, 10),
+            "the dashboard tells a host too old for the filter from any other refusal by the version it needs");
+        handler.Requests.Should().Equal(["GET http://localhost:8080/schedulers/Remote"],
+            "the history route is never asked a question the host would answer wrongly");
+    }
+
     [Test]
     public async Task ARowFromAnOlderHostHasNoResult()
     {

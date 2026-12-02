@@ -52,6 +52,47 @@ public sealed class McpQueryHistoryTest
             "the tool forwards includeBackfills, so the slot backfilled for the trigger is listed with it");
     }
 
+    /// <summary>
+    /// A run's item counts are on its row, left off a row with none, and <c>hasFailedItems</c> reaches the store
+    /// (#4520). The item list never is: the summary's tally names the failed items.
+    /// </summary>
+    [Test]
+    public async Task ARowSaysHowManyItemsItsRunHadAndTheToolNarrowsToTheRunsWithFailedItems()
+    {
+        host = await McpTestHost.Start(services: services => services.AddQuartzExecutionHistory());
+        (JobKey job, TriggerKey trigger) = await host.ScheduleJob();
+
+        IExecutionHistoryStore history = host.Services.GetRequiredService<IExecutionHistoryStore>();
+        DateTimeOffset firedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await history.AddExecution(Run(job, trigger.Group, trigger.Name, firedAt, "plain"));
+        await history.AddExecution(Run(job, trigger.Group, trigger.Name, firedAt.AddMinutes(1), "tenants") with
+        {
+            Succeeded = false,
+            Result = JobRunResult.Failed,
+            Summary = "1 of 20 items failed: acme.",
+            Items = [JobRunItem.Failed("acme", "timed out")],
+            ItemCount = 20,
+            FailedItemCount = 1
+        });
+
+        McpClient viewer = await host.Connect(RoleAuthenticationExtensions.Viewer);
+        string scheduler = host.Scheduler.SchedulerName;
+
+        JsonElement answer = McpTestHost.Answer(await McpTestHost.Call(viewer, "query_history", new { scheduler }));
+        JsonElement[] rows = [.. answer.GetProperty("executions").EnumerateArray()];
+        JsonElement tenants = rows.Single(row => row.GetProperty("entryId").GetString() == "tenants");
+        JsonElement plain = rows.Single(row => row.GetProperty("entryId").GetString() == "plain");
+
+        tenants.GetProperty("itemCount").GetInt32().Should().Be(20);
+        tenants.GetProperty("failedItemCount").GetInt32().Should().Be(1);
+        tenants.GetProperty("summary").GetString().Should().Be("1 of 20 items failed: acme.", "the summary is what names the failed item");
+        tenants.TryGetProperty("items", out _).Should().BeFalse("the tool answers counts, never the item list");
+        plain.TryGetProperty("itemCount", out _).Should().BeFalse("a run with no items says nothing about them");
+
+        (await EntryIds(viewer, new { scheduler, hasFailedItems = true })).Should().Equal(["tenants"]);
+        (await EntryIds(viewer, new { scheduler, hasFailedItems = false })).Should().Equal(["plain"]);
+    }
+
     private static async Task<List<string?>> EntryIds(McpClient client, object arguments)
     {
         JsonElement answer = McpTestHost.Answer(await McpTestHost.Call(client, "query_history", arguments));

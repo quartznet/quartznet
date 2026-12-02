@@ -152,10 +152,31 @@ internal sealed record ExecutionHistoryEntryDto(
     /// </remarks>
     public string? RequestedBy { get; init; }
 
+    /// <summary>
+    /// The items the run reported, failed ones first, on the single-entry route only, as <see cref="Log" /> is: a
+    /// page of history carries <see cref="ItemCount" /> and <see cref="FailedItemCount" /> instead.
+    /// </summary>
+    /// <remarks>
+    /// This and the two counts are non-positional, as the members above are: a 4.9 host sends none of them, and a
+    /// 4.9 reader skips them. A client reads an item whose result it cannot name as no item, and logs it once.
+    /// </remarks>
+    public JobRunItemDto[]? Items { get; init; }
+
+    /// <summary>
+    /// How many items the run reported, every one; or <see langword="null" /> when it reported none, or on a row
+    /// written before 4.10.
+    /// </summary>
+    public int? ItemCount { get; init; }
+
+    /// <summary>
+    /// How many of the run's items failed; or <see langword="null" /> as <see cref="ItemCount" /> is.
+    /// </summary>
+    public int? FailedItemCount { get; init; }
+
     /// <param name="entry">The row.</param>
     /// <param name="includeDetails">
-    /// Whether the captured log and the recorded input go on the wire — the single-entry route's answer,
-    /// and no listing's.
+    /// Whether the captured log, the recorded input and the items go on the wire — the single-entry route's
+    /// answer, and no listing's.
     /// </param>
     public static ExecutionHistoryEntryDto Create(ExecutionHistoryEntry entry, bool includeDetails = false)
     {
@@ -188,7 +209,10 @@ internal sealed record ExecutionHistoryEntryDto(
             StartDelay = entry.StartDelay,
             Origin = entry.Origin,
             ExceptionType = entry.ExceptionType,
-            RequestedBy = entry.RequestedBy
+            RequestedBy = entry.RequestedBy,
+            Items = includeDetails ? JobRunItemDto.Create(entry.Items) : null,
+            ItemCount = entry.ItemCount,
+            FailedItemCount = entry.FailedItemCount
         };
     }
 
@@ -250,8 +274,66 @@ internal sealed record ExecutionHistoryEntryDto(
             StartDelay = StartDelay,
             Origin = Origin,
             ExceptionType = ExceptionType,
-            RequestedBy = RequestedBy
+            RequestedBy = RequestedBy,
+            Items = JobRunItemDto.AsJobRunItems(Items),
+            ItemCount = ItemCount,
+            FailedItemCount = FailedItemCount
         };
+    }
+}
+
+/// <summary>
+/// One item of a run on the wire: <c>{ "key": "acme", "result": "Failed", "message": "…" }</c>.
+/// </summary>
+/// <remarks>
+/// The result is its name, as every enum on the wire is. No public type crosses the wire as itself, so the item is
+/// a contract of its own, source-generated with the rest.
+/// </remarks>
+/// <param name="Key">What names the item.</param>
+/// <param name="Result">What the run achieved for it.</param>
+/// <param name="Message">One line for a reader, or <see langword="null" />.</param>
+internal sealed record JobRunItemDto(string Key, JobRunResult Result, string? Message = null)
+{
+    /// <summary>
+    /// The items on the wire, or <see langword="null" /> when there are none to send.
+    /// </summary>
+    public static JobRunItemDto[]? Create(List<JobRunItem>? items)
+    {
+        if (items is null)
+        {
+            return null;
+        }
+
+        JobRunItemDto[] dtos = new JobRunItemDto[items.Count];
+        for (int i = 0; i < dtos.Length; i++)
+        {
+            dtos[i] = new JobRunItemDto(items[i].Key, items[i].Result, items[i].Message);
+        }
+
+        return dtos;
+    }
+
+    /// <summary>
+    /// The items read back, or <see langword="null" /> when none came. A null item, or one whose key is blank, is not
+    /// one, and is left out.
+    /// </summary>
+    public static List<JobRunItem>? AsJobRunItems(JobRunItemDto[]? items)
+    {
+        if (items is null)
+        {
+            return null;
+        }
+
+        List<JobRunItem> read = new(items.Length);
+        foreach (JobRunItemDto? item in items)
+        {
+            if (item is not null && !string.IsNullOrWhiteSpace(item.Key))
+            {
+                read.Add(new JobRunItem(item.Key, item.Result, item.Message));
+            }
+        }
+
+        return read;
     }
 }
 
