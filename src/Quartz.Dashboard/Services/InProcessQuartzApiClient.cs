@@ -1502,7 +1502,8 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// With an auditor registered, a role's refusal is recorded to it as refused, an auditor's refusal raises
     /// <see cref="OperationRefusedException" /> with its reason, which the pages show as they show a role's, and how
     /// the change ended is recorded once it has: done, not applied when <paramref name="applied" /> says the answer
-    /// changed nothing, or failed. A record that failed adds a warning toast: the change stands.
+    /// changed nothing, or failed. A record that failed adds a warning toast, worded from how the change ended and
+    /// naming what it was done to, beside the page's own toast: the outcome stands.
     /// <paramref name="change" /> is handed the subject as authorized, whose requester an auditor may have named.
     /// </para>
     /// </remarks>
@@ -1527,8 +1528,9 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         catch (OperationRefusedException refusal) when (audit is not null)
         {
             OperatorAction refused = subject.ToAction(OperatorChannel.Dashboard, await authorization.Visitor().ConfigureAwait(false), route, refusal.Required, resolved.Ref);
-            await audit.Record(serviceProvider, refused, new OperatorActionOutcome(OperatorActionResult.Refused) { Message = $"needs {refusal.Required}" }, AuditLog)
+            bool recorded = await audit.Record(serviceProvider, refused, new OperatorActionOutcome(OperatorActionResult.Refused) { Message = $"needs {refusal.Required}" }, AuditLog)
                 .ConfigureAwait(false);
+            WarnUnlessRecorded(recorded, OperatorActionResult.Refused, subject, route, resolved.Ref);
             throw;
         }
 
@@ -1548,6 +1550,7 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         AuditVerdict verdict = await audit.Authorize(serviceProvider, action, AuditLog, cancellationToken).ConfigureAwait(false);
         if (!verdict.Allowed)
         {
+            WarnUnlessRecorded(verdict.Recorded, OperatorActionResult.Refused, subject, route, resolved.Ref);
             throw new OperationRefusedException(route.Name, resolved.Ref.Key, access, verdict.Reason);
         }
 
@@ -1558,27 +1561,79 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         }
         catch (Exception exception)
         {
-            await audit.Record(
+            bool recorded = await audit.Record(
                 serviceProvider,
                 verdict.Action,
                 new OperatorActionOutcome(OperatorActionResult.Failed) { Message = exception.Message, Exception = exception },
                 AuditLog).ConfigureAwait(false);
+            WarnUnlessRecorded(recorded, OperatorActionResult.Failed, subject, route, resolved.Ref);
             throw;
         }
 
         OperatorActionOutcome outcome = new(applied(result) ? OperatorActionResult.Done : OperatorActionResult.NotApplied);
-        if (!await audit.Record(serviceProvider, verdict.Action, outcome, AuditLog).ConfigureAwait(false))
-        {
-            serviceProvider.GetService<ToastService>()?.Warning(AuditFailedWarning(route.Name));
-        }
+        bool done = await audit.Record(serviceProvider, verdict.Action, outcome, AuditLog).ConfigureAwait(false);
+        WarnUnlessRecorded(done, outcome.Result, subject, route, resolved.Ref);
 
         return result;
     }
 
     /// <summary>
-    /// The warning a visitor is shown when a change was made and the application's audit could not record it.
+    /// Warns the visitor when the application's audit could not record how a change ended: the only sign on the page
+    /// that the record is missing.
     /// </summary>
-    internal static string AuditFailedWarning(string operation) => $"{operation} was done, but the application's audit could not record it.";
+    private void WarnUnlessRecorded(bool recorded, OperatorActionResult result, ActionSubject subject, WireRoute route, SchedulerRef key)
+    {
+        if (!recorded)
+        {
+            serviceProvider.GetService<ToastService>()?.Warning(AuditFailedWarning(result, TargetOf(subject, route, key)));
+        }
+    }
+
+    /// <summary>
+    /// The warning a visitor is shown when the application's audit could not record a change, worded from how the
+    /// change ended, so it never contradicts the page's own toast beside it.
+    /// </summary>
+    /// <param name="result">How the change ended.</param>
+    /// <param name="target">What it was done to, as <see cref="TargetOf" /> names it.</param>
+    internal static string AuditFailedWarning(OperatorActionResult result, string target) => result switch
+    {
+        OperatorActionResult.Done => $"The action on {target} was done, but the application's audit could not record it.",
+        OperatorActionResult.NotApplied => $"The action on {target} changed nothing, and the application's audit could not record it.",
+        OperatorActionResult.Refused => $"The action on {target} was refused, and the application's audit could not record it.",
+        _ => $"The action on {target} failed, and the application's audit could not record it.",
+    };
+
+    /// <summary>
+    /// What a change was done to, in the visitor's words: a trigger or a job by its key, a selection by its count, a
+    /// group, a calendar, a firing, or else the scheduler.
+    /// </summary>
+    internal static string TargetOf(ActionSubject subject, WireRoute route, SchedulerRef key)
+    {
+        if (subject.Triggers is { Count: > 0 } triggers)
+        {
+            return triggers.Count == 1 ? "trigger " + triggers[0] : TriggerSelectionActions.Triggers(triggers.Count, "selected");
+        }
+
+        if (subject.Jobs is { Count: > 0 } jobs)
+        {
+            return jobs.Count == 1
+                ? "job " + jobs[0]
+                : jobs.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " selected jobs";
+        }
+
+        if (subject.Group is { } group)
+        {
+            bool triggerGroup = route.Name.Contains("Trigger", StringComparison.Ordinal);
+            return (triggerGroup ? "trigger group " : "job group ") + group.CompareToValue;
+        }
+
+        if (subject.CalendarName is { } calendar)
+        {
+            return "calendar " + calendar;
+        }
+
+        return subject.FireInstanceId is { } firing ? "firing " + firing : "scheduler " + key.Key;
+    }
 
     /// <summary>Where an auditor that threw is logged: <c>9120</c> and <c>9121</c>.</summary>
     private IOperatorAuditLog AuditLog => serviceProvider.GetService<DashboardAuditLog>() ?? new DashboardAuditLog(Microsoft.Extensions.Logging.Abstractions.NullLogger<DashboardActionLog>.Instance);

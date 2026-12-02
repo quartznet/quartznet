@@ -361,7 +361,7 @@ public class OperatorActionAuditorDashboardTest
         (await harness.Client.ResumeTrigger(SchedulerName, Trigger)).Should().BeTrue();
 
         ToastMessage toast = harness.Toasts.Messages.Should().ContainSingle().Which;
-        toast.Message.Should().Be("ResumeTrigger was done, but the application's audit could not record it.");
+        toast.Message.Should().Be("The action on trigger reports.nightly was done, but the application's audit could not record it.");
         toast.Level.Should().Be(ToastLevel.Warning);
         RecordedLogEntry logged = harness.Logs.WithEventId(9121).Should().ContainSingle().Which;
         logged.Level.Should().Be(LogLevel.Error);
