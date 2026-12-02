@@ -62,6 +62,56 @@ public class HistoryPageTest
     }
 
     /// <summary>
+    /// With the history in this process's memory, the node filter offers this node alone: the cluster's other nodes
+    /// recorded nothing here, so choosing one would show an empty page.
+    /// </summary>
+    [Test]
+    public void AClusterNodesInMemoryHistoryOffersOnlyThisNodeInTheNodeFilter()
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(historyInProcessMemory: true);
+        context.WithScheduler(clustered: true, persistent: true);
+        GivenHistory(Entry(100, node: "node-a"));
+        GivenClusterNodes();
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.TextOfAll("#history-node-filter option").Should().Equal(["This node", "node-a"],
+            "node-b and node-c keep their runs in their own memory, which this page cannot read"));
+    }
+
+    /// <summary>
+    /// A node the address already names stays in the list even then, so the filter shows what is applied and can be
+    /// cleared.
+    /// </summary>
+    [Test]
+    public void ANodeTheAddressNamesStaysOfferedWhileTheHistoryIsThisNodes()
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(historyInProcessMemory: true);
+        context.WithScheduler(clustered: true, persistent: true);
+        GivenHistory();
+        GivenClusterNodes();
+        context.Navigate("/quartz/history?node=node-b");
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.TextOfAll("#history-node-filter option").Should().Equal(["This node", "node-a", "node-b"]));
+        page.Find("#history-node-filter").GetAttribute("value").Should().Be("node-b");
+    }
+
+    private void GivenClusterNodes()
+    {
+        A.CallTo(() => context.Api.QueryClusterNodes(TestData.SchedulerName, A<CancellationToken>._))
+            .Returns(new List<ClusterNodeDto>
+            {
+                new("node-a", null, null, ClusterNodeState.Alive, IsCurrentNode: true),
+                new("node-b", null, null, ClusterNodeState.Alive, IsCurrentNode: false),
+                new("node-c", null, null, ClusterNodeState.Failed, IsCurrentNode: false)
+            });
+    }
+
+    /// <summary>
     /// Anywhere else the page claims nothing: a history every node writes to, a scheduler that is not clustered, and a
     /// client that cannot say where the history is.
     /// </summary>
