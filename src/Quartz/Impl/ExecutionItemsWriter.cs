@@ -117,6 +117,33 @@ internal static class ExecutionItemsWriter
     }
 
     /// <summary>
+    /// The row a store keeps of <paramref name="entry" />: its items fitted as <see cref="Fit" /> fits them, and counted
+    /// when the row came without its counts. The one rule both shipped stores apply to what they are handed.
+    /// </summary>
+    /// <remarks>
+    /// The recorder's rows already carry both, and fit again unchanged. A row built elsewhere — a test, an import, a
+    /// store adapter — may carry a list alone, and without its counts it would read as a run with no items: no count on
+    /// the History page, no Items section on the run's page, and nothing for the failed-items filter. Counts it does
+    /// carry are kept as given, for a list that is already only part of the run's items.
+    /// </remarks>
+    /// <param name="entry">The row as handed to the store.</param>
+    internal static ExecutionHistoryEntry AsStored(ExecutionHistoryEntry entry)
+    {
+        if (entry.Items is not { } items)
+        {
+            return entry;
+        }
+
+        RecordedItems kept = Fit(items);
+        return entry with
+        {
+            Items = kept.Items,
+            ItemCount = entry.ItemCount ?? kept.Count,
+            FailedItemCount = entry.FailedItemCount ?? kept.FailedCount
+        };
+    }
+
+    /// <summary>
     /// The JSON array a row keeps of <paramref name="items" />, fitted as <see cref="Fit" /> fits them, or
     /// <see langword="null" /> when there are none.
     /// </summary>

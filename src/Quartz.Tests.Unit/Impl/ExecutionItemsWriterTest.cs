@@ -189,5 +189,22 @@ public sealed class ExecutionItemsWriterTest
         ExecutionItemsWriter.Read(text).Should().BeNull("a column an application wrote by hand costs the row its items, not its read");
     }
 
+    [Test]
+    public void AStoreCountsARowsItemsOnlyWhenTheRowCameWithoutTheirCounts()
+    {
+        ExecutionHistoryEntry row = new("s", "node-a", "g", "tenants", "g", "nightly", DateTimeOffset.UnixEpoch, TimeSpan.Zero, true, null);
+
+        ExecutionItemsWriter.AsStored(row).Should().BeSameAs(row, "a row with no items is stored as it is");
+
+        ExecutionHistoryEntry counted = ExecutionItemsWriter.AsStored(row with { Items = [JobRunItem.Succeeded("a"), JobRunItem.Failed("b")] });
+        counted.ItemCount.Should().Be(2);
+        counted.FailedItemCount.Should().Be(1);
+        counted.Items!.Select(x => x.Key).Should().Equal(["b", "a"], "failed first, as the recorder keeps them");
+
+        ExecutionHistoryEntry partial = ExecutionItemsWriter.AsStored(row with { Items = [JobRunItem.Failed("b")], ItemCount = 2000, FailedItemCount = 3 });
+        partial.ItemCount.Should().Be(2000, "counts the row carries count every item, listed or not, and are kept");
+        partial.FailedItemCount.Should().Be(3);
+    }
+
     private static string Tenant(int i) => "tenant-" + i.ToString("D4", CultureInfo.InvariantCulture);
 }

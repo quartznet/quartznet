@@ -142,6 +142,9 @@ public partial class StdAdoDelegate
     {
         Enum? largeText = DbProvider.Metadata.LargeTextParameterType;
 
+        // Its items held to their budget and counted, whoever built the row, as the in-memory store keeps them.
+        entry = ExecutionItemsWriter.AsStored(entry);
+
         // In the order the statement names them, for the providers that bind positionally.
         return new SqlStatement(ReplaceTablePrefix(StdAdoConstants.SqlInsertExecutionHistory),
         [
@@ -190,8 +193,8 @@ public partial class StdAdoDelegate
             // Who asked for a manual or backfill run, cut to its column as PAUSED_BY is; null on a scheduled run.
             new SqlStatementParameter(SqlParameters.HistoryRequestedBy, CutToColumn(entry.RequestedBy, AdoConstants.ColumnRequestedBy, TriggerJobOptions.MaxRequestedByLength)),
 
-            // The run's items, a large object like the metrics, fitted to JobRunReport.MaxItemsLength by the
-            // writer whoever built the row, and their counts as given; all three null on a run with no items.
+            // The run's items, a large object like the metrics, already fitted to JobRunReport.MaxItemsLength and
+            // counted above; all three null on a run with no items.
             new SqlStatementParameter(SqlParameters.HistoryItems, ExecutionItemsWriter.Write(entry.Items), largeText),
             new SqlStatementParameter(SqlParameters.HistoryItemCount, entry.ItemCount),
             new SqlStatementParameter(SqlParameters.HistoryFailedItemCount, entry.FailedItemCount),

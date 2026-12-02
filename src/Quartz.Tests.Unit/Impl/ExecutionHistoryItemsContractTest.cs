@@ -94,6 +94,36 @@ public abstract partial class ExecutionHistoryStoreContractTest
         single.FailedItemCount.Should().Be(4);
     }
 
+    /// <summary>
+    /// A row built outside the recorder may carry items without their counts. The store counts them, so the listing,
+    /// the filter and the run page all see a run with items rather than one without.
+    /// </summary>
+    [Test]
+    public async Task ItemsRecordedWithoutTheirCountsAreCountedByTheStore()
+    {
+        IExecutionHistoryStore store = await CreateStore();
+
+        await store.AddExecution(Execution(Start.AddMinutes(-1), "tenants") with
+        {
+            Result = JobRunResult.Succeeded,
+            Items = [JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme", "timed out"), JobRunItem.Skipped("initech")]
+        });
+
+        ExecutionHistoryEntry listed = (await Executions(store)).Items.Should().ContainSingle().Subject;
+        listed.ItemCount.Should().Be(3, "a row with items has a count, whoever built it");
+        listed.FailedItemCount.Should().Be(1);
+
+        ExecutionHistoryEntry single = (await store.GetExecution(SchedulerName, listed.EntryId!))!;
+        single.Items.Should().Equal(
+            [JobRunItem.Failed("acme", "timed out"), JobRunItem.Skipped("initech"), JobRunItem.Succeeded("globex")],
+            "the store keeps them as the recorder would have: failed first");
+        single.ItemCount.Should().Be(3);
+        single.FailedItemCount.Should().Be(1);
+
+        (await store.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = SchedulerName, HasFailedItems = true }))
+            .Items.Should().ContainSingle("the counted failure is what the filter reads");
+    }
+
     [Test]
     public async Task ExecutionsCanBeNarrowedToTheRunsWithFailedItems()
     {

@@ -79,11 +79,11 @@ internal sealed class InMemoryExecutionHistoryStore : IExecutionHistoryStore, IT
         ExecutionHistoryOptions bounds = options.Value;
 
         // Named when it arrives without, so every row this store returns is one GetExecution can find;
-        // and held to the input cap whoever recorded it, because that cap is what bounds this store's
-        // memory for inputs.
-        ExecutionHistoryEntry named = ExecutionHistoryPlugin.WithinInputCap(
+        // held to the input cap whoever recorded it, because that cap is what bounds this store's memory
+        // for inputs; and its items held to their budget and counted, as the persistent store keeps them.
+        ExecutionHistoryEntry named = ExecutionItemsWriter.AsStored(ExecutionHistoryPlugin.WithinInputCap(
             entry.EntryId is null ? entry with { EntryId = ExecutionHistoryPlugin.NewEntryId() } : entry,
-            bounds.MaxInputBytes);
+            bounds.MaxInputBytes));
 
         ExecutionFeed feed = executionsByScheduler.GetOrAdd(named.SchedulerName, static _ => new ExecutionFeed());
 
