@@ -18,6 +18,7 @@
 #endregion
 
 using System.Net;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Server;
@@ -32,7 +33,8 @@ namespace Quartz.Tests.AspNetCore.Dashboard;
 
 /// <summary>
 /// An application that runs Blazor Server of its own keeps its circuit's settings beside the dashboard, whichever of the
-/// two it registers first and however it registers Blazor, and the dashboard still works beside it (#4521).
+/// two it registers first and however it registers Blazor, and the dashboard still works beside it (#4521). So does the
+/// keep-alive of its own WebSockets.
 /// </summary>
 public class HostBlazorRegistrationTest
 {
@@ -40,6 +42,7 @@ public class HostBlazorRegistrationTest
     private const long HostMaximumReceiveMessageSize = 128 * 1024;
     private static readonly TimeSpan HostCircuitRetention = TimeSpan.FromMinutes(7);
     private const int HostCircuitsRetained = 7;
+    private static readonly TimeSpan HostWebSocketKeepAlive = TimeSpan.FromSeconds(45);
 
     /// <summary>How the application registers Blazor Server.</summary>
     public enum HostBlazor
@@ -99,7 +102,7 @@ public class HostBlazorRegistrationTest
         app.MapQuartzDashboard().AllowAnonymous();
 
         string circuitPath = dashboardPath == "/quartz" ? "/_blazor" : dashboardPath + "/_blazor";
-        await ShouldServePageAndCircuit(app, dashboardPath, circuitPath);
+        await ShouldServeTheDashboard(app, dashboardPath, circuitPath);
     }
 
     [Test]
@@ -110,7 +113,31 @@ public class HostBlazorRegistrationTest
         RazorComponentsEndpointConventionBuilder blazor = app.MapRazorComponents<TestHostApp>().AddInteractiveServerRenderMode();
         app.MapQuartzDashboard(blazor).AllowAnonymous();
 
-        await ShouldServePageAndCircuit(app, "/quartz", "/_blazor");
+        await ShouldServeTheDashboard(app, "/quartz", "/_blazor");
+    }
+
+    /// <summary>
+    /// The application's Blazor Server has registered SignalR whole, so the dashboard adds only its hubs' payload format.
+    /// Every <c>AddSignalR</c> sets <c>WebSocketOptions.KeepAliveInterval</c> to zero, and one more would undo what the
+    /// application configured since for its own WebSockets.
+    /// </summary>
+    [Test]
+    public async Task TheHostsWebSocketKeepAliveStands([Values] HostBlazor hostBlazor)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddQuartz();
+        AddHostBlazor(builder.Services, hostBlazor);
+        builder.Services.Configure<WebSocketOptions>(static options => options.KeepAliveInterval = HostWebSocketKeepAlive);
+        builder.Services.AddQuartzDashboard();
+
+        await using WebApplication app = builder.Build();
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+
+        app.Services.GetRequiredService<IOptions<WebSocketOptions>>().Value.KeepAliveInterval.Should().Be(HostWebSocketKeepAlive);
+        ShouldWriteTheHubsEnumsAsNames(app.Services);
+        await ShouldServeTheDashboard(app, "/quartz", "/_blazor");
     }
 
     [Test]
@@ -126,7 +153,8 @@ public class HostBlazorRegistrationTest
         app.MapQuartzDashboard().AllowAnonymous();
 
         ComponentHubOptions(app.Services).SupportedProtocols.Should().Equal(["blazorpack"]);
-        await ShouldServePageAndCircuit(app, "/quartz", "/_blazor");
+        ShouldWriteTheHubsEnumsAsNames(app.Services);
+        await ShouldServeTheDashboard(app, "/quartz", "/_blazor");
     }
 
     private static WebApplication CreateApp(HostBlazor hostBlazor, Order order, Action<QuartzDashboardOptions>? configureDashboard = null)
@@ -181,23 +209,37 @@ public class HostBlazorRegistrationTest
         return (HubOptions) accessorType.GetProperty(nameof(IOptions<object>.Value))!.GetValue(accessor)!;
     }
 
-    private static async Task ShouldServePageAndCircuit(WebApplication app, string pagePath, string circuitPath)
+    /// <summary>The dashboard's hubs write the scheduler's status as its name, the way Quartz writes it on every other wire.</summary>
+    private static void ShouldWriteTheHubsEnumsAsNames(IServiceProvider services)
+    {
+        JsonSerializerOptions payloads = services.GetRequiredService<IOptions<JsonHubProtocolOptions>>().Value.PayloadSerializerOptions;
+        JsonSerializer.Serialize(SchedulerStatus.Standby, payloads).Should().Be("\"Standby\"");
+    }
+
+    /// <summary>The dashboard serves its page, the circuit the page connects to and its own hub.</summary>
+    private static async Task ShouldServeTheDashboard(WebApplication app, string dashboardPath, string circuitPath)
     {
         await app.StartAsync();
         try
         {
             using HttpClient client = app.GetTestClient();
 
-            using HttpResponseMessage page = await client.GetAsync(pagePath);
+            using HttpResponseMessage page = await client.GetAsync(dashboardPath);
             page.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            using HttpResponseMessage negotiation = await client.PostAsync(circuitPath + "/negotiate?negotiateVersion=1", content: null);
-            negotiation.StatusCode.Should().Be(HttpStatusCode.OK, "the circuit's hub answers a negotiation");
-            (await negotiation.Content.ReadAsStringAsync()).Should().Contain("connectionToken");
+            await ShouldNegotiate(client, circuitPath);
+            await ShouldNegotiate(client, dashboardPath + "/hub");
         }
         finally
         {
             await app.StopAsync();
         }
+    }
+
+    private static async Task ShouldNegotiate(HttpClient client, string hubPath)
+    {
+        using HttpResponseMessage negotiation = await client.PostAsync(hubPath + "/negotiate?negotiateVersion=1", content: null);
+        negotiation.StatusCode.Should().Be(HttpStatusCode.OK, "the hub at {0} answers a negotiation", hubPath);
+        (await negotiation.Content.ReadAsStringAsync()).Should().Contain("connectionToken");
     }
 }
