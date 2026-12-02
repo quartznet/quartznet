@@ -95,6 +95,7 @@ public class LegacyPropertyKeyExhaustivenessTest
         "quartz.jobStore.clustering.checkinInterval",
         "quartz.jobStore.clustering.checkinMisfireThreshold",
         "quartz.jobStore.clustering.enabled",
+        "quartz.jobStore.clusterObserver",
         "quartz.jobStore.commandTimeout",
         "quartz.jobStore.dataSource",
         "quartz.jobStore.dbRetryInterval",

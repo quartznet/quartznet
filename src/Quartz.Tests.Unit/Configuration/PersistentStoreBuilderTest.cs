@@ -185,6 +185,29 @@ public sealed class PersistentStoreBuilderTest
                 + "not hand it to every other scheduler in the container");
     }
 
+    /// <summary>
+    /// <c>UseClusterObserver()</c> is the public way to say what a dashboard window says about itself
+    /// (#4519), and says it of the scheduler that asked only.
+    /// </summary>
+    [Test]
+    public void UseClusterObserver_MakesTheSchedulerThatAskedAnObserver()
+    {
+        var services = new ServiceCollection();
+        services.AddQuartz(q => q.UsePersistentStore(store => store.UseSqlServer(ConnectionString)));
+        services.AddQuartz("admin", q => q.UsePersistentStore(store =>
+        {
+            store.UseSqlServer(ReportingConnectionString);
+            store.UseClusterObserver();
+        }));
+
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetSchedulerOptions<AdoJobStoreOptions>("admin").ClusterObserver.Should().BeTrue(
+            "the shorthand reaches the same setting ConfigureStore does, which is the one the store reads");
+        provider.GetSchedulerOptions<AdoJobStoreOptions>(null).ClusterObserver.Should().BeFalse(
+            "a store an application configures is a node of whatever it is a node of until it says otherwise");
+    }
+
     [Test]
     public void UseAmbientTransactions_BuildsTheStoreThatRunsInSomebodyElsesTransaction()
     {

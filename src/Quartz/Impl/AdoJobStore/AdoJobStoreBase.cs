@@ -698,9 +698,9 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     internal bool ExecutionHistory { get; }
 
     /// <summary>
-    /// Whether this store watches a cluster it is not a member of, which is what a dashboard's
-    /// store-attached window is. Such a store refuses <see cref="SchedulerStarted" />. See
-    /// <c>AdoJobStoreOptions.ClusterObserver</c>.
+    /// Whether this store watches a cluster it is not a member of, which is what an admin process's
+    /// <c>UseClusterObserver()</c> and a dashboard's store-attached window are. Such a store refuses
+    /// <see cref="SchedulerStarted" />. See <see cref="AdoJobStoreOptions.ClusterObserver" />.
     /// </summary>
     internal bool ClusterObserver { get; }
 
@@ -1439,21 +1439,24 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     public async ValueTask SchedulerStarted(
         CancellationToken cancellationToken = default)
     {
-        // First, before anything else: a window is a scheduler this process built over a database other
-        // processes run, and everything below is a node's start-up. Recovery would put the cluster's
-        // ACQUIRED and BLOCKED triggers back to WAITING and delete this scheduler name's fired-trigger
-        // rows — a live node's in-flight firing among them, which can then run twice — and a clustered
-        // recipe would check in as a member and could convict the nodes it is watching. The window is
-        // in the repository like any other scheduler, so the HTTP API, an application's own code or
-        // anything else holding it can reach Start(); the store is the one place every path passes.
-        // Nothing has been created yet, so QuartzScheduler.Start leaves the scheduler Created.
+        // First, before anything else: an observer — an admin process's UseClusterObserver(), or a
+        // dashboard's window — is a scheduler built over a database other processes run, and everything
+        // below is a node's start-up. Recovery would put the cluster's ACQUIRED and BLOCKED triggers back
+        // to WAITING and delete this scheduler name's fired-trigger rows — a live node's in-flight firing
+        // among them, which can then run twice — and a clustered recipe would check in as a member and
+        // could convict the nodes it is watching. The observer is in the repository like any other
+        // scheduler, so the HTTP API, a hosted service, an application's own code or anything else
+        // holding it can reach Start(); the store is the one place every path passes. Clustered or not:
+        // a store that is not clustered recovers the same rows. Nothing has been created yet, so
+        // QuartzScheduler.Start leaves the scheduler Created.
         if (ClusterObserver)
         {
             throw new Core.SchedulerStartRefusedException(
-                $"The scheduler '{InstanceName}' is a store-attached window onto a database other processes run, so "
+                $"The scheduler '{InstanceName}' is a cluster observer (UseClusterObserver(), or a dashboard's "
+                + "store-attached window) of a database other processes run, so "
                 + "it cannot be started here: starting it would run that cluster's start-up in this process, "
                 + "recovering in-flight firings its nodes are running. It is started by the processes that run it; "
-                + "this one only reads and writes its schedule.");
+                + "this one only reads and writes its schedule. A hosted service over it needs AutoStart = false.");
         }
 
         // Recovery below competes for the same TRIGGER_ACCESS lock that a scheduling call made earlier

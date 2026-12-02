@@ -3752,7 +3752,8 @@ internal sealed class QuartzScheduler
 
     /// <summary>
     /// Whether <paramref name="store" /> records interrupt requests for firings on other nodes: a clustered
-    /// store, and a dashboard's store-attached window, which is no node of the cluster it reads (#4141).
+    /// store, and a cluster observer — a dashboard's store-attached window (#4141) or an admin process's
+    /// <c>UseClusterObserver()</c> (#4519) — which is no node of the cluster it reads.
     /// </summary>
     /// <remarks>
     /// Asked before listing the firings, so a store shared with nobody pays nothing for an interrupt that has

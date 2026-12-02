@@ -28,6 +28,7 @@ namespace Quartz
         public AdoJobStoreOptions() { }
         public bool AcceptEnlistedTransactions { get; set; }
         public bool AcquireTriggersWithinLock { get; set; }
+        public bool ClusterObserver { get; set; }
         public System.TimeSpan? CommandTimeout { get; set; }
         public string DataSource { get; set; }
         public System.TimeSpan DbRetryInterval { get; set; }
@@ -118,6 +119,10 @@ namespace Quartz
         Alive = 0,
         Overdue = 1,
         Failed = 2,
+    }
+    public static class ClusterObserverExtensions
+    {
+        public static Quartz.IPersistentStoreBuilder UseClusterObserver(this Quartz.IPersistentStoreBuilder builder) { }
     }
     public sealed class ClusteringOptions
     {

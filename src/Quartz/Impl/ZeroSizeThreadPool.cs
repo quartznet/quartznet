@@ -32,12 +32,23 @@ namespace Quartz.Impl;
 /// <see cref="IThreadPool" /> interface.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The pool has zero <see cref="Thread" />s and does not grow or shrink based on demand.
 /// Which means it is obviously not useful for most scenarios.  When it may be useful
 /// is to prevent creating any worker threads at all - which may be desirable for
 /// the sole purpose of preserving system resources in the case where the scheduler
 /// instance only exists in order to schedule jobs, but which will never execute
 /// jobs (e.g. will never have Start() called on it).
+/// </para>
+/// <para>
+/// It does not stop a start. <c>Start()</c> runs the job store's start-up before it asks the pool
+/// for anything: a persistent store puts its scheduler name's <c>ACQUIRED</c> and <c>BLOCKED</c>
+/// triggers back to <c>WAITING</c> and deletes its fired-trigger rows, and a clustered one checks in
+/// as a node. Only then does the scheduling loop fail, at its first call to the pool. An admin
+/// process sharing a cluster's store and scheduler name also calls
+/// <c>UsePersistentStore(store =&gt; store.UseClusterObserver())</c>, which refuses <c>Start()</c>
+/// before any of that and keeps the process out of the node listing.
+/// </para>
 /// </remarks>
 /// <remarks>
 /// It stays public because <c>UseThreadPool&lt;ZeroSizeThreadPool&gt;()</c> is how an application

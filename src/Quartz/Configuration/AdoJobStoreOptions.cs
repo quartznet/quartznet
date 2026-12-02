@@ -442,27 +442,44 @@ public sealed class AdoJobStoreOptions
     public bool ExecutionHistory { get; set; }
 
     /// <summary>
-    /// Whether this store watches a cluster it is not a member of: it reads the cluster's check-ins
-    /// but writes none of its own, and never counts itself among the nodes.
+    /// Whether this scheduler watches a cluster it is not a member of: it reads and writes the
+    /// cluster's schedule, but never starts, never checks in, and never lists itself among the nodes.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// What a dashboard's store-attached window is. Such a store refuses to start: its
-    /// <c>SchedulerStarted</c> throws before recovery, the check-in loop or the misfire handler has run,
-    /// because each of those is a node's start-up and would act on the cluster's live rows — recovery
-    /// alone deletes the fired-trigger rows of firings a node is in the middle of. So it has no row in
-    /// <c>QRTZ_SCHEDULER_STATE</c> — and without this, asking it
-    /// <see cref="IScheduler.QueryClusterNodes" /> answers with the one node it believes itself to be,
-    /// which is the liveness lie a window exists to avoid. With it, the answer is the cluster's rows
-    /// under this scheduler's name and nothing else, whether or not this store is clustered.
+    /// For an admin process: one that shares the cluster's store and scheduler name to read and edit
+    /// the schedule, and never runs it. <c>UsePersistentStore(store =&gt; store.UseClusterObserver())</c>
+    /// sets it, as do <c>quartz.jobStore.clusterObserver</c> and <c>Quartz:JobStore:ClusterObserver</c>.
+    /// A dashboard's store-attached window is one.
     /// </para>
     /// <para>
-    /// Internal: it is set by <c>AttachStore</c> on the window it builds, and a store an application
-    /// configures itself is a node of whatever it is a node of. The store reads it in two places: the
-    /// node listing, and the start-up hook that refuses. It changes no writes.
+    /// <strong>It refuses <see cref="IScheduler.Start" />.</strong> The call throws a
+    /// <see cref="SchedulerException" /> before recovery, the check-in or the misfire handler has run,
+    /// and the scheduler stays <see cref="SchedulerStatus.Created" />. Each of those is a node's
+    /// start-up: recovery puts the cluster's <c>ACQUIRED</c> and <c>BLOCKED</c> triggers back to
+    /// <c>WAITING</c> and deletes this scheduler name's fired-trigger rows, a live node's in-flight
+    /// firing among them, and a clustered store checks in as a member. A
+    /// <see cref="Impl.ZeroSizeThreadPool" /> prevents none of it, because a start reaches the store
+    /// before it asks the pool for anything. The refusal holds whether or not the store is clustered.
+    /// A hosted service that starts the scheduler fails with it, so an admin process leaves
+    /// <c>AutoStart</c> off.
+    /// </para>
+    /// <para>
+    /// <strong>It changes the node listing.</strong> <see cref="IScheduler.QueryClusterNodes" />
+    /// answers with the rows of <c>QRTZ_SCHEDULER_STATE</c> under this scheduler's name, judged by the
+    /// row alone, and nothing else, clustered or not. The observer is never listed, whatever its
+    /// instance id, and no node is <see cref="ClusterNode.IsCurrentNode" />. Without it, the asking
+    /// scheduler is listed first, checked in or not. A scheduler that is not clustered writes no row,
+    /// so observing one lists nothing.
+    /// </para>
+    /// <para>
+    /// It changes no writes: scheduling, pausing, triggering and deleting work as they do on any
+    /// scheduler that has not started. An interrupt is recorded for a firing on another node whose
+    /// check-in row is live and stamped 4.6 or later, clustered or not, and refused for any other,
+    /// since no other node reads a request.
     /// </para>
     /// </remarks>
-    internal bool ClusterObserver { get; set; }
+    public bool ClusterObserver { get; set; }
 
     /// <summary>
     /// Overrides the SQL statement used to acquire the row lock. Defaulted for SQL Server to its
