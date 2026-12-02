@@ -10,19 +10,20 @@ compares how other schedulers partition tenants, and which factors decide betwee
 
 ## Choosing a model
 
-| | Scheduler per tenant | Group per tenant | Database or prefix per tenant |
-|---|---|---|---|
-| **Isolation** | strongest: separate job store, thread pool, clock, listeners | logical only — one scheduler, one pool | strongest at rest; one process still runs them all |
-| **Tenants known at** | startup or runtime | any time | startup |
-| **Add a tenant at runtime** | yes — [`ISchedulerRuntime`](#adding-a-tenant-while-the-process-is-running) | yes | no |
-| **Reconfigure a tenant at runtime** | yes — [`Restart`](#restarting-a-scheduler) rebuilds it from its recipe | its jobs and triggers, any time | no |
-| **Per-tenant concurrency limits** | yes, naturally | yes, via execution groups | yes |
-| **Per-tenant dashboard and API access** | yes — [`SchedulerAuthorizationPolicy`](#authorizing-a-tenant-on-its-own-scheduler) | no: Quartz authorizes a scheduler, not a group | yes, if each is its own scheduler |
-| **Cost per tenant** | a scheduling loop, a connection pool, a thread pool | ~nothing | a schema |
-| **Fits** | tens of tenants, strong isolation needs | hundreds or thousands of tenants | regulatory separation of data |
+| | Scheduler per tenant | Group per tenant | Database or prefix per tenant | [One job over every tenant](#one-job-over-every-tenant) |
+|---|---|---|---|---|
+| **Isolation** | strongest: separate job store, thread pool, clock, listeners | logical only — one scheduler, one pool | strongest at rest; one process still runs them all | none beyond the job's loop: one run, one timeout |
+| **Tenants known at** | startup or runtime | any time | startup | each fire |
+| **Add a tenant at runtime** | yes — [`ISchedulerRuntime`](#adding-a-tenant-while-the-process-is-running) | yes | no | yes, with nothing to register: the next fire reads it |
+| **Reconfigure a tenant at runtime** | yes — [`Restart`](#restarting-a-scheduler) rebuilds it from its recipe | its jobs and triggers, any time | no | its data, any time; not its schedule, which every tenant shares |
+| **Per-tenant concurrency limits** | yes, naturally | yes, via execution groups | yes | no; yes when [dispatching a run per tenant](#dispatching-a-run-per-tenant) |
+| **Per-tenant dashboard and API access** | yes — [`SchedulerAuthorizationPolicy`](#authorizing-a-tenant-on-its-own-scheduler) | no: Quartz authorizes a scheduler, not a group | yes, if each is its own scheduler | no |
+| **Cost per tenant** | a scheduling loop, a connection pool, a thread pool | ~nothing | a schema | nothing in Quartz; its share of one run |
+| **Fits** | tens of tenants, strong isolation needs | hundreds or thousands of tenants | regulatory separation of data | identical work on one schedule, for tenants that come and go |
 
 The models compose. A common SaaS shape: *one* scheduler with a group per tenant and one database, plus a
-second scheduler for the few tenants that bought isolation.
+second scheduler for the few tenants that bought isolation. One job over every tenant composes with each: a
+group-per-tenant deployment still runs its housekeeping as one job.
 
 **Cost per tenant usually decides.** A scheduler per tenant gives each one a scheduling loop, a thread
 pool and, with a persistent store, a connection pool and a cluster check-in: fine for tens of tenants, not
@@ -535,6 +536,165 @@ tenant's triggers run. See [Routing](tutorial/execution-groups.md#routing-which-
   [threshold of their own](tutorial/more-about-triggers.md#a-trigger-s-own-misfire-threshold), or
   `IgnoreMisfires`. See [Execution Groups](tutorial/execution-groups.md#clustering-considerations).
 :::
+
+## One job over every tenant
+
+One job and one trigger per kind of work. The job reads the tenant list on every fire and runs the work for
+each tenant, so nothing is registered per tenant.
+
+<!-- snippet: sample_tenancy_fan_out -->
+```csharp
+[DisallowConcurrentExecution]
+public sealed class NightlyFanOutJob(
+    ITenantDirectory tenants,
+    IServiceScopeFactory scopes,
+    ILogger<NightlyFanOutJob> logger) : IJob
+{
+    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        // Read on every fire: a tenant added since the last fire is in this one.
+        IReadOnlyList<string> active = await tenants.GetActive(cancellationToken);
+        List<string> failed = [];
+
+        foreach (string tenant in active)
+        {
+            // A timeout or a shutdown stops here, and the run is recorded as Cancelled.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                await RunTenant(tenant, cancellationToken);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                // One tenant's failure neither stops the others nor makes a retry re-run them all.
+                logger.LogError(e, "Nightly report failed for tenant {Tenant}", tenant);
+                failed.Add(tenant);
+            }
+        }
+
+        JobRunReport report = failed.Count == 0
+            ? JobRunReport.Succeeded($"{active.Count} tenants")
+            : JobRunReport.Failed($"{failed.Count} of {active.Count} tenants failed: {string.Join(", ", failed)}");
+
+        context.Result = report.With("tenants", active.Count).With("failed", failed.Count);
+    }
+
+    private async ValueTask RunTenant(string tenant, CancellationToken cancellationToken)
+    {
+        // Set inside this method, so it ends with it: the next tenant starts clean.
+        TenantContext.Current = tenant;
+        using IDisposable? logScope = logger.BeginScope("Tenant {Tenant}", tenant);
+
+        // A scope per tenant: scoped services, such as a DbContext, are built for this tenant only.
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        INightlyReport report = scope.ServiceProvider.GetRequiredService<INightlyReport>();
+        await report.Run(tenant, cancellationToken);
+    }
+}
+```
+<!-- endSnippet -->
+
+- **One run covers every tenant.** `[DisallowConcurrentExecution]` holds the next fire until every tenant is
+  done. A [`[JobTimeout]`](tutorial/job-execution-middleware.md#timing-a-job-out) or a shutdown cancels the
+  tenants not yet reached.
+- **Catch per tenant and report.** A thrown exception fails the whole run, and a
+  [retry policy](how-tos/retrying-failed-jobs.md) re-runs every tenant. A
+  [reported `Failed`](how-tos/job-outcomes.md#report-or-throw) is not retried.
+- **Make the per-tenant work idempotent.** A
+  [recovered](tutorial/advanced-enterprise-features.md#asking-for-recovery) fire re-runs every tenant,
+  including those that had finished.
+- **Isolation is the loop's.** `ConfigureJobScope` runs once per fire, not per tenant, so create a scope and
+  set the tenant per iteration, as above. `Parallel.ForEachAsync` with a `MaxDegreeOfParallelism` runs tenants
+  side by side; the run still takes one slot of the thread pool.
+- **Tenants are read per fire.** Nothing to schedule, recover or clean up per tenant. A tenant added is in the
+  next fire. A tenant removed is not, though a run already in progress may still reach it.
+- **One node runs the fire.** A cluster does not spread tenants over nodes. Execution groups, quotas, pausing
+  and authorization apply to the job, never to one tenant.
+- **The history and health judge the fire.** There is one history row per fire, and its summary names the
+  failed tenants. `ConsecutiveFailures` and `RequireSuccessWithin` judge whole fires, so a fire with one
+  failed tenant is a failure, and the job [needs attention](how-tos/job-outcomes.md#jobs-that-need-attention).
+- **Trace and log per tenant yourself.** An `Activity` the job starts nests under the run's
+  `Quartz.Job.Execute` span; tag it with the tenant. A log scope per tenant, as above, names it on every line.
+
+### Dispatching a run per tenant
+
+The job can fire a run per tenant instead (4.10). Each run's trigger is keyed by tenant and occurrence, with
+the tenant as its group:
+
+<!-- snippet: sample_tenancy_fan_out_dispatch -->
+```csharp
+public sealed class NightlyDispatchJob(ITenantDirectory tenants) : IJob
+{
+    public static readonly JobKey TenantRun = new("nightly-report", "tenants");
+
+    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        // The same on a retry and on a recovery of this fire, so a re-run dispatches the same keys.
+        DateTimeOffset occurrence = context.GetOccurrence().OccurrenceUtc;
+        IReadOnlyList<string> active = await tenants.GetActive(cancellationToken);
+        int dispatched = 0;
+
+        foreach (string tenant in active)
+        {
+            try
+            {
+                // The trigger group is the tenant, so the tenant's quota and pause apply to this run.
+                await context.Scheduler.TriggerJob(TenantRun, new TriggerJobOptions
+                {
+                    TriggerKey = new TriggerKey($"nightly@{occurrence:O}", tenant),
+                }, cancellationToken);
+                dispatched++;
+            }
+            catch (ObjectAlreadyExistsException)
+            {
+                // This tenant's run for this occurrence is still stored: an earlier attempt dispatched it.
+            }
+        }
+
+        context.Result = JobRunReport.Succeeded($"dispatched {dispatched} of {active.Count} tenants");
+    }
+}
+```
+<!-- endSnippet -->
+
+<!-- snippet: sample_tenancy_fan_out_dispatch_registration -->
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    q.AddJob<NightlyDispatchJob>(j => j.WithIdentity("nightly-dispatch", "tenants"));
+    q.AddTrigger<NightlyDispatchJob>(t => t.WithCronSchedule("0 30 2 * * ?"));
+
+    // No trigger of its own: the dispatcher fires it once per tenant, so it is stored durable.
+    q.AddJob<TenantNightlyReportJob>(j => j.WithIdentity(NightlyDispatchJob.TenantRun).StoreDurably());
+
+    // The trigger group is the tenant, so this is a quota per tenant.
+    q.UseExecutionLimits(limits => limits
+        .UseTriggerGroupWhenUnset()
+        .ForOtherGroups(2, ExecutionLimitScope.Cluster));
+});
+```
+<!-- endSnippet -->
+
+Still nothing registered per tenant, and each tenant gets:
+
+- its own history row, retries and timeout;
+- a [quota](#per-tenant-concurrency-quotas) through `UseTriggerGroupWhenUnset()`, since the trigger group is
+  the tenant;
+- whichever node of the cluster acquires its trigger, so tenants spread over the nodes;
+- a key per occurrence. A key still stored is refused with `ObjectAlreadyExistsException`, so a recovered
+  dispatcher does not queue a waiting or running tenant twice.
+
+What it costs:
+
+- A trigger row per tenant per fire, until that run finishes.
+- The dispatcher's `Succeeded` means dispatched, not done. Each tenant's run has its own history row.
+- A finished run's trigger is gone, so dispatching its key again fires the tenant again. Keep the work
+  idempotent.
+- No `[DisallowConcurrentExecution]` on the per-tenant job. It is one job, so the attribute would run one
+  tenant at a time.
+- A paused tenant group stores its dispatched runs paused, as for any
+  [later trigger in a paused group](#group-per-tenant).
 
 ## Shared database
 
