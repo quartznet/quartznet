@@ -53,7 +53,7 @@ editing.
 | 4.3 / 4.4 / 4.5 | 4.6+ | [4.6](#version-4-6): the version, interrupt and misfire threshold columns **mandatory**, the history indexes optional; [4.4](#version-4-4) only with `UseExecutionHistory()`; then [4.7](#version-4-7) for 4.7+; then [4.9](#version-4-9) for 4.9+ |
 | 4.6 | 4.7+ | [4.7](#version-4-7): the fixed-delay column, **mandatory**; then [4.9](#version-4-9) for 4.9+ |
 | 4.7 / 4.8 | 4.9+ | [4.9](#version-4-9): the occurrence columns, **mandatory**; the trigger status table only with `UseExecutionHistory()`; the misfire history's trigger index optional; then [4.10](#version-4-10) for 4.10+ |
-| 4.9 | 4.10+ | Nothing mandatory. [4.10](#version-4-10) only with `UseExecutionHistory()` |
+| 4.9 | 4.10+ | Nothing mandatory. [4.10](#version-4-10), both scripts, only with `UseExecutionHistory()` |
 
 ## Upgrading to 4.x is mandatory
 
@@ -959,12 +959,14 @@ On `QRTZ_TRIGGERS` that stalls every node's firing. Run them in a maintenance wi
 
 ## Version 4.10
 
-One script, optional: only for a store configured with `UseExecutionHistory()`
-([#4504](https://github.com/quartznet/quartznet/issues/4504)).
+Two scripts, both optional: only for a store configured with `UseExecutionHistory()`
+([#4504](https://github.com/quartznet/quartznet/issues/4504),
+[#4520](https://github.com/quartznet/quartznet/issues/4520)). Run both, in either order.
 
 | Script | Status | Adds |
 |---|---|---|
 | [`migrations/4.10/add_execution_requested_by_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.10) | Optional: only with `UseExecutionHistory()` | `REQUESTED_BY` on `QRTZ_EXECUTION_HISTORY` |
+| [`migrations/4.10/add_execution_items_<db>.sql`](https://github.com/quartznet/quartznet/tree/main/database/migrations/4.10) | Optional: only with `UseExecutionHistory()` | `ITEMS`, `ITEM_COUNT` and `FAILED_ITEM_COUNT` on `QRTZ_EXECUTION_HISTORY` |
 
 ### The requester column
 
@@ -981,14 +983,32 @@ an application's own audit entry id, cut to 200 characters.
 - A store configured with `UseExecutionHistory()` refuses to start without it; the startup check names the
   column and the script. No other store probes for it.
 
+### The item columns
+
+What a run achieved for each thing it worked through, from `JobRunReport.Items`: see
+[Job outcomes](../quartz-4.x/how-tos/job-outcomes.md).
+
+| Column | Type | Holds |
+|---|---|---|
+| `ITEMS` | large text, as `METRICS` | The items as a JSON array, `[{"key":"acme","result":1,"message":"…"}]`, failed ones first, of at most 16 KB of ASCII. Read by the single-entry read only. |
+| `ITEM_COUNT` | integer, as `RESULT` | How many items the run reported, every one, listed or not |
+| `FAILED_ITEM_COUNT` | integer | How many of them failed. The History page's "with failed items" filter reads `FAILED_ITEM_COUNT > 0`. |
+
+- Nullable, no default, no index: a run that reported no items, and a row a 4.9 node wrote, leave them `NULL`.
+  The filter narrows a time-ordered scan, as the exception-type filter does.
+- `result` is the integer of `JobRunResult`, as `RESULT` is, so a member added later reads back as itself.
+- A store configured with `UseExecutionHistory()` refuses to start without them; the startup check names the
+  first column it misses and the script. No other store probes for them.
+
 ### Rolling 4.9 → 4.10
 
-Run the script at any time, before the first 4.10 node with `UseExecutionHistory()` starts. A 4.9 node writes
-history rows that name their own columns and leave `REQUESTED_BY` `NULL`, and never reads it. A run a 4.10
+Run the scripts at any time, before the first 4.10 node with `UseExecutionHistory()` starts. A 4.9 node writes
+history rows that name their own columns and leave the new ones `NULL`, and never reads them. A run a 4.10
 node asked for and a 4.9 node fired runs, and its row names nobody; the requester stays on the trigger's data,
-so a 4.10 node that recovers that firing records it.
+so a 4.10 node that recovers that firing records it. A 4.9 node or dashboard reading a row a 4.10 node wrote
+sees its result, and a summary that starts with the tally of its failed items.
 
-A fresh install from `database/tables/`, and `ProvisionSchema()`, create the column.
+A fresh install from `database/tables/`, and `ProvisionSchema()`, create the columns.
 
 ## See also
 

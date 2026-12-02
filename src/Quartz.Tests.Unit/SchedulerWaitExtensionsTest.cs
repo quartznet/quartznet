@@ -524,6 +524,21 @@ public sealed class SchedulerWaitExtensionsTest
         result.Execution.Manual.Should().BeTrue();
     }
 
+    [Test]
+    public async Task TheRowAWaitWithoutAHistoryIsAnsweredWithCountsTheItems()
+    {
+        IScheduler scheduler = await Started(history: false);
+        JobKey job = await AddDurable<ReportingItemsJob>(scheduler, "items-unrecorded");
+
+        FiringResult result = await scheduler.TriggerJobAndWait(job, waitLimit);
+
+        result.Outcome.Should().Be(ExecutionOutcome.Failed, "FromItems failed the run");
+        result.Execution!.ItemCount.Should().Be(3, "the shell builds the row the history would have recorded, items and all (#4414, #4520)");
+        result.Execution.FailedItemCount.Should().Be(1);
+        result.Execution.Items!.Select(x => x.Key).Should().Equal(["acme", "initech", "globex"], "failed first, then skipped, then succeeded");
+        result.Execution.Summary.Should().Be("1 of 3 items failed: acme.");
+    }
+
     /// <summary>
     /// A recurring trigger that already has a final row: the wait answers the next occurrence, not the row it
     /// found at its first look.
@@ -966,6 +981,17 @@ public sealed class SchedulerWaitExtensionsTest
         {
             Runs.Begin(context);
             context.Result = JobRunReport.Skipped("nothing to do");
+            return default;
+        }
+    }
+
+    public sealed class ReportingItemsJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            Runs.Begin(context);
+            context.Result = JobRunReport.FromItems(
+                [JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme", "timed out"), JobRunItem.Skipped("initech")]);
             return default;
         }
     }

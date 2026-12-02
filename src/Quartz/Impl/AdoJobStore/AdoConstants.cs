@@ -205,6 +205,12 @@ public static class AdoConstants
     internal const string Migration410ExecutionHistory = "4.10/add_execution_requested_by_{0}.sql";
 
     /// <summary>
+    /// The migration that adds a run's items and their counts to <see cref="TableExecutionHistory" />, which a
+    /// database created by 4.9 or earlier needs: a 4.10 node writes these columns with every history row (#4520).
+    /// </summary>
+    internal const string Migration410ExecutionItems = "4.10/add_execution_items_{0}.sql";
+
+    /// <summary>
     /// The columns only a feature that is off by default reads or writes, on a table only that feature
     /// reads — probed, like <see cref="OptionalTableNames" />, only when the feature is on.
     /// </summary>
@@ -228,7 +234,10 @@ public static class AdoConstants
         (TableExecutionHistory, ColumnStartDelay, Migration49ExecutionHistory, ExecutionHistoryFeature),
         (TableExecutionHistory, ColumnOrigin, Migration49ExecutionHistory, ExecutionHistoryFeature),
         (TableExecutionHistory, ColumnExceptionType, Migration49ExecutionHistory, ExecutionHistoryFeature),
-        (TableExecutionHistory, ColumnRequestedBy, Migration410ExecutionHistory, ExecutionHistoryFeature)
+        (TableExecutionHistory, ColumnRequestedBy, Migration410ExecutionHistory, ExecutionHistoryFeature),
+        (TableExecutionHistory, ColumnItems, Migration410ExecutionItems, ExecutionHistoryFeature),
+        (TableExecutionHistory, ColumnItemCount, Migration410ExecutionItems, ExecutionHistoryFeature),
+        (TableExecutionHistory, ColumnFailedItemCount, Migration410ExecutionItems, ExecutionHistoryFeature)
     ];
 
     /// <summary>
@@ -897,6 +906,33 @@ public static class AdoConstants
     /// backfill run nobody named, and on a row a 4.9 node wrote.
     /// </remarks>
     public const string ColumnRequestedBy = "REQUESTED_BY";
+
+    /// <summary>
+    /// The <c>ITEMS</c> column of <see cref="TableExecutionHistory" />: the items a run reported, as a JSON array
+    /// of at most <see cref="JobRunReport.MaxItemsLength" />, failed ones first.
+    /// </summary>
+    /// <remarks>
+    /// Added by the optional 4.10 migration, and read only by the single-entry read. <see langword="null" /> on a
+    /// run that reported no items and on a row a 4.9 node wrote.
+    /// </remarks>
+    public const string ColumnItems = "ITEMS";
+
+    /// <summary>
+    /// The <c>ITEM_COUNT</c> column of <see cref="TableExecutionHistory" />: how many items a run reported.
+    /// </summary>
+    /// <remarks>
+    /// Added by the optional 4.10 migration. <see langword="null" /> as <see cref="ColumnItems" /> is.
+    /// </remarks>
+    public const string ColumnItemCount = "ITEM_COUNT";
+
+    /// <summary>
+    /// The <c>FAILED_ITEM_COUNT</c> column of <see cref="TableExecutionHistory" />: how many of a run's items
+    /// failed, which the "with failed items" filter reads.
+    /// </summary>
+    /// <remarks>
+    /// Added by the optional 4.10 migration. <see langword="null" /> as <see cref="ColumnItems" /> is.
+    /// </remarks>
+    public const string ColumnFailedItemCount = "FAILED_ITEM_COUNT";
 
     // TableJobStatus columns names
     /// <summary>

@@ -89,6 +89,100 @@ public sealed class JobRunReportTest
     }
 
     [Test]
+    public void WithItemAddsAnItemToACopyAndLeavesTheResultAlone()
+    {
+        JobRunReport original = JobRunReport.Succeeded("nightly");
+
+        JobRunReport withOne = original.WithItem("acme", JobRunResult.Succeeded);
+        JobRunReport withTwo = withOne.WithItem("globex", JobRunResult.Failed, "timed out");
+
+        original.Items.Should().BeNull("a report is a value, and WithItem leaves the one it was called on alone");
+        withOne.Items.Should().Equal(JobRunItem.Succeeded("acme"));
+        withTwo.Items.Should().Equal(JobRunItem.Succeeded("acme"), JobRunItem.Failed("globex", "timed out"));
+        withTwo.Result.Should().Be(JobRunResult.Succeeded,
+            "an item never changes the run's result: FromItems is what decides one from the items");
+        withTwo.Summary.Should().Be("nightly");
+    }
+
+    [Test]
+    public void WithItemReplacesAnItemUnderTheSameKeyWhereItStands()
+    {
+        JobRunReport report = JobRunReport.Succeeded()
+            .WithItem("acme", JobRunResult.Failed, "first try")
+            .WithItem("globex", JobRunResult.Succeeded)
+            .WithItem("acme", JobRunResult.Succeeded, "second try");
+
+        report.Items.Should().Equal(JobRunItem.Succeeded("acme", "second try"), JobRunItem.Succeeded("globex"));
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("  ")]
+    public void WithItemRefusesABlankKey(string? key)
+    {
+        Action act = () => JobRunReport.Succeeded().WithItem(key!, JobRunResult.Succeeded);
+
+        act.Should().Throw<ArgumentException>("an item nobody can name tells a reader nothing");
+    }
+
+    [TestCase(new[] { JobRunResult.Succeeded, JobRunResult.Failed, JobRunResult.Skipped }, JobRunResult.Failed)]
+    [TestCase(new[] { JobRunResult.Cancelled, JobRunResult.Failed }, JobRunResult.Failed)]
+    [TestCase(new[] { JobRunResult.Skipped, JobRunResult.Succeeded, JobRunResult.Cancelled }, JobRunResult.Succeeded)]
+    [TestCase(new[] { JobRunResult.Succeeded }, JobRunResult.Succeeded)]
+    [TestCase(new[] { JobRunResult.Skipped, JobRunResult.Cancelled }, JobRunResult.Skipped)]
+    [TestCase(new[] { JobRunResult.Skipped }, JobRunResult.Skipped)]
+    public void FromItemsFoldsTheItemsIntoTheRunsResult(JobRunResult[] results, JobRunResult expected)
+    {
+        JobRunItem[] items = results.Select((result, i) => new JobRunItem("tenant-" + i, result)).ToArray();
+
+        JobRunReport report = JobRunReport.FromItems(items, "nightly");
+
+        report.Result.Should().Be(expected, "any failed item fails the run, then any succeeded one makes it a success, and otherwise it skipped");
+        report.Items.Should().Equal(items, "the items are kept in the order the job gave them");
+        report.Summary.Should().Be("nightly");
+    }
+
+    [Test]
+    public void FromNoItemsIsASkipWithAnEmptyList()
+    {
+        JobRunReport report = JobRunReport.FromItems([]);
+
+        report.Result.Should().Be(JobRunResult.Skipped, "a run over nothing found nothing to do");
+        report.Items.Should().NotBeNull("an empty list records that the run had no items, which is not the same as reporting none")
+            .And.BeEmpty();
+        report.Summary.Should().BeNull();
+    }
+
+    [Test]
+    public void FromItemsNeedsItems()
+    {
+        Action act = () => JobRunReport.FromItems(null!);
+
+        act.Should().Throw<ArgumentNullException>();
+    }
+
+    [Test]
+    public void TheReportKeepsACopyOfTheItemsItIsGiven()
+    {
+        List<JobRunItem> items = [JobRunItem.Succeeded("acme")];
+
+        JobRunReport report = JobRunReport.Succeeded() with { Items = items };
+        items.Add(JobRunItem.Failed("globex"));
+
+        report.Items.Should().ContainSingle("a list the job goes on filling after it reported changes nothing recorded");
+    }
+
+    [Test]
+    public void ANullItemIsRefused()
+    {
+        Action act = () => _ = JobRunReport.Succeeded() with { Items = [JobRunItem.Succeeded("acme"), null!] };
+        Action fromItems = () => JobRunReport.FromItems([null!]);
+
+        act.Should().Throw<ArgumentException>();
+        fromItems.Should().Throw<ArgumentException>();
+    }
+
+    [Test]
     public void ItIsTheShippedReport()
     {
         IJobRunReport report = JobRunReport.Failed("the upstream refused").With("attempts", 3);

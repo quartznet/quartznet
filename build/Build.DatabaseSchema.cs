@@ -421,6 +421,23 @@ partial class Build
                     oracle: "VARCHAR2(800) NULL",
                     sqlite: "NVARCHAR(200) NULL",
                     firebird: "VARCHAR(800) DEFAULT NULL") with { AddedBy = "4.10" },
+                // What the run achieved for each thing it worked through (#4520): the items as a JSON
+                // array, failed ones first, of at most JobRunReport.MaxItemsLength (16 KB) of ASCII, a
+                // large object like METRICS; and how many items it reported and how many of them
+                // failed, every one, so a listing says "1 of 2,000 failed" without reading the list.
+                // ITEMS is read by the single-entry read only, as EXECUTION_LOG is; the counts by the
+                // listing too, and FAILED_ITEM_COUNT > 0 is the History filter's predicate, which
+                // narrows a time-ordered scan as EXCEPTION_TYPE does, so none is indexed. Nullable with
+                // no default: a run that reported no items, and a row a 4.9 node wrote, leave them NULL.
+                Column("ITEMS",
+                    sqlServer: "nvarchar(max) NULL",
+                    postgres: "TEXT NULL",
+                    mysql: "LONGTEXT NULL",
+                    oracle: "CLOB NULL",
+                    sqlite: "TEXT NULL",
+                    firebird: "BLOB SUB_TYPE TEXT DEFAULT NULL") with { AddedBy = "4.10" },
+                CountColumn("ITEM_COUNT") with { AddedBy = "4.10" },
+                CountColumn("FAILED_ITEM_COUNT") with { AddedBy = "4.10" },
             ],
             OracleStem: "EXEC_HISTORY",
             AddedBy: "4.2"),
@@ -516,6 +533,11 @@ partial class Build
         oracle: required ? "NUMBER(13) NOT NULL" : "NUMBER(13) NULL",
         sqlite: required ? "INTEGER NOT NULL" : "INTEGER NULL",
         firebird: required ? "INTEGER NOT NULL" : "INTEGER DEFAULT NULL");
+
+    /// <summary>
+    /// A nullable count on a history row, declared as a nullable <see cref="EnumColumn" /> is.
+    /// </summary>
+    static SchemaColumn CountColumn(string name) => EnumColumn(name, required: false);
 
     /// <summary>
     /// A message the store cuts at 1,000 characters, declared as <c>ERROR_MESSAGE</c> is: Oracle's is four

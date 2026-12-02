@@ -222,6 +222,9 @@ internal static partial class QuartzTables
         executionHistory.AddColumn("ORIGIN", "INTEGER").DefaultValueByExpression("NULL");
         executionHistory.AddColumn("EXCEPTION_TYPE", "VARCHAR(200)").DefaultValueByExpression("NULL");
         executionHistory.AddColumn("REQUESTED_BY", "VARCHAR(800)").DefaultValueByExpression("NULL");
+        executionHistory.AddColumn("ITEMS", "BLOB SUB_TYPE TEXT").DefaultValueByExpression("NULL");
+        executionHistory.AddColumn("ITEM_COUNT", "INTEGER").DefaultValueByExpression("NULL");
+        executionHistory.AddColumn("FAILED_ITEM_COUNT", "INTEGER").DefaultValueByExpression("NULL");
         naming.PrimaryKey(executionHistory);
         naming.Index(executionHistory, "EH_FIRED_TIME", ["SCHED_NAME", "FIRED_TIME"]);
         naming.Index(executionHistory, "EH_INST", ["SCHED_NAME", "INSTANCE_NAME"]);

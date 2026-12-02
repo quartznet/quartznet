@@ -104,6 +104,31 @@ public sealed class JobRunShellReportedFailureTest
     }
 
     [Test]
+    public async Task AFailureDecidedByItemsIsHandedOverWithTheTallyAndTheItems()
+    {
+        Heard heard = new();
+        IScheduler scheduler = await Started(heard);
+        JobKey job = await AddDurable<ReportingFailedItemsJob>(scheduler, "reports-items");
+
+        FiringResult result = await scheduler.TriggerJobAndWait(job, waitLimit);
+
+        (JobExecutionException? Exception, ExecutionOutcome Outcome, bool RetryScheduled) executed =
+            heard.Executed.Should().ContainSingle().Subject;
+        executed.Outcome.Should().Be(ExecutionOutcome.Failed, "FromItems failed the run, and a reported failure is a failure everywhere (#4503)");
+
+        JobExecutionException exception = executed.Exception!;
+        exception.Message.Should().Be("1 of 2 items failed: acme. " + Summary,
+            "the listeners and the span read the summary the history records, which names the failed item (#4520)");
+        JobReportedFailureException cause = exception.InnerException.Should().BeOfType<JobReportedFailureException>().Subject;
+        cause.Message.Should().Be(exception.Message);
+        cause.Report.Should().BeOfType<JobRunReport>().Which.Items.Should().Equal(
+            [JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme", "timed out")],
+            "a listener can read every item the job reported, in the job's order");
+
+        result.Execution!.Summary.Should().Be(exception.Message, "the history row and the listeners say the same thing");
+    }
+
+    [Test]
     public async Task ListenersReadTheOutcomeAsFailedAndNoRetryAsScheduled()
     {
         Heard heard = new();
@@ -498,6 +523,19 @@ public sealed class JobRunShellReportedFailureTest
         {
             Runs.Record(context);
             Runs.Reported(context, JobRunReport.Failed(context.MergedJobDataMap.GetString(SummaryKey)));
+            return default;
+        }
+    }
+
+    /// <summary>Reports two items, one of them failed, through <see cref="JobRunReport.FromItems" />, and returns.</summary>
+    public sealed class ReportingFailedItemsJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            Runs.Record(context);
+            Runs.Reported(context, JobRunReport.FromItems(
+                [JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme", "timed out")],
+                context.MergedJobDataMap.GetString(SummaryKey)));
             return default;
         }
     }

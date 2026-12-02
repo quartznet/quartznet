@@ -502,6 +502,9 @@ partial class Build
 
             // --- 4.10: who asked for a manual or backfill run, which only UseExecutionHistory() needs ---
             files.Add(($"4.10/add_execution_requested_by_{d}.sql", Build410ExecutionHistoryScript(d)));
+
+            // --- 4.10: what a run achieved for each item it worked through, which only UseExecutionHistory() needs ---
+            files.Add(($"4.10/add_execution_items_{d}.sql", Build410ExecutionItemsScript(d)));
         }
 
         return files;
@@ -664,20 +667,88 @@ partial class Build
     /// Who asked for a manual or backfill run, on the optional history table (#4504).
     /// </summary>
     /// <remarks>
-    /// The columns are whatever the model marks as 4.10's, as the 4.9 script reads its own, so the migrated
-    /// table is the one a fresh install creates.
+    /// The column is read from the model, so the migrated table is the one a fresh install creates. Named rather
+    /// than selected by <see cref="SchemaColumn.AddedBy" />, because 4.10 adds the item columns in a script of their
+    /// own (<see cref="Build410ExecutionItemsScript" />).
     /// </remarks>
-    static string Build410ExecutionHistoryScript(string dialect)
-    {
-        const string version = "4.10";
+    static string Build410ExecutionHistoryScript(string dialect) =>
+        Build410ExecutionHistoryColumnsScript(dialect, ["REQUESTED_BY"], RequestedByHeader(dialect));
 
+    /// <summary>
+    /// What a run achieved for each item it worked through, on the optional history table (#4520).
+    /// </summary>
+    /// <remarks>
+    /// The columns are read from the model, so the migrated table is the one a fresh install creates.
+    /// </remarks>
+    static string Build410ExecutionItemsScript(string dialect)
+    {
+        List<string> extra =
+        [
+            "On QRTZ_EXECUTION_HISTORY, what a run achieved for each thing it worked through, from",
+            "JobRunReport.Items:",
+            "  ITEMS              the items as a JSON array, failed ones first, of at most 16 KB of",
+            "                     ASCII; read by the single-entry read only. A large object, as",
+            "                     METRICS is.",
+            "  ITEM_COUNT         how many items the run reported, every one, listed or not.",
+            "  FAILED_ITEM_COUNT  how many of them failed. The History page's \"with failed items\"",
+            "                     filter reads FAILED_ITEM_COUNT > 0.",
+            "Nullable with no default. A run that reported no items, and a row a 4.9 node wrote, leave",
+            "them NULL, and the History page shows no item count.",
+        ];
+
+        string header = Header(dialect, "add the execution item columns", "4.10.0", "#4520",
+            [
+                "4.10 OPTIONAL, and only for a database that has QRTZ_EXECUTION_HISTORY -- one that",
+                $"     ran ../4.2/add_execution_history_{dialect}.sql or was created by 4.2 or later.",
+                "     A store configured with UsePersistentStore(s => s.UseExecutionHistory()) writes",
+                "     these columns with every history row, so it refuses to start without them. No",
+                "     other scheduler reads the table. Run it beside",
+                $"     add_execution_requested_by_{dialect}.sql, in either order.",
+                "",
+                "     Do NOT run it against a database without QRTZ_EXECUTION_HISTORY: the statements",
+                "     alter that table, and fail when the table is not there.",
+                "",
+                "     Safe under a mixed cluster: a 4.9 node's history rows name their own columns and",
+                "     leave these NULL, and a 4.9 node never reads them. A 4.9 node or dashboard reading",
+                "     a 4.10 row still sees its result, and a summary that names the failed items.",
+                "",
+                "3.x  Not applicable.",
+            ],
+            extra,
+            sqliteNotIdempotent: true);
+
+        return Build410ExecutionHistoryColumnsScript(dialect, ["ITEMS", "ITEM_COUNT", "FAILED_ITEM_COUNT"], header);
+    }
+
+    /// <summary>
+    /// The columns 4.10 adds to the optional history table, named, in the order the model declares them, after
+    /// <paramref name="header" />.
+    /// </summary>
+    static string Build410ExecutionHistoryColumnsScript(string dialect, string[] names, string header)
+    {
         (string Table, SchemaColumn Column)[] columns =
         [
             .. ExecutionHistoryTables.SelectMany(t => t.Columns
-                .Where(c => c.AddedBy == version)
+                .Where(c => c.AddedBy == "4.10" && names.Contains(c.Name))
                 .Select(c => ("QRTZ_" + t.Name, c))),
         ];
 
+        if (columns.Length != names.Length)
+        {
+            throw new InvalidOperationException(
+                $"The schema model has no 4.10 column named {string.Join(" or ", names.Where(n => columns.All(c => c.Column.Name != n)))}.");
+        }
+
+        return header + "\n\n"
+               + string.Join("\n\n", columns.Select(
+                   c => AddColumn(dialect, c.Table, c.Column.Name, ModelColumn(dialect, c.Table, c.Column.Name))));
+    }
+
+    /// <summary>
+    /// The header of <see cref="Build410ExecutionHistoryScript" />.
+    /// </summary>
+    static string RequestedByHeader(string dialect)
+    {
         List<string> extra =
         [
             "On QRTZ_EXECUTION_HISTORY, who asked for a manual or backfill run:",
@@ -689,7 +760,7 @@ partial class Build
             "NULL, and the History page shows a dash for a requester it does not have.",
         ];
 
-        string header = Header(dialect, "add the execution requested-by column", "4.10.0", "#4504",
+        return Header(dialect, "add the execution requested-by column", "4.10.0", "#4504",
             [
                 "4.10 OPTIONAL, and only for a database that has QRTZ_EXECUTION_HISTORY -- one that",
                 $"     ran ../4.2/add_execution_history_{dialect}.sql or was created by 4.2 or later.",
@@ -709,10 +780,6 @@ partial class Build
             ],
             extra,
             sqliteNotIdempotent: true);
-
-        return header + "\n\n"
-               + string.Join("\n\n", columns.Select(
-                   c => AddColumn(dialect, c.Table, c.Column.Name, ModelColumn(dialect, c.Table, c.Column.Name))));
     }
 
     /// <summary>

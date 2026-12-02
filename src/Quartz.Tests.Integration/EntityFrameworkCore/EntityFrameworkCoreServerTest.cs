@@ -159,11 +159,12 @@ public abstract class EntityFrameworkCoreAppAnyServerTest : EntityFrameworkCoreS
 
             // The move brings the schema to 4.9 and no further. What a later release adds is the operation
             // `dotnet ef migrations add` writes into the application's own move migration, beside the move:
-            // 4.10's requester (#4504), which AppAnyModelDiffTest lists as left.
+            // 4.10's requester (#4504) and item columns (#4520), which AppAnyModelDiffTest lists as left.
+            string[] since49 = ["REQUESTED_BY", "ITEMS", "ITEM_COUNT", "FAILED_ITEM_COUNT"];
             await ours.ExecuteAsync([
                 .. ours.DifferencesFrom(appAny)
                     .OfType<AddColumnOperation>()
-                    .Where(x => string.Equals(x.Name, "REQUESTED_BY", StringComparison.OrdinalIgnoreCase))
+                    .Where(x => since49.Contains(x.Name, StringComparer.OrdinalIgnoreCase))
             ]);
         }
 

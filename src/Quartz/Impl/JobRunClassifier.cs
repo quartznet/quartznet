@@ -17,18 +17,28 @@
  */
 #endregion
 
+using System.Globalization;
+using System.Text;
+
+using Quartz.Util;
+
 namespace Quartz.Impl;
 
 /// <summary>
 /// What a finished firing's history row says it achieved.
 /// </summary>
 /// <param name="Result">The result, decided by <see cref="JobRunClassifier.Classify" />.</param>
-/// <param name="Summary">The job's own summary, uncut.</param>
+/// <param name="Summary">
+/// The summary to record, uncut: the job's own, after a tally of its failed items when any failed
+/// (<see cref="JobRunClassifier.SummaryOf" />).
+/// </param>
 /// <param name="Metrics">The job's own metrics, unwritten.</param>
+/// <param name="Items">The job's own items, uncut and in its order, or <see langword="null" /> when it reported none.</param>
 internal readonly record struct JobRunClassification(
     JobRunResult Result,
     string? Summary,
-    IReadOnlyDictionary<string, object?>? Metrics);
+    IReadOnlyDictionary<string, object?>? Metrics,
+    IReadOnlyList<JobRunItem>? Items);
 
 /// <summary>
 /// Decides a finished firing's <see cref="JobRunResult" />.
@@ -41,7 +51,7 @@ internal static class JobRunClassifier
     /// it succeeded.
     /// </summary>
     /// <remarks>
-    /// The report's summary and metrics are kept whichever rule decided. Any other
+    /// The report's summary, metrics and items are kept whichever rule decided. Any other
     /// <see cref="IJobExecutionContext.Result" /> is ignored — <c>NativeJob</c> keeps an exit code there.
     /// </remarks>
     /// <param name="context">The firing, settled by the run shell.</param>
@@ -51,7 +61,7 @@ internal static class JobRunClassifier
     internal static JobRunClassification Classify(IJobExecutionContext context, JobExecutionException? jobException)
     {
         IJobRunReport? report = context.Result as IJobRunReport;
-        string? summary = report?.Summary;
+        string? summary = SummaryOf(report);
 
         // Cancelled like any cancellation, and told apart by its summary rather than by a result of its
         // own: the occurrence has not ended, a recovery trigger will run it again (#4014).
@@ -60,7 +70,79 @@ internal static class JobRunClassifier
             summary = summary is null ? HandedBackSummary : HandedBackSummary + " " + summary;
         }
 
-        return new JobRunClassification(ResultOf(context.Outcome, report, jobException), summary, report?.Metrics);
+        return new JobRunClassification(ResultOf(context.Outcome, report, jobException), summary, report?.Metrics, (report as JobRunReport)?.Items);
+    }
+
+    /// <summary>
+    /// The summary a run records, and its listeners and span are handed for a reported failure: the report's own,
+    /// after a tally of the items that failed when any did, <c>1 of 20 items failed: acme. nightly</c>.
+    /// </summary>
+    /// <remarks>
+    /// The tally comes first, so it survives the cut to <see cref="JobRunReport.MaxSummaryLength" />, and it is how
+    /// the failed items reach every reader of the summary: <see cref="JobRunStatus.LastFailureMessage" />, the health
+    /// reason, MCP and a 4.9 node or dashboard. It names at most three keys, each cut to
+    /// <see cref="JobRunReport.MaxItemKeyLength" />.
+    /// </remarks>
+    /// <param name="report">The job's report, or <see langword="null" />.</param>
+    internal static string? SummaryOf(IJobRunReport? report)
+    {
+        string? summary = report?.Summary;
+        if (report is not JobRunReport { Items: { Count: > 0 } items } || TallyOf(items) is not { } tally)
+        {
+            return summary;
+        }
+
+        return string.IsNullOrWhiteSpace(summary) ? tally : tally + " " + summary;
+    }
+
+    /// <summary>
+    /// <c>{f} of {n} items failed: {k1}, {k2}, {k3} and {m} more.</c>, or <see langword="null" /> when no item failed.
+    /// </summary>
+    private static string? TallyOf(IReadOnlyList<JobRunItem> items)
+    {
+        const int Named = 3;
+
+        int failed = 0;
+        string[] keys = new string[Named];
+        foreach (JobRunItem item in items)
+        {
+            if (item.Result == JobRunResult.Failed)
+            {
+                if (failed < Named)
+                {
+                    keys[failed] = TextCut.ToFit(item.Key, JobRunReport.MaxItemKeyLength)!;
+                }
+
+                failed++;
+            }
+        }
+
+        if (failed == 0)
+        {
+            return null;
+        }
+
+        StringBuilder tally = new();
+        tally.Append(CultureInfo.InvariantCulture, $"{failed} of {items.Count} {(items.Count == 1 ? "item" : "items")} failed: ");
+
+        int named = Math.Min(failed, Named);
+        for (int i = 0; i < named; i++)
+        {
+            if (i > 0)
+            {
+                // "a and b", "a, b and c", and with more failed than named "a, b, c and 2 more".
+                tally.Append(i == named - 1 && failed == named ? " and " : ", ");
+            }
+
+            tally.Append(keys[i]);
+        }
+
+        if (failed > named)
+        {
+            tally.Append(CultureInfo.InvariantCulture, $" and {failed - named} more");
+        }
+
+        return tally.Append('.').ToString();
     }
 
     /// <summary>

@@ -88,6 +88,38 @@ public class JobHealthEvaluatorTest
     }
 
     [Test]
+    public async Task AFailingReasonOfARunWithFailedItemsNamesThem()
+    {
+        Fixture fixture = new();
+        fixture.Store(Nightly);
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Returns("core");
+        A.CallTo(() => scheduler.SchedulerInstanceId).Returns("node-a");
+        JobExecutionContextImpl context = JobExecutionContextBuilder.For(new NoOpJob())
+            .WithJob(JobBuilder.Create<NoOpJob>().WithIdentity(Nightly).Build())
+            .WithScheduler(scheduler)
+            .FiredAt(Start.AddHours(-1))
+            .Build();
+        context.Result = JobRunReport.FromItems(
+            [.. Enumerable.Range(1, 19).Select(i => JobRunItem.Succeeded("tenant-" + i)), JobRunItem.Failed("acme", "timed out")]);
+        context.Settle(ExecutionOutcome.Failed, retryScheduled: false);
+
+        // The row the recorder writes, so the reason reads the summary a real run records.
+        await fixture.History.AddExecution(ExecutionHistoryEntries.Execution(
+            context,
+            jobException: null,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            entryId: null));
+
+        JobHealthReason reason = (await fixture.Evaluate()).Should().ContainSingle().Subject.Reasons.Should().ContainSingle().Subject;
+
+        reason.Kind.Should().Be(JobHealthReasonKind.Failing);
+        reason.ConsecutiveFailures.Should().Be(1);
+        reason.LastFailureMessage.Should().Be("1 of 20 items failed: acme.",
+            "the health reason says which tenant failed, not only that the fire did (#4520)");
+    }
+
+    [Test]
     public async Task ATriggerInErrorIsOneReasonPerTrigger()
     {
         Fixture fixture = new();

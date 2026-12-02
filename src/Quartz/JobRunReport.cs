@@ -47,6 +47,29 @@ public sealed record JobRunReport : IJobRunReport
     /// </remarks>
     public const int MaxMetricsLength = 4000;
 
+    /// <summary>
+    /// The most the recorded <see cref="Items" /> may come to as JSON: 16 KB. Past it, the failed items are kept
+    /// first, the rest is left off, and the recorded counts still count every item.
+    /// </summary>
+    /// <remarks>
+    /// The JSON escapes every character outside ASCII, so the limit is also 16 KB of bytes.
+    /// </remarks>
+    public const int MaxItemsLength = 16 * 1024;
+
+    /// <summary>
+    /// The longest <see cref="JobRunItem.Key" /> the history keeps: 200 characters, the width of a job's name. A
+    /// longer one is cut, never between the two halves of a surrogate pair.
+    /// </summary>
+    public const int MaxItemKeyLength = 200;
+
+    /// <summary>
+    /// The longest <see cref="JobRunItem.Message" /> the history keeps: 500 characters. A longer one is cut, never
+    /// between the two halves of a surrogate pair.
+    /// </summary>
+    public const int MaxItemMessageLength = 500;
+
+    private readonly JobRunItem[]? items;
+
     /// <inheritdoc />
     public JobRunResult Result { get; init; }
 
@@ -62,6 +85,33 @@ public sealed record JobRunReport : IJobRunReport
     /// event <c>1060</c>; the run is still recorded.
     /// </remarks>
     public IReadOnlyDictionary<string, object?>? Metrics { get; init; }
+
+    /// <summary>
+    /// What the run achieved for each of the things it worked through, or <see langword="null" />. Recorded on the
+    /// history row with their counts. They never change <see cref="Result" />: <see cref="FromItems" /> decides one
+    /// from them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The report keeps a copy of the list it is given, so a list the job goes on filling changes nothing recorded.
+    /// </para>
+    /// <para>
+    /// When an item failed, the recorded <see cref="Summary" /> starts with a tally of the failures,
+    /// <c>1 of 20 items failed: acme.</c>, ahead of the job's own summary, and so does the message the job
+    /// listeners and the span are handed for a failed run. The history keeps the failed items first, up to
+    /// <see cref="MaxItemsLength" /> of JSON, and counts every item.
+    /// </para>
+    /// <para>
+    /// Only this type carries items: <see cref="IJobRunReport" /> has no such member, so a report class of your own
+    /// records none.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">The list holds a <see langword="null" /> item.</exception>
+    public IReadOnlyList<JobRunItem>? Items
+    {
+        get => items;
+        init => items = Copy(value);
+    }
 
     /// <summary>
     /// A report that the run did its work.
@@ -104,5 +154,88 @@ public sealed record JobRunReport : IJobRunReport
 
         metrics[name] = value;
         return this with { Metrics = metrics };
+    }
+
+    /// <summary>
+    /// A copy of this report with one more item. An item already present under <paramref name="key" /> is
+    /// replaced where it stands. <see cref="Result" /> is unchanged.
+    /// </summary>
+    /// <remarks>
+    /// Each call copies the list: for many items, or items collected in parallel, build a list and use
+    /// <see cref="FromItems" /> or <c>with { Items = list }</c>.
+    /// </remarks>
+    /// <param name="key">What names the item to a reader: a tenant id, a file name.</param>
+    /// <param name="result">What the run achieved for it.</param>
+    /// <param name="message">One line for a reader, or <see langword="null" />.</param>
+    /// <returns>A new report; this one is unchanged.</returns>
+    /// <exception cref="ArgumentException"><paramref name="key" /> is null, empty or white space.</exception>
+    public JobRunReport WithItem(string key, JobRunResult result, string? message = null)
+    {
+        JobRunItem item = new(key, result, message);
+
+        List<JobRunItem> list = items is null ? new List<JobRunItem>(1) : new List<JobRunItem>(items);
+        int existing = list.FindIndex(x => string.Equals(x.Key, key, StringComparison.Ordinal));
+        if (existing >= 0)
+        {
+            list[existing] = item;
+        }
+        else
+        {
+            list.Add(item);
+        }
+
+        return this with { Items = list };
+    }
+
+    /// <summary>
+    /// A report whose result is decided by its items: <see cref="JobRunResult.Failed" /> when any failed, otherwise
+    /// <see cref="JobRunResult.Succeeded" /> when any succeeded, otherwise <see cref="JobRunResult.Skipped" /> (no
+    /// items, or only skipped and cancelled ones).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A run with one failed item is then a failure everywhere a reported failure is: the history, the job's status
+    /// and health, <c>OnFailure</c> continuations, the listeners and the span. To keep a run with failed items a
+    /// success, report <c>JobRunReport.Succeeded() with { Items = items }</c>: its items are recorded all the same.
+    /// </para>
+    /// </remarks>
+    /// <param name="items">What the run achieved for each thing it worked through, in the order to show them.</param>
+    /// <param name="summary">One line for a reader of the history, or <see langword="null" />.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentException"><paramref name="items" /> holds a <see langword="null" /> item.</exception>
+    public static JobRunReport FromItems(IEnumerable<JobRunItem> items, string? summary = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        JobRunReport report = new() { Items = [.. items], Summary = summary };
+
+        bool anySucceeded = false;
+        foreach (JobRunItem item in report.items!)
+        {
+            if (item.Result == JobRunResult.Failed)
+            {
+                return report with { Result = JobRunResult.Failed };
+            }
+
+            anySucceeded |= item.Result == JobRunResult.Succeeded;
+        }
+
+        return report with { Result = anySucceeded ? JobRunResult.Succeeded : JobRunResult.Skipped };
+    }
+
+    private static JobRunItem[]? Copy(IReadOnlyList<JobRunItem>? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        JobRunItem[] copy = new JobRunItem[value.Count];
+        for (int i = 0; i < copy.Length; i++)
+        {
+            copy[i] = value[i] ?? throw new ArgumentException("An item of a run report cannot be null.", nameof(value));
+        }
+
+        return copy;
     }
 }

@@ -136,6 +136,42 @@ public sealed record ExecutionHistoryEntry(
     public string? MetricsJson { get; init; }
 
     /// <summary>
+    /// The items the run reported through <see cref="JobRunReport.Items" />, failed ones first, as many as fit
+    /// <see cref="JobRunReport.MaxItemsLength" />; or <see langword="null" /> when it reported none, on a row written
+    /// before 4.10, and in a listing that leaves them out.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Keys and messages are cut to <see cref="JobRunReport.MaxItemKeyLength" /> and
+    /// <see cref="JobRunReport.MaxItemMessageLength" />. Within each result the job's order is kept: failed, then
+    /// cancelled, skipped and succeeded. <see cref="ItemCount" /> above their count means some were left off.
+    /// </para>
+    /// <para>
+    /// A listing is entitled to leave them out, as it leaves out <see cref="Log" />: the persistent store and the
+    /// HTTP API do, and carry <see cref="ItemCount" /> and <see cref="FailedItemCount" /> instead.
+    /// <see cref="Extensibility.IExecutionHistoryStore.GetExecution" /> carries them.
+    /// </para>
+    /// </remarks>
+    public List<JobRunItem>? Items { get; init; }
+
+    /// <summary>
+    /// How many items the run reported, every one, listed in <see cref="Items" /> or not; or
+    /// <see langword="null" /> when it reported none, or on a row written before 4.10.
+    /// </summary>
+    public int? ItemCount { get; init; }
+
+    /// <summary>
+    /// How many of the run's items failed, every one, listed in <see cref="Items" /> or not; or
+    /// <see langword="null" /> as <see cref="ItemCount" /> is.
+    /// </summary>
+    /// <remarks>
+    /// What <see cref="ExecutionHistoryQuery.HasFailedItems" /> selects on. Above zero on a row whose
+    /// <see cref="Result" /> is <see cref="JobRunResult.Succeeded" /> when the job chose to count the run a success
+    /// with failed items.
+    /// </remarks>
+    public int? FailedItemCount { get; init; }
+
+    /// <summary>
     /// Whether the run was asked for with <see cref="IScheduler.TriggerJob" /> rather than fired by a
     /// schedule.
     /// </summary>

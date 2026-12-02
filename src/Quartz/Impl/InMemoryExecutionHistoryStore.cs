@@ -235,6 +235,12 @@ internal sealed class InMemoryExecutionHistoryStore : IExecutionHistoryStore, IT
             filtered = filtered.Where(x => string.Equals(x.ExceptionType, exceptionType, StringComparison.Ordinal));
         }
 
+        if (query.HasFailedItems is { } hasFailedItems)
+        {
+            // A row with no items, or written before 4.10, has no count, and is one of the others.
+            filtered = filtered.Where(x => (x.FailedItemCount > 0) == hasFailedItems);
+        }
+
         return filtered;
     }
 

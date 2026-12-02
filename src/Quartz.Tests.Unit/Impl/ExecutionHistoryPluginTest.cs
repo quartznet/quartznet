@@ -149,6 +149,127 @@ public sealed class ExecutionHistoryPluginTest
             "the summary is cut to what the history keeps, and a character is never cut in half");
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Items (#4520)
+    // ---------------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task AFailedItemIsRecordedWithTheCountsAndATallyLeadsTheSummary()
+    {
+        List<JobRunItem> items = Enumerable.Range(1, 19).Select(i => JobRunItem.Succeeded("tenant-" + i)).ToList();
+        items.Insert(7, JobRunItem.Failed("acme", "timed out"));
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.FromItems(items, "nightly");
+        context.Settle(ExecutionOutcome.Failed, retryScheduled: false);
+
+        ExecutionHistoryEntry row = await Record(context, JobFailure.Reported((IJobRunReport) context.Result!, context.JobDetail));
+
+        row.Result.Should().Be(JobRunResult.Failed, "FromItems fails a run with a failed item");
+        row.ItemCount.Should().Be(20);
+        row.FailedItemCount.Should().Be(1);
+        row.Items.Should().HaveCount(20);
+        row.Items![0].Should().Be(JobRunItem.Failed("acme", "timed out"), "the failed item is kept first");
+        row.Summary.Should().Be("1 of 20 items failed: acme. nightly",
+            "the tally comes first, so every reader of the summary names the failed item, a 4.9 one included");
+        row.ExceptionMessage.Should().BeNull("nothing was thrown");
+    }
+
+    [Test]
+    public async Task ARunTheJobCalledASuccessStillRecordsItsFailedItems()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.Succeeded() with { Items = [JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme")] };
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Result.Should().Be(JobRunResult.Succeeded, "the job decides the result, and the items never change it");
+        row.Succeeded.Should().BeTrue();
+        row.FailedItemCount.Should().Be(1);
+        row.Summary.Should().Be("1 of 2 items failed: acme.", "the tally alone, since the job gave no summary of its own");
+    }
+
+    [TestCase(new[] { "a" }, 1, "1 of 1 item failed: a.")]
+    [TestCase(new[] { "a", "b" }, 5, "2 of 5 items failed: a and b.")]
+    [TestCase(new[] { "a", "b", "c" }, 5, "3 of 5 items failed: a, b and c.")]
+    [TestCase(new[] { "a", "b", "c", "d", "e" }, 9, "5 of 9 items failed: a, b, c and 2 more.")]
+    public async Task TheTallyNamesAtMostThreeFailedItems(string[] failed, int total, string expected)
+    {
+        List<JobRunItem> items = failed.Select(key => JobRunItem.Failed(key)).ToList();
+        items.AddRange(Enumerable.Range(0, total - failed.Length).Select(i => JobRunItem.Succeeded("ok-" + i)));
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.Succeeded() with { Items = items };
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Summary.Should().Be(expected);
+    }
+
+    [Test]
+    public async Task TheTallySurvivesASummaryCutToItsLength()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.FromItems([JobRunItem.Failed("acme")], new string('x', JobRunReport.MaxSummaryLength));
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Summary.Should().StartWith("1 of 1 item failed: acme. xxx", "the tally is first, so the job's own summary is what the cut shortens")
+            .And.HaveLength(JobRunReport.MaxSummaryLength);
+    }
+
+    [Test]
+    public async Task NoFailedItemIsNoTally()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.FromItems([JobRunItem.Succeeded("acme"), JobRunItem.Skipped("globex")], "nightly");
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Result.Should().Be(JobRunResult.Succeeded);
+        row.Summary.Should().Be("nightly", "only a failure is tallied");
+        row.ItemCount.Should().Be(2);
+        row.FailedItemCount.Should().Be(0);
+        row.Items.Should().Equal(JobRunItem.Skipped("globex"), JobRunItem.Succeeded("acme"));
+    }
+
+    [Test]
+    public async Task ARunThatReportedNoItemsRecordsNone()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.Succeeded("nightly");
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Items.Should().BeNull();
+        row.ItemCount.Should().BeNull("no items is not zero items: the run did not report any");
+        row.FailedItemCount.Should().BeNull();
+    }
+
+    [Test]
+    public async Task ACancelledRunKeepsItsItems()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.FromItems([JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme")]);
+        context.Settle(ExecutionOutcome.Cancelled, retryScheduled: false);
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Result.Should().Be(JobRunResult.Cancelled);
+        row.ItemCount.Should().Be(2, "what the job reported is kept, whichever rule decided the result");
+        row.FailedItemCount.Should().Be(1);
+        row.Summary.Should().Be("1 of 2 items failed: acme.");
+    }
+
+    [Test]
+    public async Task AReportOfYourOwnRecordsNoItems()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnReport();
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.ItemCount.Should().BeNull("only JobRunReport carries items: IJobRunReport gained no member");
+    }
+
     [Test]
     public async Task MetricsAreRecordedAsJson()
     {
