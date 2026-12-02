@@ -34,7 +34,7 @@ namespace Quartz.Tests.Unit.Core;
 /// Deleting a non-durable job announced <c>JobDeleted</c> twice. <c>DeleteJob</c> unschedules the job's triggers first,
 /// the last one leaves the job an orphan that the store removes and announces, and the scheduler then announced the
 /// job again. <c>RAMJobStore</c>'s own delete did the same to its own triggers, so its bulk <c>DeleteJobs</c> doubled
-/// too.
+/// too, and its <c>Clear</c> announced each non-durable job beside the clearing.
 /// </remarks>
 [TestFixture(StoreKind.Memory)]
 [TestFixture(StoreKind.Sqlite)]
@@ -165,6 +165,26 @@ public class DeleteJobAnnouncementTest
         (await scheduler.Exists(job.Key)).Should().BeFalse();
     }
 
+    /// <summary>
+    /// The scheduler announces a clearing once, as itself, so neither store announces the jobs it removes. The in-memory
+    /// store announced each non-durable job as the orphan of its triggers, and the persistent store none.
+    /// </summary>
+    [Test]
+    public async Task ClearingAnnouncesTheClearingAndNoJob()
+    {
+        IJobDetail nonDurable = NonDurable("cleared");
+        await scheduler.ScheduleJob(nonDurable, FarFuture(nonDurable.Key, "cleared"));
+        IJobDetail durable = JobBuilder.Create<NoOpJob>().WithIdentity("cleared-durable", "jobs").StoreDurably().Build();
+        await scheduler.AddJob(durable);
+
+        await scheduler.Clear();
+
+        listener.DeletedJobs.Should().BeEmpty("a clearing is announced once, as itself, whichever jobs it removes");
+        listener.ClearingsAnnounced.Should().Be(1);
+        (await scheduler.Exists(nonDurable.Key)).Should().BeFalse();
+        (await scheduler.Exists(durable.Key)).Should().BeFalse();
+    }
+
     private static IJobDetail NonDurable(string name)
     {
         return JobBuilder.Create<NoOpJob>().WithIdentity(name, "jobs").Build();
@@ -188,6 +208,13 @@ public class DeleteJobAnnouncementTest
     {
         public List<TriggerKey> UnscheduledTriggers { get; } = [];
         public List<JobKey> DeletedJobs { get; } = [];
+        public int ClearingsAnnounced { get; private set; }
+
+        public ValueTask SchedulingDataCleared(IScheduler scheduler, CancellationToken cancellationToken = default)
+        {
+            ClearingsAnnounced++;
+            return default;
+        }
 
         public ValueTask JobUnscheduled(IScheduler scheduler, TriggerKey triggerKey, CancellationToken cancellationToken = default)
         {
