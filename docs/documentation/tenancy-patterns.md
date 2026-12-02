@@ -202,6 +202,11 @@ Stop at the first that applies:
 4. **Tenants are few, known at deployment, and differ in configuration.** A named scheduler per
    tenant, with per-scheduler options and health checks.
 
+Work that is identical for every tenant and runs on one schedule needs none of these for itself. One
+job reads the tenant list on each fire and runs every tenant, or dispatches a run per tenant. This
+works on 3.x and 4.x alike; see
+[One job over every tenant](quartz-4.x/multi-tenancy.md#one-job-over-every-tenant).
+
 Then decide the database separately:
 
 - one `SCHED_NAME` per tenant is usually enough;

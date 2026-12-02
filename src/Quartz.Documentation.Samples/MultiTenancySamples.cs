@@ -231,6 +231,116 @@ public static class MultiTenancySamples
         #endregion
     }
 
+    #region sample_tenancy_fan_out
+
+    [DisallowConcurrentExecution]
+    public sealed class NightlyFanOutJob(
+        ITenantDirectory tenants,
+        IServiceScopeFactory scopes,
+        ILogger<NightlyFanOutJob> logger) : IJob
+    {
+        public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            // Read on every fire: a tenant added since the last fire is in this one.
+            IReadOnlyList<string> active = await tenants.GetActive(cancellationToken);
+            List<string> failed = [];
+
+            foreach (string tenant in active)
+            {
+                // A timeout or a shutdown stops here, and the run is recorded as Cancelled.
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    await RunTenant(tenant, cancellationToken);
+                }
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // One tenant's failure neither stops the others nor makes a retry re-run them all.
+                    logger.LogError(e, "Nightly report failed for tenant {Tenant}", tenant);
+                    failed.Add(tenant);
+                }
+            }
+
+            JobRunReport report = failed.Count == 0
+                ? JobRunReport.Succeeded($"{active.Count} tenants")
+                : JobRunReport.Failed($"{failed.Count} of {active.Count} tenants failed: {string.Join(", ", failed)}");
+
+            context.Result = report.With("tenants", active.Count).With("failed", failed.Count);
+        }
+
+        private async ValueTask RunTenant(string tenant, CancellationToken cancellationToken)
+        {
+            // Set inside this method, so it ends with it: the next tenant starts clean.
+            TenantContext.Current = tenant;
+            using IDisposable? logScope = logger.BeginScope("Tenant {Tenant}", tenant);
+
+            // A scope per tenant: scoped services, such as a DbContext, are built for this tenant only.
+            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            INightlyReport report = scope.ServiceProvider.GetRequiredService<INightlyReport>();
+            await report.Run(tenant, cancellationToken);
+        }
+    }
+
+    #endregion
+
+    #region sample_tenancy_fan_out_dispatch
+
+    public sealed class NightlyDispatchJob(ITenantDirectory tenants) : IJob
+    {
+        public static readonly JobKey TenantRun = new("nightly-report", "tenants");
+
+        public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            // The same on a retry and on a recovery of this fire, so a re-run dispatches the same keys.
+            DateTimeOffset occurrence = context.GetOccurrence().OccurrenceUtc;
+            IReadOnlyList<string> active = await tenants.GetActive(cancellationToken);
+            int dispatched = 0;
+
+            foreach (string tenant in active)
+            {
+                try
+                {
+                    // The trigger group is the tenant, so the tenant's quota and pause apply to this run.
+                    await context.Scheduler.TriggerJob(TenantRun, new TriggerJobOptions
+                    {
+                        TriggerKey = new TriggerKey($"nightly@{occurrence:O}", tenant),
+                    }, cancellationToken);
+                    dispatched++;
+                }
+                catch (ObjectAlreadyExistsException)
+                {
+                    // This tenant's run for this occurrence is still stored: an earlier attempt dispatched it.
+                }
+            }
+
+            context.Result = JobRunReport.Succeeded($"dispatched {dispatched} of {active.Count} tenants");
+        }
+    }
+
+    #endregion
+
+    public static void DispatchRegistration(IHostApplicationBuilder builder)
+    {
+        #region sample_tenancy_fan_out_dispatch_registration
+
+        builder.Services.AddQuartz(q =>
+        {
+            q.AddJob<NightlyDispatchJob>(j => j.WithIdentity("nightly-dispatch", "tenants"));
+            q.AddTrigger<NightlyDispatchJob>(t => t.WithCronSchedule("0 30 2 * * ?"));
+
+            // No trigger of its own: the dispatcher fires it once per tenant, so it is stored durable.
+            q.AddJob<TenantNightlyReportJob>(j => j.WithIdentity(NightlyDispatchJob.TenantRun).StoreDurably());
+
+            // The trigger group is the tenant, so this is a quota per tenant.
+            q.UseExecutionLimits(limits => limits
+                .UseTriggerGroupWhenUnset()
+                .ForOtherGroups(2, ExecutionLimitScope.Cluster));
+        });
+
+        #endregion
+    }
+
     public static void PerTenantTablePrefix(IHostApplicationBuilder builder, string sharedConnectionString)
     {
         #region sample_tenancy_table_prefix
@@ -476,6 +586,27 @@ public sealed class ExportJob(IExportSink sink) : IJob
 public sealed class ArchiveJob(ISchedulerFactory schedulerFactory) : IJob
 {
     public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
+}
+
+/// <inheritdoc cref="NightlyReportJob" />
+public interface ITenantDirectory
+{
+    ValueTask<IReadOnlyList<string>> GetActive(CancellationToken cancellationToken = default);
+}
+
+/// <inheritdoc cref="NightlyReportJob" />
+public interface INightlyReport
+{
+    ValueTask Run(string tenant, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// The per-tenant run a dispatcher fires: its tenant is its trigger's group.
+/// </summary>
+public sealed class TenantNightlyReportJob(INightlyReport report) : IJob
+{
+    public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        => report.Run(context.Trigger.Key.Group, cancellationToken);
 }
 
 /// <inheritdoc cref="NightlyReportJob" />
