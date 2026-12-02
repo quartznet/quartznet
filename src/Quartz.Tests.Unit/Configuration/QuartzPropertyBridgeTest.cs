@@ -243,6 +243,40 @@ public class QuartzPropertyBridgeTest
             "opening the connection is the externally managed transaction's job unless the file says otherwise");
     }
 
+    /// <summary>
+    /// The flat spelling of <c>UseClusterObserver()</c> (#4519), so an admin process configured from a
+    /// properties file can be an observer too.
+    /// </summary>
+    /// <remarks>
+    /// Made public, the option's name is a typed key the unknown-key guard accepts in any casing, so a
+    /// key the bridge did not read would be accepted and ignored: a stray start would then recover the
+    /// cluster's firings in a process configured to refuse it.
+    /// </remarks>
+    [Test]
+    public void TheClusterObserverKeyMakesTheStoreAnObserver()
+    {
+        using var provider = Bridge(new NameValueCollection
+        {
+            ["quartz.jobStore.dataSource"] = "primary",
+            ["quartz.jobStore.clusterObserver"] = "true",
+        });
+
+        Options<AdoJobStoreOptions>(provider).ClusterObserver.Should().BeTrue(
+            "the key is the flat spelling of AdoJobStoreOptions.ClusterObserver");
+    }
+
+    [Test]
+    public void AStoreIsNoObserverWhenNobodyAsked()
+    {
+        using var provider = Bridge(new NameValueCollection
+        {
+            ["quartz.jobStore.dataSource"] = "primary",
+        });
+
+        Options<AdoJobStoreOptions>(provider).ClusterObserver.Should().BeFalse(
+            "a store is a node of whatever it is a node of unless the file says otherwise");
+    }
+
     [Test]
     public void TheSerializableIsolationFlagBecomesTheIsolationLevel()
     {
