@@ -66,6 +66,14 @@ internal sealed class PersistentStoreBuilder : IPersistentStoreBuilder
             // for is usable as soon as the application registers one.
             DbMetadataResolver resolver = provider.GetRequiredService<DbMetadataResolver>();
 
+            // A data source the application registered, and the configuration it names connection strings in,
+            // are in the application's container. A scheduler built into a container of its own (a runtime
+            // tenant, a dashboard window) and an attached store's probe look there after their own, so they
+            // take the nodes' recipe as written (#4518). A data source found there stays the application's:
+            // this container did not create it, so disposing this container leaves it alone, and
+            // DataSourceDbProvider never disposes the data source it is handed.
+            IServiceProvider connections = ApplicationFallbackServiceProvider.For(provider);
+
             // Where the connection comes from is the data source's own setting, decided here rather than
             // by a second entry point that had to be called in the right order to take effect. Most
             // specific first: a data source the caller builds, then one registered under a key of its
@@ -80,28 +88,28 @@ internal sealed class PersistentStoreBuilder : IPersistentStoreBuilder
             {
                 return new DataSourceDbProvider(
                     resolver.ResolveWithoutTypes(options.Provider),
-                    dataSourceFactory(provider));
+                    dataSourceFactory(connections));
             }
 
             if (options.DataSourceServiceKey is { } dataSourceKey)
             {
                 return new DataSourceDbProvider(
                     resolver.ResolveWithoutTypes(options.Provider),
-                    provider.GetRequiredKeyedService<DbDataSource>(dataSourceKey));
+                    connections.GetRequiredKeyedService<DbDataSource>(dataSourceKey));
             }
 
             if (options.UseRegisteredDataSource)
             {
                 return new DataSourceDbProvider(
                     resolver.ResolveWithoutTypes(options.Provider),
-                    provider.GetRequiredService<DbDataSource>());
+                    connections.GetRequiredService<DbDataSource>());
             }
 
             var connectionString = options.ConnectionString;
 
             if (string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(options.ConnectionStringName))
             {
-                connectionString = provider.GetService<IConfiguration>()?.GetConnectionString(options.ConnectionStringName);
+                connectionString = connections.GetService<IConfiguration>()?.GetConnectionString(options.ConnectionStringName);
                 if (string.IsNullOrWhiteSpace(connectionString))
                 {
                     Throw.SchedulerConfigException(

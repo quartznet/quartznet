@@ -318,7 +318,8 @@ internal sealed class SchedulerGeneration : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// The forwarded services are untouched: they were registered as instances this container did not
-    /// create, and Microsoft's container disposes only what it created.
+    /// create, and Microsoft's container disposes only what it created. So is a data source the store took
+    /// from the application through the link, for the same reason.
     /// </remarks>
     public ValueTask DisposeAsync()
     {

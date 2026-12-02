@@ -907,6 +907,10 @@ What a restart changes:
   away with the tenant. It may not call `AddJobType`: jobs are built by the *application's* container,
   where their dependencies are, so a recipe that tries is refused. Register the job type in the
   application's container and schedule it with `AddJob<T>(…)`.
+- **A data source the application registered is reachable** (4.10). `DataSourceServiceKey`,
+  `UseRegisteredDataSource`, a `DataSourceFactory`'s provider and `ConnectionStringName` look in the tenant's
+  own collection first, then in the application's container. A data source from the application's stays the
+  application's: `Remove` and `Restart` never dispose it.
 - **`[FromKeyedServices("acme")] IScheduler` cannot reach a runtime tenant**; the container never saw the
   name. Use the scheduler `Add` returned, `ISchedulerFactory.LookupScheduler(name)` or
   `ISchedulerRepository.Lookup(name)`.
