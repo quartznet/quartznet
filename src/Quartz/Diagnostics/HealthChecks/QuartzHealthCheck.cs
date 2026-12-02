@@ -292,6 +292,11 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// only jobs declare are left out instead, with a warning logged once, because a check cannot know of a
     /// declared window before the scheduler stores it.
     /// </para>
+    /// <para>
+    /// The check never waits for a reading of the index of declared windows. Until the first has finished it judges the
+    /// configured requirements alone, so a liveness probe is not held, and restarted in a loop, by a first scan of a
+    /// large store; the first probe after the reading finishes judges the declared windows too.
+    /// </para>
     /// </remarks>
     private async ValueTask<HealthCheckResult?> CheckRequiredJobs(IScheduler scheduler, CancellationToken cancellationToken)
     {
@@ -372,7 +377,8 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// <remarks>
     /// The index of declared windows is the only way to know, and it is read once per process for this: a scheduler with
     /// no history does not grow one at run time, so finding no window then, or warning of one, settles it. A probe
-    /// cancelled while the index is read leaves the reading to finish, and the next probe is answered from it.
+    /// never waits for the index: until its first reading has finished, the probe says nothing of it, and a later probe
+    /// finds the answer.
     /// </remarks>
     private async ValueTask WarnOfUnreadableWindowsIfDeclared(IScheduler scheduler, JobHealthEvaluator evaluator, string reason, CancellationToken cancellationToken)
     {
@@ -381,7 +387,7 @@ internal sealed class QuartzHealthCheck : IHealthCheck
             return;
         }
 
-        bool declared;
+        bool? declared;
         try
         {
             declared = await evaluator.AnyDeclared(scheduler, cancellationToken).ConfigureAwait(false);
@@ -391,8 +397,14 @@ internal sealed class QuartzHealthCheck : IHealthCheck
             return;
         }
 
+        // Still being read: the probe does not wait for it, and a later one finds the answer.
+        if (declared is not { } found)
+        {
+            return;
+        }
+
         evaluator.MarkCheckedForUnreadableWindows();
-        if (declared)
+        if (found)
         {
             Warn(evaluator, scheduler.SchedulerName, reason);
         }

@@ -198,6 +198,8 @@ public class RequiredJobsHealthCheckTest
             static _ => { },
             quartz: q => q.AddJob<DeclaringJob>(j => j.WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(1), HealthStatus.Unhealthy)));
 
+        // The check never waits for the first reading of the declared windows; GetJobHealth does, and evaluates the job.
+        await running.Scheduler.GetJobHealth();
         (await running.Check()).Status.Should().Be(HealthStatus.Healthy);
         running.Clock.Advance(TimeSpan.FromHours(2));
 
@@ -246,6 +248,59 @@ public class RequiredJobsHealthCheckTest
     }
 
     /// <summary>
+    /// The check never waits for the first reading of the declared windows: a liveness probe held by a first scan of a
+    /// large store is a pod restarted in a loop. Until the reading has finished the check judges the configured windows
+    /// alone; the first probe after it judges the declared ones too.
+    /// </summary>
+    [Test]
+    public async Task ACheckAnswersAtOnceFromTheConfiguredWindowsWhileTheFirstScanRuns()
+    {
+        FakeTimeProvider clock = new(Start);
+        IScheduler scheduler = FakeRunningScheduler(clock, clustered: false);
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => scheduler.QueryJobs(A<JobQuery>._, A<CancellationToken>._)).ReturnsLazily(() => new ValueTask<PagedResult<JobHeader>>(Listing()));
+        A.CallTo(() => scheduler.GetJobDetails(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._)).Returns(new List<IJobDetail>
+        {
+            JobBuilder.Create<DeclaringJob>().WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(1), HealthStatus.Unhealthy).Build()
+        });
+
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton(FactoryFor(scheduler));
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddQuartzExecutionHistory();
+        services.AddHealthChecks().AddQuartz(o => o.RequireSuccessWithin(Hourly, TimeSpan.FromHours(1)));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IExecutionHistoryStore history = provider.GetRequiredService<IExecutionHistoryStore>();
+        await history.AddExecution(Execution("core", Hourly, JobRunResult.Succeeded, Start.AddHours(-2)));
+        await history.AddExecution(Execution("core", Nightly, JobRunResult.Succeeded, Start.AddHours(-2)));
+
+        HealthReportEntry first = await Run(provider).WaitAsync(TimeSpan.FromSeconds(10));
+
+        first.Status.Should().Be(HealthStatus.Degraded, "the configured hourly job is late, and the probe did not wait for the scan");
+        first.Data.Keys.Should().Equal(["reports.hourly-sync"], "the nightly job's declared window is not known yet");
+
+        gate.SetResult();
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+        HealthReportEntry later = await Run(provider);
+        while (later.Status != HealthStatus.Unhealthy && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+            later = await Run(provider);
+        }
+
+        later.Status.Should().Be(HealthStatus.Unhealthy, "once the scan has finished, the declared window is judged too");
+        later.Data.Keys.Should().BeEquivalentTo(["reports.nightly-report", "reports.hourly-sync"]);
+
+        async Task<PagedResult<JobHeader>> Listing()
+        {
+            await gate.Task;
+            return new PagedResult<JobHeader>([new JobHeader(Nightly, null, "Job", true, false, false, false)], HasMore: false);
+        }
+    }
+
+    /// <summary>
     /// With no history, the windows jobs declare cannot be judged, and the check looks for them once per process to say
     /// so, not once a minute: a scheduler with no history does not grow one at run time.
     /// </summary>
@@ -285,6 +340,7 @@ public class RequiredJobsHealthCheckTest
                 q.AddJob<DeclaringJob>(j => j.WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromDays(1)));
                 q.AddJob<DeclaringJob>(j => j.WithIdentity(new JobKey("declared", "ops")).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(3)));
             });
+        await running.Scheduler.GetJobHealth();
         await running.Check();
         await running.Record(Hourly, JobRunResult.Succeeded, Start.AddMinutes(-10));
         await running.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-5));
@@ -796,6 +852,15 @@ public class RequiredJobsHealthCheckTest
 
             (await Run(provider)).Status.Should().Be(HealthStatus.Healthy,
                 "a check cannot know of a declared window before the scheduler stores it, so it never fails for one it cannot judge");
+
+            // The first probe starts the reading and does not wait for it; a later one finds the window and says so.
+            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!logs.Collector.GetSnapshot().Any(x => x.Id.Id == 4037) && DateTime.UtcNow < deadline)
+            {
+                (await Run(provider)).Status.Should().Be(HealthStatus.Healthy);
+                await Task.Delay(TimeSpan.FromMilliseconds(20));
+            }
+
             (await Run(provider)).Status.Should().Be(HealthStatus.Healthy);
 
             logs.Collector.GetSnapshot().Where(x => x.Id.Id == 4037).Should().ContainSingle()

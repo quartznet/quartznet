@@ -535,6 +535,8 @@ builder.Services.AddHealthChecks().AddQuartz(options =>
   required job that needs attention, keyed `<group>.<name>`: `lastSucceededAtUtc` (or `never`),
   `consecutiveFailures`, `succeededWithin` and `reasons`, the kinds by name.
 * Every check reads the required jobs' statuses in one call, and the triggers in `ERROR` in one more.
+* The check never waits for the index: until its first reading has finished, it judges `RequiredJobs` alone, so a
+  liveness probe is not held by a first scan of a large store. `GetJobHealth` and the dashboard wait for it.
 * `ReadDeclaredWindows = false` limits the check to `RequiredJobs`: it reads nothing of the stored jobs, so no index
   scan runs for the check. Turn it off on a store of tens of thousands of jobs when the windows are configured.
 * A job given twice keeps the later entry. `RequireSuccessWithin` replaces the earlier one.

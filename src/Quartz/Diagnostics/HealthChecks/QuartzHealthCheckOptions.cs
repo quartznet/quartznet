@@ -201,6 +201,11 @@ public sealed class QuartzHealthCheckOptions
     /// thousands of jobs that is still a scan a minute per node.
     /// </para>
     /// <para>
+    /// The check never waits for that reading. Until the first one has finished, it judges the jobs of
+    /// <see cref="RequiredJobs" /> alone, so a liveness probe is not held by a first scan of a large store; the first
+    /// probe after it finishes judges the declared windows too. <c>GetJobHealth</c> and the dashboard wait for it.
+    /// </para>
+    /// <para>
     /// <see langword="false" /> limits the check to <see cref="RequiredJobs" /> and reads nothing of the stored jobs.
     /// <c>GetJobHealth</c>, the dashboard, the HTTP API and MCP still read declared windows.
     /// </para>
