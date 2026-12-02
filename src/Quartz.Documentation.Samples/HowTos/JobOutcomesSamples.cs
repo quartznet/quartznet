@@ -44,25 +44,31 @@ public sealed class JobOutcomesSamples
         {
             ConcurrentBag<JobRunItem> items = [];
 
-            await Parallel.ForEachAsync(
-                await tenants.List(cancellationToken),
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
-                async (tenant, token) =>
-                {
-                    try
+            try
+            {
+                await Parallel.ForEachAsync(
+                    await tenants.List(cancellationToken),
+                    new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                    async (tenant, token) =>
                     {
-                        int sent = await invoices.Send(tenant, token);
-                        items.Add(sent == 0 ? JobRunItem.Skipped(tenant, "no invoices due") : JobRunItem.Succeeded(tenant, $"{sent} sent"));
-                    }
-                    catch (Exception e) when (e is not OperationCanceledException)
-                    {
-                        // One tenant's failure is that tenant's item, not the run's exception.
-                        items.Add(JobRunItem.Failed(tenant, e.Message));
-                    }
-                });
-
-            // Failed when any tenant failed, otherwise Succeeded, otherwise Skipped.
-            context.Result = JobRunReport.FromItems(items, "nightly invoices");
+                        try
+                        {
+                            int sent = await invoices.Send(tenant, token);
+                            items.Add(sent == 0 ? JobRunItem.Skipped(tenant, "no invoices due") : JobRunItem.Succeeded(tenant, $"{sent} sent"));
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException)
+                        {
+                            // One tenant's failure is that tenant's item, not the run's exception.
+                            items.Add(JobRunItem.Failed(tenant, e.Message));
+                        }
+                    });
+            }
+            finally
+            {
+                // Failed when any tenant failed, otherwise Succeeded, otherwise Skipped. Set even when the run is
+                // cancelled, which the history records as Cancelled with the tenants it finished.
+                context.Result = JobRunReport.FromItems(items, "nightly invoices");
+            }
         }
     }
 
