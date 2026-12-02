@@ -2216,6 +2216,9 @@ builder.Services.AddQuartzDashboard();
 ```
 <!-- endSnippet -->
 
+`AddQuartzDashboard` registers Blazor Server only if the application has not, so the application's circuit options
+and its `AddHubOptions` settings stand, whichever of the two calls comes first.
+
 <!-- snippet: sample_dashboard_host_app_pipeline -->
 ```csharp
 app.UseAntiforgery();
