@@ -152,7 +152,7 @@ public static class SchedulerConstants
 
     /// <summary>
     /// The prefix of every key Quartz writes into a job's or a trigger's data for itself: the job input, the manual
-    /// and backfill marks, a retry's original trigger, the trace context. No job property is named for one.
+    /// and backfill marks, a recovered firing's original trigger, the trace context. No job property is named for one.
     /// </summary>
     internal const string ReservedKeyPrefix = "QRTZ_";
 

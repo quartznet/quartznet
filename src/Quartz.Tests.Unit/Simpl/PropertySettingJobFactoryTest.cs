@@ -168,7 +168,8 @@ public class PropertySettingJobFactoryTest
 
     /// <summary>
     /// A key Quartz writes for itself is no property of the job: with Throw, the job input, a manual run's or a
-    /// backfill's mark, a retry's original trigger or the trace context failed every firing that carried one (#4502).
+    /// backfill's mark, a recovered firing's original trigger or the trace context failed every firing that carried one
+    /// (#4502).
     /// </summary>
     [Test]
     public void QuartzsOwnKeysAreNotSetAsProperties()

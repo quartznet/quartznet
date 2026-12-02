@@ -262,7 +262,7 @@ public class PropertySettingJobFactory : SimpleJobFactory
     /// <remarks>
     /// A key Quartz writes for itself, one starting <c>QRTZ_</c>, is not a property of the job and is passed over:
     /// with <see cref="Quartz.Impl.PropertyMismatchBehavior.Throw" />, the job input, a manual run's or a backfill's
-    /// mark, a retry's original trigger or the trace context
+    /// mark, a recovered firing's original trigger or the trace context
     /// <see cref="QuartzSchedulerOptions.PropagateTraceContext" /> leaves on a trigger scheduled inside an activity
     /// would otherwise fail every firing that carries one (#4502).
     /// </remarks>
