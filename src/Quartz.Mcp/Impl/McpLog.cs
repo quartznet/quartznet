@@ -49,7 +49,7 @@ internal static partial class McpLog
 
     /// <summary>
     /// A tool was refused before anything reached the scheduler: by <c>ReadOnly</c>, by a policy, by the target's
-    /// ceiling, or for want of a stable identity.
+    /// ceiling, for want of a stable identity, or by the application's <c>IOperatorActionAuditor</c>, with its reason.
     /// </summary>
     [LoggerMessage(EventId = 9501, Level = LogLevel.Warning, Message = "MCP user {User} was refused {Tool} on scheduler {SchedulerKey}: {Reason}")]
     public static partial void ToolRefused(this ILogger logger, string user, string tool, string schedulerKey, string reason);
