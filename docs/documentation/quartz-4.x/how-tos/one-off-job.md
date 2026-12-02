@@ -282,14 +282,15 @@ trigger's state, polling 200 ms apart at first and doubling to 5 s.
 
 ### Naming the trigger's key
 
-`TriggerJob(jobKey, data, triggerKey)` stores the firing under a key the caller names. A key already stored is
-refused with `ObjectAlreadyExistsException` and never re-keyed, so a retried request cannot run the job twice:
+`TriggerJob(jobKey, data, triggerKey)` stores the firing under a key the caller names. A key still stored, waiting or
+running, is refused with `ObjectAlreadyExistsException` and never re-keyed. A finished run's trigger is gone, so the
+same key fires the job again: keep the work idempotent.
 
 <!-- snippet: sample_one_off_job_trigger_named_key -->
 ```csharp
 public async ValueTask<FiringResult> RunOnce(IScheduler scheduler, string requestId, CancellationToken cancellationToken)
 {
-    // The request's id is the trigger's key, so a retried request cannot run the job twice.
+    // The request's id is the trigger's key: a retry is refused while the first run is still stored.
     TriggerKey firing = new(requestId, "report-requests");
     try
     {
