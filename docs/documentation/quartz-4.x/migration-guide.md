@@ -89,6 +89,12 @@ firing records it. See [Version 4.10](../database/schema-changes.md#version-4-10
 | `IQuartzApiClient.GetJobHealth(string schedulerName, JobHealthQuery, CancellationToken)` | `Quartz.Dashboard`. Default interface member: which jobs need attention, as `GetJobHealth`. The default throws `NotSupportedException`: the Overview falls back to its 4.9 failing jobs, and Job Detail's *Health* panel and the Jobs page's *Succeeds within* column are left out. See [Job health](packages/dashboard.md#job-health) |
 | MCP tool `list_jobs_needing_attention` | A read tool: `Quartz.Mcp` has 20 tools, eleven of them reads. See [Tools](packages/mcp.md#tools) |
 | Log event `4037` | The health check leaves out the windows jobs declare, because the history keeps no per-job status (warning, once). See [Log Events](log-events.md) |
+| `IOperatorActionAuditor` | `Quartz.AspNetCore`: asked before every change an operator makes through the dashboard, the HTTP API or MCP, and told how it ended (#4505). None is registered by default, and without one nothing is asked. A refusal looks like a role's, with the auditor's reason; one that throws refuses. See [Auditing every change](packages/dashboard.md#auditing-every-change) |
+| `OperatorAction` | `Quartz.AspNetCore`, `sealed record`: `Channel`, `User`, `Client`, `Operation`, `Access`, `SchedulerName`, `Target`, `Jobs`, `Triggers`, `Group` (a `NameMatcher`), `CalendarName`, `FireInstanceId`, `RequestedBy`, `Reason` |
+| `OperatorActionDecision` | `Quartz.AspNetCore`, `readonly record struct`: `Allow(requestedBy)`, `Refuse(reason)`, `Allowed`, `RequestedBy`, `Reason`. `default` refuses |
+| `OperatorActionOutcome`, `OperatorActionResult` | `Quartz.AspNetCore`: how an action ended, `Done`, `NotApplied`, `Refused` or `Failed`, with `Message` and `Exception` |
+| `OperatorChannel` | `Quartz.AspNetCore`: `Dashboard`, `HttpApi`, `Mcp`. Public, in namespace `Quartz`; internal before |
+| Log events `9015`–`9017`, `9119`–`9121`, `9505`, `9506` | An auditor's refusal over the HTTP API and on the dashboard, and an auditor that threw while deciding or while recording, on each surface. See [Log Events](log-events.md) |
 
 ## Upgrading from 4.8 to 4.9
 

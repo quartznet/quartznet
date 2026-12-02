@@ -1546,6 +1546,26 @@ builder.Services.AddQuartzHttpApi(options => options.OperationAuthorizationPolic
   authenticates: add `RequireAuthenticatedUser()` to the policy, or `RequireAuthorization()` on the mapping, to
   challenge an anonymous caller with a `401`.
 
+### Auditing every change
+
+From 4.10, every `IOperatorActionAuditor` the application registers is asked before each request that changes
+something, and told how it ended. The dashboard's [Auditing every change](dashboard.md#auditing-every-change) is the
+reference; over HTTP:
+
+- It is asked after the roles and `ReadOnly`, once the body is read, and before the scheduler is looked up, in the
+  request's scope. Reads never reach it.
+- A refusal is the `403` a role refusal is, with the reason where the role would be: *Not authorized for
+  PauseTrigger on scheduler reporting: change freeze*. Event `9015` at `Warning`, and an Action Log entry where the
+  dashboard is mapped.
+- The outcome follows the answer: `Done` for a `2xx`, `NotApplied` for `{ "applied": false }` or a `404`,
+  `Refused` for a `403`, `Failed` otherwise, and `Failed` for a caller that went away, whose change may have been
+  made. A role's refusal is recorded as `Refused` with the role it needed.
+- `RequestedBy` is the body's [`requestedBy`](#who-asked-for-a-run), else the caller. It is the caller's word:
+  compare it with `User` to refuse a caller naming somebody else, keeping a dashboard's credential, which names its
+  visitor.
+- An auditor that throws while deciding refuses with *the audit could not be written* (`9016`); one that throws
+  while recording leaves the answer as it was (`9017`).
+
 ### Refusing cross-site requests
 
 ::: warning

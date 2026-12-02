@@ -236,11 +236,22 @@ never in a message.
 | `9502` | Warning | A confirmation was refused, by the class of its reason |
 | `9503` | Warning | A caller reached `MaxChangesPerMinute`, once per window |
 | `9504` | Warning | The request guard refused a request |
+| `9505` | Error | An `IOperatorActionAuditor` threw while deciding, so the call was refused |
+| `9506` | Error | An `IOperatorActionAuditor` threw while recording how a change ended |
 
 A target that did not serve a call is logged with the HTTP API's own `9010` to `9014`. In a process that maps the
 dashboard, each change and each refused change is also an [Action Log](dashboard.md#action-log) entry, Via MCP, with
 the user and the client as it stated itself. The client is MCP's `clientInfo`, or the `User-Agent`'s first product
 token.
+
+### Auditing every change
+
+From 4.10, every `IOperatorActionAuditor` the application registers is asked before each change a tool makes, in the
+request's scope, and told how it ended; see the dashboard's
+[Auditing every change](dashboard.md#auditing-every-change). On MCP the action carries the client as stated, and
+`RequestedBy` is `<user> via MCP`. `reschedule` and `unschedule` are asked on the confirmed call, once the token
+holds; a preview is not. A refusal is a `forbidden` error with the reason. An auditor that throws while deciding
+refuses (`9505`); one that throws while recording leaves the answer (`9506`).
 
 ## Several instances
 
