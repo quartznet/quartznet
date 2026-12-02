@@ -1371,7 +1371,8 @@ public class HistoryPageTest
         IRenderedComponent<History> page = context.Render<History>();
 
         List<IElement> chips = [.. page.FindAll("[data-testid=history-failed-items]")];
-        chips.Select(chip => chip.TextContent).Should().Equal(["1/20 items failed", "1/2 items failed"]);
+        chips.Select(chip => chip.TextContent).Should().Equal(["1 failed", "1 failed"],
+            "the chip is the failures alone, so it reads whole in the result column at every width");
         chips[0].GetAttribute("title").Should().Be("20 items: 1 failed", "a listing carries the counts, and the title says what they are");
         chips[0].ClassList.Should().Contain("qz-item-chip-danger");
         chips[1].GetAttribute("title").Should().Be("2 items: 1 succeeded, 1 failed", "with every item at hand, the title tallies each result");

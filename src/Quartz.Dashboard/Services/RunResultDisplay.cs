@@ -63,15 +63,19 @@ internal static class RunResultDisplay
     };
 
     /// <summary>
-    /// The History row's chip for a run with failed items, <c>1/20 items failed</c>; <see langword="null" /> for a run
-    /// with none failed, or with no items.
+    /// The History row's chip for a run with failed items, <c>1 failed</c>; <see langword="null" /> for a run with none
+    /// failed, or with no items.
     /// </summary>
+    /// <remarks>
+    /// The failures alone, so the chip reads the same in the result column at every width, <c>1,234 failed</c>
+    /// included; how many items there were is its title, <see cref="ItemCountLine" />.
+    /// </remarks>
     public static string? FailedItemsChip(DashboardHistoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        return entry is { ItemCount: { } count, FailedItemCount: { } failed and > 0 }
-            ? Count(failed) + "/" + Count(count) + " items failed"
+        return entry is { ItemCount: not null, FailedItemCount: { } failed and > 0 }
+            ? Count(failed) + " failed"
             : null;
     }
 
@@ -151,8 +155,8 @@ internal static class RunResultDisplay
 
     /// <summary>
     /// What an execution's Items section says of a list its row kept only part of,
-    /// <c>Showing the 380 items that fit of 2,000: every failed item is listed first.</c>; <see langword="null" /> when
-    /// every item is listed.
+    /// <c>Showing 464 of 2,000 items; every failed item is listed first.</c>; <see langword="null" /> when every item is
+    /// listed.
     /// </summary>
     public static string? PartialItemsNote(DashboardHistoryEntry entry)
     {
@@ -163,10 +167,10 @@ internal static class RunResultDisplay
             return null;
         }
 
-        string shown = "Showing the " + Count(items.Count) + " items that fit of " + Count(count);
+        string shown = "Showing " + Count(items.Count) + " of " + Count(count) + " items";
         return (entry.FailedItemCount ?? 0) <= items.Count
-            ? shown + ": every failed item is listed first."
-            : shown + ": all of them failed, and " + Count((entry.FailedItemCount ?? 0) - items.Count) + " more failed items are left off.";
+            ? shown + "; every failed item is listed first."
+            : shown + ", all of them failed; " + Count((entry.FailedItemCount ?? 0) - items.Count) + " more failed items are left off.";
     }
 
     private static string Items(int count) => Count(count) + (count == 1 ? " item" : " items");

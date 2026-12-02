@@ -110,10 +110,12 @@
                     }</td></tr>
                 <tr><th>Duration</th><td>@FormatDuration(_entry.Duration)</td></tr>
                 <tr><th>Started late by</th><td data-testid="execution-start-delay">@FormatStartDelay(_entry.StartDelay)</td></tr>
-                @* A run with failed items says how many beside its result (#4520), in the warning tint when the run still
-                   counts as a success, so a partial failure the job chose to call a success is not read as a clean run. *@
+                @* A run with failed items says how many beside its result (#4520), as History's badges sit beside theirs, in
+                   the warning tint when the run still counts as a success, so a partial failure the job chose to call a
+                   success is not read as a clean run. The space is written out: Razor drops the whitespace between the
+                   two, and the result and the count would read as one word. *@
                 <tr><th>Result</th><td data-testid="execution-result"><StateIndicator State="@RunResultDisplay.Label(_entry)" />@if (RunResultDisplay.FailedItemsText(_entry) is { } failedItems)
-                    {<span class="qz-muted" aria-hidden="true"> · </span><span class="@RunResultDisplay.FailedItemsChipClass(_entry)" data-testid="execution-failed-items">@failedItems</span>}</td></tr>
+                    {@(" ")<span class="@RunResultDisplay.FailedItemsChipClass(_entry)" data-testid="execution-failed-items">@failedItems</span>}</td></tr>
                 <tr><th>Summary</th><td data-testid="execution-summary">@(string.IsNullOrEmpty(_entry.Summary) ? "—" : _entry.Summary)</td></tr>
                 @* A row written before 4.9 says only whether it was run by hand; one that knows its origin says that
                    instead, and once. *@
@@ -148,20 +150,23 @@
         </table>
 
         @* What the run achieved for each thing it worked through (#4520), only for a run that reported items: most jobs
-           never do, so unlike Metrics a run without them gets no hint. The row keeps the failed items first. *@
+           never do, so unlike Metrics a run without them gets no hint. The row keeps the failed items first. The list
+           scrolls inside a box of its own, as the captured log does, so a run of hundreds of items does not push Metrics
+           and the log off the page; the count line and the note stay over it. *@
         @if (RunResultDisplay.ItemCountLine(_entry) is { } itemCountLine)
         {
             <h2>Items</h2>
-            <p data-testid="execution-item-count">@itemCountLine</p>
+            <p class="qz-items-summary" data-testid="execution-item-count">@itemCountLine</p>
             @if (RunResultDisplay.PartialItemsNote(_entry) is { } partial)
             {
                 <p class="qz-muted" data-testid="execution-items-partial">@partial</p>
             }
             @if (_entry.Items is { Count: > 0 } items)
             {
+                <div class="qz-items-scroll" data-testid="execution-items-scroll" tabindex="0" role="region" aria-label="Items">
                 <table class="qz-table qz-execution-table qz-items-table" data-testid="execution-items">
                     <thead>
-                        <tr><th>Key</th><th>Result</th><th>Message</th></tr>
+                        <tr><th class="qz-items-col-key">Key</th><th class="qz-items-col-result">Result</th><th>Message</th></tr>
                     </thead>
                     <tbody>
                         @foreach (JobRunItem item in items)
@@ -174,6 +179,7 @@
                         }
                     </tbody>
                 </table>
+                </div>
             }
         }
 

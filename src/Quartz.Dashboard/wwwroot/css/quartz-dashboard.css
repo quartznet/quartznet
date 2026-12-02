@@ -2207,8 +2207,9 @@
     color: var(--qz-color-danger-hover);
 }
 
-/* In the History listing's narrow result column the chip, or the plain count of a run with none failed, takes a line of
-   its own under the result and its badge; its title holds the count line. */
+/* In the History listing's result column the chip, "1 failed", or the plain count of a run with none failed, takes a
+   line of its own under the result and its badge; its title holds the count line. The chip is padded narrower here,
+   so "1,234 failed" fits the 96px column whole. */
 .qz-history-table .qz-item-chip,
 .qz-history-table .qz-item-count {
     display: block;
@@ -2221,9 +2222,40 @@
     text-overflow: ellipsis;
 }
 
-/* An execution's items: the key mono, the message wrapping as every value of the execution table does. */
-.qz-items-table td:first-child {
+.qz-history-table .qz-item-chip {
+    padding: 1px 4px;
+}
+
+/* An execution's items: the count line close under its heading, as the Metrics hint is under its own. */
+.qz-items-summary {
+    margin: 0;
+}
+
+/* The list scrolls inside a box of its own, bounded as the captured log is, so hundreds of items do not push Metrics
+   and the log off the page. A browser makes the box a Tab stop; it gets the dashboard's ring. */
+.qz-items-scroll {
+    max-height: 60vh;
+    margin-top: var(--qz-space-sm);
+    overflow: auto;
+}
+
+.qz-items-scroll:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: 2px;
+}
+
+/* The columns are the same from run to run whatever the messages say: the key 30%, the result its widest label,
+   the message the rest, each value wrapping as every value of the execution table does. */
+.qz-items-table {
+    table-layout: fixed;
+}
+
+.qz-items-table th.qz-items-col-key {
     width: 30%;
+}
+
+.qz-items-table th.qz-items-col-result {
+    width: 128px;
 }
 
 /* What a run reported: its summary, then each metric as a chip. */
