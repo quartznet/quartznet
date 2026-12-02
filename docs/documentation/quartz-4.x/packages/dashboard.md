@@ -632,7 +632,8 @@ selection offers *Pause selected*, *Resume selected* and *Unschedule selected*.
 
 - The pause prompt asks once for the whole selection.
 - **Rows the action did not reach stay listed** with the reason until dismissed: gone, already paused, not
-  paused, or what the scheduler said.
+  paused, or what the scheduler said. A refused selection's toast says why, from 4.10: *Paused 0 of 2 selected
+  triggers. Refused: change freeze*, the reason an [auditor](#auditing-every-change) gave or the role it needs.
 - Each key gets its own [Action Log](#action-log) entry, under the single-row action's name, marked as one of the
   selection.
 - Applying a filter or acting clears the selection. Read-only mode shows no checkboxes.
@@ -1972,7 +1973,9 @@ builder.Services.AddScoped<IOperatorActionAuditor, DatabaseAuditor>();
   PauseJob on scheduler 'acme': {reason}*, the entry is *Refused*, and event `9119` is logged. Controls are drawn
   from the role alone, so a button an auditor refuses is offered, and refused when pressed.
 - **An auditor that throws in `Authorize` refuses** the change: *the audit could not be written*, event `9120`.
-  One that throws in `Record` changes nothing, since the change was made: a warning toast, and event `9121`.
+  One that throws in `Record` changes nothing the visitor was told: a warning toast says how the change ended and
+  what it was done to (*The action on trigger reports.nightly changed nothing, and the application's audit could
+  not record it.*), and event `9121` is logged. Warnings and errors stay ten seconds, other toasts four.
 - **`Record`'s token ends with the host**, not with the visitor's circuit: a closed tab is still recorded.
 - **Reads never reach an auditor**, nor does a change `ReadOnly` refuses.
 - **No hook joins the scheduler's transaction**: the store makes the change, often in another process. For audit
