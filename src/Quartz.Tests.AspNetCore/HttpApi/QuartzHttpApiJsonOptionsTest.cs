@@ -57,10 +57,12 @@ public class QuartzHttpApiJsonOptionsTest
 
         resolvers[0].Should().BeOfType<HttpApiJsonContext>(
             "a contract body must be answered from generated metadata rather than reflected over");
-        resolvers[^2].Should().BeOfType<DefaultJsonTypeInfoResolver>(
+        resolvers[^3].Should().BeOfType<DefaultJsonTypeInfoResolver>(
             "the options are the whole application's, so the host's own bodies must keep resolving the way they did");
-        resolvers[^1].Should().BeOfType<HttpApiProblemDetailsJsonContext>(
+        resolvers[^2].Should().BeOfType<HttpApiProblemDetailsJsonContext>(
             "the problem-details metadata is for a host with no reflection, so it goes behind reflection, where AddProblemDetails() puts ASP.NET Core's own");
+        resolvers[^1].Should().BeOfType<HttpApiOpenApiJsonContext>(
+            "the OpenAPI shadow types' metadata is for a host with no reflection too, so a host with reflection keeps the schemas it always had");
     }
 
     [Test]
@@ -74,6 +76,19 @@ public class QuartzHttpApiJsonOptionsTest
 
         SerializerOptions(services).TypeInfoResolverChain.Count(resolver => resolver is HttpApiProblemDetailsJsonContext).Should().Be(1,
             "serving a second scheduler over HTTP must not stack the problem-details metadata onto the container's options twice");
+    }
+
+    [Test]
+    public void SecondRegistrationDoesNotAddTheOpenApiResolverAgain()
+    {
+        ServiceCollection services = new();
+        services.AddQuartz("first");
+        services.AddQuartz("second");
+        services.AddQuartzHttpApi();
+        services.AddQuartzHttpApi();
+
+        SerializerOptions(services).TypeInfoResolverChain.Count(resolver => resolver is HttpApiOpenApiJsonContext).Should().Be(1,
+            "serving a second scheduler over HTTP must not stack the OpenAPI metadata onto the container's options twice");
     }
 
     [Test]

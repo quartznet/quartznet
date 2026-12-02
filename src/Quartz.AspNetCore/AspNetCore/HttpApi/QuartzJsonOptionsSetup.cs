@@ -8,7 +8,8 @@ namespace Quartz.AspNetCore.HttpApi;
 
 /// <summary>
 /// Teaches the application's HTTP JSON options about Quartz's triggers, calendars, keys and wire enums,
-/// and about the problem details its errors are written as.
+/// about the problem details its errors are written as, and about the types its endpoints describe
+/// themselves with to an OpenAPI generator.
 /// </summary>
 /// <remarks>
 /// A type rather than a lambda so that registering it is idempotent: the options are the whole
@@ -27,9 +28,11 @@ internal sealed class QuartzJsonOptionsSetup : IConfigureOptions<JsonOptions>
     {
         options.SerializerOptions.ConfigureWireFormat(serializerRegistry);
 
-        // Last, behind reflection: HttpApiProblemDetailsJsonContext says why. Added without looking for it
-        // first, because nothing runs this twice on one instance: AddQuartzHttpApi registers the setup with
-        // TryAddEnumerable, and the options factory configures each instance once.
+        // Last, behind reflection: HttpApiProblemDetailsJsonContext and HttpApiOpenApiJsonContext say why.
+        // Added without looking for them first, because nothing runs this twice on one instance:
+        // AddQuartzHttpApi registers the setup with TryAddEnumerable, and the options factory configures each
+        // instance once.
         options.SerializerOptions.TypeInfoResolverChain.Add(HttpApiProblemDetailsJsonContext.Default);
+        options.SerializerOptions.TypeInfoResolverChain.Add(HttpApiOpenApiJsonContext.Default);
     }
 }
