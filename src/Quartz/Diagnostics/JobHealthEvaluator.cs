@@ -127,7 +127,7 @@ internal sealed class JobHealthEvaluator
             return await EvaluateSelection(scheduler, history, overrides, [.. selection.Distinct()], query.IncludeHealthy, now, cancellationToken).ConfigureAwait(false);
         }
 
-        Dictionary<JobKey, JobSuccessRequirement> requirements = await Requirements(scheduler, overrides, now, cancellationToken).ConfigureAwait(false);
+        Dictionary<JobKey, JobSuccessRequirement> requirements = await Requirements(scheduler, overrides, now, waitForFirstReading: true, cancellationToken).ConfigureAwait(false);
         string schedulerName = scheduler.SchedulerName;
 
         HashSet<JobKey> jobs = [.. requirements.Keys];
@@ -182,6 +182,11 @@ internal sealed class JobHealthEvaluator
     /// The health of every job held to a requirement, declared on the job or configured, and of no other: what
     /// the health check reports on. The jobs that need attention only, gravest first.
     /// </summary>
+    /// <remarks>
+    /// Never waits for a reading of the index: until the first one has finished, the declared windows are not known and
+    /// the configured ones alone are judged, so a liveness probe is never held by a scan of a large store. The reading
+    /// is started, and the first probe after it finishes judges the declared windows too.
+    /// </remarks>
     /// <param name="scheduler">The scheduler whose jobs and triggers are read.</param>
     /// <param name="history">The store holding the scheduler's run statuses.</param>
     /// <param name="configured">The health check's requirements for the scheduler, which win over a job's own.</param>
@@ -205,7 +210,7 @@ internal sealed class JobHealthEvaluator
         DateTimeOffset now = scheduler.TimeProvider.GetUtcNow();
         Dictionary<JobKey, JobSuccessRequirement> overrides = Configured(configured);
         Dictionary<JobKey, JobSuccessRequirement> requirements = readDeclared
-            ? await Requirements(scheduler, overrides, now, cancellationToken).ConfigureAwait(false)
+            ? await Requirements(scheduler, overrides, now, waitForFirstReading: false, cancellationToken).ConfigureAwait(false)
             : overrides;
         if (requirements.Count == 0)
         {
@@ -228,11 +233,25 @@ internal sealed class JobHealthEvaluator
     /// <summary>
     /// Whether any stored job declares a window, read from the index.
     /// </summary>
-    public async ValueTask<bool> AnyDeclared(IScheduler scheduler, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Answered from any reading there is, however old, and never reads again for it: the health check asks this once
+    /// per process. <see langword="null" /> while the first reading is still being made, which this starts and does not
+    /// wait for.
+    /// </remarks>
+    public async ValueTask<bool?> AnyDeclared(IScheduler scheduler, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
 
-        return (await Index(scheduler, scheduler.TimeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false)).Requirements.Count > 0;
+        lock (indexLock)
+        {
+            if (index is { } reading)
+            {
+                return reading.Requirements.Count > 0;
+            }
+        }
+
+        await Index(scheduler, scheduler.TimeProvider.GetUtcNow(), waitForFirstReading: false, cancellationToken).ConfigureAwait(false);
+        return null;
     }
 
     /// <summary>
@@ -303,15 +322,22 @@ internal sealed class JobHealthEvaluator
     }
 
     /// <summary>
-    /// The declared windows from the index, with the configured ones over them.
+    /// The declared windows from the index, with the configured ones over them; the configured ones alone while the
+    /// first reading is being made, when <paramref name="waitForFirstReading" /> is not set.
     /// </summary>
     private async ValueTask<Dictionary<JobKey, JobSuccessRequirement>> Requirements(
         IScheduler scheduler,
         Dictionary<JobKey, JobSuccessRequirement> overrides,
         DateTimeOffset now,
+        bool waitForFirstReading,
         CancellationToken cancellationToken)
     {
-        RequirementIndex reading = await Index(scheduler, now, cancellationToken).ConfigureAwait(false);
+        RequirementIndex? reading = await Index(scheduler, now, waitForFirstReading, cancellationToken).ConfigureAwait(false);
+        if (reading is null)
+        {
+            return new Dictionary<JobKey, JobSuccessRequirement>(overrides);
+        }
+
         Prune(reading, overrides);
 
         Dictionary<JobKey, JobSuccessRequirement> requirements = new(reading.Requirements);
@@ -353,14 +379,20 @@ internal sealed class JobHealthEvaluator
     /// <para>
     /// One reading at a time, on no caller's token. The first reader waits for the first reading with its own token:
     /// cancelled, it stops waiting and the reading goes on, so the next reader is answered from it rather than starting
-    /// again. Once there is a reading, a reader is answered from it at once while the next is made.
+    /// again. A reader that does not wait for the first reading, the health check, is answered with
+    /// <see langword="null" /> until it exists. Once there is a reading, a reader is answered from it at once while the
+    /// next is made.
+    /// </para>
+    /// <para>
+    /// The reading starts with the caller's execution context suppressed: it outlives the request or probe that started
+    /// it, and its store calls belong under no span of that caller's, nor any other ambient value of it.
     /// </para>
     /// <para>
     /// The age is measured on the scheduler's clock; a clock that went backwards reads it again. A reading that fails
     /// is reported to the readers waiting for it, and the next reader starts another.
     /// </para>
     /// </remarks>
-    private async ValueTask<RequirementIndex> Index(IScheduler scheduler, DateTimeOffset now, CancellationToken cancellationToken)
+    private async ValueTask<RequirementIndex?> Index(IScheduler scheduler, DateTimeOffset now, bool waitForFirstReading, CancellationToken cancellationToken)
     {
         Task<RequirementIndex> pending;
         Task<RequirementIndex>? started = null;
@@ -375,7 +407,18 @@ internal sealed class JobHealthEvaluator
 
             if (building is null)
             {
-                building = started = Task.Run(() => Read(scheduler, now), CancellationToken.None);
+                // Outside the caller's ExecutionContext, so Activity.Current and every AsyncLocal of the probe or request
+                // that happened to start it stay behind: the reading's store spans would otherwise sit under a request
+                // that had ended.
+                AsyncFlowControl? flow = ExecutionContext.IsFlowSuppressed() ? null : ExecutionContext.SuppressFlow();
+                try
+                {
+                    building = started = Task.Run(() => Read(scheduler, now), CancellationToken.None);
+                }
+                finally
+                {
+                    flow?.Undo();
+                }
             }
 
             pending = building;
@@ -392,7 +435,12 @@ internal sealed class JobHealthEvaluator
                 TaskScheduler.Default);
         }
 
-        return previous ?? await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (previous is not null || !waitForFirstReading)
+        {
+            return previous;
+        }
+
+        return await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         void Finished(Task<RequirementIndex> reading)
         {

@@ -19,6 +19,8 @@
 
 #nullable enable
 
+using System.Diagnostics;
+
 using FakeItEasy;
 
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -331,6 +333,7 @@ public class JobHealthEvaluatorTest
         fixture.Store(Nightly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Degraded));
         await fixture.Record(Nightly, JobRunResult.Failed, Start.AddMinutes(-1));
         await fixture.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-1));
+        await fixture.Evaluate();
         (await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, [])).Select(x => x.Job).Should().Equal([Nightly]);
 
         fixture.Store(Hourly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Degraded));
@@ -345,6 +348,58 @@ public class JobHealthEvaluatorTest
             async () => await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, []),
             answer => answer.Count == 2);
         after.Select(x => x.Job).Should().Equal([Hourly, Nightly], "the next reading holds the window declared meanwhile");
+    }
+
+    /// <summary>
+    /// The health check's reading never waits for the first scan: until it has finished, the configured windows alone are
+    /// judged, and the scan goes on.
+    /// </summary>
+    [Test]
+    public async Task TheRequiredOnlyReadingDoesNotWaitForTheFirstScan()
+    {
+        Fixture fixture = new();
+        fixture.Store(Nightly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Degraded));
+        await fixture.Record(Nightly, JobRunResult.Failed, Start.AddMinutes(-1));
+        await fixture.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-1));
+        fixture.QueryJobsGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<RequiredJobOptions> configured = [new() { Name = Hourly.Name, Group = Hourly.Group, SucceededWithin = TimeSpan.FromHours(1) }];
+
+        List<JobHealth> first = await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, configured).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        first.Select(x => x.Job).Should().Equal([Hourly], "the configured job alone, at once");
+
+        fixture.QueryJobsGate.SetResult();
+        List<JobHealth> later = await Eventually(
+            async () => await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, configured),
+            answer => answer.Count == 2);
+        later.Select(x => x.Job).Should().Equal([Hourly, Nightly], "the first reading the check started has finished");
+    }
+
+    /// <summary>
+    /// The reading outlives whatever started it, so it does not carry the caller's ExecutionContext: its store calls do not
+    /// appear under a probe's or a request's span after that request ended.
+    /// </summary>
+    [Test]
+    public async Task TheReadingDoesNotCarryTheCallersActivity()
+    {
+        Fixture fixture = new();
+        fixture.Store(Nightly);
+        Activity? seen = null;
+        bool asked = false;
+        A.CallTo(() => fixture.Scheduler.QueryJobs(A<JobQuery>._, A<CancellationToken>._)).ReturnsLazily((JobQuery _, CancellationToken _) =>
+        {
+            seen = Activity.Current;
+            asked = true;
+            return new ValueTask<PagedResult<JobHeader>>(new PagedResult<JobHeader>([], HasMore: false));
+        });
+
+        using (Activity probe = new Activity("health-probe").Start())
+        {
+            Activity.Current.Should().BeSameAs(probe);
+            await fixture.Evaluate();
+        }
+
+        asked.Should().BeTrue();
+        seen.Should().BeNull("the reading runs outside the probe's span, which ends before it may");
     }
 
     /// <summary>
@@ -426,6 +481,7 @@ public class JobHealthEvaluatorTest
         await fixture.Record(Nightly, JobRunResult.Failed, Start.AddMinutes(-1));
         await fixture.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-1));
 
+        await fixture.Evaluate();
         List<JobHealth> answer = await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, []);
 
         answer.Should().ContainSingle().Which.Job.Should().Be(Nightly,

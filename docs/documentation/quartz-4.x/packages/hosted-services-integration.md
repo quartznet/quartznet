@@ -232,7 +232,8 @@ builder.Services.AddHealthChecks().AddQuartz(options =>
 `options.RequireSuccessWithin(new JobKey("nightly-report", "reports"), TimeSpan.FromHours(26))` makes the check
 *degraded* once that job has not succeeded for 26 hours, or *unhealthy* if you pass `HealthStatus.Unhealthy`. From
 4.10 a job can declare its window itself, `RequireSuccessWithin` on its builder, and a required job that is failing
-or has a trigger in `ERROR` is *degraded* inside its window too.
+or has a trigger in `ERROR` is *degraded* inside its window too. A probe never waits for the scan that finds declared
+windows: until the first has finished it judges the configured ones alone, so a `live` probe is not held by it.
 
 - It reads each job's run status from the execution history, which must keep one. Without it the host fails
   at startup.
