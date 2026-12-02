@@ -17,6 +17,8 @@
  */
 #endregion
 
+using Microsoft.AspNetCore.Components.Endpoints.Infrastructure;
+using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -52,8 +54,7 @@ public static class QuartzDashboardServiceCollectionExtensions
             optionsBuilder.Configure(configure);
         }
 
-        services.AddRazorComponents()
-            .AddInteractiveServerComponents();
+        AddBlazorServer(services);
 
         services.AddSignalR();
         services.AddHttpContextAccessor();
@@ -71,6 +72,64 @@ public static class QuartzDashboardServiceCollectionExtensions
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers the Blazor Server the dashboard renders with, unless the application has registered Blazor Server
+    /// itself, whose registration then stays as the application made it (#4521).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Blazor's <c>AddServerSideBlazor</c>, which <c>AddInteractiveServerComponents</c> runs, is not idempotent. Each
+    /// call registers the circuit hub's options again, after anything the application configured: SignalR's global
+    /// options copied onto the hub, then Blazor's protocol. A second call puts the hub's <c>ClientTimeoutInterval</c>
+    /// and <c>MaximumReceiveMessageSize</c> back to SignalR's defaults. An application that registers Blazor after this
+    /// call needs nothing: its configuration runs after the dashboard's.
+    /// </para>
+    /// <para>
+    /// Blazor Server is recognised by <see cref="ProtectedLocalStorage" />: a public type that only
+    /// <c>AddServerSideBlazor</c> registers, the same way on every ASP.NET Core the dashboard runs on, and that nothing
+    /// outside Blazor Server can use.
+    /// </para>
+    /// <para>
+    /// The dashboard then adds only what its endpoints need beyond it, which an application that called
+    /// <c>AddServerSideBlazor</c> alone lacks: the Razor components' endpoint services and the provider that maps the
+    /// server render mode's endpoints. Both are added idempotently, so a Blazor Web App gets nothing new. The provider's
+    /// type is Blazor's own and internal, so it is taken from a registration made aside rather than named.
+    /// </para>
+    /// </remarks>
+    private static void AddBlazorServer(IServiceCollection services)
+    {
+        if (!ApplicationRegisteredBlazorServer(services))
+        {
+            services.AddRazorComponents().AddInteractiveServerComponents();
+            return;
+        }
+
+        services.AddRazorComponents();
+
+        ServiceCollection aside = new();
+        aside.AddRazorComponents().AddInteractiveServerComponents();
+        foreach (ServiceDescriptor descriptor in aside)
+        {
+            if (descriptor.ServiceType == typeof(RenderModeEndpointProvider))
+            {
+                services.TryAddEnumerable(descriptor);
+            }
+        }
+    }
+
+    private static bool ApplicationRegisteredBlazorServer(IServiceCollection services)
+    {
+        foreach (ServiceDescriptor descriptor in services)
+        {
+            if (descriptor.ServiceType == typeof(ProtectedLocalStorage))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static readonly char[] InvalidDashboardPathChars = ['{', '}', '?', '#'];
