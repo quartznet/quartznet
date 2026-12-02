@@ -1355,6 +1355,112 @@ public class HistoryPageTest
         History.ShortExceptionType("Outer+NestedException").Should().Be("Outer+NestedException", "a name with no namespace is itself");
     }
 
+    /// <summary>
+    /// A run with failed items wears a chip under its result whose title is its count line, and a run whose items all
+    /// went well says how many it had (#4520).
+    /// </summary>
+    [Test]
+    public void ARunWithFailedItemsWearsAChipAndOneWithoutSaysHowManyItemsItHad()
+    {
+        GivenHistory(
+            Run(JobRunResult.Failed) with { ItemCount = 20, FailedItemCount = 1 },
+            Run(JobRunResult.Succeeded) with { ItemCount = 2, FailedItemCount = 1, Items = [JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")] },
+            Run(JobRunResult.Succeeded) with { ItemCount = 20, FailedItemCount = 0 },
+            Run(JobRunResult.Succeeded));
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        List<IElement> chips = [.. page.FindAll("[data-testid=history-failed-items]")];
+        chips.Select(chip => chip.TextContent).Should().Equal(["1/20 items failed", "1/2 items failed"]);
+        chips[0].GetAttribute("title").Should().Be("20 items: 1 failed", "a listing carries the counts, and the title says what they are");
+        chips[0].ClassList.Should().Contain("qz-item-chip-danger");
+        chips[1].GetAttribute("title").Should().Be("2 items: 1 succeeded, 1 failed", "with every item at hand, the title tallies each result");
+        chips[1].ClassList.Should().Contain("qz-item-chip-warning", "the job counted the run a success, and an item still failed");
+        page.FindAll("[data-testid=history-item-count]").Should().ContainSingle()
+            .Which.TextContent.Should().Be("20 items", "a run whose items all went well says only how many it had");
+    }
+
+    [Test]
+    public void TheItemsFilterAsksForTheRunsWithFailedItemsAndTheChartFallsBackToThePage()
+    {
+        GivenHistory(Run(JobRunResult.Failed) with { ItemCount = 20, FailedItemCount = 1 });
+
+        context.Navigate("/quartz/history?items=failed");
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.HasFailedItems == true),
+                A<CancellationToken>._))
+            .MustHaveHappened();
+        // The statistics count runs by result and know no items, so the chart would count runs the listing leaves out.
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
+        page.Find("[data-testid=history-items-statistics-note]").TextContent.Should().Contain("over the rows on this page");
+        page.FindAll("[data-testid=history-window-stats]").Should().BeEmpty();
+        page.Find("#history-items-filter").GetAttribute("value").Should().Be("failed");
+        page.Markup.Should().Contain("With failed items", "the summary names the filter");
+    }
+
+    [Test]
+    public void ChangingTheItemsFilterNarrowsTheListingAndTheLinkAndClearDropsIt()
+    {
+        GivenHistory(Run(JobRunResult.Succeeded));
+
+        IRenderedComponent<History> page = context.Render<History>();
+        page.Find("#history-items-filter").Change("failed");
+
+        context.CurrentUri.Should().EndWith("/quartz/history?items=failed",
+            "the filter applies on change, as the origin does, and is a query parameter so a narrowed listing is a link");
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.HasFailedItems == true),
+                A<CancellationToken>._))
+            .MustHaveHappened());
+
+        page.Find(".qz-filter-clear").Click();
+
+        context.CurrentUri.Should().EndWith("/quartz/history", "Clear drops the Items filter with the rest");
+        page.WaitForAssertion(() => page.Markup.Should().NotContain("· With failed items", "the summary no longer names the filter"));
+    }
+
+    [Test]
+    public void AnItemsValueNobodyRecognisesListsEveryRun()
+    {
+        GivenHistory(Run(JobRunResult.Succeeded));
+
+        context.Navigate("/quartz/history?items=sideways");
+
+        context.Render<History>();
+
+        A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.HasFailedItems == null),
+                A<CancellationToken>._))
+            .MustHaveHappened();
+    }
+
+    /// <summary>
+    /// A scheduler in another process whose host is older than 4.10 cannot filter by failed items, and the page says
+    /// so, as for the origin filter.
+    /// </summary>
+    [Test]
+    public void ATargetTooOldForTheItemsFilterSaysSo()
+    {
+        A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => query.HasFailedItems != null),
+                A<CancellationToken>._))
+            .Throws(new Quartz.HttpApiContract.OlderHostException(
+                "The scheduler 'QuartzScheduler' is reached over HTTP and its host runs Quartz 4.9.1, whose history routes ignore the failed-items filter.",
+                new Version(4, 9, 1),
+                new Version(4, 10)));
+
+        context.Navigate("/quartz/history?items=failed");
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find("[data-testid=history-filter-unsupported]").TextContent.Should().Contain("4.9.1");
+        page.Find("#history-items-filter").Should().NotBeNull("the filter stays there to be cleared");
+    }
+
     [Test]
     public void TheOriginFilterAsksForTheOriginTheUrlNames()
     {

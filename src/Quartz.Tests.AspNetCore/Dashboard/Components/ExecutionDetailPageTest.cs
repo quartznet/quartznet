@@ -294,6 +294,108 @@ public class ExecutionDetailPageTest
         });
     }
 
+    /// <summary>
+    /// A run over items lists them, failed first as the row keeps them, under one count line, and its Result row says
+    /// how many failed (#4520).
+    /// </summary>
+    [Test]
+    public void ARunsItemsAreListedUnderTheirCountLineAndTheResultSaysHowManyFailed()
+    {
+        List<JobRunItem> items = [JobRunItem.Failed("acme", "timed out"), JobRunItem.Skipped("initech", "no invoices")];
+        items.AddRange(Enumerable.Range(1, 18).Select(i => JobRunItem.Succeeded("tenant-" + i)));
+        GivenExecution(Entry() with
+        {
+            Succeeded = false,
+            Result = JobRunResult.Failed,
+            Summary = "1 of 20 items failed: acme.",
+            Items = items,
+            ItemCount = 20,
+            FailedItemCount = 1
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            Words(page.Find("[data-testid=execution-result]").TextContent).Should().Be("Failed · 1 of 20 items failed",
+                "the Result row says how many items failed beside the run's own result");
+            page.Find("[data-testid=execution-failed-items]").ClassList.Should().Contain("qz-item-chip-danger",
+                "on a failed run the count wears the failure's colour");
+            page.Find("[data-testid=execution-item-count]").TextContent.Should().Be("20 items: 18 succeeded, 1 skipped, 1 failed");
+            page.FindAll("[data-testid=execution-items-partial]").Should().BeEmpty("every item is listed");
+
+            List<IElement> rows = [.. page.FindAll("[data-testid=execution-items] tbody tr")];
+            rows.Should().HaveCount(20);
+            rows[0].Children[0].TextContent.Should().Be("acme", "the failed item is first, as the row keeps it");
+            rows[0].Children[1].TextContent.Trim().Should().Be("Failed");
+            rows[0].Children[2].TextContent.Should().Be("timed out");
+            rows[2].Children[2].TextContent.Should().Be("—", "an item with no message says so");
+        });
+    }
+
+    [Test]
+    public void APartialListOfItemsSaysHowManyFit()
+    {
+        GivenExecution(Entry() with
+        {
+            Succeeded = false,
+            Result = JobRunResult.Failed,
+            Items = [JobRunItem.Failed("a"), JobRunItem.Failed("b"), JobRunItem.Failed("c"), JobRunItem.Succeeded("d")],
+            ItemCount = 2000,
+            FailedItemCount = 3
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=execution-item-count]").TextContent.Should().Be("2,000 items: 3 failed",
+                "with only some items at hand, the line says what the row counted whole");
+            page.Find("[data-testid=execution-items-partial]").TextContent.Should().Be(
+                "Showing the 4 items that fit of 2,000: every failed item is listed first.");
+            page.FindAll("[data-testid=execution-items] tbody tr").Should().HaveCount(4);
+        });
+    }
+
+    [Test]
+    public void ASucceededRunWithFailedItemsWearsTheWarningChip()
+    {
+        GivenExecution(Entry() with
+        {
+            Result = JobRunResult.Succeeded,
+            Items = [JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")],
+            ItemCount = 2,
+            FailedItemCount = 1
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            Words(page.Find("[data-testid=execution-result]").TextContent).Should().Be("Succeeded · 1 of 2 items failed");
+            page.Find("[data-testid=execution-failed-items]").ClassList.Should().Contain("qz-item-chip-warning",
+                "a run the job counted a success still had an item fail, which is not a clean run");
+        });
+    }
+
+    [Test]
+    public void ARunWithoutItemsHasNoItemsSection()
+    {
+        GivenExecution(Entry() with { Result = JobRunResult.Succeeded });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=execution-no-metrics]").Should().NotBeNull("the Metrics section is as it was");
+            page.FindAll("[data-testid=execution-item-count]").Should().BeEmpty(
+                "most jobs never report items, so a run without them gets no section and no hint");
+            page.FindAll("[data-testid=execution-items]").Should().BeEmpty();
+            page.FindAll("[data-testid=execution-failed-items]").Should().BeEmpty();
+            page.FindAll("h2").Select(h => h.TextContent).Should().NotContain("Items");
+        });
+    }
+
     [Test]
     public void ARunThatReportedNoMetricsSaysHowAJobReportsThem()
     {
@@ -731,6 +833,9 @@ public class ExecutionDetailPageTest
                 A<CancellationToken>._))
             .MustHaveHappened();
     }
+
+    /// <summary>A cell's text with its markup's line breaks and indentation read as single spaces.</summary>
+    private static string Words(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
 
     private IRenderedComponent<ExecutionDetail> Render(string entryId)
     {

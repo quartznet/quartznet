@@ -986,7 +986,7 @@ an application's own audit entry id, cut to 200 characters.
 ### The item columns
 
 What a run achieved for each thing it worked through, from `JobRunReport.Items`: see
-[Job outcomes](../quartz-4.x/how-tos/job-outcomes.md).
+[Report items](../quartz-4.x/how-tos/job-outcomes.md#report-items).
 
 | Column | Type | Holds |
 |---|---|---|

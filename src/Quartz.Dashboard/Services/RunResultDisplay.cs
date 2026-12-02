@@ -62,6 +62,117 @@ internal static class RunResultDisplay
         _ => result.ToString()
     };
 
+    /// <summary>
+    /// The History row's chip for a run with failed items, <c>1/20 items failed</c>; <see langword="null" /> for a run
+    /// with none failed, or with no items.
+    /// </summary>
+    public static string? FailedItemsChip(DashboardHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        return entry is { ItemCount: { } count, FailedItemCount: { } failed and > 0 }
+            ? Count(failed) + "/" + Count(count) + " items failed"
+            : null;
+    }
+
+    /// <summary>
+    /// What an execution's Result row adds for a run with failed items, <c>1 of 20 items failed</c>;
+    /// <see langword="null" /> for a run with none failed, or with no items.
+    /// </summary>
+    public static string? FailedItemsText(DashboardHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        return entry is { ItemCount: { } count, FailedItemCount: { } failed and > 0 }
+            ? Count(failed) + " of " + Items(count) + " failed"
+            : null;
+    }
+
+    /// <summary>
+    /// The class of the chip that counts a run's failed items: the warning tint on a run that counts as a success,
+    /// which only the items say went partly wrong, and the danger tint on one that failed.
+    /// </summary>
+    public static string FailedItemsChipClass(DashboardHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        return entry.EffectiveResult is JobRunResult.Succeeded or JobRunResult.Skipped
+            ? "qz-item-chip qz-item-chip-warning"
+            : "qz-item-chip qz-item-chip-danger";
+    }
+
+    /// <summary>
+    /// A run's items in one line, <c>20 items: 18 succeeded, 1 skipped, 1 failed</c>; <see langword="null" /> for a run
+    /// with no items.
+    /// </summary>
+    /// <remarks>
+    /// Each result is counted from the items when all of them are at hand. A listing carries only the counts, and a
+    /// run with more items than its row keeps lists only some of them, so then the line says how many failed, which
+    /// the row counts whole.
+    /// </remarks>
+    public static string? ItemCountLine(DashboardHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        if (entry.ItemCount is not { } count)
+        {
+            return null;
+        }
+
+        if (count == 0)
+        {
+            return "No items";
+        }
+
+        if (entry.Items is not { } items || items.Count != count)
+        {
+            return Items(count) + ": " + Count(entry.FailedItemCount ?? 0) + " failed";
+        }
+
+        // The successes first and the failures last, as a reader tallies them: most went well, these did not.
+        List<string> parts = [];
+        foreach (JobRunResult result in (JobRunResult[]) [JobRunResult.Succeeded, JobRunResult.Skipped, JobRunResult.Cancelled, JobRunResult.Failed])
+        {
+            int n = items.Count(item => item.Result == result);
+            if (n > 0)
+            {
+                parts.Add(Count(n) + " " + Label(result).ToLowerInvariant());
+            }
+        }
+
+        int other = items.Count(item => item.Result is not (JobRunResult.Succeeded or JobRunResult.Skipped or JobRunResult.Cancelled or JobRunResult.Failed));
+        if (other > 0)
+        {
+            parts.Add(Count(other) + " other");
+        }
+
+        return Items(count) + ": " + string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// What an execution's Items section says of a list its row kept only part of,
+    /// <c>Showing the 380 items that fit of 2,000: every failed item is listed first.</c>; <see langword="null" /> when
+    /// every item is listed.
+    /// </summary>
+    public static string? PartialItemsNote(DashboardHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        if (entry is not { Items: { } items, ItemCount: { } count } || count <= items.Count)
+        {
+            return null;
+        }
+
+        string shown = "Showing the " + Count(items.Count) + " items that fit of " + Count(count);
+        return (entry.FailedItemCount ?? 0) <= items.Count
+            ? shown + ": every failed item is listed first."
+            : shown + ": all of them failed, and " + Count((entry.FailedItemCount ?? 0) - items.Count) + " more failed items are left off.";
+    }
+
+    private static string Items(int count) => Count(count) + (count == 1 ? " item" : " items");
+
+    private static string Count(int count) => count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
     public static string Label(MisfireReason reason) => reason switch
     {
         MisfireReason.Overlap => "Overlap",

@@ -243,10 +243,13 @@ namespace Quartz.Dashboard.Services
         public string? EntryId { get; init; }
         public string? ExceptionMessage { get; init; }
         public string? ExceptionType { get; init; }
+        public int? FailedItemCount { get; init; }
         public string? FireInstanceId { get; init; }
         public System.DateTimeOffset FiredAtUtc { get; init; }
         public string? Input { get; init; }
         public bool InputTooLarge { get; init; }
+        public int? ItemCount { get; init; }
+        public System.Collections.Generic.List<Quartz.JobRunItem>? Items { get; init; }
         public string JobGroup { get; init; }
         public string JobName { get; init; }
         public string? Log { get; init; }
@@ -273,6 +276,7 @@ namespace Quartz.Dashboard.Services
         public string? FireInstanceId { get; init; }
         public System.DateTimeOffset? FiredBefore { get; init; }
         public System.DateTimeOffset? FiredFrom { get; init; }
+        public bool? HasFailedItems { get; init; }
         public bool IncludeBackfills { get; init; }
         public Quartz.Dashboard.Services.JobKeyDto? Job { get; init; }
         public string? JobFilter { get; init; }

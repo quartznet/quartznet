@@ -66,7 +66,10 @@ internal static class DashboardHistoryMapping
             StartDelay = entry.StartDelay,
             Origin = entry.Origin,
             ExceptionType = entry.ExceptionType,
-            RequestedBy = entry.RequestedBy
+            RequestedBy = entry.RequestedBy,
+            Items = entry.Items,
+            ItemCount = entry.ItemCount,
+            FailedItemCount = entry.FailedItemCount
         };
     }
 
@@ -99,7 +102,10 @@ internal static class DashboardHistoryMapping
             StartDelay = entry.StartDelay,
             Origin = entry.Origin,
             ExceptionType = entry.ExceptionType,
-            RequestedBy = entry.RequestedBy
+            RequestedBy = entry.RequestedBy,
+            Items = entry.Items,
+            ItemCount = entry.ItemCount,
+            FailedItemCount = entry.FailedItemCount
         };
     }
 
@@ -155,6 +161,7 @@ internal static class DashboardHistoryMapping
             Results = query.Results,
             Origin = query.Origin,
             ExceptionType = query.ExceptionType,
+            HasFailedItems = query.HasFailedItems,
             Skip = query.Skip,
             Take = query.Take,
             IncludeTotalCount = query.IncludeTotalCount
@@ -181,6 +188,7 @@ internal static class DashboardHistoryMapping
             Results = query.Results,
             Origin = query.Origin,
             ExceptionType = query.ExceptionType,
+            HasFailedItems = query.HasFailedItems,
             Skip = query.Skip,
             Take = query.Take,
             IncludeTotalCount = query.IncludeTotalCount

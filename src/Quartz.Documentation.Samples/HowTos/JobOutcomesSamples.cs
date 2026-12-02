@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -32,6 +34,59 @@ public sealed class JobOutcomesSamples
     }
 
     #endregion
+
+    #region sample_job_outcome_items
+
+    [DisallowConcurrentExecution]
+    public sealed class SendInvoicesJob(ITenantDirectory tenants, IInvoiceSender invoices) : IJob
+    {
+        public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            ConcurrentBag<JobRunItem> items = [];
+
+            await Parallel.ForEachAsync(
+                await tenants.List(cancellationToken),
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                async (tenant, token) =>
+                {
+                    try
+                    {
+                        int sent = await invoices.Send(tenant, token);
+                        items.Add(sent == 0 ? JobRunItem.Skipped(tenant, "no invoices due") : JobRunItem.Succeeded(tenant, $"{sent} sent"));
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        // One tenant's failure is that tenant's item, not the run's exception.
+                        items.Add(JobRunItem.Failed(tenant, e.Message));
+                    }
+                });
+
+            // Failed when any tenant failed, otherwise Succeeded, otherwise Skipped.
+            context.Result = JobRunReport.FromItems(items, "nightly invoices");
+        }
+    }
+
+    public interface ITenantDirectory
+    {
+        ValueTask<IReadOnlyList<string>> List(CancellationToken cancellationToken);
+    }
+
+    public interface IInvoiceSender
+    {
+        ValueTask<int> Send(string tenant, CancellationToken cancellationToken);
+    }
+
+    #endregion
+
+    public static void ReportingASuccessWithItems(IJobExecutionContext context, List<JobRunItem> items)
+    {
+        #region sample_job_outcome_items_success
+
+        // Recorded and shown all the same, and the job's status and health stay green.
+        context.Result = JobRunReport.Succeeded("nightly invoices") with { Items = items };
+
+        #endregion
+    }
 
     public static void KeepingHistoryByResult(IHostApplicationBuilder builder)
     {

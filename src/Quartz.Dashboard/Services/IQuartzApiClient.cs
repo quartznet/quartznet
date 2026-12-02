@@ -1435,6 +1435,15 @@ public sealed record DashboardHistoryQuery : PagedQuery
     /// or every failure when null. Added in 4.9.
     /// </summary>
     public string? ExceptionType { get; init; }
+
+    /// <summary>
+    /// Lists only the executions with at least one failed item, only the others, or all of them when null.
+    /// Added in 4.10.
+    /// </summary>
+    /// <remarks>
+    /// <inheritdoc cref="ExecutionHistoryQuery.HasFailedItems" path="/remarks" />
+    /// </remarks>
+    public bool? HasFailedItems { get; init; }
 }
 
 /// <summary>

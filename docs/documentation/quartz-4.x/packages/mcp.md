@@ -92,7 +92,7 @@ most 200; above is refused, never cut) and answer `hasMore`.
 | `list_triggers` | `QueryTriggers` | View | `state`, `groupContains`, `nameContains`, `job`, `nextFireBefore` |
 | `get_trigger` | `GetTrigger`, `GetTriggerState`, `GetTriggerFireTimes` | View | `group`, `name` |
 | `list_executing` | `QueryFireInstances` | View | none |
-| `query_history` | `QueryExecutionHistory` | View | `job`, `trigger`, `includeBackfills` (from 4.9: the trigger's backfilled slots too), `results`, `firedFrom`, `firedBefore`, `failedFinally` |
+| `query_history` | `QueryExecutionHistory` | View | `job`, `trigger`, `includeBackfills` (from 4.9: the trigger's backfilled slots too), `results`, `firedFrom`, `firedBefore`, `failedFinally`, `hasFailedItems` (from 4.10: only the runs with a failed item, or only the others). From 4.10 a row of a run with [items](../how-tos/job-outcomes.md#report-items) carries `itemCount` and `failedItemCount`; the summary's tally names the failed items, and the item list is never answered |
 | `get_job_run_status` | `GetJobRunStatus` | View | `group`, `name` |
 | `list_jobs_needing_attention` | `QueryJobHealth` | View | none. From 4.10: the jobs failing, with a trigger in `ERROR`, or past their [success window](../how-tos/job-outcomes.md#jobs-that-need-attention), and why, gravest first |
 | `pause_trigger` | `PauseTrigger` | Operate | `group`, `name`, `reason` (3–500 characters) |

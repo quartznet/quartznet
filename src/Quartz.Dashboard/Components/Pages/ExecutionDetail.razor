@@ -110,7 +110,10 @@
                     }</td></tr>
                 <tr><th>Duration</th><td>@FormatDuration(_entry.Duration)</td></tr>
                 <tr><th>Started late by</th><td data-testid="execution-start-delay">@FormatStartDelay(_entry.StartDelay)</td></tr>
-                <tr><th>Result</th><td><StateIndicator State="@RunResultDisplay.Label(_entry)" /></td></tr>
+                @* A run with failed items says how many beside its result (#4520), in the warning tint when the run still
+                   counts as a success, so a partial failure the job chose to call a success is not read as a clean run. *@
+                <tr><th>Result</th><td data-testid="execution-result"><StateIndicator State="@RunResultDisplay.Label(_entry)" />@if (RunResultDisplay.FailedItemsText(_entry) is { } failedItems)
+                    {<span class="qz-muted" aria-hidden="true"> · </span><span class="@RunResultDisplay.FailedItemsChipClass(_entry)" data-testid="execution-failed-items">@failedItems</span>}</td></tr>
                 <tr><th>Summary</th><td data-testid="execution-summary">@(string.IsNullOrEmpty(_entry.Summary) ? "—" : _entry.Summary)</td></tr>
                 @* A row written before 4.9 says only whether it was run by hand; one that knows its origin says that
                    instead, and once. *@
@@ -143,6 +146,36 @@
                 <tr><th>Input</th><td data-testid="execution-input-state">@RunAgainInput.State(_entry)</td></tr>
             </tbody>
         </table>
+
+        @* What the run achieved for each thing it worked through (#4520), only for a run that reported items: most jobs
+           never do, so unlike Metrics a run without them gets no hint. The row keeps the failed items first. *@
+        @if (RunResultDisplay.ItemCountLine(_entry) is { } itemCountLine)
+        {
+            <h2>Items</h2>
+            <p data-testid="execution-item-count">@itemCountLine</p>
+            @if (RunResultDisplay.PartialItemsNote(_entry) is { } partial)
+            {
+                <p class="qz-muted" data-testid="execution-items-partial">@partial</p>
+            }
+            @if (_entry.Items is { Count: > 0 } items)
+            {
+                <table class="qz-table qz-execution-table qz-items-table" data-testid="execution-items">
+                    <thead>
+                        <tr><th>Key</th><th>Result</th><th>Message</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (JobRunItem item in items)
+                        {
+                            <tr>
+                                <td class="qz-table-cell-mono">@item.Key</td>
+                                <td><StateIndicator State="@RunResultDisplay.Label(item.Result)" /></td>
+                                <td>@(string.IsNullOrEmpty(item.Message) ? "—" : item.Message)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        }
 
         @if (_entry.Input is { } input)
         {
