@@ -572,6 +572,11 @@ internal sealed class SchedulerScopedServiceProvider
 /// this type existed.
 /// </para>
 /// <para>
+/// An attached store's probe registers one too. It holds no scheduler, so nothing routes through it there
+/// but <see cref="ApplicationFallbackServiceProvider" />, which is where the store builder looks up the
+/// application's data sources.
+/// </para>
+/// <para>
 /// A record so that <c>with</c> can re-point it at a scope's provider while keeping what was computed
 /// once for the generation.
 /// </para>

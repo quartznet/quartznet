@@ -79,9 +79,19 @@ public sealed class DataSourceOptions
     /// from a connection string Quartz holds.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// This is the third way a data source can say where its connections come from, alongside
     /// <see cref="ConnectionString"/> and <see cref="ConnectionStringName"/>, and it wins over both.
     /// It is a setting rather than a builder method because it answers the same question they do.
+    /// </para>
+    /// <para>
+    /// A scheduler added at runtime through <c>ISchedulerRuntime</c>, and a dashboard's store-attached
+    /// window, live in a container of their own. They look for the data source there first and then in the
+    /// application's container, and one found in the application's stays the application's: removing the
+    /// scheduler does not dispose it. The same goes for <see cref="DataSourceServiceKey"/>,
+    /// <see cref="DataSourceFactory"/>'s provider and the configuration <see cref="ConnectionStringName"/>
+    /// is read from.
+    /// </para>
     /// </remarks>
     public bool UseRegisteredDataSource { get; set; }
 
@@ -110,8 +120,9 @@ public sealed class DataSourceOptions
     /// </summary>
     /// <remarks>
     /// The factory runs once, when the store's connection provider is first resolved, and is given the
-    /// container's service provider. Like <see cref="DataSourceServiceKey"/> it is settable from code
-    /// only.
+    /// container's service provider: for a scheduler in a container of its own, one that answers from the
+    /// application's container after its own (see <see cref="UseRegisteredDataSource"/>). Like
+    /// <see cref="DataSourceServiceKey"/> it is settable from code only.
     /// </remarks>
     public Func<IServiceProvider, System.Data.Common.DbDataSource>? DataSourceFactory { get; set; }
 }
