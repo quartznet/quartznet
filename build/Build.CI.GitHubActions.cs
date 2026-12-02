@@ -19,7 +19,7 @@ using Quartz.Build;
     GitHubActionsImage.WindowsLatest,
     GitHubActionsImage.UbuntuLatest,
     GitHubActionsImage.MacOsLatest,
-    OnPullRequestBranches = ["main", "3.x"],
+    OnPullRequestBranches = ["main", "3.x", "4.9.x"],
     OnPullRequestIncludePaths = ["**/*"],
     OnPullRequestExcludePaths = ["docs/**/*", "apidoc/**/*", "package.json", "package-lock.json", "README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "database/README.md", ".github/SECURITY.md", ".github/pull_request_template.md"],
     PublishArtifacts = false,
@@ -65,7 +65,7 @@ using Quartz.Build;
 [GitHubActions(
     "pr-tests-unit-net11",
     GitHubActionsImage.UbuntuLatest,
-    OnPullRequestBranches = ["main", "3.x"],
+    OnPullRequestBranches = ["main", "3.x", "4.9.x"],
     // database/ because the unit tests and the canary embed tables_sqlite.sql; testconfig.json and the tool
     // manifest because the test hosts and dotnet fallout read them.
     OnPullRequestIncludePaths = ["src/**/*", "build/**/*", "database/**/*", "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "global.json", "NuGet.config", "testconfig.json", ".config/dotnet-tools.json", ".github/workflows/pr-tests-unit-net11.yml"],
@@ -320,7 +320,7 @@ namespace Quartz.Build
         public DatabaseIntegrationGitHubActionsAttribute(string name, string database)
             : base(name, database, GitHubActionsImage.UbuntuLatest)
         {
-            OnPullRequestBranches = ["main", "3.x"];
+            OnPullRequestBranches = ["main", "3.x", "4.9.x"];
             OnPullRequestIncludePaths = ["**/*"];
             OnPullRequestExcludePaths = ["docs/**/*", "apidoc/**/*", "package.json", "package-lock.json", "README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "database/README.md", ".github/SECURITY.md", ".github/pull_request_template.md"];
             PublishArtifacts = false;
