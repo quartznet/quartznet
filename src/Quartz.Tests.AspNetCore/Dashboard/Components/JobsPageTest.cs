@@ -644,6 +644,66 @@ public class JobsPageTest
     }
 
     [Test]
+    public void EachJobShowsItsWindowAndAChipWhenLateOrInError()
+    {
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 3));
+
+        // Health is judged from the same history the run statuses are read from, so a source that answers one answers
+        // both; the chip sits beside the failing badge.
+        A.CallTo(() => context.Api.GetJobRunStatuses(A<string>._, A<IReadOnlyCollection<JobKeyDto>>._, A<CancellationToken>._))
+            .Returns(new List<JobRunStatus>());
+        A.CallTo(() => context.Api.GetJobHealth(A<string>._, A<JobHealthQuery>._, A<CancellationToken>._))
+            .Returns(new List<JobHealth>
+            {
+                new()
+                {
+                    Job = new JobKey("job-1", "reports"),
+                    Status = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy,
+                    Reasons =
+                    [
+                        new JobHealthReason { Kind = JobHealthReasonKind.NoSuccessWithin, Status = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy, SucceededWithin = new TimeSpan(1, 2, 0, 0) },
+                        new JobHealthReason { Kind = JobHealthReasonKind.TriggerInError, Status = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, Trigger = new TriggerKey("nightly", "reports") }
+                    ],
+                    Requirement = new JobSuccessRequirement(new TimeSpan(1, 2, 0, 0), Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy)
+                },
+                new()
+                {
+                    Job = new JobKey("job-2", "reports"),
+                    Status = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy,
+                    Reasons = [],
+                    Requirement = new JobSuccessRequirement(TimeSpan.FromHours(1), Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded)
+                },
+                new() { Job = new JobKey("job-3", "reports"), Status = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, Reasons = [] }
+            });
+
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        page.TextOfAll("th").Should().Contain("Succeeds within");
+        page.TextOfAll(".qz-job-succeeds-within").Should().Equal(["1.02:00:00", "01:00:00", "—"], "a job held to no window has a dash");
+        IElement chip = page.Find("[data-testid=job-health-chip]");
+        chip.TextContent.Trim().Should().Be("Unhealthy");
+        chip.GetAttribute("title").Should().Be("no success in 1.02:00:00; trigger in ERROR: reports.nightly");
+        page.FindAll("[data-testid=job-health-chip]").Should().HaveCount(1, "a healthy job wears no chip");
+
+        A.CallTo(() => context.Api.GetJobHealth(
+                TestData.SchedulerName,
+                A<JobHealthQuery>.That.Matches(query => query.IncludeHealthy && query.Jobs != null && query.Jobs.Count == 3),
+                A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public void ASourceThatCannotSayLeavesTheWindowColumnOut()
+    {
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 2));
+
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        page.TextOfAll("th").Should().NotContain("Succeeds within", "a source older than 4.10 cannot say which jobs need attention");
+        page.FindAll("[data-testid=job-health-chip]").Should().BeEmpty();
+    }
+
+    [Test]
     public void ASourceThatKeepsNoStatusLeavesTheColumnsOut()
     {
         GivenJobs(TestData.Dashboard.JobKeys("reports", 2));

@@ -2222,6 +2222,48 @@
     white-space: nowrap;
 }
 
+/* Why a job needs attention (#4502): one chip per reason, the failing badge among them, wrapping between chips and
+   never inside one. A key in a chip wraps between its words, as the listings' keys do. */
+.qz-health-reasons {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--qz-space-xs);
+}
+
+.qz-health-reason,
+.qz-table td a.qz-health-reason {
+    display: inline-block;
+    padding: 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--qz-color-warning) 30%, transparent);
+    border-radius: var(--qz-radius-full);
+    background-color: var(--qz-color-warning-bg);
+    color: var(--qz-color-warning);
+    font-size: var(--qz-font-size-xs);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.qz-health-reason-error,
+.qz-table td a.qz-health-reason-error {
+    border-color: color-mix(in srgb, var(--qz-color-danger) 30%, transparent);
+    background-color: var(--qz-color-danger-bg);
+    color: var(--qz-color-danger-hover);
+}
+
+.qz-health-reason-detail {
+    font-size: var(--qz-font-size-xs);
+    white-space: nowrap;
+}
+
+/* The Jobs page's chip beside the failing badge: late or in error, which the Failing column does not say. */
+.qz-job-health-chip {
+    margin-left: var(--qz-space-xs);
+    white-space: nowrap;
+}
+
 /* ==========================================================================
    13. BUTTONS
    ========================================================================== */

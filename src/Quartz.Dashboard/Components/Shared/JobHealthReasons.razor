@@ -1,0 +1,64 @@
+@using System.Globalization
+@using Microsoft.Extensions.Diagnostics.HealthChecks
+@using Microsoft.Extensions.Options
+@using Quartz
+@using Quartz.Dashboard.Services
+@inject SchedulerState Scheduler
+@inject IOptions<QuartzDashboardOptions> Options
+
+@* Why one job needs attention (#4502), one chip per reason, gravest first as the answer orders them: "failing ×N"
+   to the job's failed runs, "trigger in ERROR" to the trigger, whose page offers the reset, and "no success in"
+   the window, with the last success in the selected time zone. *@
+<span class="qz-health-reasons" data-testid="job-health-reasons">
+    @foreach (JobHealthReason reason in Health.Reasons)
+    {
+        switch (reason.Kind)
+        {
+            case JobHealthReasonKind.Failing:
+                <a class="qz-failing-badge"
+                   href="@FailuresPath"
+                   title="@reason.LastFailureMessage"
+                   aria-label="@DisplayValueHelper.FormatFailingLinkLabel(reason.ConsecutiveFailures, DisplayValueHelper.FormatKey(Health.Job.Group, Health.Job.Name))"
+                   data-testid="job-health-failing">@DisplayValueHelper.FormatFailing(reason.ConsecutiveFailures)</a>
+                break;
+
+            case JobHealthReasonKind.TriggerInError when reason.Trigger is { } trigger:
+                <a class="qz-health-reason qz-health-reason-error"
+                   href="@TriggerPath(trigger)"
+                   title="The scheduler could not start a firing of this trigger. Its page offers the reset."
+                   data-testid="job-health-trigger-in-error">trigger in ERROR: @DisplayValueHelper.FormatKey(trigger.Group, trigger.Name)</a>
+                break;
+
+            case JobHealthReasonKind.NoSuccessWithin:
+                <span class="qz-health-reason @(reason.Status == HealthStatus.Unhealthy ? "qz-health-reason-error" : "qz-health-reason-warning")"
+                      title="@LateTitle(reason)"
+                      data-testid="job-health-late">no success in @Span(reason.SucceededWithin)</span>
+                <span class="qz-muted qz-health-reason-detail">@(reason.LastSucceededAtUtc is { } succeeded ? "last " + Scheduler.FormatInSelectedTimeZone(succeeded, "u") : "never succeeded")</span>
+                break;
+        }
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public JobHealth Health { get; set; } = null!;
+
+    private string FailuresPath => DashboardLink.To(
+        Options.Value,
+        "history?outcome=failed&jobGroup=" + Uri.EscapeDataString(Health.Job.Group) + "&jobName=" + Uri.EscapeDataString(Health.Job.Name) + "&result=failed");
+
+    private string TriggerPath(TriggerKey trigger)
+    {
+        return DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(trigger.Group) + "/" + Uri.EscapeDataString(trigger.Name));
+    }
+
+    private string LateTitle(JobHealthReason reason)
+    {
+        string judged = reason.LastSucceededAtUtc is null && reason.JudgedFromUtc is { } since
+            ? "; no success is recorded, so it is judged from " + Scheduler.FormatInSelectedTimeZone(since, "u") + ", when this process first evaluated it"
+            : "";
+        return "Must succeed within " + Span(reason.SucceededWithin) + judged;
+    }
+
+    internal static string Span(TimeSpan? span) => span is { } value ? value.ToString("c", CultureInfo.InvariantCulture) : "—";
+}

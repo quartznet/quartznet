@@ -9,9 +9,11 @@
 @inject IOptions<QuartzDashboardOptions> Options
 @inject IServiceProvider Services
 
-@* "Anything wrong right now?" on one screen (#4411). The overdue count and the failing jobs are one read each,
-   so they follow the overview's five seconds; the day's run statistics count a day of history and follow
-   History's thirty. A part whose source cannot answer is left out, as the Jobs page leaves out its columns. *@
+@* "Anything wrong right now?" on one screen (#4411). The overdue count and the jobs needing attention are one read
+   each, so they follow the overview's five seconds; the day's run statistics count a day of history and follow
+   History's thirty. The jobs are GetJobHealth's answer (#4502): failing, a trigger in ERROR, or no success within the
+   job's window. A source that cannot give it, a host older than 4.10 or a client of your own, gets the 4.9 failing
+   jobs instead. A part whose source cannot answer is left out, as the Jobs page leaves out its columns. *@
 <section class="qz-section qz-needs-attention" data-testid="needs-attention">
     <AutoRefresh Every="TimeSpan.FromSeconds(5)" Refresh="RefreshAsync" />
     <AutoRefresh Every="StatisticsRefreshInterval" Refresh="RefreshStatisticsAsync" />
@@ -36,9 +38,43 @@
         </p>
     }
 
-    @* The failing jobs and the day's runs side by side where there is room for both, stacked where there is not. *@
+    @* The jobs and the day's runs side by side where there is room for both, stacked where there is not. *@
     <div class="qz-needs-attention-columns">
-    @if (_failingAvailable)
+    @if (_health is not null)
+    {
+        <div class="qz-needs-attention-failing qz-needs-attention-jobs" data-testid="needs-attention-jobs">
+            @if (_health.Count == 0)
+            {
+                <p class="qz-muted">No job needs attention.</p>
+            }
+            else
+            {
+                <p>@HealthSentence</p>
+                <div class="qz-table-scroll">
+                <table class="qz-table qz-needs-attention-health-table">
+                    <thead>
+                        <tr>
+                            <th>Job</th>
+                            <th>Status</th>
+                            <th>Why</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (JobHealth job in _health)
+                        {
+                            <tr data-testid="needs-attention-job">
+                                <td><a class="qz-details-link" href="@JobPath(job.Job)">@DisplayValueHelper.FormatKey(job.Job.Group, job.Job.Name)</a></td>
+                                <td class="qz-needs-attention-status"><StateIndicator State="@job.Status.ToString()" /></td>
+                                <td><JobHealthReasons Health="@job" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                </div>
+            }
+        </div>
+    }
+    else if (_failingAvailable)
     {
         <div class="qz-needs-attention-failing" data-testid="needs-attention-failing">
             @if (_failing.Count == 0)
@@ -100,11 +136,16 @@
     /// <summary>How many failing jobs the panel lists: the ones failing the most times in a row.</summary>
     internal const int FailingShown = 10;
 
+    /// <summary>How many jobs needing attention the panel lists: the gravest.</summary>
+    internal const int HealthShown = 10;
+
     /// <summary>History's cadence, which the day's statistics follow.</summary>
     private static readonly TimeSpan StatisticsRefreshInterval = TimeSpan.FromSeconds(30);
 
     private int? _overdue;
     private DateTimeOffset _overdueCutoff;
+    private List<JobHealth>? _health;
+    private int _healthTotal;
     private bool _failingAvailable;
     private readonly List<JobRunStatus> _failing = [];
     private int _failingTotal;
@@ -128,6 +169,20 @@
     private string OverdueLink => DashboardLink.To(
         Options.Value,
         "triggers?state=" + TriggerState.Normal + "&before=" + Uri.EscapeDataString(_overdueCutoff.ToString("O", CultureInfo.InvariantCulture)));
+
+    private string HealthSentence
+    {
+        get
+        {
+            string sentence = Count(_healthTotal, "job needs", "jobs need") + " attention";
+            if (_healthTotal > _health!.Count)
+            {
+                sentence += "; these are the " + _health.Count.ToString(CultureInfo.InvariantCulture) + " gravest";
+            }
+
+            return sentence + ".";
+        }
+    }
 
     private string FailingSentence
     {
@@ -160,6 +215,7 @@
 
         _loadedSchedulerName = SchedulerName;
         _overdue = null;
+        _health = null;
         _failingAvailable = false;
         _failing.Clear();
         _statistics = null;
@@ -179,7 +235,7 @@
         StateHasChanged();
     }
 
-    /// <summary>The overdue count and the failing jobs: one read each.</summary>
+    /// <summary>The overdue count and the jobs needing attention: one read each, and one more for a source that cannot say.</summary>
     private async Task LoadDataAsync()
     {
         string? schedulerName = SchedulerName;
@@ -211,24 +267,53 @@
                 overdue = null;
             }
 
-            bool failingAvailable;
-            PagedResult<JobRunStatus>? failing;
+            List<JobHealth>? health;
             try
             {
-                failing = await Api.QueryJobRunStatuses(
-                    new JobRunStatusQuery { SchedulerName = schedulerName, Failing = true, IncludeTotalCount = true },
-                    cancellationToken);
-                failingAvailable = true;
+                health = await Api.GetJobHealth(schedulerName, new JobHealthQuery(), cancellationToken);
             }
             catch (NotSupportedException)
             {
-                // A history that keeps no per-job status: the part is left out.
-                failing = null;
-                failingAvailable = false;
+                // A host older than 4.10, a client of your own, or a history that keeps no per-job status: the failing
+                // jobs are read the 4.9 way, which says whether the history can answer at all.
+                health = null;
+            }
+
+            bool failingAvailable = false;
+            PagedResult<JobRunStatus>? failing = null;
+            if (health is null)
+            {
+                try
+                {
+                    failing = await Api.QueryJobRunStatuses(
+                        new JobRunStatusQuery { SchedulerName = schedulerName, Failing = true, IncludeTotalCount = true },
+                        cancellationToken);
+                    failingAvailable = true;
+                }
+                catch (NotSupportedException)
+                {
+                    // A history that keeps no per-job status: the part is left out.
+                }
             }
 
             _overdue = overdue;
             _overdueCutoff = cutoff;
+            if (health is not null)
+            {
+                // The answer orders by status and key; the panel ranks the unhealthy first, then by how many
+                // occurrences in a row have failed, then by the latest failure.
+                _health = [.. health
+                    .OrderBy(static job => job.Status)
+                    .ThenByDescending(static job => job.RunStatus?.ConsecutiveFailures ?? 0)
+                    .ThenByDescending(static job => job.RunStatus?.LastFailedAtUtc)
+                    .Take(HealthShown)];
+                _healthTotal = health.Count;
+            }
+            else
+            {
+                _health = null;
+            }
+
             _failingAvailable = failingAvailable;
             _failing.Clear();
             if (failing is not null)

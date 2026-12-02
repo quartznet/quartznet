@@ -275,11 +275,14 @@ row.
 | Part | Shows | Read |
 |---|---|---|
 | Overdue triggers | How many `Normal` (waiting) triggers are more than 5 minutes past their next fire time, linking to the Triggers page narrowed to them | `QueryTriggers` with `State = Normal`, `NextFireTimeBefore` and `Take = 0`, every five seconds |
-| Failing jobs | The 10 jobs failing the most [times in a row](#job-run-status), with *failing ×N* linking to their failed runs and the last failure's time and message | `QueryJobRunStatuses` with `Failing = true`, every five seconds |
+| Jobs needing attention | From 4.10, the 10 gravest jobs that [need attention](#job-health): each job's status chip, and why, with a chip per reason | `GetJobHealth`, every five seconds |
+| Failing jobs | Where the source cannot say which jobs need attention (a host older than 4.10, a client of your own): the 10 jobs failing the most [times in a row](#job-run-status), with *failing ×N* linking to their failed runs and the last failure's time and message | `QueryJobRunStatuses` with `Failing = true`, every five seconds |
 | Runs, last 24 hours | The [run statistics](#run-statistics) chart for the day: runs, success rate and failures | `QueryExecutionStatistics`, every 30 seconds, History's cadence |
 
 - **"Overdue" is a waiting trigger more than 5 minutes past its fire time**, the cutoff the execution-groups
   panel and *Why isn't it firing?* use too.
+- **The jobs needing attention are ranked** *Unhealthy* first, then by how many times in a row they failed, then by
+  the latest failure. The sentence above the table gives the total.
 - **The failing jobs are ranked from the first 250 by name** when more than 250 are failing; the sentence above
   the table says so.
 - **A part whose source cannot answer is left out**, as the Jobs page leaves out its columns: a history that
@@ -1615,6 +1618,30 @@ occurrences in a row failed for good. See [Read a job's status](../how-tos/job-o
 
 A source that keeps no status (an `IDashboardHistoryStore` of your own, a scheduler in another process whose host
 is older than 4.4) leaves the columns and the panel out.
+
+### Job health
+
+From 4.10, the dashboard shows which jobs [need attention](../how-tos/job-outcomes.md#jobs-that-need-attention), and
+why: the answer `GetJobHealth` gives, which the health check gives too.
+
+| Reason chip | Links to |
+|---|---|
+| *failing ×N* | The job's final failures in History |
+| *trigger in ERROR: group.name* | The trigger's page, where *Why isn't it firing?* explains the state and offers the reset |
+| *no success in 1.02:00:00* | Nothing; beside it, the last success in the dashboard's time zone, or *never succeeded*. *Unhealthy* windows wear the danger colour |
+
+| Page | Shows | Read |
+|---|---|---|
+| Overview | [Needs attention](#needs-attention): the 10 gravest jobs with their status and reasons | Every job's answer, every five seconds |
+| Job Detail | A *Health* panel: the status, the reasons, and the window, *must succeed within 1.02:00:00; Unhealthy when late*, or *no success window* | The job alone, with the healthy answered |
+| Jobs | A *Succeeds within* column, and a status chip beside the failing badge while a job is late or has a trigger in `ERROR` | One read per page, with the healthy answered |
+
+- **A source that cannot say leaves it out**: a host older than 4.10, an `IQuartzApiClient` of your own, a history
+  that keeps no per-job status. The Overview shows its 4.9 failing jobs instead.
+- **Windows are not edited here.** A job declares one in code, or the health check's `RequiredJobs` configures one.
+  The job data map shows the `QRTZ_SUCCESS_WITHIN` keys read-only, as every `QRTZ_` key.
+- Over HTTP and through an agent, the host answers with its own requirements. On a [store-attached](#store-attached-targets)
+  window, the dashboard judges the stored jobs from the database's history.
 
 ### Trigger run status
 

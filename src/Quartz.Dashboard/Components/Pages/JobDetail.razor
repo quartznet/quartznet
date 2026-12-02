@@ -152,6 +152,12 @@
             }
         }
 
+        @* Whether the job needs attention, and the window it is held to (#4502); left out where the source cannot say. *@
+        @if (_health is { } health)
+        {
+            <JobHealthPanel Health="@health" />
+        }
+
         @* The job's runs over time, read with the window chosen here; left out where the source cannot count. *@
         <RunStatisticsChart Statistics="@_statistics?.Statistics"
                             From="@_statistics?.From"
@@ -306,6 +312,12 @@
     /// rather than saying the job has never run.
     /// </summary>
     private bool _statusKept;
+
+    /// <summary>
+    /// Whether the job needs attention, and why, or <see langword="null" /> when the data source cannot say and the
+    /// panel is left out.
+    /// </summary>
+    private JobHealth? _health;
 
     /// <summary>The window the chart covers: the whole history until one is chosen.</summary>
     private RunStatisticsWindow _window = RunStatisticsWindow.All;
@@ -476,6 +488,7 @@
             // the triggers the group paused and for the ones added to it later.
             PauseInfo? groupPause = await Api.GetJobGroupPause(schedulerName, Group, cancellationToken);
             (JobRunStatus? status, bool statusKept) = await ReadStatusAsync(schedulerName, cancellationToken);
+            JobHealth? health = await ReadHealthAsync(schedulerName, cancellationToken);
             int statisticsRead = ++_statisticsReads;
             RunStatisticsView? statistics = await ReadStatisticsAsync(schedulerName, cancellationToken);
 
@@ -499,6 +512,7 @@
 
             _status = status;
             _statusKept = statusKept;
+            _health = health;
 
             // A window chosen since this read reached the chart has a read of its own that writes it.
             if (statisticsRead == _statisticsReads)
@@ -602,6 +616,29 @@
         catch (NotSupportedException)
         {
             return (null, false);
+        }
+    }
+
+    /// <summary>
+    /// Reads whether the job needs attention, in one read of the job alone with the healthy answered too.
+    /// </summary>
+    /// <remarks>
+    /// A data source that cannot say — a host older than 4.10, a client of your own, a history that keeps no per-job
+    /// status — raises <see cref="NotSupportedException" />, and the panel is left out.
+    /// </remarks>
+    private async Task<JobHealth?> ReadHealthAsync(string schedulerName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            List<JobHealth> answer = await Api.GetJobHealth(
+                schedulerName,
+                new JobHealthQuery { Jobs = [new JobKey(Name, Group)], IncludeHealthy = true },
+                cancellationToken);
+            return answer.Count > 0 ? answer[0] : null;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
         }
     }
 

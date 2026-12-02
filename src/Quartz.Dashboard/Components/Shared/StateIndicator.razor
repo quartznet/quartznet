@@ -25,7 +25,8 @@
         get
         {
             string normalized = (State ?? string.Empty).Trim().ToLowerInvariant();
-            if (normalized.Contains("error") || normalized.Contains("failed") || normalized.Contains("shutdown"))
+            // "unhealthy" before the success check below, which "healthy" alone reaches.
+            if (normalized.Contains("error") || normalized.Contains("failed") || normalized.Contains("shutdown") || normalized.Contains("unhealthy"))
             {
                 return "error";
             }
@@ -34,8 +35,10 @@
             // either, which is the same amber the paused states wear.
             // A cancelled run was stopped rather than broken: amber, as a pause is. So is an action refused
             // for the visitor's role: a rule said no, and nothing failed.
+            // A degraded job needs attention without being down: amber too.
             if (normalized.Contains("pause") || normalized.Contains("standby") || normalized.Contains("blocked")
-                || normalized.Contains("overdue") || normalized.Contains("cancel") || normalized.Contains("refused"))
+                || normalized.Contains("overdue") || normalized.Contains("cancel") || normalized.Contains("refused")
+                || normalized.Contains("degraded"))
             {
                 return "paused";
             }
@@ -57,7 +60,7 @@
             // states wear.
             // A skipped run found nothing to do: a success, but not the green one, which is the info blue.
             if (normalized.Contains("normal") || normalized.Contains("running") || normalized.Contains("complete")
-                || normalized.Contains("alive") || normalized.Contains("succeeded"))
+                || normalized.Contains("alive") || normalized.Contains("succeeded") || normalized.Contains("healthy"))
             {
                 return "success";
             }

@@ -101,6 +101,10 @@
                                     <th class="qz-col-run qz-col-last-success">Last success</th>
                                     <th class="qz-col-failing">Failing</th>
                                 }
+                                @if (_healthShown)
+                                {
+                                    <th class="qz-col-run qz-col-succeeds-within">Succeeds within</th>
+                                }
                                 @if (HasRowActions)
                                 {
                                     <th class="qz-col-actions">Actions</th>
@@ -161,6 +165,23 @@
                                                    title="@status.LastFailureMessage"
                                                    aria-label="@DisplayValueHelper.FormatFailingLinkLabel(status.ConsecutiveFailures, DisplayValueHelper.FormatKey(jobGroup, jobName))"
                                                    @onclick:stopPropagation="true">@DisplayValueHelper.FormatFailing(status.ConsecutiveFailures)</a>
+                                            }
+                                            @if (_health.GetValueOrDefault(job) is { } attention && LateOrInError(attention) is { } why)
+                                            {
+                                                <span class="qz-job-health-chip" title="@why" data-testid="job-health-chip"><StateIndicator State="@attention.Status.ToString()" /></span>
+                                            }
+                                        </td>
+                                    }
+                                    @if (_healthShown)
+                                    {
+                                        <td class="qz-col-run qz-col-succeeds-within qz-job-succeeds-within">
+                                            @if (_health.GetValueOrDefault(job)?.Requirement is { } requirement)
+                                            {
+                                                <span title="@(requirement.Status + " when late")">@JobHealthReasons.Span(requirement.Within)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="qz-muted" title="No success window">&#8212;</span>
                                             }
                                         </td>
                                     }
@@ -301,6 +322,16 @@
     /// out rather than shown empty, since a dash would say the job never ran.
     /// </summary>
     private bool _statusesShown;
+
+    /// <summary>
+    /// Whether each job on the page needs attention, and the window it is held to, from one read per page (#4502).
+    /// </summary>
+    private Dictionary<JobKeyDto, JobHealth> _health = [];
+
+    /// <summary>
+    /// Whether the data source can say which jobs need attention. When it cannot, the column and the chips are left out.
+    /// </summary>
+    private bool _healthShown;
 
     /// <summary>
     /// The group fragment to open on. Both filters are query parameters, so a narrowed listing is a link
@@ -458,6 +489,7 @@
             }
 
             Dictionary<JobKeyDto, JobRunStatus>? statuses = await ReadStatusesAsync(schedulerName, page.Items, cancellationToken);
+            Dictionary<JobKeyDto, JobHealth>? health = await ReadHealthAsync(schedulerName, page.Items, cancellationToken);
 
             // Every group, because the page labels each of the ones its current page shows, and it
             // cannot know which those are before it has them. Read a page at a time rather than with one
@@ -503,6 +535,8 @@
             _totalJobs = totalCount;
             _statuses = statuses ?? [];
             _statusesShown = statuses is not null;
+            _health = health ?? [];
+            _healthShown = health is not null;
             _groupStates = groupStates;
             _groupPauses = groupPauses;
             _lastUpdatedAt = Clock.GetUtcNow();
@@ -573,6 +607,8 @@
         _groupPauses.Clear();
         _statuses.Clear();
         _statusesShown = false;
+        _health.Clear();
+        _healthShown = false;
         _totalJobs = 0;
         _lastUpdatedAt = null;
         _staleReason = null;
@@ -614,6 +650,62 @@
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Reads whether each job on the page needs attention in one call, the healthy answered too.
+    /// </summary>
+    /// <remarks>
+    /// A data source that cannot say — a host older than 4.10, a client of your own, a history that keeps no per-job
+    /// status — raises <see cref="NotSupportedException" />, and the column and the chips are left out.
+    /// </remarks>
+    private async Task<Dictionary<JobKeyDto, JobHealth>?> ReadHealthAsync(
+        string schedulerName,
+        IReadOnlyList<JobKeyDto> jobs,
+        CancellationToken cancellationToken)
+    {
+        if (jobs.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            Dictionary<JobKeyDto, JobHealth> health = [];
+            JobHealthQuery query = new() { Jobs = [.. jobs.Select(static job => new JobKey(job.Name, job.Group))], IncludeHealthy = true };
+            foreach (JobHealth answer in await Api.GetJobHealth(schedulerName, query, cancellationToken))
+            {
+                health[new JobKeyDto(answer.Job.Group, answer.Job.Name)] = answer;
+            }
+
+            return health;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Why a job needs attention beyond failing, which the Failing column already says: a trigger in ERROR, or no
+    /// success within its window. <see langword="null" /> when nothing beyond failing is wrong.
+    /// </summary>
+    private static string? LateOrInError(JobHealth health)
+    {
+        List<string> why = [];
+        foreach (JobHealthReason reason in health.Reasons)
+        {
+            if (reason.Kind == JobHealthReasonKind.TriggerInError && reason.Trigger is { } trigger)
+            {
+                why.Add("trigger in ERROR: " + DisplayValueHelper.FormatKey(trigger.Group, trigger.Name));
+            }
+            else if (reason.Kind == JobHealthReasonKind.NoSuccessWithin)
+            {
+                why.Add("no success in " + JobHealthReasons.Span(reason.SucceededWithin));
+            }
+        }
+
+        return why.Count == 0 ? null : string.Join("; ", why);
     }
 
     private Task OnFilterChangedAsync(string filter)

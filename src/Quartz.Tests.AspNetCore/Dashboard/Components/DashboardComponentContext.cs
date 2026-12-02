@@ -192,6 +192,11 @@ internal sealed class DashboardComponentContext : BunitContext
         A.CallTo(() => Api.QueryTriggerRunStatuses(A<TriggerRunStatusQuery>._, A<CancellationToken>._))
             .CallsBaseMethod();
 
+        // Nor says which jobs need attention (#4502), as a source written before 4.10 cannot: the Overview reads the
+        // failing jobs the 4.9 way, and the job pages leave the health out, unless a case is about it.
+        A.CallTo(() => Api.GetJobHealth(A<string>._, A<JobHealthQuery>._, A<CancellationToken>._))
+            .CallsBaseMethod();
+
         // Nor counts runs over time, so the pages leave the chart out and the History page's stat cards stay
         // over the page, unless a case is about the chart.
         A.CallTo(() => Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
