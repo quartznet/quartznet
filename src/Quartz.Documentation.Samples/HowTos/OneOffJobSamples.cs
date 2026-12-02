@@ -190,7 +190,7 @@ public sealed class TriggerAndWait
 
     public async ValueTask<FiringResult> RunOnce(IScheduler scheduler, string requestId, CancellationToken cancellationToken)
     {
-        // The request's id is the trigger's key, so a retried request cannot run the job twice.
+        // The request's id is the trigger's key: a retry is refused while the first run is still stored.
         TriggerKey firing = new(requestId, "report-requests");
         try
         {
