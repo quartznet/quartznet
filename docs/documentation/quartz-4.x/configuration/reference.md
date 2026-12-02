@@ -772,6 +772,7 @@ misfire calculations see the time you set, and advancing it wakes the scheduler'
 | `StaleFiringTolerance` | double? | `null` | How many of the store's misfire thresholds a schedulable trigger may be overdue before degraded; twice that is unhealthy. `null` or `0`: no query. `3` is a starting value. On a node that routes, only the groups it serves count. |
 | `UnservedExecutionGroupTolerance` | double? | `3` | How many of the store's misfire thresholds a schedulable trigger in a group **this node does not serve** may be overdue before degraded, naming the groups and the oldest fire time. Read only when the node routes (`Scheduler:ServedExecutionGroups` or `RefusedExecutionGroups` set). `null` or `0`: no query. See [Routing](../tutorial/execution-groups.md#routing-which-node-serves-a-group). |
 | `RequiredJobs` | List&lt;RequiredJobOptions&gt; | empty | Jobs that must have succeeded within a window. Add with `RequireSuccessWithin(job, window, status)`. See [The health check](../how-tos/job-outcomes.md#the-health-check). |
+| `ReadDeclaredWindows` | bool | `true` | Whether the check also requires the jobs that declare a window with `RequireSuccessWithin`, read from every stored job's data map at most once a minute. `false`: `RequiredJobs` only, and nothing of the stored jobs is read. |
 
 `StaleFiringTolerance` is off by default because what counts as overdue is the application's call.
 Standby and paused schedulers report as usual with it on. See

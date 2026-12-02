@@ -164,7 +164,8 @@ public class JobHealthEvaluatorTest
         fixture.Store(Hourly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Degraded));
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
 
-        List<JobHealth> answer = await fixture.Evaluate();
+        (await fixture.Evaluate()).Select(x => x.Job).Should().Equal([Nightly], "answered from the last reading while the next is made");
+        List<JobHealth> answer = await Eventually(() => fixture.Evaluate(), _ => fixture.Pages == 2);
 
         answer.Select(x => x.Job).Should().Equal([Nightly],
             "a job stored hours after the first evaluation gets its own window from when it was first seen, not the scheduler's");
@@ -263,7 +264,9 @@ public class JobHealthEvaluatorTest
 
         fixture.Clock.Advance(JobHealthEvaluator.IndexLifetime);
 
-        (await fixture.Evaluate()).Should().ContainSingle("the index is read again once it is a minute old");
+        (await fixture.Evaluate()).Should().BeEmpty("a reader is answered from the last reading while the next one is made");
+        (await Eventually(() => fixture.Evaluate(), answer => answer.Count == 1)).Should().ContainSingle(
+            "the index is read again once it is a minute old, and the next reader is answered from the new reading");
     }
 
     [Test]
@@ -286,7 +289,92 @@ public class JobHealthEvaluatorTest
 
         fixture.Clock.Advance(TimeSpan.FromSeconds(1));
         await fixture.Evaluate();
-        fixture.Pages.Should().Be(4);
+        (await Eventually(() => Task.FromResult(fixture.Pages), count => count == 4)).Should().Be(4, "read again once a minute old");
+    }
+
+    /// <summary>
+    /// The index is read on no caller's token: a probe that gives up stops waiting, and the reading goes on, so the next
+    /// probe is answered from it rather than starting again from the first page. Before, the reading ran on the probe's
+    /// token: on a large store it outlasted the probe, was cancelled, and started again from zero at the next one.
+    /// </summary>
+    [Test]
+    public async Task AFirstReaderCancelledMidReadingDoesNotStopTheReading()
+    {
+        Fixture fixture = new();
+        fixture.Store(Nightly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Unhealthy));
+        await fixture.Record(Nightly, JobRunResult.Succeeded, Start.AddHours(-2));
+        fixture.QueryJobsGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using CancellationTokenSource probe = new();
+        Task<List<JobHealth>> first = fixture.Evaluate(cancellationToken: probe.Token);
+        await probe.CancelAsync();
+
+        Func<Task> waited = async () => await first.WaitAsync(TimeSpan.FromSeconds(10));
+        await waited.Should().ThrowAsync<OperationCanceledException>("the reader gives up waiting at once, without the reading being stopped");
+
+        fixture.QueryJobsGate.SetResult();
+        List<JobHealth> next = await fixture.Evaluate();
+
+        next.Should().ContainSingle().Which.Requirement.Should().Be(new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Unhealthy),
+            "the next reader is answered from the reading the first one started");
+        fixture.Pages.Should().Be(1, "the reading the cancelled reader started went on; nothing started again");
+    }
+
+    /// <summary>
+    /// Once there is a reading, a reader is answered from it at once while the next is made: a probe never waits for a
+    /// scan of the whole store.
+    /// </summary>
+    [Test]
+    public async Task WhileTheIndexIsReadAgainReadersAreAnsweredFromTheLastReading()
+    {
+        Fixture fixture = new();
+        fixture.Store(Nightly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Degraded));
+        await fixture.Record(Nightly, JobRunResult.Failed, Start.AddMinutes(-1));
+        await fixture.Record(Hourly, JobRunResult.Failed, Start.AddMinutes(-1));
+        (await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, [])).Select(x => x.Job).Should().Equal([Nightly]);
+
+        fixture.Store(Hourly, new JobSuccessRequirement(TimeSpan.FromHours(1), HealthStatus.Degraded));
+        fixture.QueryJobsGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Clock.Advance(JobHealthEvaluator.IndexLifetime);
+
+        List<JobHealth> during = await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, []).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        during.Select(x => x.Job).Should().Equal([Nightly], "answered at once from the last reading, which knew of no window on the hourly job");
+
+        fixture.QueryJobsGate.SetResult();
+        List<JobHealth> after = await Eventually(
+            async () => await fixture.Evaluator.EvaluateRequired(fixture.Scheduler, fixture.History, []),
+            answer => answer.Count == 2);
+        after.Select(x => x.Job).Should().Equal([Hourly, Nightly], "the next reading holds the window declared meanwhile");
+    }
+
+    /// <summary>
+    /// A job deleted and stored again starts a window of its own: its first evaluation is forgotten once a reading of the
+    /// index no longer holds it, and the keys of jobs that come and go do not pile up.
+    /// </summary>
+    [Test]
+    public async Task ADeletedJobStoredAgainIsJudgedAfresh()
+    {
+        Fixture fixture = new();
+        JobSuccessRequirement hour = new(TimeSpan.FromHours(1), HealthStatus.Degraded);
+        fixture.Store(Nightly, hour);
+        (await fixture.Evaluate()).Should().BeEmpty("first evaluated now, so it has its window to run in");
+
+        fixture.Remove(Nightly);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(61));
+        await fixture.Evaluate();
+        await Eventually(() => fixture.Evaluate(), answer => answer.Count == 0);
+
+        fixture.Store(Nightly, hour);
+        fixture.Clock.Advance(JobHealthEvaluator.IndexLifetime);
+        await fixture.Record(Nightly, JobRunResult.Failed, fixture.Clock.GetUtcNow());
+
+        // Failing, it is listed whatever the reading; with its window, once the reading holds it again.
+        JobHealth again = (await Eventually(() => fixture.Evaluate(), answer => answer.Count == 1 && answer[0].Requirement is not null))
+            .Should().ContainSingle().Subject;
+
+        again.Requirement.Should().Be(hour);
+        again.Reasons.Select(x => x.Kind).Should().Equal([JobHealthReasonKind.Failing],
+            "stored again a minute ago, it is judged from now: the deleted job's first evaluation, 62 minutes ago, was forgotten");
     }
 
     [Test]
@@ -382,26 +470,34 @@ public class JobHealthEvaluatorTest
             Scheduler = A.Fake<IScheduler>();
             A.CallTo(() => Scheduler.SchedulerName).Returns("core");
             A.CallTo(() => Scheduler.TimeProvider).Returns(Clock);
+            // The index is read on the thread pool, beside the test: every read of the jobs takes the lock.
             A.CallTo(() => Scheduler.QueryJobs(A<JobQuery>._, A<CancellationToken>._)).ReturnsLazily((JobQuery query, CancellationToken _) =>
             {
-                Pages++;
-                List<JobHeader> page = [.. jobs.Keys.Skip(query.Skip).Take(query.Take).Select(static key => new JobHeader(key, null, "Job", true, false, false, false))];
-                return new ValueTask<PagedResult<JobHeader>>(new PagedResult<JobHeader>(page, query.Skip + page.Count < jobs.Count));
+                Interlocked.Increment(ref pages);
+                return new ValueTask<PagedResult<JobHeader>>(Page(query));
             });
             A.CallTo(() => Scheduler.GetJobDetails(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._)).ReturnsLazily((IReadOnlyCollection<JobKey> keys, CancellationToken _) =>
             {
-                DetailReads++;
-                if (keys.Any(unreadable.Contains))
+                Interlocked.Increment(ref detailReads);
+                lock (jobs)
                 {
-                    throw new JobPersistenceException("a job type that cannot be loaded");
-                }
+                    if (keys.Any(unreadable.Contains))
+                    {
+                        throw new JobPersistenceException("a job type that cannot be loaded");
+                    }
 
-                return new ValueTask<List<IJobDetail>>([.. keys.Where(jobs.ContainsKey).Select(key => jobs[key])]);
+                    return new ValueTask<List<IJobDetail>>([.. keys.Where(jobs.ContainsKey).Select(key => jobs[key])]);
+                }
             });
             A.CallTo(() => Scheduler.GetJobDetail(A<JobKey>._, A<CancellationToken>._)).ReturnsLazily((JobKey key, CancellationToken _) =>
-                unreadable.Contains(key)
-                    ? throw new JobPersistenceException("a job type that cannot be loaded")
-                    : new ValueTask<IJobDetail?>(jobs.GetValueOrDefault(key)));
+            {
+                lock (jobs)
+                {
+                    return unreadable.Contains(key)
+                        ? throw new JobPersistenceException("a job type that cannot be loaded")
+                        : new ValueTask<IJobDetail?>(jobs.GetValueOrDefault(key));
+                }
+            });
             A.CallTo(() => Scheduler.QueryTriggers(A<TriggerQuery>._, A<CancellationToken>._)).ReturnsLazily(() =>
                 new ValueTask<PagedResult<TriggerHeader>>(new PagedResult<TriggerHeader>([.. triggers], HasMore: false)));
         }
@@ -414,9 +510,15 @@ public class JobHealthEvaluatorTest
 
         public IScheduler Scheduler { get; }
 
-        public int Pages { get; private set; }
+        public int Pages => Volatile.Read(ref pages);
 
-        public int DetailReads { get; private set; }
+        public int DetailReads => Volatile.Read(ref detailReads);
+
+        /// <summary>When set, the job listing answers only once it is completed: a reading of the index held mid-way.</summary>
+        public TaskCompletionSource? QueryJobsGate { get; set; }
+
+        private int pages;
+        private int detailReads;
 
         public void Store(JobKey key, JobSuccessRequirement? requirement = null)
         {
@@ -426,10 +528,27 @@ public class JobHealthEvaluatorTest
                 builder = builder.RequireSuccessWithin(required.Within, required.Status);
             }
 
-            jobs[key] = builder.Build();
+            lock (jobs)
+            {
+                jobs[key] = builder.Build();
+            }
         }
 
-        public void Unreadable(JobKey key) => unreadable.Add(key);
+        public void Remove(JobKey key)
+        {
+            lock (jobs)
+            {
+                jobs.Remove(key);
+            }
+        }
+
+        public void Unreadable(JobKey key)
+        {
+            lock (jobs)
+            {
+                unreadable.Add(key);
+            }
+        }
 
         public void InError(TriggerKey trigger, JobKey job) => triggers.Add(Header(trigger, job, TriggerState.Error));
 
@@ -453,9 +572,23 @@ public class JobHealthEvaluatorTest
             });
         }
 
-        public async Task<List<JobHealth>> Evaluate(JobHealthQuery? query = null, List<RequiredJobOptions>? configured = null)
+        public async Task<List<JobHealth>> Evaluate(JobHealthQuery? query = null, List<RequiredJobOptions>? configured = null, CancellationToken cancellationToken = default)
         {
-            return await Evaluator.Evaluate(Scheduler, History, configured ?? [], query ?? new JobHealthQuery());
+            return await Evaluator.Evaluate(Scheduler, History, configured ?? [], query ?? new JobHealthQuery(), cancellationToken);
+        }
+
+        private async Task<PagedResult<JobHeader>> Page(JobQuery query)
+        {
+            if (QueryJobsGate is { } gate)
+            {
+                await gate.Task;
+            }
+
+            lock (jobs)
+            {
+                List<JobHeader> page = [.. jobs.Keys.Skip(query.Skip).Take(query.Take).Select(static key => new JobHeader(key, null, "Job", true, false, false, false))];
+                return new PagedResult<JobHeader>(page, query.Skip + page.Count < jobs.Count);
+            }
         }
 
         private static TriggerHeader Header(TriggerKey trigger, JobKey job, TriggerState state) => new(
@@ -465,5 +598,24 @@ public class JobHealthEvaluatorTest
     private sealed class NoOpJob : IJob
     {
         public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
+    }
+
+    /// <summary>
+    /// Reads until <paramref name="done" /> holds of the answer, for a reading of the index the thread pool finishes beside
+    /// the test, for at most ten seconds.
+    /// </summary>
+    private static async Task<T> Eventually<T>(Func<Task<T>> read, Func<T, bool> done)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            T answer = await read();
+            if (done(answer) || DateTime.UtcNow > deadline)
+            {
+                return answer;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
     }
 }

@@ -191,6 +191,23 @@ public sealed class QuartzHealthCheckOptions
     public List<RequiredJobOptions> RequiredJobs { get; } = [];
 
     /// <summary>
+    /// Whether the check also requires the jobs that declare a window with <c>RequireSuccessWithin</c>.
+    /// <see langword="true" /> by default (#4502).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Finding them reads every stored job's data map: at most once a minute per process, 500 jobs a page, on no
+    /// probe's token, and a probe is answered from the last reading while the next is made. On a store of tens of
+    /// thousands of jobs that is still a scan a minute per node.
+    /// </para>
+    /// <para>
+    /// <see langword="false" /> limits the check to <see cref="RequiredJobs" /> and reads nothing of the stored jobs.
+    /// <c>GetJobHealth</c>, the dashboard, the HTTP API and MCP still read declared windows.
+    /// </para>
+    /// </remarks>
+    public bool ReadDeclaredWindows { get; set; } = true;
+
+    /// <summary>
     /// Requires <paramref name="job" /> to have succeeded within <paramref name="within" />, replacing any
     /// requirement already given for it.
     /// </summary>

@@ -296,8 +296,17 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     private async ValueTask<HealthCheckResult?> CheckRequiredJobs(IScheduler scheduler, CancellationToken cancellationToken)
     {
         string name = scheduler.SchedulerName;
-        List<RequiredJobOptions> configured = CheckOptions().RequiredJobs;
+        QuartzHealthCheckOptions options = CheckOptions();
+        List<RequiredJobOptions> configured = options.RequiredJobs;
+        bool readDeclared = options.ReadDeclaredWindows;
         JobHealthEvaluator evaluator = evaluators.For(name);
+
+        // Nothing configured and the declared windows turned off, or found once to be windows this check cannot judge:
+        // there is nothing to read.
+        if (configured.Count == 0 && (!readDeclared || evaluator.CheckedForUnreadableWindows))
+        {
+            return null;
+        }
 
         IExecutionHistoryStore? store = RequiredJobsHistory.Find(serviceProvider, target.SchedulerName, out string? refusal);
         if (store is null)
@@ -314,7 +323,7 @@ internal sealed class QuartzHealthCheck : IHealthCheck
         List<JobHealth> answers;
         try
         {
-            answers = await evaluator.EvaluateRequired(scheduler, store, configured, cancellationToken).ConfigureAwait(false);
+            answers = await evaluator.EvaluateRequired(scheduler, store, configured, readDeclared, cancellationToken).ConfigureAwait(false);
         }
         catch (NotSupportedException e)
         {
@@ -326,6 +335,7 @@ internal sealed class QuartzHealthCheck : IHealthCheck
                 return HealthCheckResult.Unhealthy(keepsNoStatus);
             }
 
+            evaluator.MarkCheckedForUnreadableWindows();
             Warn(evaluator, name, keepsNoStatus);
             return null;
         }
@@ -360,29 +370,32 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// Says, once, that the windows the scheduler's jobs declare cannot be judged, when any job declares one.
     /// </summary>
     /// <remarks>
-    /// The index of declared windows is the only way to know, and it is read at most once a minute; once the
-    /// warning is given, nothing is read for it again.
+    /// The index of declared windows is the only way to know, and it is read once per process for this: a scheduler with
+    /// no history does not grow one at run time, so finding no window then, or warning of one, settles it. A probe
+    /// cancelled while the index is read leaves the reading to finish, and the next probe is answered from it.
     /// </remarks>
     private async ValueTask WarnOfUnreadableWindowsIfDeclared(IScheduler scheduler, JobHealthEvaluator evaluator, string reason, CancellationToken cancellationToken)
     {
-        if (evaluator.WarnedOfUnreadableWindows)
+        if (evaluator.CheckedForUnreadableWindows)
         {
             return;
         }
 
+        bool declared;
         try
         {
-            if (!await evaluator.AnyDeclared(scheduler, cancellationToken).ConfigureAwait(false))
-            {
-                return;
-            }
+            declared = await evaluator.AnyDeclared(scheduler, cancellationToken).ConfigureAwait(false);
         }
         catch (SchedulerException)
         {
             return;
         }
 
-        Warn(evaluator, scheduler.SchedulerName, reason);
+        evaluator.MarkCheckedForUnreadableWindows();
+        if (declared)
+        {
+            Warn(evaluator, scheduler.SchedulerName, reason);
+        }
     }
 
     private void Warn(JobHealthEvaluator evaluator, string schedulerName, string reason)
