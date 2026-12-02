@@ -21,9 +21,10 @@
 
     What it proves that a compile cannot: the request delegates the generator wrote are the ones that run,
     the wire contract reads and writes with reflection-based System.Text.Json switched off on both sides, a
-    job named as a string in a request body comes back out as a type that runs, and the SignalR client's
-    On<T>, InvokeAsync<T> and client-to-server streaming bind the hub payloads through the contract's
-    generated metadata.
+    job named as a string in a request body comes back out as a type that runs, the API explorer and
+    JsonSchemaExporter find a schema for every type the endpoints describe to an OpenAPI generator, and the
+    SignalR client's On<T>, InvokeAsync<T> and client-to-server streaming bind the hub payloads through the
+    contract's generated metadata.
 
     Signed, unlike Quartz.Trimming.Canary, because Quartz grants this project InternalsVisibleTo: the hub
     half of the agent protocol lives in Quartz.Dashboard, which Blazor keeps untrimmable, so the canary

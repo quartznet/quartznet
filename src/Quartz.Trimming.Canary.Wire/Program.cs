@@ -90,7 +90,7 @@ internal static class Program
         }
 
         Console.WriteLine(passed
-            ? "Quartz.Trimming.Canary.Wire: a scheduler served by Quartz.AspNetCore under an operation policy is scheduled, read, paused, resumed, triggered, watched and asked for its history through Quartz.HttpClient, which also reads a newer host's names, and refuses a viewer a change; Quartz.Mcp lists its tools, lists the jobs, pauses a trigger and reschedules it with a confirmation token over JSON-RPC; and a second scheduler dials out through Quartz.Dashboard.Agent, registers, heartbeats, is read, scheduled, triggered and watched down the tunnel, refuses what it was told to, and says goodbye."
+            ? "Quartz.Trimming.Canary.Wire: a scheduler served by Quartz.AspNetCore under an operation policy is scheduled, read, paused, resumed, triggered, watched and asked for its history through Quartz.HttpClient, which also reads a newer host's names, and refuses a viewer a change, and describes every endpoint to an OpenAPI generator with a JSON schema for each type; Quartz.Mcp lists its tools, lists the jobs, pauses a trigger and reschedules it with a confirmation token over JSON-RPC; and a second scheduler dials out through Quartz.Dashboard.Agent, registers, heartbeats, is read, scheduled, triggered and watched down the tunnel, refuses what it was told to, and says goodbye."
             : "Quartz.Trimming.Canary.Wire: a step failed.");
 
         return passed ? 0 : 1;
@@ -124,6 +124,9 @@ internal static class Program
 
         // The same scheduler through Quartz.Mcp, by raw JSON-RPC.
         passed &= await McpCheck.Run(host.Services, siteRoot, cancellationToken).ConfigureAwait(false);
+
+        // The API's endpoints as an OpenAPI generator reads them: the API explorer and JsonSchemaExporter.
+        passed &= await OpenApiCheck.Run(host.Services).ConfigureAwait(false);
 
         // The agent half runs whether or not the HTTP half passed: its failure, if it has one, is a
         // different package's, and a run that stopped at the first would say nothing about the second.
@@ -180,6 +183,9 @@ internal static class Program
             options.IncludeStackTraceInProblemDetails = true;
             options.OperationAuthorizationPolicy = OperatorRoles.Policy;
         });
+
+        // What an OpenAPI generator reads the endpoints through (#4528): AddOpenApi() registers the same.
+        builder.Services.AddEndpointsApiExplorer();
 
         // The MCP endpoint over the same scheduler, writable and held to the same operation policy (#4245).
         builder.Services.AddQuartzMcp(options =>
