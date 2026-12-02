@@ -121,8 +121,10 @@ public sealed class DataSourceOptions
     /// <remarks>
     /// The factory runs once, when the store's connection provider is first resolved, and is given the
     /// container's service provider: for a scheduler in a container of its own, one that answers from the
-    /// application's container after its own (see <see cref="UseRegisteredDataSource"/>). Like
-    /// <see cref="DataSourceServiceKey"/> it is settable from code only.
+    /// application's container after its own, and answers for an options type from whichever of the two
+    /// configured it, so the application's settings read as the application set them (see
+    /// <see cref="UseRegisteredDataSource"/>). Like <see cref="DataSourceServiceKey"/> it is settable from
+    /// code only.
     /// </remarks>
     public Func<IServiceProvider, System.Data.Common.DbDataSource>? DataSourceFactory { get; set; }
 }
