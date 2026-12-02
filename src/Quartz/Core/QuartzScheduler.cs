@@ -26,7 +26,6 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Security;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -760,15 +759,14 @@ public class QuartzScheduler :
         var triggers = await GetTriggersOfJob(jobKey, cancellationToken).ConfigureAwait(false);
         foreach (ITrigger trigger in triggers)
         {
-            if (!await UnscheduleJob(trigger.Key, cancellationToken).ConfigureAwait(false))
+            // A trigger listed above can be gone by now: a one-shot trigger that finished its last firing removes
+            // itself, and another caller or node can remove one. Gone is what the delete wants, so it goes on (#322).
+            // Such a trigger is not one this call deleted, and neither is a non-durable job the store removed with its
+            // last trigger: the answer is the one a call made a moment later would get.
+            if (await UnscheduleJob(trigger.Key, cancellationToken).ConfigureAwait(false))
             {
-                StringBuilder sb = new StringBuilder()
-                    .Append("Unable to unschedule trigger [")
-                    .Append(trigger.Key).Append("] while deleting job [")
-                    .Append(jobKey).Append("]");
-                throw new SchedulerException(sb.ToString());
+                result = true;
             }
-            result = true;
         }
 
         result = await resources.JobStore.RemoveJob(jobKey, cancellationToken).ConfigureAwait(false) || result;
