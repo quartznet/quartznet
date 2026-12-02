@@ -207,6 +207,70 @@ public class RequiredJobsHealthCheckTest
         Entry(result, Nightly)["succeededWithin"].Should().Be(TimeSpan.FromHours(1));
     }
 
+    /// <summary>
+    /// <c>ReadDeclaredWindows = false</c> limits the check to the windows configured on it and reads nothing of the stored
+    /// jobs: on a store of tens of thousands of jobs, no scan of every data map runs for the probe.
+    /// </summary>
+    [Test]
+    public async Task WithoutDeclaredWindowsTheCheckReadsOnlyTheConfiguredOnes()
+    {
+        await using RunningScheduler running = await RunningScheduler.Create(
+            o =>
+            {
+                o.ReadDeclaredWindows = false;
+                o.RequireSuccessWithin(Hourly, TimeSpan.FromHours(1));
+            },
+            quartz: q => q.AddJob<DeclaringJob>(j => j.WithIdentity(Nightly).StoreDurably().RequireSuccessWithin(TimeSpan.FromHours(1), HealthStatus.Unhealthy)));
+        await running.Check();
+        running.Clock.Advance(TimeSpan.FromHours(2));
+
+        HealthReportEntry result = await running.Check();
+
+        result.Status.Should().Be(HealthStatus.Degraded, "the configured hourly job is late, and only it is required");
+        result.Data.Keys.Should().Equal(["reports.hourly-sync"], "the nightly job's own window is not read");
+    }
+
+    [Test]
+    public void TheDeclaredWindowsAreReadUnlessTurnedOffAndBindFromConfiguration()
+    {
+        new QuartzHealthCheckOptions().ReadDeclaredWindows.Should().BeTrue("a window declared on a job is required by default");
+
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["HealthCheck:ReadDeclaredWindows"] = "false" })
+            .Build();
+        ServiceCollection services = new();
+        services.Configure<QuartzHealthCheckOptions>(configuration.GetSection("HealthCheck"));
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IOptions<QuartzHealthCheckOptions>>().Value.ReadDeclaredWindows.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// With no history, the windows jobs declare cannot be judged, and the check looks for them once per process to say
+    /// so, not once a minute: a scheduler with no history does not grow one at run time.
+    /// </summary>
+    [Test]
+    public async Task WithNoHistoryTheJobsAreReadOncePerProcess()
+    {
+        FakeTimeProvider clock = new(Start);
+        IScheduler scheduler = FakeRunningScheduler(clock, clustered: false);
+        A.CallTo(() => scheduler.QueryJobs(A<JobQuery>._, A<CancellationToken>._)).Returns(new PagedResult<JobHeader>([], HasMore: false));
+
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton(FactoryFor(scheduler));
+        services.AddHealthChecks().AddQuartz();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        for (int i = 0; i < 3; i++)
+        {
+            (await Run(provider)).Status.Should().Be(HealthStatus.Healthy);
+            clock.Advance(TimeSpan.FromMinutes(2));
+        }
+
+        A.CallTo(() => scheduler.QueryJobs(A<JobQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
     [Test]
     public async Task TheCheckAndTheAnswerAgree()
     {

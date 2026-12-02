@@ -72,6 +72,11 @@ internal sealed record JobHealthSource(JobHealthEvaluator Evaluator, Func<IReadO
 /// a page of 500 jobs at a time with their data maps in one read per page; a selection of jobs reads its jobs'
 /// declarations fresh. Nothing is read until somebody asks.
 /// </para>
+/// <para>
+/// The index is read on no caller's token: a reader waits for the first reading with its own, and a reader cancelled
+/// stops waiting, not the reading, which the next reader is answered from. Once there is a reading, a reader is
+/// answered from it while the next one is made, so a health probe never waits for a scan of a large store.
+/// </para>
 /// </remarks>
 internal sealed class JobHealthEvaluator
 {
@@ -86,9 +91,12 @@ internal sealed class JobHealthEvaluator
     internal const int IndexPageSize = 500;
 
     private readonly ConcurrentDictionary<JobKey, DateTimeOffset> firstEvaluated = new();
-    private readonly SemaphoreSlim indexGate = new(1, 1);
+    private readonly Lock indexLock = new();
     private RequirementIndex? index;
+    private Task<RequirementIndex>? building;
+    private RequirementIndex? prunedFor;
     private int warnedOfUnreadableWindows;
+    private int checkedForUnreadableWindows;
 
     /// <summary>
     /// Which jobs need attention, and why, for <paramref name="query" />.
@@ -174,11 +182,20 @@ internal sealed class JobHealthEvaluator
     /// The health of every job held to a requirement, declared on the job or configured, and of no other: what
     /// the health check reports on. The jobs that need attention only, gravest first.
     /// </summary>
+    /// <param name="scheduler">The scheduler whose jobs and triggers are read.</param>
+    /// <param name="history">The store holding the scheduler's run statuses.</param>
+    /// <param name="configured">The health check's requirements for the scheduler, which win over a job's own.</param>
+    /// <param name="readDeclared">
+    /// Whether the windows the jobs declare are required too, read from the index; <see langword="false" /> judges the
+    /// configured ones alone and reads nothing of the stored jobs.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
     /// <exception cref="NotSupportedException">The history keeps no per-job status.</exception>
     public async ValueTask<List<JobHealth>> EvaluateRequired(
         IScheduler scheduler,
         IExecutionHistoryStore history,
         IReadOnlyCollection<RequiredJobOptions> configured,
+        bool readDeclared = true,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
@@ -186,7 +203,10 @@ internal sealed class JobHealthEvaluator
         ArgumentNullException.ThrowIfNull(configured);
 
         DateTimeOffset now = scheduler.TimeProvider.GetUtcNow();
-        Dictionary<JobKey, JobSuccessRequirement> requirements = await Requirements(scheduler, Configured(configured), now, cancellationToken).ConfigureAwait(false);
+        Dictionary<JobKey, JobSuccessRequirement> overrides = Configured(configured);
+        Dictionary<JobKey, JobSuccessRequirement> requirements = readDeclared
+            ? await Requirements(scheduler, overrides, now, cancellationToken).ConfigureAwait(false)
+            : overrides;
         if (requirements.Count == 0)
         {
             return [];
@@ -212,8 +232,19 @@ internal sealed class JobHealthEvaluator
     {
         ArgumentNullException.ThrowIfNull(scheduler);
 
-        return (await Index(scheduler, scheduler.TimeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false)).Count > 0;
+        return (await Index(scheduler, scheduler.TimeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false)).Requirements.Count > 0;
     }
+
+    /// <summary>
+    /// Whether the health check has looked, once, for windows it cannot judge: a scheduler with no history, or a history
+    /// that keeps no status, is looked at once per process, not once a minute.
+    /// </summary>
+    public bool CheckedForUnreadableWindows => Volatile.Read(ref checkedForUnreadableWindows) == 1;
+
+    /// <summary>
+    /// Records that the health check has looked for windows it cannot judge.
+    /// </summary>
+    public void MarkCheckedForUnreadableWindows() => Volatile.Write(ref checkedForUnreadableWindows, 1);
 
     /// <summary>
     /// <see langword="true" /> the first time it is asked, and never again: the health check's once-only warning
@@ -280,7 +311,10 @@ internal sealed class JobHealthEvaluator
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        Dictionary<JobKey, JobSuccessRequirement> requirements = new(await Index(scheduler, now, cancellationToken).ConfigureAwait(false));
+        RequirementIndex reading = await Index(scheduler, now, cancellationToken).ConfigureAwait(false);
+        Prune(reading, overrides);
+
+        Dictionary<JobKey, JobSuccessRequirement> requirements = new(reading.Requirements);
         foreach ((JobKey job, JobSuccessRequirement requirement) in overrides)
         {
             requirements[job] = requirement;
@@ -290,59 +324,134 @@ internal sealed class JobHealthEvaluator
     }
 
     /// <summary>
+    /// Forgets the first-evaluation instant of every job the latest reading of the index no longer holds, unless a
+    /// configured requirement names it, once per reading: a job deleted and stored again starts a window of its own,
+    /// and the keys of jobs that come and go do not pile up.
+    /// </summary>
+    private void Prune(RequirementIndex reading, Dictionary<JobKey, JobSuccessRequirement> overrides)
+    {
+        if (ReferenceEquals(Volatile.Read(ref prunedFor), reading))
+        {
+            return;
+        }
+
+        foreach (JobKey job in firstEvaluated.Keys)
+        {
+            if (!reading.Stored.Contains(job) && !overrides.ContainsKey(job))
+            {
+                firstEvaluated.TryRemove(job, out _);
+            }
+        }
+
+        Volatile.Write(ref prunedFor, reading);
+    }
+
+    /// <summary>
     /// The windows the stored jobs declare, read again when the last reading is a minute old.
     /// </summary>
     /// <remarks>
-    /// One reader rebuilds it while the others wait for that reading, so a burst of requests costs one scan. The
-    /// age is measured on the scheduler's clock; a clock that went backwards reads it again.
+    /// <para>
+    /// One reading at a time, on no caller's token. The first reader waits for the first reading with its own token:
+    /// cancelled, it stops waiting and the reading goes on, so the next reader is answered from it rather than starting
+    /// again. Once there is a reading, a reader is answered from it at once while the next is made.
+    /// </para>
+    /// <para>
+    /// The age is measured on the scheduler's clock; a clock that went backwards reads it again. A reading that fails
+    /// is reported to the readers waiting for it, and the next reader starts another.
+    /// </para>
     /// </remarks>
-    private async ValueTask<IReadOnlyDictionary<JobKey, JobSuccessRequirement>> Index(IScheduler scheduler, DateTimeOffset now, CancellationToken cancellationToken)
+    private async ValueTask<RequirementIndex> Index(IScheduler scheduler, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (Volatile.Read(ref index) is { } current && current.IsFresh(now))
+        Task<RequirementIndex> pending;
+        Task<RequirementIndex>? started = null;
+        RequirementIndex? previous;
+        lock (indexLock)
         {
-            return current.Requirements;
-        }
-
-        await indexGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (index is { } built && built.IsFresh(now))
+            previous = index;
+            if (previous is not null && previous.IsFresh(now))
             {
-                return built.Requirements;
+                return previous;
             }
 
-            Dictionary<JobKey, JobSuccessRequirement> requirements = [];
-            int skip = 0;
-            while (true)
+            if (building is null)
             {
-                PagedResult<JobHeader> page = await scheduler.QueryJobs(new JobQuery { Skip = skip, Take = IndexPageSize }, cancellationToken).ConfigureAwait(false);
-                IReadOnlyList<JobHeader> headers = page.Items;
-                if (headers.Count > 0)
+                building = started = Task.Run(() => Read(scheduler, now), CancellationToken.None);
+            }
+
+            pending = building;
+        }
+
+        if (started is not null)
+        {
+            // Outside the lock, so a reading that has already finished clears itself here rather than before it was
+            // recorded as the one in flight.
+            _ = started.ContinueWith(
+                Finished,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+
+        return previous ?? await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        void Finished(Task<RequirementIndex> reading)
+        {
+            lock (indexLock)
+            {
+                if (ReferenceEquals(building, reading))
                 {
-                    foreach (IJobDetail job in await JobDetails(scheduler, [.. headers.Select(static header => header.Key)], cancellationToken).ConfigureAwait(false))
+                    building = null;
+                }
+            }
+
+            // A failed reading is the waiting readers' to report; one nobody waited for is observed here.
+            _ = reading.Exception;
+        }
+    }
+
+    /// <summary>
+    /// One reading of the index: every stored job, a page at a time, with each page's data maps in one read.
+    /// </summary>
+    private async Task<RequirementIndex> Read(IScheduler scheduler, DateTimeOffset startedAt)
+    {
+        Dictionary<JobKey, JobSuccessRequirement> requirements = [];
+        HashSet<JobKey> stored = [];
+        int skip = 0;
+        while (true)
+        {
+            PagedResult<JobHeader> page = await scheduler.QueryJobs(new JobQuery { Skip = skip, Take = IndexPageSize }, CancellationToken.None).ConfigureAwait(false);
+            IReadOnlyList<JobHeader> headers = page.Items;
+            if (headers.Count > 0)
+            {
+                foreach (JobHeader header in headers)
+                {
+                    stored.Add(header.Key);
+                }
+
+                foreach (IJobDetail job in await JobDetails(scheduler, [.. headers.Select(static header => header.Key)], CancellationToken.None).ConfigureAwait(false))
+                {
+                    if (job.GetSuccessRequirement() is { } declared)
                     {
-                        if (job.GetSuccessRequirement() is { } declared)
-                        {
-                            requirements[job.Key] = declared;
-                        }
+                        requirements[job.Key] = declared;
                     }
                 }
-
-                if (!page.HasMore || headers.Count == 0)
-                {
-                    break;
-                }
-
-                skip += headers.Count;
             }
 
-            Volatile.Write(ref index, new RequirementIndex(now, requirements));
-            return requirements;
+            if (!page.HasMore || headers.Count == 0)
+            {
+                break;
+            }
+
+            skip += headers.Count;
         }
-        finally
+
+        RequirementIndex reading = new(startedAt, requirements, stored);
+        lock (indexLock)
         {
-            indexGate.Release();
+            index = reading;
         }
+
+        return reading;
     }
 
     /// <summary>
@@ -567,7 +676,7 @@ internal sealed class JobHealthEvaluator
     /// <summary>
     /// The declared windows as of one reading.
     /// </summary>
-    private sealed record RequirementIndex(DateTimeOffset ReadAtUtc, IReadOnlyDictionary<JobKey, JobSuccessRequirement> Requirements)
+    private sealed record RequirementIndex(DateTimeOffset ReadAtUtc, IReadOnlyDictionary<JobKey, JobSuccessRequirement> Requirements, HashSet<JobKey> Stored)
     {
         public bool IsFresh(DateTimeOffset now) => now >= ReadAtUtc && now - ReadAtUtc < IndexLifetime;
     }

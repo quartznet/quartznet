@@ -1756,6 +1756,7 @@ namespace Quartz
         public double? ClusterCheckinTolerance { get; set; }
         public Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus? FailureStatus { get; set; }
         public string? Name { get; set; }
+        public bool ReadDeclaredWindows { get; set; }
         public System.Collections.Generic.List<Quartz.RequiredJobOptions> RequiredJobs { get; }
         public double? StaleFiringTolerance { get; set; }
         public Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus? StandbyStatus { get; set; }

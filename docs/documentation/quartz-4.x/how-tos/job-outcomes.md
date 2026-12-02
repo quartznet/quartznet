@@ -482,11 +482,14 @@ foreach (JobHealth job in needAttention)
 
 * Gravest first, then by group and name. Each job's `Reasons` are gravest first.
 * The window runs from `JobRunStatus.LastSucceededAtUtc`, on the scheduler's clock. A `Skipped` run is a success.
-* A job with no recorded success is judged from the first time this process evaluated it. The health check and the
-  dashboard share that instant, once per scheduler.
+* A job with no recorded success is judged from the first time this process evaluated it: per job, shared by every
+  reader of the scheduler in this process, the health check and the dashboard included. A job deleted and stored
+  again starts afresh once the index no longer holds it.
 * For every job, the windows come from an index each process reads again at most once a minute: 500 jobs a page,
   each page's data maps in one read. A window declared on another node reaches that list within a minute. Nothing is
   read until somebody asks.
+* The index is read on no caller's token. The first reader waits for it, and a reader cancelled stops waiting while
+  the reading goes on; after that, readers are answered from the last reading while the next is made.
 * The answer reads the statuses, the triggers in `ERROR` and the windows. It needs a history that keeps a status
   per job; otherwise `NotSupportedException`.
 * A scheduler reached over HTTP or through a dashboard agent asks its host, which answers with its own requirements.
@@ -532,6 +535,8 @@ builder.Services.AddHealthChecks().AddQuartz(options =>
   required job that needs attention, keyed `<group>.<name>`: `lastSucceededAtUtc` (or `never`),
   `consecutiveFailures`, `succeededWithin` and `reasons`, the kinds by name.
 * Every check reads the required jobs' statuses in one call, and the triggers in `ERROR` in one more.
+* `ReadDeclaredWindows = false` limits the check to `RequiredJobs`: it reads nothing of the stored jobs, so no index
+  scan runs for the check. Turn it off on a store of tens of thousands of jobs when the windows are configured.
 * A job given twice keeps the later entry. `RequireSuccessWithin` replaces the earlier one.
 * A check on an `AddQuartzHttpClient` scheduler judges in its own process over the proxy's reads. Its answer can
   differ from the host's when the two are configured differently.
@@ -544,7 +549,7 @@ The statuses come from the execution history, which must keep them: see the tabl
 | None | The host fails at startup, naming `AddQuartzExecutionHistory()` and `UsePersistentStore(store => store.UseExecutionHistory())` |
 | Its status read throws `NotSupportedException` | The host fails at startup, with the store's reason |
 | A remote host older than 4.4, through `AddQuartzHttpClient` | The check reports *unhealthy*, with the host's reason. Startup cannot tell |
-| None, or no status, with no `RequiredJobs` | Windows the jobs declare are left out, and [event `4037`](../log-events.md) is logged once. A check cannot know of a declared window before the scheduler stores it |
+| None, or no status, with no `RequiredJobs` | Windows the jobs declare are left out, and [event `4037`](../log-events.md) is logged once. The jobs are read for this once per process, not once a minute. A check cannot know of a declared window before the scheduler stores it |
 
 `RequiredJobs` binds from configuration. A `TimeSpan` is `d.hh:mm:ss`, so 26 hours is `1.02:00:00`:
 
