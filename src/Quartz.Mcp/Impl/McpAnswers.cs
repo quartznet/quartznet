@@ -19,6 +19,8 @@
 
 #endregion
 
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
 namespace Quartz.Mcp.Impl;
 
 // What the tools answer with. None of these carries a data value: a job's and a trigger's data are named by their
@@ -225,6 +227,53 @@ internal sealed record JobRunStatusAnswer(DateTimeOffset AsOfUtc, SchedulerFresh
 {
     /// <summary>The status, or absent for a job with no recorded run.</summary>
     public RunStatusRow? Status { get; init; }
+}
+
+/// <summary>The jobs that need attention, gravest first, and why (#4502).</summary>
+internal sealed record JobsNeedingAttentionAnswer(DateTimeOffset AsOfUtc, SchedulerFreshness Scheduler, JobAttentionRow[] Jobs, bool HasMore);
+
+/// <summary>One job that needs attention.</summary>
+/// <param name="Group">The job's group.</param>
+/// <param name="Name">The job's name.</param>
+/// <param name="Status">The gravest of its reasons.</param>
+/// <param name="Reasons">Why, gravest first.</param>
+internal sealed record JobAttentionRow(string Group, string Name, HealthStatus Status, JobAttentionReasonRow[] Reasons)
+{
+    /// <summary>The window the job must have succeeded within, when it is held to one.</summary>
+    public TimeSpan? SucceedsWithin { get; init; }
+
+    /// <summary>What the job is while that window has passed.</summary>
+    public HealthStatus? LateStatus { get; init; }
+}
+
+/// <summary>One reason a job needs attention; the members of the other kinds are absent.</summary>
+internal sealed record JobAttentionReasonRow(JobHealthReasonKind Kind, HealthStatus Status)
+{
+    /// <summary>Failing: how many occurrences in a row have failed for the last time.</summary>
+    public int? ConsecutiveFailures { get; init; }
+
+    /// <summary>Failing: when the latest failed run fired.</summary>
+    public DateTimeOffset? LastFailedAtUtc { get; init; }
+
+    /// <summary>Failing: the latest failure's message.</summary>
+    public string? LastFailureMessage { get; init; }
+
+    public bool? LastFailureMessageTruncated { get; init; }
+
+    /// <summary>TriggerInError: the trigger's group.</summary>
+    public string? TriggerGroup { get; init; }
+
+    /// <summary>TriggerInError: the trigger's name.</summary>
+    public string? TriggerName { get; init; }
+
+    /// <summary>NoSuccessWithin: the window.</summary>
+    public TimeSpan? SucceededWithin { get; init; }
+
+    /// <summary>NoSuccessWithin: when the latest success fired, absent when none is recorded.</summary>
+    public DateTimeOffset? LastSucceededAtUtc { get; init; }
+
+    /// <summary>NoSuccessWithin: the instant the window was counted from.</summary>
+    public DateTimeOffset? JudgedFromUtc { get; init; }
 }
 
 /// <summary>What a change answered: whether it was applied, and what it means.</summary>

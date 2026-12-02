@@ -427,10 +427,79 @@ GET /quartz-api/schedulers/QuartzScheduler/history/job-status?failing=true
 * A scheduler in another process whose host is older than 4.4 has no statuses and cannot filter. The dashboard
   leaves the columns out and says so on the History page.
 
-## Alert when a job stops succeeding
+## Jobs that need attention
 
-The Quartz [health check](../packages/hosted-services-integration.md#health-checks) reports a job that has not
-succeeded within a window:
+`scheduler.GetJobHealth()` answers which jobs need attention, and why (4.10). The Quartz health check, the
+dashboard, the HTTP API and MCP give the same answer.
+
+| Reason | When | Status |
+|---|---|---|
+| `Failing` | The job's latest occurrences failed for the last time: `ConsecutiveFailures > 0`. A run that reported `JobRunReport.Failed` counts | `Degraded` |
+| `TriggerInError` | A trigger of the job is in `ERROR`: the scheduler or its store could not start a firing. One reason per trigger | `Degraded` |
+| `NoSuccessWithin` | The job is held to a window, and its last success fired longer ago than the window | The window's status |
+
+### Declare a window on the job
+
+<!-- snippet: sample_job_outcome_declared_window -->
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    // Degraded once the reservations have not been released for two hours.
+    q.AddJob<ReleaseStaleReservationsJob>(job => job
+        .WithIdentity("release-stale", "billing")
+        .StoreDurably()
+        .RequireSuccessWithin(TimeSpan.FromHours(2)));
+});
+```
+<!-- endSnippet -->
+
+* `RequireSuccessWithin(within, status)` writes `QRTZ_SUCCESS_WITHIN` and `QRTZ_SUCCESS_WITHIN_STATUS` to the
+  job's data map, as strings. They travel with the stored job, so every node and reader sees the window. A 4.9 node
+  keeps them as data. No migration.
+* `within` must be positive. `status` is `Degraded`, the default, or `Unhealthy`.
+* `job.GetSuccessRequirement()` reads it back. A value that does not parse reads as no window.
+* A job that clears its own data map loses its window.
+
+### Ask which jobs need attention
+
+<!-- snippet: sample_job_outcome_job_health -->
+```csharp
+List<JobHealth> needAttention = await scheduler.GetJobHealth(cancellationToken: cancellationToken);
+foreach (JobHealth job in needAttention)
+{
+    // Failing, TriggerInError for each trigger in ERROR, NoSuccessWithin once its window has passed.
+    string why = string.Join(", ", job.Reasons.Select(reason => reason.Kind));
+    Console.WriteLine($"{job.Job} is {job.Status}: {why}");
+}
+```
+<!-- endSnippet -->
+
+| `JobHealthQuery` | Default | What |
+|---|---|---|
+| `Jobs` | `null`: every job | The jobs to answer for. A selection reads their windows fresh |
+| `IncludeHealthy` | `false` | Answer the jobs with nothing wrong too |
+
+* Gravest first, then by group and name. Each job's `Reasons` are gravest first.
+* The window runs from `JobRunStatus.LastSucceededAtUtc`, on the scheduler's clock. A `Skipped` run is a success.
+* A job with no recorded success is judged from the first time this process evaluated it. The health check and the
+  dashboard share that instant, once per scheduler.
+* For every job, the windows come from an index each process reads again at most once a minute: 500 jobs a page,
+  each page's data maps in one read. A window declared on another node reaches that list within a minute. Nothing is
+  read until somebody asks.
+* The answer reads the statuses, the triggers in `ERROR` and the windows. It needs a history that keeps a status
+  per job; otherwise `NotSupportedException`.
+* A scheduler reached over HTTP or through a dashboard agent asks its host, which answers with its own requirements.
+  A host older than 4.10 is `NotSupportedException`.
+
+| What | Whose |
+|---|---|
+| Run statuses | The cluster's with `UseExecutionHistory()` on every node; each node's own with an in-memory history |
+| Trigger states, declared windows | The store's |
+| `RequiredJobs`, first-evaluation instants | Each process's |
+
+### The health check
+
+The Quartz [health check](../packages/hosted-services-integration.md#health-checks) reports the jobs it requires:
 
 <!-- snippet: sample_job_outcome_health_check -->
 ```csharp
@@ -452,15 +521,19 @@ builder.Services.AddHealthChecks().AddQuartz(options =>
 | `SucceededWithin` | None; must be positive | How long ago its last success may have fired |
 | `Status` | `Degraded` | What the check reports while the job is late. `Unhealthy` for a job that must never be late. `Healthy` is refused |
 
-* The window runs from `JobRunStatus.LastSucceededAtUtc`, on the scheduler's clock. A `Skipped` run is a success.
-* A job with no recorded success is judged from the first time the check evaluated it. A process that has just
-  started gives each job one window.
-* The check reports the worst of the scheduler's own verdict and each late job's `Status`. It does not read
+* A job is required when `RequiredJobs` names it, or when it [declares a window](#declare-a-window-on-the-job). A
+  `RequiredJobs` entry wins over the job's own window.
+* A required job is judged as `GetJobHealth` judges it: failing or a trigger in `ERROR` is *Degraded* inside its
+  window too, and a passed window is its `Status`. A job with no requirement never moves the check.
+* The check reports the worst of the scheduler's own verdict and each required job's status. It does not read
   the jobs of a scheduler that is already *unhealthy*. It does read them in standby.
-* The message names the gravest late job and counts the others. The data has one entry per late job, keyed
-  `<group>.<name>`: `lastSucceededAtUtc` (or `never`), `consecutiveFailures` and `succeededWithin`.
-* Every check reads all the jobs' statuses in one call.
+* The message names the gravest job, says what is wrong with it, and counts the others. The data has one entry per
+  required job that needs attention, keyed `<group>.<name>`: `lastSucceededAtUtc` (or `never`),
+  `consecutiveFailures`, `succeededWithin` and `reasons`, the kinds by name.
+* Every check reads the required jobs' statuses in one call, and the triggers in `ERROR` in one more.
 * A job given twice keeps the later entry. `RequireSuccessWithin` replaces the earlier one.
+* A check on an `AddQuartzHttpClient` scheduler judges in its own process over the proxy's reads. Its answer can
+  differ from the host's when the two are configured differently.
 
 The statuses come from the execution history, which must keep them: see the table under
 [Read a job's status](#read-a-job-s-status).
@@ -470,6 +543,7 @@ The statuses come from the execution history, which must keep them: see the tabl
 | None | The host fails at startup, naming `AddQuartzExecutionHistory()` and `UsePersistentStore(store => store.UseExecutionHistory())` |
 | Its status read throws `NotSupportedException` | The host fails at startup, with the store's reason |
 | A remote host older than 4.4, through `AddQuartzHttpClient` | The check reports *unhealthy*, with the host's reason. Startup cannot tell |
+| None, or no status, with no `RequiredJobs` | Windows the jobs declare are left out, and [event `4037`](../log-events.md) is logged once. A check cannot know of a declared window before the scheduler stores it |
 
 `RequiredJobs` binds from configuration. A `TimeSpan` is `d.hh:mm:ss`, so 26 hours is `1.02:00:00`:
 

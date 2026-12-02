@@ -60,12 +60,12 @@ public sealed class HostMcpTest
 
         List<string> tools = await McpTestHost.ToolNames(await Connect(host, HostUnderTest.AdministratorToken));
 
-        tools.Should().HaveCount(10, "Quartz:Dashboard:Mcp:ReadOnly is true unless the host's configuration turns it off");
+        tools.Should().HaveCount(11, "Quartz:Dashboard:Mcp:ReadOnly is true unless the host's configuration turns it off");
     }
 
-    [TestCase(HostUnderTest.ViewerToken, 10)]
-    [TestCase(HostUnderTest.OperatorToken, 17)]
-    [TestCase(HostUnderTest.AdministratorToken, 19)]
+    [TestCase(HostUnderTest.ViewerToken, 11)]
+    [TestCase(HostUnderTest.OperatorToken, 18)]
+    [TestCase(HostUnderTest.AdministratorToken, 20)]
     public async Task EachRolesTokenIsABearerAtThatRole(string token, int tools)
     {
         await using HostUnderTest host = HostUnderTest.WithTokens(Settings(new() { ["Quartz:Dashboard:Mcp:ReadOnly"] = "false" }));

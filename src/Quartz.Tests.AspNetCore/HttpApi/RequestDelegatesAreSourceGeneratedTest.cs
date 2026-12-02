@@ -35,7 +35,7 @@ public class RequestDelegatesAreSourceGeneratedTest
     {
         ["CalendarEndpoints.cs"] = 5,
         ["JobEndpoints.cs"] = 22,
-        ["SchedulerEndpoints.cs"] = 24,
+        ["SchedulerEndpoints.cs"] = 26,
         ["TriggerEndpoints.cs"] = 25
     };
 

@@ -1100,9 +1100,10 @@ sum(increase(quartz_job_execution_duration_count{quartz_job_name="nightly-close"
 - When a job's *absence* is the incident, query the store too for a trigger whose `NextFireTimeUtc` is far
   in the past, or one in `Error`. `new TriggerQuery { State = TriggerState.Normal, NextFireTimeBefore = cutoff }`
   is the query the tolerance issues.
-- `QuartzHealthCheckOptions.RequiredJobs` puts a job in the check itself: a named job that has not succeeded
-  within its window is *degraded*, or *unhealthy* if you say so. It reads the execution history. See
-  [Alert when a job stops succeeding](how-tos/job-outcomes.md#alert-when-a-job-stops-succeeding).
+- `QuartzHealthCheckOptions.RequiredJobs`, or `RequireSuccessWithin` on the job, puts a job in the check itself: a
+  required job that has not succeeded within its window is *degraded*, or *unhealthy* if you say so, and one that is
+  failing or has a trigger in `Error` is *degraded*. It reads the execution history. See
+  [Jobs that need attention](how-tos/job-outcomes.md#jobs-that-need-attention).
 - On a node that [routes execution groups](tutorial/execution-groups.md#routing-which-node-serves-a-group),
   `QuartzHealthCheckOptions.UnservedExecutionGroupTolerance` (`3` by default) reports *degraded* when a
   schedulable trigger of a group this node does not serve is overdue by more than that many misfire

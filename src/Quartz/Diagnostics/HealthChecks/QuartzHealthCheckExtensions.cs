@@ -4,6 +4,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
 using Quartz.Configuration;
+using Quartz.Diagnostics;
 
 namespace Quartz;
 
@@ -123,22 +124,23 @@ public static class QuartzHealthCheckExtensions
             ServiceDescriptor.Singleton<IValidateOptions<QuartzHealthCheckOptions>, RequiredJobsHistoryValidator>());
         builder.Services.AddOptions<QuartzHealthCheckOptions>(optionsName).ValidateOnStart();
 
+        // What the check judges required jobs with, shared with GetJobHealth and the dashboard. AddQuartz registers
+        // it too; a container that only reaches a scheduler over HTTP may not have called it.
+        builder.Services.TryAddSingleton<JobHealthEvaluators>();
+
         builder.Services
             .AddOptions<HealthCheckServiceOptions>()
             .Configure<IOptionsMonitor<QuartzHealthCheckOptions>>((healthChecks, quartz) =>
             {
                 QuartzHealthCheckOptions options = quartz.Get(optionsName);
 
-                // The health-check service builds a new check for every run, so what has to outlive a run
-                // lives here, once per registration.
-                RequiredJobsBaseline baseline = new();
-
+                // The health-check service builds a new check for every run, so what has to outlive a run lives in
+                // the container's JobHealthEvaluators, shared with every other reader of the scheduler's jobs.
                 healthChecks.Registrations.Add(new HealthCheckRegistration(
                     options.Name ?? DefaultCheckName(schedulerName),
                     serviceProvider => ActivatorUtilities.CreateInstance<QuartzHealthCheck>(
                         serviceProvider,
-                        new SchedulerHealthCheckTarget(schedulerName),
-                        baseline),
+                        new SchedulerHealthCheckTarget(schedulerName)),
                     options.FailureStatus,
                     options.Tags));
             });

@@ -108,6 +108,12 @@ internal static class SchedulerRoutes
     public static readonly WireRoute GetJobTriggers = Route(nameof(GetJobTriggers), Get, Job + "/triggers");
     public static readonly WireRoute QueryFireInstances = Route(nameof(QueryFireInstances), Get, Jobs + "/fire-instances");
 
+    // From 4.10: which jobs need attention, and why (#4502). A host older than 4.10 answers the listing 404 without
+    // problem details, and the fetch 404 or 405 (its template reads as a job's own route there), and HttpScheduler
+    // says that host cannot answer.
+    public static readonly WireRoute QueryJobHealth = Route(nameof(QueryJobHealth), Get, Jobs + "/health");
+    public static readonly WireRoute FetchJobHealth = Route(nameof(FetchJobHealth), Post, Jobs + "/health/fetch");
+
     // From 4.9. Read in the process running the firing; a 4.8 host answers 404 without problem details, and
     // HttpScheduler says that host cannot show a running firing's log.
     public static readonly WireRoute GetFireInstanceLog = Route(nameof(GetFireInstanceLog), Get, Jobs + "/fire-instances/{fireInstanceId}/log");

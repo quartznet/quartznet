@@ -22,7 +22,7 @@ public sealed class McpToolListTest
     private static readonly string[] ViewTools =
     [
         "get_job", "get_job_run_status", "get_scheduler", "get_trigger", "list_cluster_nodes", "list_executing", "list_jobs",
-        "list_schedulers", "list_triggers", "query_history",
+        "list_jobs_needing_attention", "list_schedulers", "list_triggers", "query_history",
     ];
 
     private static readonly string[] OperateTools =
@@ -44,9 +44,9 @@ public sealed class McpToolListTest
         }
     }
 
-    [TestCase(RoleAuthenticationExtensions.Viewer, 10)]
-    [TestCase(RoleAuthenticationExtensions.Operator, 17)]
-    [TestCase(RoleAuthenticationExtensions.Administrator, 19)]
+    [TestCase(RoleAuthenticationExtensions.Viewer, 11)]
+    [TestCase(RoleAuthenticationExtensions.Operator, 18)]
+    [TestCase(RoleAuthenticationExtensions.Administrator, 20)]
     public async Task EachRoleIsOfferedTheToolsOfItsLevel(string role, int count)
     {
         host = await McpTestHost.Start();
@@ -56,8 +56,8 @@ public sealed class McpToolListTest
         tools.Should().HaveCount(count);
         tools.Should().BeEquivalentTo(count switch
         {
-            10 => ViewTools,
-            17 => OperateTools,
+            11 => ViewTools,
+            18 => OperateTools,
             _ => AdministerTools,
         });
     }
@@ -121,7 +121,7 @@ public sealed class McpToolListTest
         host = await McpTestHost.Start();
         BindAgent(host, SchedulerAccess.View);
 
-        (await McpTestHost.ToolNames(await host.Connect(RoleAuthenticationExtensions.Administrator))).Should().HaveCount(19,
+        (await McpTestHost.ToolNames(await host.Connect(RoleAuthenticationExtensions.Administrator))).Should().HaveCount(20,
             "the application's own scheduler takes changes, so they are still offered");
     }
 

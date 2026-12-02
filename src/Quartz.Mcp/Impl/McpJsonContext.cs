@@ -67,6 +67,7 @@ namespace Quartz.Mcp.Impl;
 [JsonSerializable(typeof(ListExecutingAnswer))]
 [JsonSerializable(typeof(HistoryAnswer))]
 [JsonSerializable(typeof(JobRunStatusAnswer))]
+[JsonSerializable(typeof(JobsNeedingAttentionAnswer))]
 [JsonSerializable(typeof(ChangeAnswer))]
 [JsonSerializable(typeof(ConfirmAnswer))]
 [JsonSerializable(typeof(ErrorAnswer))]

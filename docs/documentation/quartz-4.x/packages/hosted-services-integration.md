@@ -230,13 +230,15 @@ builder.Services.AddHealthChecks().AddQuartz(options =>
 ### Saying that a job has stopped succeeding
 
 `options.RequireSuccessWithin(new JobKey("nightly-report", "reports"), TimeSpan.FromHours(26))` makes the check
-*degraded* once that job has not succeeded for 26 hours, or *unhealthy* if you pass `HealthStatus.Unhealthy`.
+*degraded* once that job has not succeeded for 26 hours, or *unhealthy* if you pass `HealthStatus.Unhealthy`. From
+4.10 a job can declare its window itself, `RequireSuccessWithin` on its builder, and a required job that is failing
+or has a trigger in `ERROR` is *degraded* inside its window too.
 
 - It reads each job's run status from the execution history, which must keep one. Without it the host fails
   at startup.
 - One window per job suits a mix of nightly and minutely jobs, where one threshold for the whole scheduler does
   not.
-- Setup, the report's data and configuration binding: [Alert when a job stops succeeding](../how-tos/job-outcomes.md#alert-when-a-job-stops-succeeding).
+- Setup, the report's data and configuration binding: [The health check](../how-tos/job-outcomes.md#the-health-check).
 
 ## Shutdown has a budget
 

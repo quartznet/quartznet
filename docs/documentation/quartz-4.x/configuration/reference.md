@@ -771,7 +771,7 @@ misfire calculations see the time you set, and advancing it wakes the scheduler'
 | `ClusterCheckinTolerance` | double? | `3` | How many of its own check-in intervals a **clustered** node may miss before the check reports degraded. `null` or `0`: no query. Unclustered schedulers read nothing. |
 | `StaleFiringTolerance` | double? | `null` | How many of the store's misfire thresholds a schedulable trigger may be overdue before degraded; twice that is unhealthy. `null` or `0`: no query. `3` is a starting value. On a node that routes, only the groups it serves count. |
 | `UnservedExecutionGroupTolerance` | double? | `3` | How many of the store's misfire thresholds a schedulable trigger in a group **this node does not serve** may be overdue before degraded, naming the groups and the oldest fire time. Read only when the node routes (`Scheduler:ServedExecutionGroups` or `RefusedExecutionGroups` set). `null` or `0`: no query. See [Routing](../tutorial/execution-groups.md#routing-which-node-serves-a-group). |
-| `RequiredJobs` | List&lt;RequiredJobOptions&gt; | empty | Jobs that must have succeeded within a window. Add with `RequireSuccessWithin(job, window, status)`. See [Alert when a job stops succeeding](../how-tos/job-outcomes.md#alert-when-a-job-stops-succeeding). |
+| `RequiredJobs` | List&lt;RequiredJobOptions&gt; | empty | Jobs that must have succeeded within a window. Add with `RequireSuccessWithin(job, window, status)`. See [The health check](../how-tos/job-outcomes.md#the-health-check). |
 
 `StaleFiringTolerance` is off by default because what counts as overdue is the application's call.
 Standby and paused schedulers report as usual with it on. See

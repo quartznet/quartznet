@@ -68,7 +68,7 @@ namespace Quartz;
 /// listing reports such a scheduler as <see cref="SchedulerOrigin.Remote" />.
 /// </para>
 /// </remarks>
-public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler
+public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler
 {
     /// <summary>The first version whose schedule routes store a trigger paused.</summary>
     private static readonly Version FirstStoringPausedVersion = new(4, 4);
@@ -878,6 +878,97 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
         }
 
         return wire.Read<FireInstanceLogResponse>(response).AsLog();
+    }
+
+    /// <summary>
+    /// Which jobs need attention, answered by the host with its own requirements and first-evaluation instants
+    /// (#4502).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every job is one <c>GET …/jobs/health</c>; a selection is one <c>POST …/jobs/health/fetch</c> per thousand
+    /// jobs.
+    /// </para>
+    /// <para>
+    /// A host older than 4.10, or an agent that does not serve the routes, answers <c>404</c> without problem details,
+    /// or <c>405</c> to the fetch, whose path reads as a job's own route there. Nothing else says which jobs need
+    /// attention, so that is <see cref="NotSupportedException" /> naming 4.10. A host whose history keeps no per-job
+    /// status answers <c>501</c>: that too is <see cref="NotSupportedException" />, with the host's words.
+    /// </para>
+    /// </remarks>
+    async ValueTask<List<JobHealth>> IJobHealthScheduler.GetJobHealth(JobHealthQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (query.Jobs is null)
+        {
+            QueryStringBuilder parameters = new();
+            parameters.Add("includeHealthy", query.IncludeHealthy);
+
+            WireResponse response = await wire.Exchange(
+                At(SchedulerRoutes.QueryJobHealth).WithQuery(parameters.ToString()),
+                cancellationToken).ConfigureAwait(false);
+
+            List<JobHealth> all = [];
+            ReadJobHealth(response, all);
+            return all;
+        }
+
+        List<JobHealth> answer = [];
+        KeyDto[] keys = [.. query.Jobs.Distinct().Select(KeyDto.Create)];
+        foreach (KeyDto[] batch in keys.Chunk(MaxKeysPerHealthFetch))
+        {
+            WireResponse response = await wire.Exchange(
+                At(SchedulerRoutes.FetchJobHealth),
+                new JobHealthFetchRequest(batch, query.IncludeHealthy),
+                cancellationToken).ConfigureAwait(false);
+
+            ReadJobHealth(response, answer);
+        }
+
+        if (keys.Length > MaxKeysPerHealthFetch)
+        {
+            // Each batch is ordered on its own; the whole is ordered as one answer is.
+            answer = [.. answer
+                .OrderBy(static x => x.Status)
+                .ThenBy(static x => x.Job.Group, StringComparer.Ordinal)
+                .ThenBy(static x => x.Job.Name, StringComparer.Ordinal)];
+        }
+
+        return answer;
+    }
+
+    /// <summary>
+    /// The most jobs one health fetch names: the host's limit on a fetch.
+    /// </summary>
+    private const int MaxKeysPerHealthFetch = 1000;
+
+    /// <summary>
+    /// Adds the host's answer to <paramref name="answer" />, or raises what the host's status says.
+    /// </summary>
+    private void ReadJobHealth(WireResponse response, List<JobHealth> answer)
+    {
+        if (response.Status == HttpStatusCode.NotImplemented)
+        {
+            throw new NotSupportedException(
+                wire.ProblemDetail(response) ?? $"The host of scheduler '{SchedulerName}' keeps no per-job run status, so it cannot say which jobs need attention.");
+        }
+
+        bool unserved = response.Status == HttpStatusCode.MethodNotAllowed
+                        || (response.Status == HttpStatusCode.NotFound && wire.ProblemDetail(response) is null);
+        if (unserved)
+        {
+            throw new NotSupportedException(
+                $"The scheduler '{SchedulerName}' is reached over HTTP and its host cannot say which jobs need attention: it "
+                + "answered the route without serving it, as a Quartz HTTP API or dashboard agent older than 4.10 does. "
+                + "Upgrade the scheduler's host to 4.10 or later.");
+        }
+
+        wire.EnsureSuccess(response);
+        foreach (JobHealthDto health in wire.Read<JobHealthDto[]>(response))
+        {
+            answer.Add(health.AsJobHealth(SchedulerName));
+        }
     }
 
     /// <summary>

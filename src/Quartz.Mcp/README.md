@@ -6,9 +6,9 @@ as the dashboard and the HTTP API.
 
 - Read-only by default. Changes need `ReadOnly = false` and an `OperationAuthorizationPolicy`.
 - Stateless always: no session is bound to a caller.
-- 19 tools: lists and details of schedulers, jobs, triggers, running firings and history, plus pause, resume,
-  trigger now, interrupt, reset from error, reschedule and unschedule. The last two answer a preview and a
-  confirmation token first.
+- 20 tools: lists and details of schedulers, jobs, triggers, running firings, history and the jobs that need
+  attention, plus pause, resume, trigger now, interrupt, reset from error, reschedule and unschedule. The last two
+  answer a preview and a confirmation token first.
 - No data value is ever answered: job and trigger data appear as their keys only.
 - Trimmable and native AOT compatible.
 

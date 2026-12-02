@@ -70,6 +70,13 @@ public sealed class DelegatingForwardingTest
         yield return new TestCaseData(typeof(DeferredScheduler), typeof(IScheduler))
             .SetArgDisplayNames(nameof(DeferredScheduler), nameof(IScheduler));
 
+        // Which jobs need attention has no IScheduler member to compose it from (#4502): a wrapper or the injected
+        // handle that did not implement it would refuse GetJobHealth for a scheduler that can answer.
+        yield return new TestCaseData(typeof(DelegatingScheduler), typeof(IJobHealthScheduler))
+            .SetArgDisplayNames(nameof(DelegatingScheduler), nameof(IJobHealthScheduler));
+        yield return new TestCaseData(typeof(DeferredScheduler), typeof(IJobHealthScheduler))
+            .SetArgDisplayNames(nameof(DeferredScheduler), nameof(IJobHealthScheduler));
+
         // The history of a scheduler in another process: a default it left undeclared would answer a
         // single read with a full listing over the wire, or a status read with a listing it cannot make.
         // The dashboard's adapter over IDashboardHistoryStore is not here: its inner store has no single

@@ -51,7 +51,7 @@ internals behind them.
   `SchedulerLookup.Resolve` with the container's windows, and the route's own handler runs against the proxy or
   window it names. No bytes are relayed. The dashboard host maps the API once, for its whole fleet, bearer only.
 - `Quartz.Mcp` — an MCP endpoint over Streamable HTTP (4.9, #4245), one more carrier of the HTTP API's catalogue:
-  each of its 19 tools names the `SchedulerRoutes` it calls, runs `SchedulerOperations`, and is authorized by the
+  each of its 20 tools names the `SchedulerRoutes` it calls, runs `SchedulerOperations`, and is authorized by the
   API's two policies with the route's name, then the target's `SchedulerTarget.MaxAccess`. It references
   `Quartz.AspNetCore`, not `Quartz.Dashboard`, and says `IsAotCompatible`: tools are `McpServerTool` subclasses with
   schemas from `JsonSchemaExporter`, never `AIFunctionFactory`. Stateless always, read-only by default, and the

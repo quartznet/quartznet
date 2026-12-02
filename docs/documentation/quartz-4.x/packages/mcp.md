@@ -69,7 +69,7 @@ operator visits could call a tool in their name.
 
 | `QuartzMcpOptions` | Default | What it does |
 |---|---|---|
-| `ReadOnly` | `true` | Offers and serves the ten reading tools only. Off needs `OperationAuthorizationPolicy` |
+| `ReadOnly` | `true` | Offers and serves the eleven reading tools only. Off needs `OperationAuthorizationPolicy` |
 | `SchedulerAuthorizationPolicy` | none | Which schedulers a caller may see, asked with `SchedulerResource { SchedulerName, Target }` |
 | `OperationAuthorizationPolicy` | none | What a caller may do, asked per route a tool calls, with the route's name and role |
 | `AllowedOrigins` | empty | Origins a browser may call from. Empty refuses every request with an `Origin` header |
@@ -94,6 +94,7 @@ most 200; above is refused, never cut) and answer `hasMore`.
 | `list_executing` | `QueryFireInstances` | View | none |
 | `query_history` | `QueryExecutionHistory` | View | `job`, `trigger`, `includeBackfills` (from 4.9: the trigger's backfilled slots too), `results`, `firedFrom`, `firedBefore`, `failedFinally` |
 | `get_job_run_status` | `GetJobRunStatus` | View | `group`, `name` |
+| `list_jobs_needing_attention` | `QueryJobHealth` | View | none. From 4.10: the jobs failing, with a trigger in `ERROR`, or past their [success window](../how-tos/job-outcomes.md#jobs-that-need-attention), and why, gravest first |
 | `pause_trigger` | `PauseTrigger` | Operate | `group`, `name`, `reason` (3–500 characters) |
 | `pause_job` | `PauseJob` | Operate | `group`, `name`, `reason` (3–500 characters) |
 | `resume_trigger` | `ResumeTrigger` | Operate | `group`, `name` |
