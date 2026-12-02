@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+using Quartz.Impl;
+
 namespace Quartz.Documentation.Samples.HowTos;
 
 /// <summary>
@@ -83,6 +85,33 @@ public static class ExternalLeaderSamples
             // are to run them on are held by this node, unfireable by any other, until the pool drains.
             q.UseDefaultThreadPool(maxConcurrency: 10);
         });
+
+        #endregion
+    }
+
+    public static void AdminProcess(IHostApplicationBuilder builder, string connectionString)
+    {
+        #region sample_external_leader_admin_process
+
+        builder.Services.AddQuartz(q =>
+        {
+            // The nodes' scheduler name, so this process reads and edits their schedule.
+            q.ConfigureScheduler(options => options.InstanceName = "orders");
+
+            // No threads: nothing runs here.
+            q.UseThreadPool<ZeroSizeThreadPool>();
+
+            q.UsePersistentStore(store =>
+            {
+                store.UseSqlServer(connectionString);
+
+                // Start() is refused before the store's start-up touches the nodes' rows, and
+                // QueryClusterNodes() lists the nodes that check in, never this process.
+                store.UseClusterObserver();
+            });
+        });
+
+        // No AddQuartzHostedService(), or one with AutoStart = false: a start is refused.
 
         #endregion
     }

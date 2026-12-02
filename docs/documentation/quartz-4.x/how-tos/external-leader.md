@@ -32,7 +32,8 @@ cluster manager or check-in row, so `ClusteringStaysEnabledValidator` refuses it
 
 A non-clustered persistent store:
 
-* writes no `QRTZ_SCHEDULER_STATE` row and runs no check-in, so `QueryClusterNodes()` returns nothing;
+* writes no `QRTZ_SCHEDULER_STATE` row and runs no check-in, so `QueryClusterNodes()` lists the asking
+  process alone;
 * never runs the failover sweep, so no peer takes over a dead node's firings;
 * takes its `TRIGGER_ACCESS` lock **in process** (`InProcessLockHandler`), excluding only one scheduler's
   threads.
@@ -127,18 +128,63 @@ Standby pauses the scheduling loop and tells the store. It does **not**:
 **Standby means "not acquiring", not "not touching the database".** A never-elected process is inert (no
 misfire handler until the first `Start()`); one that led and stood down is not.
 
-::: tip A process that only writes the schedule
-A process that will *never* be elected (an admin API, a migration tool) should use
-`q.UseThreadPool<ZeroSizeThreadPool>()`, which is public for this. It creates no threads, and the two
-members a running scheduler calls throw `NotSupportedException`, so starting it fails loudly. It need not
-reference your job assemblies: the store reads, edits, pauses, reschedules, triggers and deletes by stored
-type name. The dashboard's [`AttachStore`](../packages/dashboard.md#store-attached-targets) creates one of
-these per scheduler it discovers in a database.
-:::
-
 The health check reports *degraded*, not *unhealthy*, in `Created` with `AutoStart = false` and in
 `Standby`, so a non-leader replica stays in rotation. See
 [Health checks](../packages/hosted-services-integration.md#health-checks).
+
+A process that never stands for election, such as an admin API, is no replica; see
+[A process that only writes the schedule](#a-process-that-only-writes-the-schedule).
+
+## A process that only writes the schedule
+
+A process that is never elected (an admin API, a migration tool) shares the nodes' store and scheduler name,
+runs nothing, and is a cluster observer:
+
+<!-- snippet: sample_external_leader_admin_process -->
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    // The nodes' scheduler name, so this process reads and edits their schedule.
+    q.ConfigureScheduler(options => options.InstanceName = "orders");
+
+    // No threads: nothing runs here.
+    q.UseThreadPool<ZeroSizeThreadPool>();
+
+    q.UsePersistentStore(store =>
+    {
+        store.UseSqlServer(connectionString);
+
+        // Start() is refused before the store's start-up touches the nodes' rows, and
+        // QueryClusterNodes() lists the nodes that check in, never this process.
+        store.UseClusterObserver();
+    });
+});
+
+// No AddQuartzHostedService(), or one with AutoStart = false: a start is refused.
+```
+<!-- endSnippet -->
+
+| Call | What it does |
+|---|---|
+| `UseThreadPool<ZeroSizeThreadPool>()` | Creates no threads. The pool type is public for this |
+| `UseClusterObserver()` | Refuses `Start()`, and keeps this process out of `QueryClusterNodes()`. Added in 4.10 |
+
+* **`ZeroSizeThreadPool` alone does not stop a start.** `Start()` runs the store's start-up before it asks
+  the pool for anything: recovery puts the nodes' `ACQUIRED` and `BLOCKED` triggers back to `WAITING` and
+  deletes the scheduler name's fired-trigger rows, so a firing in progress can run twice, and a clustered
+  store checks in as a node. Only then does the scheduling loop fail, at its first call to the pool.
+* **`UseClusterObserver()` refuses `Start()`** with a `SchedulerException` before any of that, and the
+  scheduler stays `Created`, whoever calls it: the application, the HTTP API's start route, a hosted
+  service. So register no hosted service, or one with `AutoStart = false`.
+* **`QueryClusterNodes()` lists the nodes that check in, never this process**, and none as
+  `IsCurrentNode`. Without the switch, the asking process is listed first, checked in or not. A node that is
+  not clustered writes no check-in, so under an external election the list is empty.
+* **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
+  reference your job assemblies.
+* The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
+
+The dashboard's [`AttachStore`](../packages/dashboard.md#store-attached-targets) builds one of these per
+scheduler it discovers in a database.
 
 ## What the loop costs while it waits
 

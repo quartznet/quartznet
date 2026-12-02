@@ -308,11 +308,12 @@ internal sealed class AttachedStore : IAsyncDisposable
         {
             configure(store);
 
-            // Last, so it cannot be turned off by the recipe. It makes the store refuse to start — a
-            // start would recover the cluster's in-flight firings as though this process were a node
-            // that had crashed — and it keeps the window out of the node listing, where it would report
-            // a cluster as running because a dashboard is watching it.
-            store.ConfigureStore(static options => options.ClusterObserver = true);
+            // Last, so it cannot be turned off by the recipe, and through the switch an application's
+            // own admin process uses (#4519). It makes the store refuse to start — a start would recover
+            // the cluster's in-flight firings as though this process were a node that had crashed — and
+            // it keeps the window out of the node listing, where it would report a cluster as running
+            // because a dashboard is watching it.
+            store.UseClusterObserver();
         });
     }
 

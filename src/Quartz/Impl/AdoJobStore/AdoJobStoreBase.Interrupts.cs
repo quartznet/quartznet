@@ -68,15 +68,16 @@ internal abstract partial class AdoJobStoreBase
     /// such statement.
     /// </para>
     /// <para>
-    /// A dashboard's store-attached window (#4141) records one too, clustered or not, but only for a firing
-    /// on a node that reads it: a live row in <c>QRTZ_SCHEDULER_STATE</c> stamped 4.6 or later. A window
-    /// runs no check-in, so it reads that row in the same transaction rather than trusting one it last saw.
-    /// For any other firing it records nothing and throws, naming the node and why.
+    /// A cluster observer — a dashboard's store-attached window (#4141), or an admin process's
+    /// <c>UseClusterObserver()</c> (#4519) — records one too, clustered or not, but only for a firing on a
+    /// node that reads it: a live row in <c>QRTZ_SCHEDULER_STATE</c> stamped 4.6 or later. An observer runs
+    /// no check-in, so it reads that row in the same transaction rather than trusting one it last saw. For
+    /// any other firing it records nothing and throws, naming the node and why.
     /// </para>
     /// </remarks>
     /// <exception cref="SchedulerException">
-    /// A store-attached window was asked to interrupt a firing on a node that never reads a request: one
-    /// that is not clustered, is older than 4.6, or has stopped checking in.
+    /// A cluster observer was asked to interrupt a firing on a node that never reads a request: one that
+    /// is not clustered, is older than 4.6, or has stopped checking in.
     /// </exception>
     public async ValueTask<bool> RequestInterrupt(string fireInstanceId, CancellationToken cancellationToken = default)
     {
@@ -116,7 +117,7 @@ internal abstract partial class AdoJobStoreBase
         if (requested.Refusal is { } why)
         {
             Throw.SchedulerException(
-                $"Fire instance '{fireInstanceId}' cannot be interrupted through the store-attached window '{InstanceName}': "
+                $"Fire instance '{fireInstanceId}' cannot be interrupted through the cluster observer '{InstanceName}': "
                 + $"the node running it, '{runningOn}', {why}, so it would never read the request. "
                 + "Interrupt it through that node itself: its HTTP API or its agent.");
         }

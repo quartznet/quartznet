@@ -528,6 +528,7 @@ internal static class LegacyPropertyKeys
         JobStorePrefix + ".performSchemaValidation",
         JobStorePrefix + ".schemaProvisioning",
         JobStorePrefix + ".executionHistory",
+        JobStorePrefix + ".clusterObserver",
         JobStorePrefix + ".selectWithLockSQL",
         JobStorePrefix + ".clustered",
         JobStorePrefix + ".clusterCheckinInterval",

@@ -1119,6 +1119,9 @@ internal static class QuartzPropertyBridge
         // Says the schema has to carry the three execution-history tables and their 4.3 and 4.4 columns.
         // What reads and writes them is registered by RegisterExecutionHistory, from the same key.
         parser.Bool("quartz.jobStore.executionHistory", value => options.ExecutionHistory = value);
+        // An admin process sharing a cluster's store and scheduler name: Start() is refused, and the node
+        // listing is the cluster's rows without this process (#4519). UseClusterObserver() in code.
+        parser.Bool("quartz.jobStore.clusterObserver", value => options.ClusterObserver = value);
         parser.String("quartz.jobStore.selectWithLockSQL", value => options.SelectWithLockSql = value);
 
         // Everything under the prefix has now been read, so anything left is a key nothing reads: refused
