@@ -741,6 +741,33 @@ public class TriggersPageTest
         context.Toasts.Messages[^1].Message.Should().Be("Paused 0 of 2 selected triggers. 2 failed.");
     }
 
+    /// <summary>
+    /// A refusal is the whole selection's, for one reason, so the toast says it rather than only counting the rows:
+    /// the reason the application's audit gave, or the role the operation needs (#4505).
+    /// </summary>
+    [TestCase("change freeze until 18:00", "Paused 0 of 2 selected triggers. Refused: change freeze until 18:00")]
+    [TestCase(null, "Paused 0 of 2 selected triggers. Refused: it needs Operate")]
+    public void ARefusedSelectionSaysTheRefusalsReasonInItsToast(string? reason, string toast)
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
+        OperationRefusedException refusal = reason is null
+            ? new OperationRefusedException("PauseTriggerKeys", TestData.SchedulerName, SchedulerAccess.Operate)
+            : new OperationRefusedException("PauseTriggerKeys", TestData.SchedulerName, SchedulerAccess.Operate, reason);
+        A.CallTo(() => context.Api.PauseTriggersWith(A<string>._, A<IReadOnlyCollection<TriggerKeyDto>>._, A<PauseDetails>._, A<CancellationToken>._))
+            .Throws(refusal);
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.Find("input.qz-select-group").Change(true);
+        page.Find(".qz-bulk-pause").Click();
+        page.ConfirmPause("maintenance");
+
+        page.WaitForAssertion(() => context.Toasts.Messages.Should().NotBeEmpty());
+        ToastMessage last = context.Toasts.Messages[^1];
+        last.Message.Should().Be(toast);
+        last.Level.Should().Be(ToastLevel.Error);
+        page.Find("[data-testid=trigger-bulk-result]").TextContent.Should().Contain(refusal.Message, "the panel keeps each row's full refusal");
+    }
+
     [Test]
     public void ResumingASelectionIsOneCall()
     {

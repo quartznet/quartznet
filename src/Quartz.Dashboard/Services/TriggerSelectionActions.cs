@@ -174,7 +174,11 @@ internal sealed class TriggerSelectionActions
         }
         else if (failure is not null)
         {
-            toasts.Error(summary + " " + keys.Count.ToString(CultureInfo.InvariantCulture) + " failed.");
+            // A refusal is the whole selection's, for one reason, which the toast says rather than only a count:
+            // the reason the application's audit gave, or the role the operation needs (#4505).
+            toasts.Error(summary + " " + (RefusalReason(failure) is { } reason
+                ? "Refused: " + reason
+                : keys.Count.ToString(CultureInfo.InvariantCulture) + " failed."));
         }
         else
         {
@@ -182,6 +186,17 @@ internal sealed class TriggerSelectionActions
         }
 
         return new TriggerSelectionResult(summary, misses);
+    }
+
+    /// <summary>
+    /// Why the selection was refused, in a few words — the application's audit's reason, or the role the operation
+    /// needs — or <see langword="null" /> for a failure that was no refusal.
+    /// </summary>
+    private static string? RefusalReason(Exception failure)
+    {
+        return failure is OperationRefusedException refusal
+            ? refusal.Reason ?? "it needs " + refusal.Required
+            : null;
     }
 }
 
