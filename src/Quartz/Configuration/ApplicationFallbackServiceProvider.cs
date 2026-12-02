@@ -41,6 +41,12 @@ namespace Quartz.Configuration;
 /// create it, and a container disposes only what it created.
 /// </para>
 /// <para>
+/// Options are the exception, decided by <see cref="ApplicationLink.Options" /> exactly as a runtime
+/// scheduler's components have them decided: a container answers for an options type nobody configured
+/// with a defaulted instance, so a factory reading the application's settings would otherwise read
+/// none of them.
+/// </para>
+/// <para>
 /// Only single services are passed on. A container answers an enumerable with an empty sequence rather
 /// than with nothing, so <c>GetServices</c> answers from the container alone.
 /// </para>
@@ -48,12 +54,12 @@ namespace Quartz.Configuration;
 internal sealed class ApplicationFallbackServiceProvider : IKeyedServiceProvider
 {
     private readonly IServiceProvider own;
-    private readonly IServiceProvider application;
+    private readonly ApplicationLink link;
 
-    private ApplicationFallbackServiceProvider(IServiceProvider own, IServiceProvider application)
+    private ApplicationFallbackServiceProvider(IServiceProvider own, ApplicationLink link)
     {
         this.own = own;
-        this.application = application;
+        this.link = link;
     }
 
     /// <summary>
@@ -68,18 +74,23 @@ internal sealed class ApplicationFallbackServiceProvider : IKeyedServiceProvider
     public static IServiceProvider For(IServiceProvider provider)
     {
         return provider.GetService<ApplicationLink>() is { } link
-            ? new ApplicationFallbackServiceProvider(provider, link.Application)
+            ? new ApplicationFallbackServiceProvider(provider, link)
             : provider;
     }
 
     public object? GetService(Type serviceType)
     {
-        return own.GetService(serviceType) ?? application.GetService(serviceType);
+        if (serviceType.IsConstructedGenericType && ApplicationLink.IsOptionsService(serviceType.GetGenericTypeDefinition()))
+        {
+            return link.Options(own, serviceType);
+        }
+
+        return own.GetService(serviceType) ?? link.Application.GetService(serviceType);
     }
 
     public object? GetKeyedService(Type serviceType, object? serviceKey)
     {
-        return Keyed(own, serviceType, serviceKey) ?? Keyed(application, serviceType, serviceKey);
+        return Keyed(own, serviceType, serviceKey) ?? Keyed(link.Application, serviceType, serviceKey);
     }
 
     public object GetRequiredKeyedService(Type serviceType, object? serviceKey)

@@ -29,6 +29,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 using Quartz.Configuration;
 using Quartz.Extensibility;
@@ -365,6 +366,64 @@ public sealed class AttachedStoreTest
     }
 
     /// <summary>
+    /// A data source factory that reads the application's own settings reads them in the probe and in each
+    /// window too, not a defaulted copy.
+    /// </summary>
+    /// <remarks>
+    /// The options framework answers for any options type in any container, configured or not, so asking
+    /// the probe's or a window's container first handed such a factory a fresh default instance, and the
+    /// recipe that works on the nodes read no connection string at all.
+    /// </remarks>
+    [Test]
+    public async Task ADataSourceFactoryReadingTheApplicationsOptionsOpensAWindow()
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true);
+
+        await using ServiceProvider application = Application(services =>
+            services.Configure<SchedulerDatabaseSettings>(options => options.ConnectionString = database.ConnectionString));
+
+        await using AttachedStore store = new("prod", static store => store.UseSqlite(db =>
+            db.DataSourceFactory = provider => new RecordingDataSource(
+                provider.GetRequiredService<IOptions<SchedulerDatabaseSettings>>().Value.ConnectionString)), application);
+
+        (await store.Synchronize()).Should().Equal(["alpha"],
+            "the factory reads the connection string the application configured, as it does on the nodes");
+
+        IScheduler window = application.GetRequiredService<ISchedulerRepository>().Lookup("alpha")!;
+        (await window.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().Equal([new JobKey("nightly", "batch")]);
+    }
+
+    /// <summary>
+    /// An options type the recipe configures itself is the recipe's, in the probe as in a window, ahead of
+    /// the application's.
+    /// </summary>
+    [Test]
+    public async Task AnOptionsTypeTheRecipeConfiguresIsTheRecipesInTheProbeAndTheWindow()
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true);
+
+        // The application's settings name a database with no Quartz tables in it, so reading them would
+        // fail discovery outright.
+        using SqliteTestDatabase elsewhere = new("attached-store-elsewhere");
+        await using ServiceProvider application = Application(services =>
+            services.Configure<SchedulerDatabaseSettings>(options => options.ConnectionString = elsewhere.ConnectionString));
+
+        string connectionString = database.ConnectionString;
+        await using AttachedStore store = new("prod", store =>
+        {
+            store.Services.Configure<SchedulerDatabaseSettings>(options => options.ConnectionString = connectionString);
+            store.UseSqlite(db => db.DataSourceFactory = provider => new RecordingDataSource(
+                provider.GetRequiredService<IOptions<SchedulerDatabaseSettings>>().Value.ConnectionString));
+        }, application);
+
+        (await store.Synchronize()).Should().Equal(["alpha"],
+            "the recipe configured these settings, so they are the ones its own containers read");
+
+        IScheduler window = application.GetRequiredService<ISchedulerRepository>().Lookup("alpha")!;
+        (await window.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().Equal([new JobKey("nightly", "batch")]);
+    }
+
+    /// <summary>
     /// A data source taken from the application stays the application's: closing a window, disposing the
     /// probe and attaching the store again leave it open, and the next window reads through it.
     /// </summary>
@@ -551,6 +610,14 @@ public sealed class AttachedStoreTest
         {
             return default;
         }
+    }
+
+    /// <summary>
+    /// An application's own settings, which a data source factory reads its connection string from.
+    /// </summary>
+    private sealed class SchedulerDatabaseSettings
+    {
+        public string ConnectionString { get; set; }
     }
 
     /// <summary>

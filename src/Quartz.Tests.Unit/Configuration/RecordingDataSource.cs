@@ -42,6 +42,9 @@ internal sealed class RecordingDataSource : DbDataSource
 
     public RecordingDataSource(string connectionString)
     {
+        // Refused here rather than at the first connection: SQLite opens a temporary database for an empty
+        // connection string, and a case that read the wrong settings would fail far from the cause.
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         this.connectionString = connectionString;
     }
 
