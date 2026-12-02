@@ -219,6 +219,10 @@ internal sealed record HistoryRow(
     public bool? SummaryTruncated { get; init; }
 
     public bool? Manual { get; init; }
+
+    public int? ItemCount { get; init; }
+
+    public int? FailedItemCount { get; init; }
 }
 
 internal sealed record HistoryAnswer(DateTimeOffset AsOfUtc, SchedulerFreshness Scheduler, HistoryRow[] Executions, bool HasMore);

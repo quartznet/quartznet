@@ -169,7 +169,8 @@ internal static class SchedulerOperations
     /// <param name="failedFinally">Whether to narrow to the occurrences that gave up, or to the rest.</param>
     /// <param name="filters">
     /// The 4.4 filters, one job, a fire-time window and a set of results, the 4.6 ones, one trigger and
-    /// one firing, and the 4.9 ones, the trigger's backfills, an origin and an exception type.
+    /// one firing, the 4.9 ones, the trigger's backfills, an origin and an exception type, and the 4.10 one, the
+    /// runs with a failed item.
     /// </param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
     /// <exception cref="InvalidRequestException">Half a job or trigger key, or a result that names nothing.</exception>
@@ -201,7 +202,8 @@ internal static class SchedulerOperations
             FiredBefore = filters.FiredBefore,
             Results = filters.ResultSet(),
             Origin = filters.OriginValue(),
-            ExceptionType = filters.ExceptionTypeValue()
+            ExceptionType = filters.ExceptionTypeValue(),
+            HasFailedItems = filters.FailedItems
         });
 
         PagedResult<ExecutionHistoryEntry> page = await history.QueryExecutions(query, cancellationToken).ConfigureAwait(false);

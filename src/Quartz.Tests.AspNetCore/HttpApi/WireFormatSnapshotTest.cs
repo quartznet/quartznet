@@ -583,6 +583,35 @@ public class WireFormatSnapshotTest : WebApiTest
     }
 
     [Test]
+    public async Task ExecutionBodyWithItems()
+    {
+        // A run over tenants (#4520): the single-entry route carries its items, failed first, and their counts.
+        string body = await GetWithHistory(
+            $"{SchedulerUrl}/history/executions/7c1d4e2a9b3f5a60",
+            history => history.AddExecution(new ExecutionHistoryEntry(
+                SchedulerName: TestData.SchedulerName,
+                SchedulerInstanceId: "TEST_NON_CLUSTERED",
+                JobGroup: "DummyGroup",
+                JobName: "tenants",
+                TriggerGroup: "DummyTriggerGroup",
+                TriggerName: "at-midnight",
+                FiredAtUtc: HistoryInstant,
+                Duration: TimeSpan.FromMilliseconds(1500),
+                Succeeded: false,
+                ExceptionMessage: null)
+            {
+                EntryId = "7c1d4e2a9b3f5a60",
+                Result = JobRunResult.Failed,
+                Summary = "1 of 3 items failed: acme. nightly",
+                Items = [JobRunItem.Failed("acme", "timed out"), JobRunItem.Skipped("initech"), JobRunItem.Succeeded("globex")],
+                ItemCount = 3,
+                FailedItemCount = 1
+            }));
+
+        await VerifyBody(body);
+    }
+
+    [Test]
     public async Task MisfireHistoryBody()
     {
         string body = await GetWithHistory(

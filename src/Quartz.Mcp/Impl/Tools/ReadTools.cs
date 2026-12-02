@@ -391,7 +391,7 @@ internal sealed class QueryHistoryTool()
     : QuartzTool<QueryHistoryArguments, HistoryAnswer>(
         "query_history",
         "Query run history",
-        "Lists what a scheduler has run, newest first, a page at a time: each run's job, trigger, when it fired, how long it took, its result, its retry attempt, and its error message and summary, cut to a length. A run's recorded input and captured log are never answered.",
+        "Lists what a scheduler has run, newest first, a page at a time: each run's job, trigger, when it fired, how long it took, its result, its retry attempt, its error message and summary, cut to a length, and how many items it reported and how many failed. A failed item is named in the summary, which starts with the tally. A run's recorded input, captured log and item list are never answered.",
         [SchedulerRoutes.QueryExecutionHistory],
         McpJsonContext.Default.QueryHistoryArguments,
         McpJsonContext.Default.HistoryAnswer)
@@ -408,6 +408,7 @@ internal sealed class QueryHistoryTool()
             FiredFrom = arguments.FiredFrom,
             FiredBefore = arguments.FiredBefore,
             Results = arguments.Results is { Length: > 0 } results ? [.. results.Select(static result => result.ToString())] : null,
+            FailedItems = arguments.HasFailedItems,
         };
 
         PagedResultDto<ExecutionHistoryEntryDto> page = await SchedulerOperations.QueryExecutionHistory(
@@ -441,6 +442,8 @@ internal sealed class QueryHistoryTool()
                 Summary = summary,
                 SummaryTruncated = summaryTruncated,
                 Manual = entry.Manual ? true : null,
+                ItemCount = entry.ItemCount,
+                FailedItemCount = entry.FailedItemCount,
             };
         })];
 

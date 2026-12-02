@@ -165,6 +165,7 @@ internal sealed record QueryHistoryArguments(
     DateTimeOffset? FiredFrom = null,
     DateTimeOffset? FiredBefore = null,
     bool? FailedFinally = null,
+    bool? HasFailedItems = null,
     int Skip = 0,
     int Take = McpLimits.DefaultTake) : McpArguments
 {

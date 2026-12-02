@@ -638,6 +638,7 @@ internal sealed class AgentCarrier
                 Results = Query.GetAll("results"),
                 Origin = Query.Get("origin"),
                 ExceptionType = Query.Get("exceptionType"),
+                FailedItems = Query.GetNullableBool("failedItems"),
                 Reasons = Query.GetAll("reasons"),
             };
         }

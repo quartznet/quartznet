@@ -81,6 +81,11 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     private static readonly Version FirstOriginVersion = new(4, 9);
 
     /// <summary>
+    /// The first version whose executions route reads the failed-items filter, and whose rows carry items.
+    /// </summary>
+    private static readonly Version FirstItemsVersion = new(4, 10);
+
+    /// <summary>
     /// The most keys one status fetch may carry, as the host enforces it.
     /// </summary>
     private const int MaxKeysPerFetch = 1000;
@@ -206,7 +211,8 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
     /// a host at 4.4 or later, <see cref="ExecutionHistoryQuery.Trigger" /> and
     /// <see cref="ExecutionHistoryQuery.FireInstanceId" /> one at 4.6 or later, and
     /// <see cref="ExecutionHistoryQuery.Origin" />, <see cref="ExecutionHistoryQuery.ExceptionType" /> and a
-    /// trigger's <see cref="ExecutionHistoryQuery.IncludeBackfills" /> one at 4.9 or later; each raises
+    /// trigger's <see cref="ExecutionHistoryQuery.IncludeBackfills" /> one at 4.9 or later, and
+    /// <see cref="ExecutionHistoryQuery.HasFailedItems" /> one at 4.10 or later; each raises
     /// <see cref="NotSupportedException" /> against an older one. An empty
     /// <see cref="ExecutionHistoryQuery.Results" /> lists nothing, and is answered without asking.
     /// </remarks>
@@ -230,6 +236,11 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         if (query.Origin is not null || !string.IsNullOrWhiteSpace(query.ExceptionType))
         {
             await RequireOriginFilters(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (query.HasFailedItems is not null)
+        {
+            await RequireItemsFilter(cancellationToken).ConfigureAwait(false);
         }
 
         QueryStringBuilder parameters = new();
@@ -275,6 +286,11 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         if (!string.IsNullOrWhiteSpace(query.ExceptionType))
         {
             parameters.Add("exceptionType", query.ExceptionType);
+        }
+
+        if (query.HasFailedItems is { } hasFailedItems)
+        {
+            parameters.Add("failedItems", hasFailedItems);
         }
 
         AddLookups(parameters, query.Trigger, query.FireInstanceId);
@@ -699,6 +715,20 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             FirstOriginVersion,
             "whose history routes ignore the origin and exception type filters and would answer with rows they exclude",
             "to filter its history by origin and exception type",
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Refuses a read carrying the 4.10 failed-items filter before it is sent to a host that would ignore it.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <exception cref="NotSupportedException">The host is older than 4.10.</exception>
+    private ValueTask RequireItemsFilter(CancellationToken cancellationToken)
+    {
+        return RequireHost(
+            FirstItemsVersion,
+            "whose history routes ignore the failed-items filter and would answer with rows it excludes",
+            "to filter its history by failed items",
             cancellationToken);
     }
 

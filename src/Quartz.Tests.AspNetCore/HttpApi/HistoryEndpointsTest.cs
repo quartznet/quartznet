@@ -402,6 +402,68 @@ public sealed class HistoryEndpointsTest
     }
 
     /// <summary>
+    /// A run's items go on the single-entry read, as its log does, and a page of history carries their counts
+    /// (#4520).
+    /// </summary>
+    [Test]
+    public async Task OneExecutionIsReadWithItsItemsAndTheListingCarriesTheirCounts()
+    {
+        await history.AddExecution(Run(DateTimeOffset.UtcNow, "tenants", JobRunResult.Failed) with
+        {
+            EntryId = "entry-items",
+            Items = [JobRunItem.Failed("acme", "timed out"), JobRunItem.Succeeded("globex")],
+            ItemCount = 2,
+            FailedItemCount = 1
+        });
+
+        ExecutionHistoryEntryDto listed = (await Read<PagedResultDto<ExecutionHistoryEntryDto>>($"{SchedulerUrl}/history/executions"))
+            .Items.Should().ContainSingle().Subject;
+        listed.ItemCount.Should().Be(2, "a page says how many items each run had");
+        listed.FailedItemCount.Should().Be(1);
+        listed.Items.Should().BeNull("a page of history must not carry every row's items, however the store behind it keeps them");
+
+        ExecutionHistoryEntryDto single = await Read<ExecutionHistoryEntryDto>($"{SchedulerUrl}/history/executions/entry-items");
+        single.Items.Should().Equal(new JobRunItemDto("acme", JobRunResult.Failed, "timed out"), new JobRunItemDto("globex", JobRunResult.Succeeded));
+
+        ExecutionHistoryEntry? remote = await new HttpExecutionHistoryStore(TestData.SchedulerName, client).GetExecution(TestData.SchedulerName, "entry-items");
+        remote!.Items.Should().Equal(JobRunItem.Failed("acme", "timed out"), JobRunItem.Succeeded("globex"));
+        remote.ItemCount.Should().Be(2);
+        remote.FailedItemCount.Should().Be(1);
+    }
+
+    [Test]
+    public async Task ExecutionsCanBeNarrowedToTheRunsWithFailedItems()
+    {
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-10);
+        await history.AddExecution(Run(start, "failed-by-items", JobRunResult.Failed) with { ItemCount = 20, FailedItemCount = 1 });
+        await history.AddExecution(Run(start.AddMinutes(1), "succeeded-with-failed-items", JobRunResult.Succeeded) with { ItemCount = 20, FailedItemCount = 2 });
+        await history.AddExecution(Run(start.AddMinutes(2), "fine", JobRunResult.Succeeded) with { ItemCount = 3, FailedItemCount = 0 });
+        await history.AddExecution(Run(start.AddMinutes(3), "no-items", JobRunResult.Succeeded));
+
+        PagedResultDto<ExecutionHistoryEntryDto> withFailed = await Read<PagedResultDto<ExecutionHistoryEntryDto>>(
+            $"{SchedulerUrl}/history/executions?failedItems=true");
+        withFailed.Items.Select(x => x.JobName).Should().BeEquivalentTo(["failed-by-items", "succeeded-with-failed-items"]);
+
+        PagedResultDto<ExecutionHistoryEntryDto> without = await Read<PagedResultDto<ExecutionHistoryEntryDto>>(
+            $"{SchedulerUrl}/history/executions?failedItems=false");
+        without.Items.Select(x => x.JobName).Should().BeEquivalentTo(["fine", "no-items"]);
+
+        HttpExecutionHistoryStore remote = new(TestData.SchedulerName, client);
+        (await remote.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = TestData.SchedulerName, HasFailedItems = true }))
+            .Items.Select(x => x.JobName).Should().BeEquivalentTo(["failed-by-items", "succeeded-with-failed-items"],
+                "the HTTP-backed store sends the filter to a 4.10 host, and the host applies it");
+    }
+
+    [Test]
+    public async Task AFailedItemsValueThatIsNotABooleanIsRefused()
+    {
+        using HttpResponseMessage response = await client.GetAsync($"{SchedulerUrl}/history/executions?failedItems=maybe");
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest,
+            "a filter the host cannot read would otherwise be a page that answers a different question");
+    }
+
+    /// <summary>
     /// A caller holding a firing's id, from a listener or the fire-instance listing, reads that firing's
     /// outcome; a caller holding a trigger's key reads what that trigger fired, and no other's.
     /// </summary>

@@ -254,6 +254,26 @@ public class NewerHostNamesTest
     }
 
     [Test]
+    public async Task ARunItemWhoseResultThisClientDoesNotKnowIsLeftOutOfTheRunsItems()
+    {
+        handler.Respond(Execution("Failed", succeeded: false).Replace(
+            "\"result\"",
+            """
+            "items": [{ "key": "acme", "result": "TimedOut" }, { "key": "globex", "result": "Failed", "message": "refused" }],
+            "itemCount": 2, "failedItemCount": 2, "result"
+            """,
+            StringComparison.Ordinal));
+
+        ExecutionHistoryEntry entry = await History().GetExecution("Remote", "e-1");
+
+        entry.Items.Should().Equal([JobRunItem.Failed("globex", "refused")],
+            "an item this client cannot read as a result it can name is left out, rather than shown as something it is not");
+        entry.ItemCount.Should().Be(2, "the counts still say how many items the run reported");
+        entry.Result.Should().Be(JobRunResult.Failed, "the run itself is read whole");
+        LeftOut().Should().ContainSingle().Which.Message.Should().Contain("Left a run item out").And.Contain("JobRunResult is TimedOut");
+    }
+
+    [Test]
     public async Task AMisfireReasonThisClientDoesNotKnowIsLeftOutOfTheListing()
     {
         handler.Respond(Page(Misfire("Throttled"), Misfire("Overlap")));

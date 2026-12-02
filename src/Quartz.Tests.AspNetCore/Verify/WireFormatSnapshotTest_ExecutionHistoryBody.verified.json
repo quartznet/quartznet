@@ -25,7 +25,10 @@
       "startDelay": "00:00:02",
       "origin": "Backfill",
       "exceptionType": "System.InvalidOperationException",
-      "requestedBy": null
+      "requestedBy": null,
+      "items": null,
+      "itemCount": null,
+      "failedItemCount": null
     }
   ],
   "hasMore": false,
