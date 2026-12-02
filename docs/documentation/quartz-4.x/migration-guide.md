@@ -95,9 +95,6 @@ firing records it. See [Version 4.10](../database/schema-changes.md#version-4-10
 | `OperatorActionOutcome`, `OperatorActionResult` | `Quartz.AspNetCore`: how an action ended, `Done`, `NotApplied`, `Refused` or `Failed`, with `Message` and `Exception` |
 | `OperatorChannel` | `Quartz.AspNetCore`: `Dashboard`, `HttpApi`, `Mcp`. Public, in namespace `Quartz`; internal before |
 | Log events `9015`–`9017`, `9119`–`9121`, `9505`, `9506` | An auditor's refusal over the HTTP API and on the dashboard, and an auditor that threw while deciding or while recording, on each surface. See [Log Events](log-events.md) |
-| `AdoJobStoreOptions.ClusterObserver` | `bool`, `false`: a scheduler that shares a cluster's store and scheduler name without being a node, such as an admin process (#4519). `Start()` throws a `SchedulerException` before the store's start-up, clustered or not, and the scheduler stays `Created`. `QueryClusterNodes()` lists the nodes that check in, never this one. Public; internal before, set only on a dashboard's store-attached window. Bound from `Quartz:JobStore:ClusterObserver`. See [A process that only writes the schedule](how-tos/external-leader.md#a-process-that-only-writes-the-schedule) |
-| `ClusterObserverExtensions.UseClusterObserver(this IPersistentStoreBuilder)` | A new static class. Sets it: `UsePersistentStore(store => store.UseClusterObserver())`. Pair it with `UseThreadPool<ZeroSizeThreadPool>()`, which alone does not stop a start, and leave a hosted service's `AutoStart` off |
-| Flat key `quartz.jobStore.clusterObserver` | The same setting, in a properties file. See [Legacy property keys](configuration/reference.md#legacy-property-keys) |
 
 ## Upgrading from 4.8 to 4.9
 
@@ -211,6 +208,15 @@ rows with the four columns `NULL`. No store probes for the index. See [Version 4
 | A calendar saved from the dashboard (#4413), in the Action Log and log events `9100` and `9101` | `CreateCalendar` for a new name and `ReplaceCalendar` for a stored one, with the calendar's type and, for a replace, `updateTriggers=true` or `false` in the message. A save with *Replace if existing* ticked was `UpsertCalendar`. An alert matching `UpsertCalendar` matches neither. See [Calendars](packages/dashboard.md#calendars) |
 | A policy or an agent's `IsOperationAllowed` that refuses `GetExecution` to keep captured logs from a caller | Refuse `GetFireInstanceLog` as well: from 4.9 it reads the same lines while the firing runs. A predicate that allows operations by name, rather than refusing them by name, already refuses it |
 | A recovery of a retry or a misfire catch-up | Serves the occurrence and keeps `RetryAttempt`, for firings a 4.9 node recorded. A row a 4.8 node wrote recovers at the time the attempt was due with attempt `0`, as it always has |
+
+From 4.9.2, an admin process can be a cluster observer, as a dashboard window is (#4519). An application on
+4.9.0 or 4.9.1 compiles on 4.9.2 unchanged.
+
+| Added in 4.9.2 | What it is |
+|---|---|
+| `AdoJobStoreOptions.ClusterObserver` | `bool`, `false`: a scheduler that shares a cluster's store and scheduler name without being a node, such as an admin process. `Start()` throws a `SchedulerException` before the store's start-up, clustered or not, and the scheduler stays `Created`. `QueryClusterNodes()` lists the nodes that check in, never this one. An interrupt records a request for a firing on a node with a live 4.6 or later check-in, and throws naming any other node. Public; internal before, set only on a dashboard's store-attached window. Bound from `Quartz:JobStore:ClusterObserver`. See [A process that only writes the schedule](how-tos/external-leader.md#a-process-that-only-writes-the-schedule) |
+| `ClusterObserverExtensions.UseClusterObserver(this IPersistentStoreBuilder)` | A new static class. Sets it: `UsePersistentStore(store => store.UseClusterObserver())`. Pair it with `UseThreadPool<ZeroSizeThreadPool>()`, which alone does not stop a start, and leave a hosted service's `AutoStart` off |
+| Flat key `quartz.jobStore.clusterObserver` | The same setting, in a properties file. See [Legacy property keys](configuration/reference.md#legacy-property-keys) |
 
 ## Upgrading from 4.7 to 4.8
 

@@ -456,9 +456,10 @@ public sealed class AdoJobStoreOptions
     /// <strong>It refuses <see cref="IScheduler.Start" />.</strong> The call throws a
     /// <see cref="SchedulerException" /> before recovery, the check-in or the misfire handler has run,
     /// and the scheduler stays <see cref="SchedulerStatus.Created" />. Each of those is a node's
-    /// start-up: recovery puts the cluster's <c>ACQUIRED</c> and <c>BLOCKED</c> triggers back to
-    /// <c>WAITING</c> and deletes this scheduler name's fired-trigger rows, a live node's in-flight
-    /// firing among them, and a clustered store checks in as a member. A
+    /// start-up. A store that is not clustered puts the cluster's <c>ACQUIRED</c> and <c>BLOCKED</c>
+    /// triggers back to <c>WAITING</c> and deletes this scheduler name's fired-trigger rows, a live
+    /// node's in-flight firing among them; a clustered one checks in as a member and recovers at its
+    /// first check-in, convicting any node it judges failed. A
     /// <see cref="Impl.ZeroSizeThreadPool" /> prevents none of it, because a start reaches the store
     /// before it asks the pool for anything. The refusal holds whether or not the store is clustered.
     /// A hosted service that starts the scheduler fails with it, so an admin process leaves
