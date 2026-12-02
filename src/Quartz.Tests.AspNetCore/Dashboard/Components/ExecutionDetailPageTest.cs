@@ -234,6 +234,34 @@ public class ExecutionDetailPageTest
         });
     }
 
+    /// <summary>
+    /// A requester, a summary, an exception or a metric with no break point wraps inside its cell rather than widening
+    /// the page: both of the run page's value tables carry the class whose cells wrap anywhere (#4504).
+    /// </summary>
+    [Test]
+    public void ALongValueSitsInATableWhoseCellsWrap()
+    {
+        string unbroken = new('a', TriggerJobOptions.MaxRequestedByLength);
+        GivenExecution(Entry() with
+        {
+            Origin = FiringOrigin.Manual,
+            Manual = true,
+            RequestedBy = unbroken,
+            Summary = unbroken,
+            MetricsJson = $$"""{"note":"{{unbroken}}"}"""
+        });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-testid=execution-requested-by]").TextContent.Should().Be(unbroken);
+            page.Find("[data-testid=execution-requested-by]").Closest("table")!.ClassList.Should().Contain("qz-execution-table");
+            page.Find("[data-testid=execution-summary]").Closest("table")!.ClassList.Should().Contain("qz-execution-table");
+            page.Find("[data-testid=execution-metrics]").ClassList.Should().Contain("qz-execution-table");
+        });
+    }
+
     [Test]
     public void ARunOfATriggersOwnHasNoBackfillLink()
     {
