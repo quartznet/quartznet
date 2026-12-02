@@ -167,9 +167,15 @@ public interface IJobStore
     /// it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// If removal of the <see cref="IJob" /> results in an empty group, the
     /// group should be removed from the <see cref="IJobStore" />'s list of
     /// known group names.
+    /// </para>
+    /// <para>
+    /// The scheduler announces the deleted job, so the store does not: its triggers go with it, not as
+    /// triggers whose removal deletes and announces it as an orphan.
+    /// </para>
     /// </remarks>
     /// <returns>
     /// 	<see langword="true" /> if a <see cref="IJob" /> with the given name and
@@ -287,7 +293,9 @@ public interface IJobStore
     /// <para>
     /// If removal of the <see cref="ITrigger" /> results in an 'orphaned' <see cref="IJob" />
     /// that is not 'durable', then the <see cref="IJob" /> should be deleted
-    /// also.
+    /// also, and announced through <see cref="ISchedulerSignaler.NotifySchedulerListenersJobDeleted" />:
+    /// nothing else tells the listeners, because the scheduler announces only a job it deletes with
+    /// <see cref="DeleteJob" />.
     /// </para>
     /// </remarks>
     /// <returns>
