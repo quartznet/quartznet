@@ -467,10 +467,13 @@ public sealed class RAMJobStore : IJobStore
     private bool RemoveJobNoLock(JobKey jobKey, ref PendingSignals pending)
     {
         bool found = false;
+        // The job goes below, with its triggers, so their removal must not first remove a non-durable job as their
+        // orphan: that would announce JobDeleted from here, and the scheduler announces the deletion it asked for. The
+        // persistent store deletes a job's triggers the same way.
         var triggersForJob = GetTriggerKeysForJobNoLock(jobKey);
         foreach (var key in triggersForJob)
         {
-            RemoveTriggerNoLock(key, removeOrphanedJob: true, keepExecutions: false, keepDependants: false, ref pending);
+            RemoveTriggerNoLock(key, removeOrphanedJob: false, keepExecutions: false, keepDependants: false, ref pending);
             found = true;
         }
 
