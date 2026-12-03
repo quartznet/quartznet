@@ -184,6 +184,8 @@ services.AddRazorComponents().AddInteractiveServerComponents();
 services.AddQuartzDashboard();
 ```
 
+`AddQuartzDashboard` registers Blazor Server only if the application has not, so the application's circuit options, its `AddHubOptions` settings and its `WebSocketOptions.KeepAliveInterval` stand, whichever of the two calls comes first.
+
 ```csharp
 app.UseRouting();
 app.UseAntiforgery();
