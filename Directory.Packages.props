@@ -72,7 +72,7 @@
       the reporter registers itself through the entry point the build generates, which names its type and
       so needs the compile asset a GlobalPackageReference withholds. Directory.Build.props references it.
     -->
-    <PackageVersion Include="GitHubActionsTestLogger" Version="3.0.5" />
+    <PackageVersion Include="GitHubActionsTestLogger" Version="3.0.6" />
     <!--
       Test-only: Quartz.Tests.Integration joins Quartz's tables to a Marten store as a feature schema and
       checks that Marten's own cleanup leaves them alone. Nothing ships it: Quartz.Weasel.PostgreSQL takes
@@ -88,7 +88,7 @@
       Quartz.Tests.Integration keeps Wolverine 6.45.0 with a VersionOverride beside Marten 9.45.0.
     -->
     <PackageVersion Include="Marten" Version="9.45.0" />
-    <PackageVersion Include="MELT" Version="2.0.0" />
+    <PackageVersion Include="MELT" Version="2.0.1" />
     <!--
       The MCP client Quartz.Tests.AspNetCore calls Quartz.Mcp with. At the server's floor, and moved with it:
       ModelContextProtocol.AspNetCore depends on this package at its own version, so a test client ahead of
@@ -143,7 +143,7 @@
     <PackageVersion Include="NSwag.AspNetCore" Version="14.8.0" />
     <PackageVersion Include="NUnit" Version="5.0.0" />
     <PackageVersion Include="NUnit.Analyzers" Version="4.15.0" />
-    <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
     <!--
       10.x: .github/dependabot.yml holds Npgsql 11 for what it breaks beside Aspire.Npgsql and the EF Core
       provider (#4418). The Weasel tests also run on 11, which Weasel.Postgresql 10 floors, through
