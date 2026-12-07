@@ -1375,15 +1375,40 @@ public class TriggerAcquireResult
     }
 
     public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType, string? executionGroup)
+        : this(triggerName, triggerGroup, jobType, executionGroup, concurrentExecutionDisallowed: null)
+    {
+    }
+
+    public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType, string? executionGroup, bool? concurrentExecutionDisallowed)
     {
         TriggerName = triggerName;
         TriggerGroup = triggerGroup;
         JobType = jobType;
         ExecutionGroup = executionGroup;
+        ConcurrentExecutionDisallowed = concurrentExecutionDisallowed;
     }
 
     public string TriggerName { get; }
     public string TriggerGroup { get; }
     public string JobType { get; }
     public string? ExecutionGroup { get; }
+
+    /// <summary>
+    /// Whether the trigger's job disallows concurrent execution, as its stored row says, or
+    /// <see langword="null" /> when the delegate did not read it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Acquisition takes at most one trigger per such job into a batch. The stored flag is the answer to
+    /// ask, because it is what the fire path obeys: it records the job's
+    /// <see cref="IJobDetail.ConcurrentExecutionDisallowed" />, which a job configured with
+    /// <c>DisallowConcurrentExecution()</c> says without any attribute on its type.
+    /// </para>
+    /// <para>
+    /// Every dialect Quartz ships reads it. A delegate of your own that leaves it <see langword="null" />
+    /// is answered from the job type's <see cref="DisallowConcurrentExecutionAttribute" />, which is what
+    /// acquisition asked before this property existed.
+    /// </para>
+    /// </remarks>
+    public bool? ConcurrentExecutionDisallowed { get; }
 }
