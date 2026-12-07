@@ -913,8 +913,10 @@ public partial class StdAdoDelegate
                     (string) rs[ColumnTriggerName],
                     (string) rs[ColumnTriggerGroup],
                     (string) rs[ColumnJobClass],
-                    executionGroup,
-                    ReadNonConcurrent(rs, nonConcurrentOrdinal));
+                    executionGroup)
+                {
+                    ConcurrentExecutionDisallowed = ReadNonConcurrent(rs, nonConcurrentOrdinal),
+                };
                 nextTriggers.Add(result);
             }
             else
@@ -1660,9 +1662,10 @@ public partial class StdAdoDelegate
                 var result = new TriggerAcquireResult(
                     (string) rs[ColumnTriggerName],
                     (string) rs[ColumnTriggerGroup],
-                    (string) rs[ColumnJobClass],
-                    executionGroup: null,
-                    ReadNonConcurrent(rs, nonConcurrentOrdinal));
+                    (string) rs[ColumnJobClass])
+                {
+                    ConcurrentExecutionDisallowed = ReadNonConcurrent(rs, nonConcurrentOrdinal),
+                };
                 nextTriggers.Add(result);
             }
             else
@@ -1769,8 +1772,10 @@ public partial class StdAdoDelegate
                     (string) rs[ColumnTriggerName],
                     (string) rs[ColumnTriggerGroup],
                     (string) rs[ColumnJobClass],
-                    executionGroup,
-                    ReadNonConcurrent(rs, nonConcurrentOrdinal));
+                    executionGroup)
+                {
+                    ConcurrentExecutionDisallowed = ReadNonConcurrent(rs, nonConcurrentOrdinal),
+                };
                 nextTriggers.Add(result);
             }
             else
