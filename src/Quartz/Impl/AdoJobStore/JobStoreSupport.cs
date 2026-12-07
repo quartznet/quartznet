@@ -6433,14 +6433,23 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                             // executed..
                             if (await JobExists(conn, jKey!, cancellationToken).ConfigureAwait(false))
                             {
+                                // Built as the recovery a node runs over its own rows at startup builds its
+                                // trigger: it starts at the row's scheduled time and ignores the misfire
+                                // policy. The replay's ScheduledFireTimeUtc is therefore the original's to
+                                // the tick, and however long ago the original fired, the next acquisition
+                                // takes the replay: no misfire pass waits for it and no TriggerMisfired
+                                // announces a firing nobody missed. It used to start at the time the
+                                // execution fired and fire now on a misfire, so a long job's replay was a
+                                // misfire. Every acquisition statement takes a trigger that ignores the
+                                // misfire policy whatever its next fire time, as it takes startup recovery's.
                                 SimpleTriggerImpl rcvryTrig =
                                     new SimpleTriggerImpl(
                                         "recover_" + rec.SchedulerInstanceId + "_" + Convert.ToString(recoverIds++, CultureInfo.InvariantCulture),
-                                        SchedulerConstants.DefaultRecoveryGroup, ftRec.FireTimestamp);
+                                        SchedulerConstants.DefaultRecoveryGroup, ftRec.ScheduleTimestamp);
 
                                 rcvryTrig.JobName = jKey!.Name;
                                 rcvryTrig.JobGroup = jKey.Group;
-                                rcvryTrig.MisfireInstruction = MisfireInstruction.SimpleTrigger.FireNow;
+                                rcvryTrig.MisfireInstruction = MisfireInstruction.IgnoreMisfirePolicy;
                                 rcvryTrig.Priority = ftRec.Priority;
                                 JobDataMap jd = await Delegate.SelectTriggerJobDataMap(conn, tKey, cancellationToken).ConfigureAwait(false);
 
@@ -6451,6 +6460,10 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                                     jd.Put(SchedulerConstants.FailedJobOriginalTriggerName, tKey.Name);
                                     jd.Put(SchedulerConstants.FailedJobOriginalTriggerGroup, tKey.Group);
                                     jd.Put(SchedulerConstants.FailedJobOriginalTriggerFiretime, Convert.ToString(ftRec.FireTimestamp, CultureInfo.InvariantCulture));
+
+                                    // As the recovery a node runs over its own rows at startup writes it,
+                                    // which cluster recovery used to leave out.
+                                    jd.Put(SchedulerConstants.FailedJobOriginalTriggerScheduledFiretime, Convert.ToString(ftRec.ScheduleTimestamp, CultureInfo.InvariantCulture));
                                 }
 
                                 rcvryTrig.JobDataMap = jd;
