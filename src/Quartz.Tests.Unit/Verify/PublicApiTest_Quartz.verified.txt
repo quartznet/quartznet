@@ -2290,8 +2290,7 @@ namespace Quartz.Impl.AdoJobStore
     {
         public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType) { }
         public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType, string? executionGroup) { }
-        public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType, string? executionGroup, bool? concurrentExecutionDisallowed) { }
-        public bool? ConcurrentExecutionDisallowed { get; }
+        public bool? ConcurrentExecutionDisallowed { get; init; }
         public string? ExecutionGroup { get; }
         public string JobType { get; }
         public string TriggerGroup { get; }

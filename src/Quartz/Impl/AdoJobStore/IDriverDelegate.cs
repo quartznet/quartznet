@@ -1375,17 +1375,11 @@ public class TriggerAcquireResult
     }
 
     public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType, string? executionGroup)
-        : this(triggerName, triggerGroup, jobType, executionGroup, concurrentExecutionDisallowed: null)
-    {
-    }
-
-    public TriggerAcquireResult(string triggerName, string triggerGroup, string jobType, string? executionGroup, bool? concurrentExecutionDisallowed)
     {
         TriggerName = triggerName;
         TriggerGroup = triggerGroup;
         JobType = jobType;
         ExecutionGroup = executionGroup;
-        ConcurrentExecutionDisallowed = concurrentExecutionDisallowed;
     }
 
     public string TriggerName { get; }
@@ -1410,5 +1404,5 @@ public class TriggerAcquireResult
     /// acquisition asked before this property existed.
     /// </para>
     /// </remarks>
-    public bool? ConcurrentExecutionDisallowed { get; }
+    public bool? ConcurrentExecutionDisallowed { get; init; }
 }
