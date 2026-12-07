@@ -317,11 +317,48 @@
         }
 
         RescheduleRequest request = new(newTrigger);
+        string target = DisplayValueHelper.FormatKey(Group, Name);
+        bool wasPaused = false;
         _ = await ExecuteMutatingActionAsync(
-            () => Api.RescheduleJob(schedulerName, Group, Name, request),
-            "Rescheduled trigger " + DisplayValueHelper.FormatKey(Group, Name) + ".",
+            async () =>
+            {
+                // Read just before the replace, which gives the replacement the state its group gives it and so
+                // would undo a pause the operator set (#4412).
+                wasPaused = IsPaused(await Api.GetTriggerState(schedulerName, Group, Name));
+                await Api.RescheduleJob(schedulerName, Group, Name, request);
+            },
+            "Rescheduled trigger " + target + ".",
             actionName: "RescheduleTrigger",
-            target: DisplayValueHelper.FormatKey(Group, Name));
+            target: target,
+            afterSuccess: () => wasPaused ? PauseAgainAsync(schedulerName, target) : Task.CompletedTask);
+    }
+
+    /// <summary>
+    /// The pause the trigger had, set again once the reschedule has unpaused it. A group pause keeps the replacement
+    /// paused already, so nothing is set then.
+    /// </summary>
+    private async Task PauseAgainAsync(string schedulerName, string target)
+    {
+        try
+        {
+            if (IsPaused(await Api.GetTriggerState(schedulerName, Group, Name)))
+            {
+                return;
+            }
+
+            await Api.PauseTrigger(schedulerName, Group, Name);
+            ActionLog.Record(schedulerName, "PauseTrigger", target, succeeded: true, "kept across the reschedule");
+        }
+        catch (Exception ex)
+        {
+            ActionLog.Record(schedulerName, "PauseTrigger", target, succeeded: false, "kept across the reschedule: " + ex.Message);
+            Toasts.Error("Rescheduled trigger " + target + ", but it could not be paused again: " + ex.Message);
+        }
+    }
+
+    private static bool IsPaused(string triggerState)
+    {
+        return string.Equals(triggerState, nameof(TriggerState.Paused), StringComparison.Ordinal);
     }
 
     private Task ResetCronEditAsync()
@@ -362,11 +399,16 @@
         return Task.CompletedTask;
     }
 
+    /// <remarks>
+    /// <c>afterSuccess</c> follows the operation once it has succeeded and been recorded, before the page reads the
+    /// trigger again. It reports its own failure: the operation it follows did succeed.
+    /// </remarks>
     private async Task<bool> ExecuteMutatingActionAsync(
         Func<Task> operation,
         string successMessage,
         string actionName,
-        string target)
+        string target,
+        Func<Task>? afterSuccess = null)
     {
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
@@ -379,6 +421,11 @@
             await operation();
             ActionLog.Record(schedulerName, actionName, target, succeeded: true);
             Toasts.Success(successMessage);
+            if (afterSuccess is not null)
+            {
+                await afterSuccess();
+            }
+
             await LoadDataAsync(keepPage: true);
             return true;
         }

@@ -38,6 +38,7 @@ internal static class TriggerPayloadBuilder
     private const string TriggerTypeProperty = "triggerType";
     private const string CronExpressionProperty = "cronExpressionString";
     private const string NextFireTimeProperty = "nextFireTimeUtc";
+    private const string PreviousFireTimeProperty = "previousFireTimeUtc";
     private const string StartTimeProperty = "startTimeUtc";
     private const string EndTimeProperty = "endTimeUtc";
 
@@ -54,6 +55,7 @@ internal static class TriggerPayloadBuilder
     /// once off its schedule (#4187). The start moves to the whole second after now rather than to now, which
     /// can land on the current second, one the trigger may just have fired in. A start still ahead stays as
     /// it is, and so does the start of a trigger that ends before then, since a start after the end is refused.
+    /// A reschedule replaces the trigger, so its previous fire time is cleared with its next one (#4412).
     /// </remarks>
     public static bool TryWithCronExpression(JsonElement trigger, string cronExpression, DateTimeOffset now, out JsonElement payload)
     {
@@ -90,6 +92,11 @@ internal static class TriggerPayloadBuilder
                     // The schedule just changed, so the stored next fire time belongs to the old
                     // expression, and RescheduleJob honours a non-null one verbatim. Clearing it
                     // lets the first fire be computed from the expression the user just entered.
+                    writer.WriteNull(property.Name);
+                }
+                else if (Matches(property.Name, PreviousFireTimeProperty))
+                {
+                    // A reschedule is a replacement, so what the old trigger had done goes with it.
                     writer.WriteNull(property.Name);
                 }
                 else
