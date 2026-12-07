@@ -211,12 +211,16 @@ namespace Quartz.Dashboard.Services
         System.Threading.Tasks.Task<bool> IsJobGroupPaused(string schedulerName, string group);
         System.Threading.Tasks.Task PauseAll(string schedulerName);
         System.Threading.Tasks.Task PauseJob(string schedulerName, string group, string name);
+        System.Threading.Tasks.Task PauseJobGroup(string schedulerName, string group);
         System.Threading.Tasks.Task PauseTrigger(string schedulerName, string group, string name);
+        System.Threading.Tasks.Task PauseTriggerGroup(string schedulerName, string group);
         System.Threading.Tasks.Task RescheduleJob(string schedulerName, string group, string name, Quartz.Dashboard.Services.RescheduleRequest request);
         System.Threading.Tasks.Task ResetTriggerFromErrorState(string schedulerName, string group, string name);
         System.Threading.Tasks.Task ResumeAll(string schedulerName);
         System.Threading.Tasks.Task ResumeJob(string schedulerName, string group, string name);
+        System.Threading.Tasks.Task ResumeJobGroup(string schedulerName, string group);
         System.Threading.Tasks.Task ResumeTrigger(string schedulerName, string group, string name);
+        System.Threading.Tasks.Task ResumeTriggerGroup(string schedulerName, string group);
         System.Threading.Tasks.Task ScheduleJob(string schedulerName, Quartz.Dashboard.Services.ScheduleJobRequest request);
         System.Threading.Tasks.Task ShutdownScheduler(string schedulerName);
         System.Threading.Tasks.Task StandbyScheduler(string schedulerName);
@@ -253,12 +257,16 @@ namespace Quartz.Dashboard.Services
         public System.Threading.Tasks.Task<bool> IsJobGroupPaused(string schedulerName, string group) { }
         public System.Threading.Tasks.Task PauseAll(string schedulerName) { }
         public System.Threading.Tasks.Task PauseJob(string schedulerName, string group, string name) { }
+        public System.Threading.Tasks.Task PauseJobGroup(string schedulerName, string group) { }
         public System.Threading.Tasks.Task PauseTrigger(string schedulerName, string group, string name) { }
+        public System.Threading.Tasks.Task PauseTriggerGroup(string schedulerName, string group) { }
         public System.Threading.Tasks.Task RescheduleJob(string schedulerName, string group, string name, Quartz.Dashboard.Services.RescheduleRequest request) { }
         public System.Threading.Tasks.Task ResetTriggerFromErrorState(string schedulerName, string group, string name) { }
         public System.Threading.Tasks.Task ResumeAll(string schedulerName) { }
         public System.Threading.Tasks.Task ResumeJob(string schedulerName, string group, string name) { }
+        public System.Threading.Tasks.Task ResumeJobGroup(string schedulerName, string group) { }
         public System.Threading.Tasks.Task ResumeTrigger(string schedulerName, string group, string name) { }
+        public System.Threading.Tasks.Task ResumeTriggerGroup(string schedulerName, string group) { }
         public System.Threading.Tasks.Task ScheduleJob(string schedulerName, Quartz.Dashboard.Services.ScheduleJobRequest request) { }
         public System.Threading.Tasks.Task ShutdownScheduler(string schedulerName) { }
         public System.Threading.Tasks.Task StandbyScheduler(string schedulerName) { }

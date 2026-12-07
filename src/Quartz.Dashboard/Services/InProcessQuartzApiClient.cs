@@ -304,6 +304,53 @@ public sealed class InProcessQuartzApiClient : IQuartzApiClient, IQuartzApiClien
         return scheduler.ResumeTrigger(triggerKey);
     }
 
+    /// <remarks>
+    /// The scheduler's own group member with an equality matcher, so the group is paused as one, in one store
+    /// transaction: a job added to the group afterwards is paused too.
+    /// </remarks>
+    public Task PauseJobGroup(string schedulerName, string group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        EnsureWritable();
+        IScheduler scheduler = GetSchedulerOrThrow(schedulerName);
+        return scheduler.PauseJobs(GroupMatcher<JobKey>.GroupEquals(group));
+    }
+
+    /// <remarks>
+    /// <see cref="IScheduler.ResumeJobs" /> with an equality matcher: the group's pause is forgotten whatever made it,
+    /// and every job in it resumed.
+    /// </remarks>
+    public Task ResumeJobGroup(string schedulerName, string group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        EnsureWritable();
+        IScheduler scheduler = GetSchedulerOrThrow(schedulerName);
+        return scheduler.ResumeJobs(GroupMatcher<JobKey>.GroupEquals(group));
+    }
+
+    /// <remarks>
+    /// The trigger group's <see cref="PauseJobGroup" />: <see cref="IScheduler.PauseTriggers" /> with an equality
+    /// matcher.
+    /// </remarks>
+    public Task PauseTriggerGroup(string schedulerName, string group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        EnsureWritable();
+        IScheduler scheduler = GetSchedulerOrThrow(schedulerName);
+        return scheduler.PauseTriggers(GroupMatcher<TriggerKey>.GroupEquals(group));
+    }
+
+    /// <remarks>
+    /// <see cref="IScheduler.ResumeTriggers" /> with an equality matcher, as <see cref="ResumeJobGroup" /> is.
+    /// </remarks>
+    public Task ResumeTriggerGroup(string schedulerName, string group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        EnsureWritable();
+        IScheduler scheduler = GetSchedulerOrThrow(schedulerName);
+        return scheduler.ResumeTriggers(GroupMatcher<TriggerKey>.GroupEquals(group));
+    }
+
     public Task ResetTriggerFromErrorState(string schedulerName, string group, string name)
     {
         EnsureWritable();

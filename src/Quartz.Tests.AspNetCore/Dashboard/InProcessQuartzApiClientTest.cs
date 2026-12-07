@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Text.Json;
 
+using FakeItEasy;
 
 using Microsoft.Extensions.Options;
 
@@ -8,6 +9,7 @@ using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 using Quartz.Impl;
 using Quartz.Impl.Calendar;
+using Quartz.Impl.Matchers;
 using Quartz.Impl.Triggers;
 
 namespace Quartz.Tests.AspNetCore.Dashboard;
@@ -268,6 +270,187 @@ public class InProcessQuartzApiClientTest
             await scheduler.Shutdown(waitForJobsToComplete: false);
         }
     }
+
+    /// <summary>
+    /// <em>Pause group</em> pauses the group, so a job added to it afterwards is held; <em>Resume group</em>
+    /// lifts a group pause however it was made (#4319).
+    /// </summary>
+    [Test]
+    public async Task AJobGroupPausedThroughTheClientHoldsAJobAddedLaterAndResumingItLiftsAnyGroupPause()
+    {
+        IScheduler scheduler = await CreateScheduler("JobGroupPauseTest");
+        try
+        {
+            await ScheduleNightly(scheduler, "before");
+            IQuartzApiClient client = CreateClient(scheduler);
+            string name = scheduler.SchedulerName;
+
+            await client.PauseJobGroup(name, "reports");
+
+            await ScheduleNightly(scheduler, "after");
+            (await scheduler.GetTriggerState(new TriggerKey("after", "nightly"))).Should().Be(TriggerState.Paused,
+                "the pause is the group's, and a job added to a paused group comes in paused");
+            (await client.IsJobGroupPaused(name, "reports")).Should().BeTrue("the group header reads the group's own pause");
+
+            await client.ResumeJobGroup(name, "reports");
+            (await scheduler.GetTriggerState(new TriggerKey("after", "nightly"))).Should().Be(TriggerState.Normal);
+            (await client.IsJobGroupPaused(name, "reports")).Should().BeFalse();
+
+            // A pause made through the scheduler's own API, which the page's per-job resume used to leave in place.
+            await scheduler.PauseJobs(GroupMatcher<JobKey>.GroupEquals("reports"));
+            await client.ResumeJobGroup(name, "reports");
+
+            (await client.IsJobGroupPaused(name, "reports")).Should().BeFalse(
+                "Resume group resumes the group, not only the jobs in it");
+            await ScheduleNightly(scheduler, "later");
+            (await scheduler.GetTriggerState(new TriggerKey("later", "nightly"))).Should().Be(TriggerState.Normal,
+                "a job added after the resume is not held by a pause nobody can see");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+
+        static async Task ScheduleNightly(IScheduler scheduler, string name)
+        {
+            JobKey jobKey = new(name, "reports");
+            await scheduler.ScheduleJob(
+                JobBuilder.Create<NoOpJob>().WithIdentity(jobKey).Build(),
+                TriggerBuilder.Create().WithIdentity(name, "nightly").ForJob(jobKey).WithCronSchedule("0 0 1 * * ?").Build());
+        }
+    }
+
+    /// <summary>
+    /// The trigger group's pair, which the Triggers page's group buttons call: a trigger stored into the group
+    /// after the pause is held, and resuming lifts a pause made with the scheduler's own API.
+    /// </summary>
+    [Test]
+    public async Task ATriggerGroupPausedThroughTheClientHoldsATriggerAddedLaterAndResumingItLiftsAnyGroupPause()
+    {
+        IScheduler scheduler = await CreateScheduler("TriggerGroupPauseTest");
+        try
+        {
+            JobKey jobKey = new("job1", "reports");
+            await scheduler.AddJob(JobBuilder.Create<NoOpJob>().WithIdentity(jobKey).StoreDurably().Build(), replace: false);
+            IQuartzApiClient client = CreateClient(scheduler);
+            string name = scheduler.SchedulerName;
+
+            await client.PauseTriggerGroup(name, "nightly");
+
+            await scheduler.ScheduleJob(TriggerBuilder.Create().WithIdentity("after", "nightly").ForJob(jobKey).WithCronSchedule("0 0 1 * * ?").Build());
+            (await scheduler.GetTriggerState(new TriggerKey("after", "nightly"))).Should().Be(TriggerState.Paused,
+                "the pause is the group's, and a trigger stored into a paused group comes in paused");
+            (await scheduler.GetPausedTriggerGroups()).Should().Equal(["nightly"]);
+
+            await client.ResumeTriggerGroup(name, "nightly");
+            (await scheduler.GetTriggerState(new TriggerKey("after", "nightly"))).Should().Be(TriggerState.Normal);
+
+            await scheduler.PauseTriggers(GroupMatcher<TriggerKey>.GroupEquals("nightly"));
+            await client.ResumeTriggerGroup(name, "nightly");
+
+            (await scheduler.GetPausedTriggerGroups()).Should().BeEmpty(
+                "Resume group resumes the group, not only the triggers in it");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
+    /// <summary>
+    /// Each group member is the scheduler's own group call with an equality matcher, which names the group exactly
+    /// rather than every group containing it, and never a call per member.
+    /// </summary>
+    [Test]
+    public async Task AGroupMemberIsTheSchedulersGroupCallWithAnEqualityMatcher()
+    {
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Returns("acme");
+        IQuartzApiClient client = CreateClient(scheduler);
+
+        await client.PauseJobGroup("acme", "reports");
+        await client.ResumeJobGroup("acme", "reports");
+        await client.PauseTriggerGroup("acme", "nightly");
+        await client.ResumeTriggerGroup("acme", "nightly");
+
+        GroupMatcher<JobKey> reports = GroupMatcher<JobKey>.GroupEquals("reports");
+        GroupMatcher<TriggerKey> nightly = GroupMatcher<TriggerKey>.GroupEquals("nightly");
+        A.CallTo(() => scheduler.PauseJobs(reports, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => scheduler.ResumeJobs(reports, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => scheduler.PauseTriggers(nightly, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => scheduler.ResumeTriggers(nightly, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => scheduler.PauseJob(A<JobKey>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => scheduler.PauseTrigger(A<TriggerKey>._, A<CancellationToken>._)).MustNotHaveHappened();
+
+        Func<Task> nullGroup = () => client.PauseJobGroup("acme", null!);
+        await nullGroup.Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    /// <summary>
+    /// A read-only dashboard refuses a group pause and a group resume as it refuses every other change.
+    /// </summary>
+    [Test]
+    public async Task AReadOnlyDashboardRefusesTheGroupMembers()
+    {
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Returns("acme");
+        SchedulerRepository repository = new();
+        repository.Bind(scheduler);
+        IQuartzApiClient client = new InProcessQuartzApiClient(
+            repository,
+            Options.Create(new QuartzDashboardOptions { ReadOnly = true }),
+            new DashboardHistoryStore());
+
+        Func<Task>[] calls =
+        [
+            () => client.PauseJobGroup("acme", "reports"),
+            () => client.ResumeJobGroup("acme", "reports"),
+            () => client.PauseTriggerGroup("acme", "nightly"),
+            () => client.ResumeTriggerGroup("acme", "nightly"),
+        ];
+        foreach (Func<Task> call in calls)
+        {
+            await call.Should().ThrowAsync<InvalidOperationException>().WithMessage("*read-only*");
+        }
+
+        A.CallTo(scheduler).Where(call => call.Method.Name.StartsWith("Pause", StringComparison.Ordinal)
+                                          || call.Method.Name.StartsWith("Resume", StringComparison.Ordinal))
+            .MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// A data source of an application's own has no group members of its own. The defaults do what the pages did:
+    /// read the group and act on each member of it, and of no group that merely contains its name.
+    /// </summary>
+    [Test]
+    public async Task ADataSourceOfAnApplicationsOwnActsOnAGroupAMemberAtATime()
+    {
+        IQuartzApiClient client = A.Fake<IQuartzApiClient>();
+        A.CallTo(client).Where(call => GroupMembers.Contains(call.Method.Name)).CallsBaseMethod();
+        List<JobKeyDto> jobs = [new("reports", "job-1"), new("reports", "job-2"), new("reports-archive", "job-3")];
+        A.CallTo(() => client.GetJobKeys("acme", A<string?>._))
+            .ReturnsLazily((string _, string? groupFilter) => jobs.Where(job => job.Group.Contains(groupFilter!, StringComparison.Ordinal)).ToList());
+        List<TriggerKeyDto> triggers = [new("nightly", "trigger-1"), new("nightly", "trigger-2"), new("nightly-archive", "trigger-3")];
+        A.CallTo(() => client.GetTriggerKeys("acme", A<string?>._))
+            .ReturnsLazily((string _, string? groupFilter) => triggers.Where(trigger => trigger.Group.Contains(groupFilter!, StringComparison.Ordinal)).ToList());
+
+        await client.PauseJobGroup("acme", "reports");
+        await client.ResumeJobGroup("acme", "reports");
+        await client.PauseTriggerGroup("acme", "nightly");
+        await client.ResumeTriggerGroup("acme", "nightly");
+
+        A.CallTo(() => client.PauseJob("acme", "reports", A<string>._!)).MustHaveHappenedTwiceExactly();
+        A.CallTo(() => client.ResumeJob("acme", "reports", A<string>._!)).MustHaveHappenedTwiceExactly();
+        A.CallTo(() => client.PauseTrigger("acme", "nightly", A<string>._!)).MustHaveHappenedTwiceExactly();
+        A.CallTo(() => client.ResumeTrigger("acme", "nightly", A<string>._!)).MustHaveHappenedTwiceExactly();
+        A.CallTo(() => client.PauseJob("acme", "reports-archive", A<string>._!)).MustNotHaveHappened();
+        A.CallTo(() => client.PauseTrigger("acme", "nightly-archive", A<string>._!)).MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// The members the pages' group buttons call, by name.
+    /// </summary>
+    private static readonly HashSet<string> GroupMembers = ["PauseJobGroup", "ResumeJobGroup", "PauseTriggerGroup", "ResumeTriggerGroup"];
 
     private static async Task<IScheduler> CreateScheduler(string testName)
     {
