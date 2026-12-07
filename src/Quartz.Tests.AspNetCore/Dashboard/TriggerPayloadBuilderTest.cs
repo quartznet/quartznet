@@ -24,7 +24,8 @@ public class TriggerPayloadBuilderTest
         object? description = null,
         object? calendarName = null,
         DateTimeOffset? startTimeUtc = null,
-        DateTimeOffset? endTimeUtc = null)
+        DateTimeOffset? endTimeUtc = null,
+        DateTimeOffset? previousFireTimeUtc = null)
     {
         return JsonSerializer.SerializeToElement(new
         {
@@ -39,7 +40,7 @@ public class TriggerPayloadBuilderTest
             endTimeUtc,
             priority = 5,
             nextFireTimeUtc = new DateTimeOffset(2025, 1, 2, 1, 0, 0, TimeSpan.Zero),
-            previousFireTimeUtc = (DateTimeOffset?) null,
+            previousFireTimeUtc,
             executionGroup = "imports",
             preferredNode = "node-a",
             preferredNodeAuto = false,
@@ -91,6 +92,18 @@ public class TriggerPayloadBuilderTest
 
         payload.GetProperty("nextFireTimeUtc").ValueKind.Should().Be(JsonValueKind.Null,
             "the stored time was computed from the old expression, and RescheduleJob honours a non-null one verbatim");
+    }
+
+    [Test(Description = "https://github.com/quartznet/quartznet/issues/4412")]
+    public void TryWithCronExpressionClearsThePreviousFireTime()
+    {
+        JsonElement trigger = SerializedTrigger(previousFireTimeUtc: new DateTimeOffset(2025, 6, 1, 1, 0, 0, TimeSpan.Zero));
+
+        TriggerPayloadBuilder.TryWithCronExpression(trigger, "0 0 2 * * ?", Now, out JsonElement payload)
+            .Should().BeTrue();
+
+        payload.GetProperty("previousFireTimeUtc").ValueKind.Should().Be(JsonValueKind.Null,
+            "a reschedule replaces the trigger, so the old schedule's last fire is not the new one's");
     }
 
     [Test]
