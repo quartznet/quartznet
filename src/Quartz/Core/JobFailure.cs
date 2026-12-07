@@ -28,8 +28,8 @@ namespace Quartz.Core;
 /// The run shell reports an exception a job throws, other than a <see cref="JobExecutionException" />, as
 /// <c>JobExecutionException</c> → <c>JobExecutionProcessException</c> → what the job threw, and both
 /// wrappers say "Job threw an unhandled exception". That is true of every failure there is and tells a
-/// reader nothing, so whatever names a failure — a history row, a job's status, a pause reason, the
-/// <c>error.type</c> attribute — looks through that one shape here.
+/// reader nothing, so whatever names a failure — the dashboard's history row and its live event — looks
+/// through that one shape here.
 /// </remarks>
 internal static class JobFailure
 {
