@@ -4654,6 +4654,16 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                         break;
                     }
 
+                    // A row the delegate read and refused for its execution group's limit, returned flagged
+                    // rather than dropped so that this round knows it read it. It stays WAITING, first in the
+                    // order, and hides what is due behind it from a read of the same length exactly as a row of
+                    // an executing job does (#3928) - so it is a skipped row, and never read back.
+                    if (result.ExecutionGroupAtLimit)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
                     var triggerKey = new TriggerKey(result.TriggerName, result.TriggerGroup);
 
                     // If our trigger is no longer available, try a new one.

@@ -832,22 +832,21 @@ public partial class StdAdoDelegate
         bool hasExecGroup = HasExecutionGroupColumn;
         bool hasPrefNode = HasPreferredNodeColumn && instanceId != null;
 
-        // When execution limits are active, over-fetch from SQL to reduce the chance that
-        // all top-N rows belong to saturated groups and eligible triggers are never seen.
-        int sqlMaxCount = executionLimits != null ? maxCount * 4 : maxCount;
-
+        // No over-fetch for execution limits: a row of a group at its limit is returned flagged and counts
+        // toward maxCount, and the store reads past it (#3928). Reading four times the count here only hid
+        // the problem until the saturated rows outnumbered it.
         string sql;
         if (hasPrefNode && hasExecGroup)
         {
-            sql = GetSelectNextTriggerToAcquireWithPreferredNodeSql(sqlMaxCount);
+            sql = GetSelectNextTriggerToAcquireWithPreferredNodeSql(maxCount);
         }
         else if (hasPrefNode)
         {
-            sql = GetSelectNextTriggerToAcquireWithPreferredNodeOnlySql(sqlMaxCount);
+            sql = GetSelectNextTriggerToAcquireWithPreferredNodeOnlySql(maxCount);
         }
         else if (hasExecGroup)
         {
-            sql = GetSelectNextTriggerToAcquireWithExecutionGroupSql(sqlMaxCount);
+            sql = GetSelectNextTriggerToAcquireWithExecutionGroupSql(maxCount);
         }
         else
         {
@@ -903,11 +902,11 @@ public partial class StdAdoDelegate
                     executionGroup = rs.IsDBNull(execGroupOrdinal) ? null : rs.GetString(execGroupOrdinal);
                 }
 
-                // Check execution limits
-                if (limitsWorkingCopy != null && !ExecutionLimits.CheckExecutionLimits(executionGroup, limitsWorkingCopy))
-                {
-                    continue; // skip this trigger, its group is at limit
-                }
+                // A row whose group has no slot left is returned flagged rather than dropped: the statement
+                // limited the rows it returns, so a row dropped here would be one the store never learns it
+                // read, and could not read past (#3928). It counts toward the row cap for the same reason - it
+                // is a row this read returned.
+                bool executionGroupAtLimit = limitsWorkingCopy != null && !ExecutionLimits.CheckExecutionLimits(executionGroup, limitsWorkingCopy);
 
                 var result = new TriggerAcquireResult(
                     (string) rs[ColumnTriggerName],
@@ -916,6 +915,7 @@ public partial class StdAdoDelegate
                     executionGroup)
                 {
                     ConcurrentExecutionDisallowed = ReadNonConcurrent(rs, nonConcurrentOrdinal),
+                    ExecutionGroupAtLimit = executionGroupAtLimit,
                 };
                 nextTriggers.Add(result);
             }
@@ -1762,11 +1762,8 @@ public partial class StdAdoDelegate
                     executionGroup = rs.IsDBNull(execGroupOrdinal) ? null : rs.GetString(execGroupOrdinal);
                 }
 
-                // Check execution limits
-                if (!ExecutionLimits.CheckExecutionLimits(executionGroup, limitsWorkingCopy))
-                {
-                    continue; // skip this trigger, its group is at limit
-                }
+                // Flagged rather than dropped, as in the preferred-node read above (#3928).
+                bool executionGroupAtLimit = !ExecutionLimits.CheckExecutionLimits(executionGroup, limitsWorkingCopy);
 
                 var result = new TriggerAcquireResult(
                     (string) rs[ColumnTriggerName],
@@ -1775,6 +1772,7 @@ public partial class StdAdoDelegate
                     executionGroup)
                 {
                     ConcurrentExecutionDisallowed = ReadNonConcurrent(rs, nonConcurrentOrdinal),
+                    ExecutionGroupAtLimit = executionGroupAtLimit,
                 };
                 nextTriggers.Add(result);
             }
