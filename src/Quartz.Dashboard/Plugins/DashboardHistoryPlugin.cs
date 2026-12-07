@@ -19,6 +19,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.Core;
 using Quartz.Dashboard.Services;
 using Quartz.Impl.Matchers;
 using Quartz.Spi;
@@ -50,6 +51,10 @@ public sealed class DashboardHistoryPlugin : ISchedulerPlugin, IJobListener
 
     public Task JobExecutionVetoed(IJobExecutionContext context, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    /// <remarks>
+    /// The row's exception message is what the job threw, read by <see cref="JobFailure.MessageOf" />: the run shell's
+    /// wrapper says the same of every failure (#3992).
+    /// </remarks>
     public Task JobWasExecuted(IJobExecutionContext context, JobExecutionException? jobException, CancellationToken cancellationToken = default)
     {
         try
@@ -80,7 +85,7 @@ public sealed class DashboardHistoryPlugin : ISchedulerPlugin, IJobListener
                 FiredAtUtc: context.FireTimeUtc,
                 DurationMs: (long) context.JobRunTime.TotalMilliseconds,
                 Succeeded: jobException is null,
-                ExceptionMessage: jobException?.Message);
+                ExceptionMessage: jobException is null ? null : JobFailure.MessageOf(jobException));
 
             store.Add(entry);
             return Task.CompletedTask;
