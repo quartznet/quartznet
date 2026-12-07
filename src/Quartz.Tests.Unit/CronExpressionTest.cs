@@ -557,6 +557,11 @@ public class CronExpressionTest : SerializationTestSupport<CronExpression>
     [TestCase("0 5/0 * * * ?", "a step of 1 or more", "a step of zero after a value degenerated to the plain value")]
     [TestCase("0 0-10/0 * * * ?", "a step of 1 or more", "a step of zero inside a range degenerated to the range's start")]
     [TestCase("0 0-10/ * * * ?", "'/' must be followed by an integer", "a range with an empty step said nothing at all")]
+    [TestCase("0 0 12 1 JANUARY ?", "write 'JAN'", "a month spelled out was read by its first three letters, and the rest dropped")]
+    [TestCase("0 0 12 1 JANUARY-JUNE ?", "write 'JAN-JUN'", "spelled out, a range of months was January alone: everything after 'JAN' was dropped")]
+    [TestCase("0 0 12 1 SEPT ?", "write 'SEP'", "a common four-letter abbreviation was read by its first three letters too")]
+    [TestCase("0 0 12 ? * MON-FRIDAY", "write 'MON-FRI'", "the end of a day-name range spelled out was read by its first three letters")]
+    [TestCase("0 0 12 ? * MONDAY", "write 'MON'", "a day spelled out was refused already; the message now says what to write")]
     public void ExpressionsThatSaidOneThingAndDidAnotherAreRejected(string expression, string expectedInMessage, string reason)
     {
         Action act = () => new CronExpression(expression);
@@ -576,6 +581,14 @@ public class CronExpressionTest : SerializationTestSupport<CronExpression>
     [TestCase("0 0 12 ? * MON-XYZ", "Invalid Day-of-Week value: 'XYZ'", "a range's end is read as strictly as its start")]
     [TestCase("0 0 12 ? * MON#6", "A numeric value between 1 and 5 must follow the '#' option", "no month has a sixth Monday")]
     [TestCase("0 0/5X * * * ?", "Unexpected character 'X' after '/'", "anything left over after a step is refused rather than dropped")]
+    [TestCase("0 0/15X * * * ?", "Unexpected character 'X' after '/'", "a step of two digits refuses what follows it as a step of one does")]
+    [TestCase("0 0 12 1 1/12X ?", "Unexpected character 'X' after '/'", "and so does a month step")]
+    [TestCase("0 0 12 1 JANX ?", "Unexpected character 'X' after the month name 'JAN'", "what follows a month name was read past and dropped")]
+    [TestCase("0 0 12 1 JAN#2 ?", "after the month name 'JAN'", "'#' names the nth weekday, and a month has none")]
+    [TestCase("0 0 12 1 JANL ?", "after the month name 'JAN'", "a month has no last one")]
+    [TestCase("0 0 12 1 JAN-JUNX ?", "Unexpected character 'X' after the month range 'JAN-JUN'", "what follows a month range was dropped too")]
+    [TestCase("0 0 12 ? * MON-FRIX", "Unexpected character 'X' after the day-of-week range 'MON-FRI'", "and what follows a day-name range")]
+    [TestCase("0 0 12 ? * MON-FRI#2", "Unexpected character '#' after the day-of-week range 'MON-FRI'", "'#' after a day-name range was dropped, leaving every weekday")]
     [TestCase("0 0 12 1#2 * ?", "'#' option is not valid here", "'#' names the nth weekday, which only the day-of-week field can say")]
     [TestCase("0 0 1W * * ?", "'W' option is not valid here", "'W' names the nearest weekday, which only the day-of-month field can say")]
     [TestCase("0 0 12 ? * 8L", "Day-of-Week values must be between 1 and 7", "'8L' is the last of a day that does not exist")]
@@ -638,6 +651,13 @@ public class CronExpressionTest : SerializationTestSupport<CronExpression>
     [TestCase("0 0 12 ? * MON/2", "and 'MON/2' is that same step, spelled with a name")]
     [TestCase("0 0 12 ? * MON-FRI/2", "as is a step through a textual range")]
     [TestCase("0 15 10 ? DEC * 2010", "'DEC' is a month name that happens to end in 'C', not a calendar option")]
+    [TestCase("0 0 12 1 JAN-JUN ?", "a month range with nothing after it is a range")]
+    [TestCase("0 0 12 1 jan-jun ?", "names are read whatever their case")]
+    [TestCase("0 0 12 1 JAN-JUN/12 ?", "a step of two digits after a month range is a step")]
+    [TestCase("0 0 12 1 JAN,MAR,MAY ?", "each name in a list is read on its own")]
+    [TestCase("0 0 12 1 MAY ?", "'MAY' is a whole month name of three letters")]
+    [TestCase("0 0/15 * * * ?", "a step of two digits with nothing after it is a step")]
+    [TestCase("0 0 12 ? * SAT-SUN", "a day-name range that wraps the week")]
     public void ExpressionsTheNewRejectionsMustNotCatchStillParse(string expression, string reason)
     {
         Action act = () => new CronExpression(expression);
