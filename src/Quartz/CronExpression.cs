@@ -1735,6 +1735,7 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
     private void StoreExpressionGeneralValue(int type, ReadOnlySpan<char> s, int i)
     {
         var incr = 0;
+        var start = i;
         var sub = s.Slice(i, 3);
         int sval;
         var eval = -1;
@@ -1787,6 +1788,13 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
 
                     return;
                 }
+
+                // Anything else after the name or the range used to be read past and dropped: 'JANUARY' was January
+                // only because its first three letters are, and 'JANUARY-JUNE' was January alone.
+                if (s.Length > i + 3)
+                {
+                    CronThrow.FormatException(StrayAfterNameMessage(s.Slice(start), s[i + 3], "month", eval == -1 ? "name" : "range", s.Slice(start, i + 3 - start)));
+                }
             }
         }
         else if (type == CronExpressionConstants.DayOfWeek)
@@ -1820,6 +1828,12 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
                             return;
                         }
 
+                        // Anything else after the range used to be read past and dropped: 'MON-FRIDAY' was 'MON-FRI'.
+                        if (s.Length > i + 3)
+                        {
+                            CronThrow.FormatException(StrayAfterNameMessage(s.Slice(start), s[i + 3], "day-of-week", "range", s.Slice(start, i + 3 - start)));
+                        }
+
                         break;
                     case '#':
                         try
@@ -1846,7 +1860,9 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
                         lastDayOfWeek = true;
                         break;
                     default:
-                        CronThrow.FormatException($"Illegal characters for this position: '{sub.ToString()}'");
+                        CronThrow.FormatException(AbbreviatedNames(s.Slice(start)) is { } abbreviated
+                            ? FullNameMessage(s.Slice(start), "day", abbreviated)
+                            : $"Illegal characters for this position: '{sub.ToString()}'");
                         break;
                 }
             }
@@ -2004,7 +2020,15 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
         c = s[i];
         if (char.IsDigit(c))
         {
-            var (v3, _) = GetValue(v2, s, i);
+            var (v3, next) = GetValue(v2, s, i);
+
+            // What follows a step of two digits or more used to be dropped, where one digit already refused it:
+            // '1/12X' was '1/12'.
+            if (next < s.Length)
+            {
+                CronThrow.FormatException($"Unexpected character '{s[next]}' after '/'");
+            }
+
             CheckIncrementRange(v3, type);
             AddToSet(val, end, v3, type);
             return;
@@ -2087,6 +2111,106 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
         }
 
         CronThrow.FormatException($"Unexpected character '{s[i]}' after the range '{val}-{end}'.");
+    }
+
+    /// <summary>
+    /// The month and day names written out longer than the three letters the parser reads, with the three
+    /// letters each stands for. <c>MAY</c> is already three.
+    /// </summary>
+    private static readonly Dictionary<string, string> LongNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["JANUARY"] = "JAN",
+        ["FEBRUARY"] = "FEB",
+        ["MARCH"] = "MAR",
+        ["APRIL"] = "APR",
+        ["JUNE"] = "JUN",
+        ["JULY"] = "JUL",
+        ["AUGUST"] = "AUG",
+        ["SEPT"] = "SEP",
+        ["SEPTEMBER"] = "SEP",
+        ["OCTOBER"] = "OCT",
+        ["NOVEMBER"] = "NOV",
+        ["DECEMBER"] = "DEC",
+        ["SUNDAY"] = "SUN",
+        ["MONDAY"] = "MON",
+        ["TUES"] = "TUE",
+        ["TUESDAY"] = "TUE",
+        ["WEDNESDAY"] = "WED",
+        ["THUR"] = "THU",
+        ["THURS"] = "THU",
+        ["THURSDAY"] = "THU",
+        ["FRIDAY"] = "FRI",
+        ["SATURDAY"] = "SAT",
+    };
+
+    /// <summary>
+    /// The rejection of what follows a month or day name, or a range of them, past what the parser reads. The
+    /// parser used to stop reading and drop the rest, so <c>JANUARY-JUNE</c> was January alone. A name written
+    /// out in full is the common case, and is answered with the expression the author meant.
+    /// </summary>
+    /// <param name="token">The whole value, from the first name on.</param>
+    /// <param name="stray">The first character the parser did not read.</param>
+    /// <param name="field"><c>month</c> or <c>day-of-week</c>.</param>
+    /// <param name="what"><c>name</c> or <c>range</c>.</param>
+    /// <param name="read">What the parser read, such as <c>JAN</c> or <c>JAN-JUN</c>.</param>
+    private static string StrayAfterNameMessage(ReadOnlySpan<char> token, char stray, string field, string what, ReadOnlySpan<char> read)
+    {
+        if (AbbreviatedNames(token) is { } abbreviated)
+        {
+            return FullNameMessage(token, field == "month" ? "month" : "day", abbreviated);
+        }
+
+        string allowed = what == "name"
+            ? "'-' and another name, or '/' and a step"
+            : "'/' and a step";
+        return $"Unexpected character '{stray}' after the {field} {what} '{read.ToString()}'. A {field} {what} may be followed only by {allowed}.";
+    }
+
+    /// <summary>
+    /// The rejection of a month or day name written out longer than its three letters.
+    /// </summary>
+    private static string FullNameMessage(ReadOnlySpan<char> token, string kind, string abbreviated)
+    {
+        return $"'{token.ToString()}' spells a {kind} name out in full, and a {kind} is named by its first three letters: write '{abbreviated}'.";
+    }
+
+    /// <summary>
+    /// <paramref name="token" /> with every month or day name written out longer than three letters replaced by
+    /// the three it stands for, or <see langword="null" /> when it has none.
+    /// </summary>
+    private static string? AbbreviatedNames(ReadOnlySpan<char> token)
+    {
+        StringBuilder builder = new StringBuilder(token.Length);
+        bool replaced = false;
+        int i = 0;
+        while (i < token.Length)
+        {
+            if (!char.IsLetter(token[i]))
+            {
+                builder.Append(token[i]);
+                i++;
+                continue;
+            }
+
+            int wordStart = i;
+            while (i < token.Length && char.IsLetter(token[i]))
+            {
+                i++;
+            }
+
+            string word = token.Slice(wordStart, i - wordStart).ToString();
+            if (LongNames.TryGetValue(word, out string? abbreviation))
+            {
+                builder.Append(abbreviation);
+                replaced = true;
+            }
+            else
+            {
+                builder.Append(word);
+            }
+        }
+
+        return replaced ? builder.ToString() : null;
     }
 
     /// <summary>

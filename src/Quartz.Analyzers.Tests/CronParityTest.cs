@@ -133,6 +133,15 @@ public class CronParityTest
         ("0 0 12 1 JAN-JUN/0 ?", CronFormat.Quartz),
         ("0 0 1 JAN-JUN/2 *", CronFormat.Unix),
 
+        // What follows a name, a name range or a step of two digits, which 4.10 refuses where earlier versions
+        // dropped it - and a name written out in full.
+        ("0 0 12 1 JANUARY-JUNE ?", CronFormat.Quartz),
+        ("0 0 12 1 JANX ?", CronFormat.Quartz),
+        ("0 0 12 1 JAN-JUNX ?", CronFormat.Quartz),
+        ("0 0 12 ? * MON-FRIX", CronFormat.Quartz),
+        ("0 0 12 ? * MONDAY", CronFormat.Quartz),
+        ("0 0/15X * * * ?", CronFormat.Quartz),
+
         // Years.
         ("0 0 12 * * ? 2026-2030", CronFormat.Quartz),
         ("0 0 12 * * ? 2026/2", CronFormat.Quartz),

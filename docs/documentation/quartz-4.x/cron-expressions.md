@@ -81,9 +81,9 @@ Characters and the names of months and days are case-insensitive: `MON` is `mon`
 
 ## Forms the parser refuses
 
-These six shapes parsed on 3.x but meant something other than what they said: a special character was
-dropped, or a step degenerated. 4.x throws a `FormatException` whose message gives the expression the
-author meant.
+These shapes parsed on 3.x, and the last two until 4.10, but meant something other than what they said:
+a special character or the rest of a name was dropped, or a step degenerated. 4.x throws a
+`FormatException` whose message gives the expression the author meant.
 
 | Written | What it used to mean | Write instead |
 |:--------|:---------------------|:--------------|
@@ -93,9 +93,12 @@ author meant.
 | `5C`, `1C` | `5` / `1` — `C` ("calendar") was never implemented | `WithCalendarName`, which is what a calendar is for |
 | `*/0`, `5/0`, `0-10/0` | no step at all | `*` for every value, or a step of 1 or more |
 | `0-10/120` | an unchecked step; `0/120` was already rejected | a step inside the field's range |
+| `JANUARY`, `SEPT`, `JANUARY-JUNE`, `MON-FRIDAY` | each name read by its first three letters and the rest dropped: `JANUARY-JUNE` was January alone | `JAN`, `SEP`, `JAN-JUN`, `MON-FRI`. A month or a day is named by its first three letters. `MONDAY` alone was already refused |
+| `JAN#2`, `JANL`, `MON-FRI#2`, `0/15X` | the name, the range or the step, and the rest dropped: `MON-FRI#2` was every weekday | the form that was meant. A month name may be followed only by `-` and a name or `/` and a step, a range only by `/` and a step, and a step by nothing |
 
 If a database may hold one of these, audit it before upgrading:
-[Before you upgrade](migration-guide.md#before-you-upgrade) has the query.
+[Before you upgrade](migration-guide.md#before-you-upgrade) has the query, and
+[Upgrading from 4.9 to 4.10](migration-guide.md#upgrading-from-4-9-to-4-10) how to find the last two.
 
 ## `MON/2` is a step through the week
 
