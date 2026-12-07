@@ -249,7 +249,11 @@
     private void RegisterEventHandlers(HubConnection connection)
     {
         connection.On<object>("JobExecuting", payload => AddEventAsync("JobExecuting", "success", payload));
-        connection.On<object>("JobExecuted", payload => AddEventAsync("JobExecuted", "success", payload));
+        // A failed run is an error row: its message is what the operator is looking for (#3992).
+        connection.On<object>("JobExecuted", payload => AddEventAsync(
+            "JobExecuted",
+            LiveEventText.FailureMessageOf("JobExecuted", payload) is null ? "success" : "error",
+            payload));
         connection.On<object>("TriggerFired", payload => AddEventAsync("TriggerFired", "info", payload));
         connection.On<object>("TriggerCompleted", payload => AddEventAsync("TriggerCompleted", "success", payload));
         connection.On<object>("TriggerMisfired", payload => AddEventAsync("TriggerMisfired", "error", payload));
@@ -283,7 +287,7 @@
 
     private Task AddEventAsync(string eventType, string category, object? payload)
     {
-        string description = BuildDescription(eventType, payload);
+        string description = LiveEventText.Describe(eventType, payload);
         LiveEventItem item = new(DateTimeOffset.UtcNow, eventType, category, description);
 
         _events.Insert(0, item);
@@ -343,27 +347,6 @@
                 _filteredEvents.Add(liveEvent);
             }
         }
-    }
-
-    private static string BuildDescription(string eventType, object? payload)
-    {
-        if (payload is null)
-        {
-            return eventType;
-        }
-
-        string payloadText = payload.ToString() ?? string.Empty;
-        if (payloadText.Length > 180)
-        {
-            payloadText = payloadText.Substring(0, 180) + "…";
-        }
-
-        if (string.IsNullOrWhiteSpace(payloadText))
-        {
-            return eventType;
-        }
-
-        return eventType + ": " + payloadText;
     }
 
     public async ValueTask DisposeAsync()
