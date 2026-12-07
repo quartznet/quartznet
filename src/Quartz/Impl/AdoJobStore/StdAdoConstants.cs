@@ -254,9 +254,13 @@ public class StdAdoConstants : AdoConstants
     public static readonly string SqlSelectHasMisfiredTriggersInState =
         Invariant($"SELECT {ColumnTriggerName}, {ColumnTriggerGroup} FROM {TablePrefixSubst}{TableTriggers} WHERE {ColumnSchedulerName} = @schedulerName AND {ColumnMifireInstruction} <> {MisfireInstruction.IgnoreMisfirePolicy} AND {ColumnNextFireTime} <= @nextFireTime AND {ColumnTriggerState} = @state1 ORDER BY {ColumnNextFireTime} ASC, {ColumnPriority} DESC");
 
+    // Every SqlSelectNextTriggerToAcquire* statement projects IS_NONCONCURRENT from the job's row, which
+    // the join reads for JOB_CLASS_NAME anyway: it is the stored answer to whether the job may run twice at
+    // once, and the type named beside it cannot give that answer for a job flagged by its builder rather
+    // than by an attribute (#4545).
     public static readonly string SqlSelectNextTriggerToAcquire =
         Invariant($@"SELECT
-                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}
+                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}, jd.{ColumnIsNonConcurrent}
               FROM
                 {TablePrefixSubst}{TableTriggers} t
               JOIN
@@ -493,7 +497,7 @@ public class StdAdoConstants : AdoConstants
 
     public static readonly string SqlSelectNextTriggerToAcquireWithExecutionGroup =
         Invariant($@"SELECT
-                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}, t.{ColumnExecutionGroup}
+                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}, jd.{ColumnIsNonConcurrent}, t.{ColumnExecutionGroup}
               FROM
                 {TablePrefixSubst}{TableTriggers} t
               JOIN
@@ -569,7 +573,7 @@ public class StdAdoConstants : AdoConstants
     // acquisition never reads it from the result (the trigger is reloaded via RetrieveTrigger).
     public static readonly string SqlSelectNextTriggerToAcquireWithPreferredNode =
         Invariant($@"SELECT
-                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}, t.{ColumnExecutionGroup}
+                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}, jd.{ColumnIsNonConcurrent}, t.{ColumnExecutionGroup}
               FROM
                 {TablePrefixSubst}{TableTriggers} t
               JOIN
@@ -582,7 +586,7 @@ public class StdAdoConstants : AdoConstants
 
     public static readonly string SqlSelectNextTriggerToAcquireWithPreferredNodeOnly =
         Invariant($@"SELECT
-                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}
+                t.{ColumnTriggerName}, t.{ColumnTriggerGroup}, jd.{ColumnJobClass}, jd.{ColumnIsNonConcurrent}
               FROM
                 {TablePrefixSubst}{TableTriggers} t
               JOIN

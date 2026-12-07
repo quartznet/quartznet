@@ -875,6 +875,7 @@ public partial class StdAdoDelegate
             : null;
 
         using var rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        int nonConcurrentOrdinal = NonConcurrentOrdinal(rs);
 
         // Only EXECUTION_GROUP is projected as an optional column; PREFERRED_NODE is filtered
         // in the WHERE clause and never read back here.
@@ -912,7 +913,8 @@ public partial class StdAdoDelegate
                     (string) rs[ColumnTriggerName],
                     (string) rs[ColumnTriggerGroup],
                     (string) rs[ColumnJobClass],
-                    executionGroup);
+                    executionGroup,
+                    ReadNonConcurrent(rs, nonConcurrentOrdinal));
                 nextTriggers.Add(result);
             }
             else
@@ -1641,6 +1643,8 @@ public partial class StdAdoDelegate
         AddCommandParameter(cmd, "noEarlierThan", GetDbDateTimeValue(noEarlierThan));
 
         using var rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        int nonConcurrentOrdinal = NonConcurrentOrdinal(rs);
+
         // signal cancel, otherwise ADO.NET might have trouble handling partial reads from open reader
         var shouldStop = false;
         while (await rs.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -1656,7 +1660,9 @@ public partial class StdAdoDelegate
                 var result = new TriggerAcquireResult(
                     (string) rs[ColumnTriggerName],
                     (string) rs[ColumnTriggerGroup],
-                    (string) rs[ColumnJobClass]);
+                    (string) rs[ColumnJobClass],
+                    executionGroup: null,
+                    ReadNonConcurrent(rs, nonConcurrentOrdinal));
                 nextTriggers.Add(result);
             }
             else
@@ -1724,6 +1730,7 @@ public partial class StdAdoDelegate
         Dictionary<string, int?> limitsWorkingCopy = new(executionLimits, StringComparer.Ordinal);
 
         using var rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        int nonConcurrentOrdinal = NonConcurrentOrdinal(rs);
         int execGroupOrdinal = hasColumn && await rs.ReadAsync(cancellationToken).ConfigureAwait(false)
             ? rs.GetOrdinal(ColumnExecutionGroup)
             : -1;
@@ -1762,7 +1769,8 @@ public partial class StdAdoDelegate
                     (string) rs[ColumnTriggerName],
                     (string) rs[ColumnTriggerGroup],
                     (string) rs[ColumnJobClass],
-                    executionGroup);
+                    executionGroup,
+                    ReadNonConcurrent(rs, nonConcurrentOrdinal));
                 nextTriggers.Add(result);
             }
             else
@@ -1772,6 +1780,33 @@ public partial class StdAdoDelegate
         }
 
         return nextTriggers;
+    }
+
+    /// <summary>
+    /// The ordinal of the job row's <c>IS_NONCONCURRENT</c> in an acquisition read, or -1 when the
+    /// statement does not project it.
+    /// </summary>
+    /// <remarks>
+    /// Every acquisition statement Quartz ships projects it. A delegate's own
+    /// <c>GetSelectNextTriggerToAcquire*Sql</c> may name only the columns the statement had before, and
+    /// acquisition answers such a row from the job type's attribute, as it always did.
+    /// </remarks>
+    private static int NonConcurrentOrdinal(DbDataReader rs)
+    {
+        for (int i = 0; i < rs.FieldCount; i++)
+        {
+            if (string.Equals(rs.GetName(i), ColumnIsNonConcurrent, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private bool? ReadNonConcurrent(DbDataReader rs, int ordinal)
+    {
+        return ordinal < 0 ? null : GetBooleanFromDbValue(rs.GetValue(ordinal));
     }
 
     protected virtual string GetCountMisfiredTriggersInStateSql()

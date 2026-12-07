@@ -4664,8 +4664,6 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                         continue; // next trigger
                     }
 
-                    // If trigger's job is set as @DisallowConcurrentExecution, and it has already been added to result, then
-                    // put it back into the timeTriggers set and continue to search for next trigger.
                     Type jobType;
                     try
                     {
@@ -4689,7 +4687,12 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                         continue;
                     }
 
-                    if (ObjectUtils.IsAttributePresent(jobType, typeof(DisallowConcurrentExecutionAttribute)))
+                    // At most one trigger of a job that disallows concurrent execution goes into a batch. The
+                    // stored flag is what the fire path obeys: a job configured with DisallowConcurrentExecution()
+                    // says so without any attribute on its type, and asking the type alone let such a job into
+                    // one batch once per trigger, where all but one could not fire (#4545). A delegate that did
+                    // not read the flag is answered from the type, as before.
+                    if (result.ConcurrentExecutionDisallowed ?? ObjectUtils.IsAttributePresent(jobType, typeof(DisallowConcurrentExecutionAttribute)))
                     {
                         if (!acquiredJobKeysForNoConcurrentExec.Add(nextTrigger.JobKey))
                         {
