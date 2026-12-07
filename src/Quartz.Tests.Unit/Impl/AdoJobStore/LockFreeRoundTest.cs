@@ -645,6 +645,39 @@ public sealed class LockFreeRoundTest
     }
 
     /// <summary>
+    /// A claimed row that cannot be read back into a trigger — a stored cron expression the parser refuses —
+    /// is stored <c>ERROR</c> from <c>ACQUIRED</c>, the claim this round holds, reported, and left out: the
+    /// round fires the rest. The read of the claimed rows used to fail as a whole, the round rolled back, and
+    /// the next claimed the same row first.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AClaimedRowThatCannotBeReadIsStoredErrorAndTheRestFire(bool firesApart)
+    {
+        store.FiresApart = firesApart;
+        GivenCandidates(Candidate("t1"), Candidate("t2"));
+        TriggerKey broken = new("t1", "g1");
+        IOperableTrigger readable = CreateTrigger("t2", FireTime);
+        A.CallTo(() => driverDelegate.SelectTriggers(A<ConnectionAndTransactionHolder>._, A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._))
+            .ReturnsLazily((ConnectionAndTransactionHolder _, IReadOnlyCollection<TriggerKey> keys, CancellationToken _) => keys.Contains(broken)
+                ? throw new FormatException("The stored cron expression '0 0 12 1 JAN/13 ?' cannot be read: Increment > 12 : 13")
+                : new ValueTask<List<IOperableTrigger>>(keys.Contains(readable.Key) ? [(IOperableTrigger) readable.Clone()] : []));
+        A.CallTo(() => driverDelegate.UpdateTriggerStateFromOtherState(A<ConnectionAndTransactionHolder>._, A<TriggerKey>._, A<StoredTriggerState>._, A<StoredTriggerState>._, A<CancellationToken>._))
+            .Returns(new ValueTask<int>(1));
+
+        TriggerAcquisitionResult round = await AcquireAndFire(maxCount: 2);
+
+        round.Due.Select(x => x.Key.Name).Should().Equal(["t2"]);
+        round.Fired.Should().ContainSingle().Which.TriggerFiredBundle.Should().NotBeNull();
+        round.LockName.Should().Be("none");
+        A.CallTo(() => driverDelegate.UpdateTriggerStateFromOtherState(A<ConnectionAndTransactionHolder>._, broken, StoredTriggerState.Error, StoredTriggerState.Acquired, A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+        A.CallTo(() => signaler.NotifySchedulerListenersTriggerInError(broken, A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+        logs.Entries.Should().ContainSingle(x => x.EventId.Id == 3064);
+    }
+
+    /// <summary>
     /// A claim another node took first is not this round's: not read back, not fired, not reserved.
     /// </summary>
     [Test]

@@ -467,7 +467,9 @@ internal abstract partial class AdoJobStoreBase
                         // marked acquired (#3424). It leaves out the later candidates of a job that disallows
                         // concurrent execution, which the loop below refuses on their job alone (#4173).
                         HashSet<TriggerKey>? leftOut = LaterCandidatesOfSerialJobs(results, acquiredJobKeysForNoConcurrentExec);
-                        Dictionary<TriggerKey, IOperableTrigger> candidates = await ReadAcquisitionCandidates(conn, results, leftOut, round, cancellationToken).ConfigureAwait(false);
+                        // A candidate whose row cannot be read is stored ERROR and left out, which the loop below
+                        // counts as a race: the next read no longer returns it.
+                        Dictionary<TriggerKey, IOperableTrigger> candidates = (await ReadAcquisitionCandidates(conn, results, leftOut, round, StoredTriggerState.Waiting, cancellationToken).ConfigureAwait(false)).Triggers;
 
                         // One read for every job that disallows concurrent execution among the candidates,
                         // asked whether a firing of it is executing anywhere, where the loop below asked it
@@ -552,7 +554,7 @@ internal abstract partial class AdoJobStoreBase
                             {
                                 if (leftOut is not null && leftOut.Contains(triggerKey))
                                 {
-                                    Dictionary<TriggerKey, IOperableTrigger> readNow = await ReadAcquisitionCandidates(conn, [triggerKey], round, cancellationToken).ConfigureAwait(false);
+                                    Dictionary<TriggerKey, IOperableTrigger> readNow = (await ReadAcquisitionCandidates(conn, [triggerKey], round, StoredTriggerState.Waiting, cancellationToken).ConfigureAwait(false)).Triggers;
                                     nextTrigger = readNow.GetValueOrDefault(triggerKey);
                                 }
 
@@ -891,6 +893,12 @@ internal abstract partial class AdoJobStoreBase
     /// ceiling, so "one statement" means one for a batch of any size a scheduler asks for.
     /// </para>
     /// <para>
+    /// A candidate whose row cannot be turned back into a trigger, such as a stored cron expression the
+    /// parser refuses, is stored <c>ERROR</c> from <paramref name="heldIn" /> and reported in
+    /// <see cref="TriggersRead.Unreadable" />. It failed the read of every candidate beside it, and is first
+    /// in fire-time order on every round once due, so it stopped acquisition for the whole scheduler.
+    /// </para>
+    /// <para>
     /// Through a delegate Quartz ships the read keeps the discriminator each row was stored under, and a
     /// round that fires what it acquires records it (#4066): its fires compare the trigger's type with
     /// it when they write, and used to read the headers back for it although this read had just built
@@ -905,12 +913,17 @@ internal abstract partial class AdoJobStoreBase
     /// <param name="results">The candidates the acquisition read named.</param>
     /// <param name="leftOut">The candidates not to read, or <see langword="null" /> to read them all.</param>
     /// <param name="round">The round, which the read records the stored discriminators on.</param>
+    /// <param name="heldIn">
+    /// The state the round holds the candidates in: <c>WAITING</c> for a round that reads before it claims,
+    /// <c>ACQUIRED</c> for one that claims first.
+    /// </param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
-    private async ValueTask<Dictionary<TriggerKey, IOperableTrigger>> ReadAcquisitionCandidates(
+    private async ValueTask<TriggersRead> ReadAcquisitionCandidates(
         ConnectionAndTransactionHolder conn,
         List<TriggerAcquireResult> results,
         HashSet<TriggerKey>? leftOut,
         FireOnAcquireRound? round,
+        StoredTriggerState heldIn,
         CancellationToken cancellationToken)
     {
         List<TriggerKey> keys = new(results.Count);
@@ -922,7 +935,7 @@ internal abstract partial class AdoJobStoreBase
             }
         }
 
-        return await ReadAcquisitionCandidates(conn, keys, round, cancellationToken).ConfigureAwait(false);
+        return await ReadAcquisitionCandidates(conn, keys, round, heldIn, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -963,21 +976,48 @@ internal abstract partial class AdoJobStoreBase
     }
 
     /// <summary>
-    /// <see cref="ReadAcquisitionCandidates(ConnectionAndTransactionHolder, List{TriggerAcquireResult}, HashSet{TriggerKey}?, FireOnAcquireRound?, CancellationToken)" />
+    /// <see cref="ReadAcquisitionCandidates(ConnectionAndTransactionHolder, List{TriggerAcquireResult}, HashSet{TriggerKey}?, FireOnAcquireRound?, StoredTriggerState, CancellationToken)" />
     /// by key: for a round that fires apart and reads its claimed rows again after its guard (#4117), and
     /// for a candidate that read left out and needs after all (#4173).
     /// </summary>
-    private async ValueTask<Dictionary<TriggerKey, IOperableTrigger>> ReadAcquisitionCandidates(
+    private async ValueTask<TriggersRead> ReadAcquisitionCandidates(
+        ConnectionAndTransactionHolder conn,
+        List<TriggerKey> keys,
+        FireOnAcquireRound? round,
+        StoredTriggerState heldIn,
+        CancellationToken cancellationToken)
+    {
+        if (keys.Count == 0)
+        {
+            return TriggersRead.Empty;
+        }
+
+        try
+        {
+            return new TriggersRead(await ReadCandidateTriggers(conn, keys, round, cancellationToken).ConfigureAwait(false), Unreadable: null);
+        }
+        catch (Exception e) when (IsUnreadableRow(e))
+        {
+            return await ReadEachParkingUnreadable(
+                conn,
+                keys,
+                async key => (await ReadCandidateTriggers(conn, [key], round, cancellationToken).ConfigureAwait(false)).GetValueOrDefault(key),
+                heldIn,
+                e,
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The read behind <see cref="ReadAcquisitionCandidates(ConnectionAndTransactionHolder, List{TriggerKey}, FireOnAcquireRound?, StoredTriggerState, CancellationToken)" />:
+    /// one statement for every key, which fails as a whole on a row that cannot be read.
+    /// </summary>
+    private async ValueTask<Dictionary<TriggerKey, IOperableTrigger>> ReadCandidateTriggers(
         ConnectionAndTransactionHolder conn,
         List<TriggerKey> keys,
         FireOnAcquireRound? round,
         CancellationToken cancellationToken)
     {
-        if (keys.Count == 0)
-        {
-            return new Dictionary<TriggerKey, IOperableTrigger>();
-        }
-
         if (ShippedDelegate is { } shipped)
         {
             List<StoredTriggerRead> stored = await Guarded(

@@ -1137,7 +1137,20 @@ internal abstract partial class AdoJobStoreBase
     {
         if (ShippedDelegate is { } shipped)
         {
-            List<IOperableTrigger> misfired = await shipped.SelectMisfiredTriggersOfJob(conn, jobKey, StoredTriggerState.Waiting, MisfireTime, cancellationToken).ConfigureAwait(false);
+            List<IOperableTrigger> misfired;
+            try
+            {
+                misfired = await shipped.SelectMisfiredTriggersOfJob(conn, jobKey, StoredTriggerState.Waiting, MisfireTime, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (IsUnreadableRow(e))
+            {
+                // A late trigger of the job whose row cannot be turned back into a trigger failed the read, and
+                // with it the completion, every time it was retried: read the job's waiting triggers one at a
+                // time and store that one ERROR. ApplyReleasedMisfires picks the late ones among them.
+                List<TriggerKey> waitingKeys = await Delegate.SelectTriggerKeysForJob(conn, jobKey, StoredTriggerState.Waiting, cancellationToken).ConfigureAwait(false);
+                misfired = await ReadWaitingInOrderParkingUnreadable(conn, waitingKeys, e, cancellationToken).ConfigureAwait(false);
+            }
+
             await ApplyReleasedMisfires(conn, misfired, cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -1163,7 +1176,17 @@ internal abstract partial class AdoJobStoreBase
         List<TriggerKey> waiting,
         CancellationToken cancellationToken)
     {
-        List<IOperableTrigger> triggers = await Delegate.SelectTriggers(conn, waiting, cancellationToken).ConfigureAwait(false);
+        List<IOperableTrigger> triggers;
+        try
+        {
+            triggers = await Delegate.SelectTriggers(conn, waiting, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (IsUnreadableRow(e))
+        {
+            // As for a delegate Quartz ships, in RecoverUnblockedMisfires.
+            triggers = await ReadWaitingInOrderParkingUnreadable(conn, waiting, e, cancellationToken).ConfigureAwait(false);
+        }
+
         await ApplyReleasedMisfires(conn, triggers, cancellationToken).ConfigureAwait(false);
     }
 

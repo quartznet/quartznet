@@ -260,6 +260,8 @@
     "Firing round claimed without TRIGGER_ACCESS hands its due triggers to the scheduler, which fires them under the lock: the job, overlap policy or schedule of trigger {TriggerKey} changed between the claim and the fire"
 3063  Warning  AdoJobStoreLog.RoundFireWithoutLockFailed
     "The fire of a firing round claimed without TRIGGER_ACCESS failed; the scheduler fires its due triggers under the lock"
+3064  Error  AdoJobStoreLog.UnreadableTriggerParkedInError
+    "Trigger {TriggerKey}'s stored row cannot be read back into a trigger and is stored ERROR, so the other triggers go on firing; ResetTriggerFromErrorState returns it once its row is fixed"
 3100  Debug  AdoJobStoreLog.SqlPrepared
     "Prepared SQL: {Sql}"
 3110  Error  AdoJobStoreLog.ConnectionCloseFailed
