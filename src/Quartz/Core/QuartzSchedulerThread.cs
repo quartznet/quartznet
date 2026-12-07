@@ -293,7 +293,12 @@ public class QuartzSchedulerThread
                 }
 
                 cancellationTokenSource.Token.ThrowIfCancellationRequested();
-                int availThreadCount = qsRsrcs.ThreadPool.BlockForAvailableThreads();
+
+                // On this thread's own token where the pool takes one, so that a shutdown which stops this
+                // loop before it closes the pool does not wait here for a job to end (#3746).
+                int availThreadCount = qsRsrcs.ThreadPool is INextVersionThreadPool wakeablePool
+                    ? wakeablePool.BlockForAvailableThreads(cancellationTokenSource.Token)
+                    : qsRsrcs.ThreadPool.BlockForAvailableThreads();
                 if (halted)
                 {
                     break;
@@ -528,6 +533,12 @@ public class QuartzSchedulerThread
                             // will see accurate in-flight counts immediately
                             runningExecutionGroupCounts.AddOrUpdate(normalizedGroup, 1, (_, c) => c + 1);
 
+                            // Counted the same way, and for the shutdown's benefit: a firing is in flight
+                            // from here until the run shell's last act, the job store update that
+                            // completes it. A shutdown that is not waiting for its jobs still gives these
+                            // a moment to land, because the store refuses a completion once it has closed.
+                            qs.ExecutionDispatched();
+
                             Func<Task> jobRunner = async () =>
                             {
                                 try
@@ -537,14 +548,20 @@ public class QuartzSchedulerThread
                                 finally
                                 {
                                     DecrementExecutionGroupCount(normalizedGroup);
+                                    qs.ExecutionSettled();
                                 }
                             };
 
+                            // Only the pool's own shutdown may refuse this dispatch: TriggersFired has
+                            // already committed the firing and advanced the trigger, so a refusal loses the
+                            // occurrence — and a shutdown stops this loop before it closes the pool, so that
+                            // a firing this thread has already committed is never one nobody runs (#3746).
                             var threadPoolRunResult = qsRsrcs.ThreadPool.RunInThread(jobRunner);
                             if (threadPoolRunResult == false)
                             {
-                                // The lambda never ran — decrement the count we pre-incremented
+                                // The lambda never ran — decrement the counts we pre-incremented
                                 DecrementExecutionGroupCount(normalizedGroup);
+                                qs.ExecutionSettled();
 
                                 // Check if the scheduler is being shutdown
                                 if (halted || cancellationTokenSource.Token.IsCancellationRequested)
@@ -797,6 +814,37 @@ public class QuartzSchedulerThread
             TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
             TaskScheduler.Default
         ).Unwrap();
+    }
+
+    /// <summary>
+    /// Waits for the firing loop, which <see cref="Halt" /> has told to stop, before the thread pool is
+    /// closed to new work (#3746).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The loop waits for a free thread in <see cref="IThreadPool.BlockForAvailableThreads" />, which
+    /// with every thread taken returns when a job ends or the pool shuts down. A pool of Quartz's own is
+    /// waited on with the loop's token, which <see cref="Halt" /> has cancelled, so the loop is waited for
+    /// however long its round takes, as it always was before the job store was shut down.
+    /// </para>
+    /// <para>
+    /// Any other pool is woken only by its own shutdown, which is still to come, and waiting for the loop
+    /// there would be waiting for a job. A loop waiting for a thread has committed nothing, so the loop is
+    /// given <paramref name="limit" /> and no more; the pool's shutdown then wakes it, as it always did.
+    /// </para>
+    /// </remarks>
+    /// <param name="limit">How long to wait for a loop that runs on a pool it cannot wake.</param>
+    internal async Task StopBeforeThreadPoolCloses(TimeSpan limit)
+    {
+        if (qsRsrcs.ThreadPool is INextVersionThreadPool)
+        {
+            await Shutdown().ConfigureAwait(false);
+            return;
+        }
+
+        using CancellationTokenSource limitCancellation = new CancellationTokenSource();
+        await Task.WhenAny(task, Task.Delay(limit, limitCancellation.Token)).ConfigureAwait(false);
+        limitCancellation.Cancel();
     }
 
     public async Task Shutdown()

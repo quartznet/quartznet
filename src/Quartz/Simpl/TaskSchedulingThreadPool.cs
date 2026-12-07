@@ -11,7 +11,7 @@ namespace Quartz.Simpl;
 /// <summary>
 /// An IThreadPool implementation which schedules tasks using a TaskScheduler (provided by implementers)
 /// </summary>
-public abstract class TaskSchedulingThreadPool : IThreadPool
+public abstract class TaskSchedulingThreadPool : IThreadPool, INextVersionThreadPool
 {
     private readonly ILog log;
 
@@ -139,6 +139,20 @@ public abstract class TaskSchedulingThreadPool : IThreadPool
     /// <returns>The number of currently available threads</returns>
     public int BlockForAvailableThreads()
     {
+        return BlockForAvailableThreads(CancellationToken.None);
+    }
+
+    int INextVersionThreadPool.BlockForAvailableThreads(CancellationToken cancellationToken)
+    {
+        return BlockForAvailableThreads(cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="BlockForAvailableThreads()" />, ending early, with 0, when
+    /// <paramref name="cancellationToken" /> fires as well as when the pool shuts down.
+    /// </summary>
+    private int BlockForAvailableThreads(CancellationToken cancellationToken)
+    {
         if (isInitialized && !shutdownCancellation.IsCancellationRequested)
         {
             try
@@ -155,7 +169,10 @@ public abstract class TaskSchedulingThreadPool : IThreadPool
                 //
                 // In the worst case, RunInThread will just wait
                 // for the next thread and clustered scenarios may experience some imbalanced loads.
-                concurrencySemaphore.Wait(shutdownCancellation.Token);
+                using CancellationTokenSource? stop = cancellationToken.CanBeCanceled
+                    ? CancellationTokenSource.CreateLinkedTokenSource(shutdownCancellation.Token, cancellationToken)
+                    : null;
+                concurrencySemaphore.Wait(stop?.Token ?? shutdownCancellation.Token);
                 return 1 + concurrencySemaphore.Release();
             }
             catch (OperationCanceledException)
