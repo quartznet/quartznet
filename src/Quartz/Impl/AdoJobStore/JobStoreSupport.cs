@@ -1696,7 +1696,12 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                     }
                     else
                     {
-                        await ReleaseAcquiredTrigger(conn, rec.TriggerKey, status.JobKey, rec.FireInstanceId, cancellationToken).ConfigureAwait(false);
+                        // The reservation's scheduled time is the fire time it acquired, so the release moves
+                        // the trigger only while that is still the stored one (#4349).
+                        DateTimeOffset? nextFireTimeUtc = rec.ScheduleTimestamp > DateTimeOffset.MinValue
+                            ? rec.ScheduleTimestamp
+                            : null;
+                        await ReleaseAcquiredTrigger(conn, rec.TriggerKey, status.JobKey, rec.FireInstanceId, nextFireTimeUtc, cancellationToken).ConfigureAwait(false);
                     }
 
                     recoveredCount++;
@@ -4863,7 +4868,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         IOperableTrigger trigger,
         CancellationToken cancellationToken = default)
     {
-        await ReleaseAcquiredTrigger(conn, trigger.Key, trigger.JobKey, trigger.FireInstanceId, cancellationToken).ConfigureAwait(false);
+        await ReleaseAcquiredTrigger(conn, trigger.Key, trigger.JobKey, trigger.FireInstanceId, trigger.GetNextFireTimeUtc(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -4895,21 +4900,29 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// is then undone in the same transaction: no other transaction sees it, and a release whose row is there
     /// makes the statements it always has.
     /// </para>
+    /// <para>
+    /// The trigger row is moved only while its stored next fire time is still the one this node acquired,
+    /// when that is known. After a pause and resume, or a <c>BLOCKED</c> round-trip, another node may have
+    /// fired that fire time and acquired the next one while this node's reservation row remained; moved by
+    /// key alone, that newer acquisition went back to <c>WAITING</c> (#4349). Such a release is one whose
+    /// trigger is no longer <c>ACQUIRED</c> as far as this node is concerned, and deletes only its own row.
+    /// </para>
     /// </remarks>
     private async Task ReleaseAcquiredTrigger(
         ConnectionAndTransactionHolder conn,
         TriggerKey triggerKey,
         JobKey jobKey,
         string fireInstanceId,
+        DateTimeOffset? nextFireTimeUtc,
         CancellationToken cancellationToken)
     {
         try
         {
             string released = await CheckBlockedState(conn, jobKey, StateWaiting, cancellationToken).ConfigureAwait(false);
-            int reserved = await Delegate.UpdateTriggerStateFromOtherState(conn, triggerKey, released, StateAcquired, cancellationToken).ConfigureAwait(false);
+            int reserved = await UpdateTriggerStateForRelease(conn, triggerKey, released, StateAcquired, nextFireTimeUtc, cancellationToken).ConfigureAwait(false);
             if (reserved <= 0)
             {
-                await ReleaseTriggerNoLongerAcquired(conn, triggerKey, jobKey, fireInstanceId, askedWithTheRow: released, cancellationToken).ConfigureAwait(false);
+                await ReleaseTriggerNoLongerAcquired(conn, triggerKey, jobKey, fireInstanceId, nextFireTimeUtc, askedWithTheRow: released, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -4925,13 +4938,30 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
 
             if (StateWaiting.Equals(released))
             {
-                await Delegate.UpdateTriggerStateFromOtherState(conn, triggerKey, StateWaiting, StateBlocked, cancellationToken).ConfigureAwait(false);
+                await UpdateTriggerStateForRelease(conn, triggerKey, StateWaiting, StateBlocked, nextFireTimeUtc, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception e)
         {
             throw new JobPersistenceException("Couldn't release acquired trigger: " + e.Message, e);
         }
+    }
+
+    /// <summary>
+    /// A release's move of the trigger row from <paramref name="oldState" /> to <paramref name="newState" />:
+    /// only while the stored next fire time is <paramref name="nextFireTimeUtc" />, when that is known (#4349).
+    /// </summary>
+    private Task<int> UpdateTriggerStateForRelease(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        string newState,
+        string oldState,
+        DateTimeOffset? nextFireTimeUtc,
+        CancellationToken cancellationToken)
+    {
+        return nextFireTimeUtc.HasValue
+            ? Delegate.UpdateTriggerStateFromOtherStateWithNextFireTime(conn, triggerKey, newState, oldState, nextFireTimeUtc.Value, cancellationToken)
+            : Delegate.UpdateTriggerStateFromOtherState(conn, triggerKey, newState, oldState, cancellationToken);
     }
 
     /// <summary>
@@ -4961,6 +4991,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// <param name="triggerKey">The trigger being released.</param>
     /// <param name="jobKey">The trigger's job.</param>
     /// <param name="fireInstanceId">The reservation's fired-trigger row.</param>
+    /// <param name="nextFireTimeUtc">The fire time the reservation was for, when known.</param>
     /// <param name="askedWithTheRow">The blocked-state check's answer, asked with the row still there.</param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
     private async Task ReleaseTriggerNoLongerAcquired(
@@ -4968,6 +4999,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         TriggerKey triggerKey,
         JobKey jobKey,
         string fireInstanceId,
+        DateTimeOffset? nextFireTimeUtc,
         string askedWithTheRow,
         CancellationToken cancellationToken)
     {
@@ -5001,7 +5033,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         }
         else
         {
-            await Delegate.UpdateTriggerStateFromOtherState(conn, triggerKey, StateWaiting, StateBlocked, cancellationToken).ConfigureAwait(false);
+            await UpdateTriggerStateForRelease(conn, triggerKey, StateWaiting, StateBlocked, nextFireTimeUtc, cancellationToken).ConfigureAwait(false);
         }
     }
 
