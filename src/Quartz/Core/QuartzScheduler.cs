@@ -466,6 +466,90 @@ public class QuartzScheduler :
     public virtual bool Clustered => resources.JobStore.Clustered;
 
     /// <summary>
+    /// How long a shutdown that is not waiting for its jobs lets the executions it has already
+    /// dispatched report their completions before the job store is torn down.
+    /// </summary>
+    /// <remarks>
+    /// A store round trip's worth, and no more. The window exists because a completion the store has
+    /// closed to leaves a firing's bookkeeping for somebody else to do — see
+    /// <see cref="Shutdown(bool, CancellationToken)" /> — and it is short because anything longer would
+    /// be waiting for the jobs themselves, which is what <c>waitForJobsToComplete: true</c> is.
+    /// Deliberately not configurable: an application that needs its executions to finish asks for the
+    /// wait, and one that needs out now is not made to wait on a job by this.
+    /// </remarks>
+    private static readonly TimeSpan DispatchedExecutionSettleWindow = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The executions this scheduler has handed to the thread pool and that have not finished.
+    /// </summary>
+    /// <remarks>
+    /// "Finished" is the whole of a firing — the job, its listeners, and the job store update that
+    /// completes the trigger — because what the pool is handed is the whole run shell. That is what
+    /// makes this a different question from <see cref="CurrentlyExecutingJobs" />, which a job leaves
+    /// before its store update is issued.
+    /// </remarks>
+    private int dispatchedExecutions;
+
+    /// <summary>
+    /// Completed when <see cref="dispatchedExecutions" /> next reaches zero. Only a shutdown that is
+    /// waiting for that ever installs one.
+    /// </summary>
+    private TaskCompletionSource<bool>? dispatchedExecutionsSettled;
+
+    /// <summary>
+    /// Counts an execution the scheduler thread is about to hand to the thread pool.
+    /// </summary>
+    internal void ExecutionDispatched()
+    {
+        Interlocked.Increment(ref dispatchedExecutions);
+    }
+
+    /// <summary>
+    /// Counts an execution out again, once everything it does — its job store update included — is done.
+    /// </summary>
+    internal void ExecutionSettled()
+    {
+        if (Interlocked.Decrement(ref dispatchedExecutions) == 0)
+        {
+            Volatile.Read(ref dispatchedExecutionsSettled)?.TrySetResult(true);
+        }
+    }
+
+    /// <summary>
+    /// Waits out <see cref="DispatchedExecutionSettleWindow" /> for the executions in flight.
+    /// </summary>
+    /// <remarks>
+    /// Returns rather than throws when the window closes or the token fires: the rest of the shutdown
+    /// has to run whether or not the work it gave a moment to took it.
+    /// </remarks>
+    private async Task SettleDispatchedExecutions(CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref dispatchedExecutions) == 0)
+        {
+            return;
+        }
+
+        TaskCompletionSource<bool> settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref dispatchedExecutionsSettled, settled);
+
+        // Read again now that there is something to complete: an execution that finished between the
+        // check above and the assignment decremented against no source at all, and nothing else would
+        // ever complete this one.
+        if (Volatile.Read(ref dispatchedExecutions) == 0)
+        {
+            settled.TrySetResult(true);
+        }
+
+        // Task.WhenAny and Task.Delay rather than WaitAsync, which net462 and netstandard2.0 lack.
+        using CancellationTokenSource windowCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task window = Task.Delay(DispatchedExecutionSettleWindow, windowCancellation.Token);
+        await Task.WhenAny(settled.Task, window).ConfigureAwait(false);
+
+        // Lets the window's timer go when the executions settled first.
+        windowCancellation.Cancel();
+    }
+
+    /// <summary>
     /// Halts the <see cref="QuartzScheduler" />'s firing of <see cref="ITrigger" />s,
     /// and cleans up all resources associated with the QuartzScheduler.
     /// Equivalent to <see cref="Shutdown(bool, CancellationToken)" />.
@@ -511,6 +595,19 @@ public class QuartzScheduler :
 
             await NotifySchedulerListenersShuttingdown(cancellationToken).ConfigureAwait(false);
 
+            // The firing loop is brought to a full stop here, before anything it depends on is torn
+            // down, and not — as it used to be — after the thread pool has been closed to new work.
+            // TriggersFired commits a firing to the job store and advances the trigger before the
+            // execution is handed to the pool, so a dispatch the pool refuses in between is an
+            // occurrence that never happens and that nothing afterwards recovers: the trigger has
+            // moved past it, and only a job asking for recovery would ever get it back (#3746). The
+            // wait itself is not new — the same await ran a few lines further down — and with a pool
+            // of Quartz's own it cannot stall on the pool, since the loop waits for a free thread on
+            // its own token, which Halt has just cancelled. What is new is that a shutdown which does
+            // not wait for its jobs now gets the same guarantee one that does always had through
+            // Halt(wait: true).
+            await schedThread.StopBeforeThreadPoolCloses(DispatchedExecutionSettleWindow).ConfigureAwait(false);
+
             if (resources.InterruptJobsOnShutdown && !waitForJobsToComplete
                 || resources.InterruptJobsOnShutdownWithWait && waitForJobsToComplete)
             {
@@ -528,11 +625,27 @@ public class QuartzScheduler :
                 }
             }
 
+            if (!waitForJobsToComplete)
+            {
+                // Not a wait for the jobs — that is what waitForJobsToComplete is for, and this returns
+                // the instant nothing is in flight — but the executions already dispatched are given a
+                // short window to report what they did. A completion issued after the job store has
+                // closed is refused by it: the ADO store answers one that arrives after Shutdown with
+                // "JobStore is shutdown", so a firing that ran to completion is left with its
+                // fired-trigger row in place and, for a DisallowConcurrentExecution job, its trigger
+                // BLOCKED — which only a peer's cluster recovery settles, a check-in timeout later, and
+                // which nothing settles at all outside a cluster until this node next starts (#3746). A
+                // job that is genuinely still working is abandoned exactly as before once the window
+                // closes; its residue is then a peer's to recover, which is the same answer a crashed
+                // node gets.
+                await SettleDispatchedExecutions(cancellationToken).ConfigureAwait(false);
+            }
+
             resources.ThreadPool.Shutdown(waitForJobsToComplete);
 
-            // Scheduler thread may have be waiting for the fire time of an acquired
-            // trigger and need time to release the trigger once halted, so make sure
-            // the thread is dead before continuing to shutdown the job store.
+            // The loop has stopped already, unless the thread pool is one whose wait for a free thread
+            // the loop cannot wake, in which case the pool's shutdown just now is what wakes it. Either
+            // way the thread has to be dead before the job store is shut down.
             await schedThread.Shutdown().ConfigureAwait(false);
 
             closed = true;

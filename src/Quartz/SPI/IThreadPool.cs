@@ -106,3 +106,23 @@ public interface IThreadPool
     // ReSharper disable once UnusedMember.Global
     string InstanceName { set; }
 }
+
+/// <summary>
+/// Optional thread pool capabilities that 4.x has on <see cref="IThreadPool"/> itself, where the wait for
+/// an available thread takes a cancellation token. Implemented as a separate internal interface to avoid
+/// breaking changes in 3.x.
+/// </summary>
+internal interface INextVersionThreadPool
+{
+    /// <summary>
+    /// <see cref="IThreadPool.BlockForAvailableThreads"/>, ending early when
+    /// <paramref name="cancellationToken"/> fires.
+    /// </summary>
+    /// <remarks>
+    /// The scheduler thread waits on its own token, so that a shutdown which stops it before closing the
+    /// pool does not wait here for a job to end (#3746).
+    /// </remarks>
+    /// <param name="cancellationToken">Ends the wait; the answer is then 0.</param>
+    /// <returns>the number of currently available threads</returns>
+    int BlockForAvailableThreads(CancellationToken cancellationToken);
+}
