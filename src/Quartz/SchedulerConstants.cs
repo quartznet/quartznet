@@ -104,4 +104,10 @@ public struct SchedulerConstants
     /// Signals Quartz not to consider job data map as clean when deserialized - used in scenarios where data format needs to be converted.
     /// </summary>
     public const string ForceJobDataMapDirty = "QRTZ_FORCE_JOB_DATAMAP_DIRTY";
+
+    /// <summary>
+    /// The prefix of every key Quartz writes into a job's or a trigger's data for itself: the markers on a
+    /// recovery trigger, the forced-dirty flag. No job property is named for one.
+    /// </summary>
+    internal const string ReservedKeyPrefix = "QRTZ_";
 }

@@ -112,6 +112,30 @@ public class PropertySettingJobFactoryTest
             + "the invariant culture to find IntValue");
     }
 
+    /// <summary>
+    /// A key Quartz writes for itself is no property of the job: with ThrowIfPropertyNotFound, the markers
+    /// a recovery trigger carries failed every recovered firing (#4502).
+    /// </summary>
+    [Test]
+    public void QuartzsOwnKeysAreNotSetAsProperties()
+    {
+        JobDataMap jobDataMap = new JobDataMap
+        {
+            [SchedulerConstants.FailedJobOriginalTriggerName] = "nightly",
+            [SchedulerConstants.FailedJobOriginalTriggerGroup] = "reports",
+            [SchedulerConstants.FailedJobOriginalTriggerFiretime] = "12/07/2026 09:00:10 +00:00",
+            [SchedulerConstants.FailedJobOriginalTriggerScheduledFiretime] = "12/07/2026 09:00:00 +00:00",
+            [SchedulerConstants.ForceJobDataMapDirty] = "true",
+            ["intValue"] = 7
+        };
+        TestObject myObject = new TestObject();
+
+        Action act = () => factory.SetObjectProperties(myObject, jobDataMap);
+
+        act.Should().NotThrow("ThrowIfPropertyNotFound is about the application's own keys");
+        myObject.IntValue.Should().Be(7, "the application's own keys are still set");
+    }
+
     [Test]
     public void TestSetObjectPropsUnknownProperty()
     {
