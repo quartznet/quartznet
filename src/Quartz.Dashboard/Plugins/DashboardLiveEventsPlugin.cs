@@ -20,6 +20,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.Core;
 using Quartz.Dashboard.Hubs;
 using Quartz.Dashboard.Services;
 using Quartz.Impl.Matchers;
@@ -87,7 +88,9 @@ public sealed class DashboardLiveEventsPlugin : ISchedulerPlugin, IJobListener, 
             FireTimeUtc: context.FireTimeUtc,
             RunTimeMs: (long) context.JobRunTime.TotalMilliseconds,
             Vetoed: false,
-            ExceptionMessage: jobException?.Message);
+            // The job's own message, as its history row records it: the run shell's wrapper says the same of every
+            // failure.
+            ExceptionMessage: jobException is null ? null : JobFailure.MessageOf(jobException));
 
         return BroadcastToScheduler(context.Scheduler.SchedulerName, client => client.JobExecuted(payload));
     }
