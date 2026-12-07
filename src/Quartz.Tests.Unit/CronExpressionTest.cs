@@ -691,6 +691,80 @@ public class CronExpressionTest : SerializationTestSupport<CronExpression>
             "'MON-FRI/2' is '2-6/2' - Monday, Wednesday and Friday - and not the five days of 'MON-FRI'");
     }
 
+    /// <summary>
+    /// A month name took a step as silently as a day-name range once did: the parser read the name, or the
+    /// two names of a range, and dropped the <c>/</c> and what followed. <c>JAN/2</c> was January alone and
+    /// <c>JAN-JUN/2</c> all six months, where their numeric twins name every second month.
+    /// </summary>
+    [TestCase("JAN/2", new[] { 1, 3, 5, 7, 9, 11 }, "every second month from January, not January alone")]
+    [TestCase("JAN-JUN/2", new[] { 1, 3, 5 }, "January, March and May, not the six months of 'JAN-JUN'")]
+    public void AStepAfterATextualMonthIsNotDropped(string month, int[] months, string reason)
+    {
+        CronExpression stepped = new CronExpression($"0 0 12 1 {month} ?", TimeZoneInfo.Utc);
+
+        stepped.GetSet(CronExpressionConstants.Month).Should().Equal(months, reason);
+    }
+
+    /// <summary>
+    /// A month step is one construct with two spellings, as a day-of-week step is: every form below has to
+    /// name the same months as its numeric twin, and fire at the same instants through two years.
+    /// </summary>
+    [TestCase("JAN/2", "1/2", "every second month from January")]
+    [TestCase("FEB/3", "2/3", "a step from another month: FEB, MAY, AUG, NOV")]
+    [TestCase("DEC/1", "12/1", "a step from the last month names only that month")]
+    [TestCase("JAN/12", "1/12", "the largest step this field takes")]
+    [TestCase("JAN-JUN/2", "1-6/2", "a step through a range: JAN, MAR, MAY")]
+    [TestCase("NOV-FEB/2", "11-2/2", "and through a range that wraps the year: NOV, JAN")]
+    [TestCase("JAN-DEC/12", "1-12/12", "a step as wide as the range names its start alone")]
+    [TestCase("JAN/2,AUG", "1/2,8", "a step in a list keeps the rest of the list")]
+    public void ATextualMonthStepIsItsNumericTwin(string textual, string numeric, string reason)
+    {
+        CronExpression written = new CronExpression($"0 0 12 1 {textual} ?", TimeZoneInfo.Utc);
+        CronExpression twin = new CronExpression($"0 0 12 1 {numeric} ?", TimeZoneInfo.Utc);
+
+        written.GetSet(CronExpressionConstants.Month).Should().Equal(twin.GetSet(CronExpressionConstants.Month),
+            $"'{textual}' is '{numeric}' spelled with names - {reason}");
+
+        DateTimeOffset start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        FireTimesThroughTwoYears(written, start).Should().Equal(FireTimesThroughTwoYears(twin, start),
+            $"'{textual}' and '{numeric}' have to fire at the same instants - {reason}");
+    }
+
+    /// <summary>
+    /// A month step written wrong is refused with the words its numeric twin is refused with, because the
+    /// two are read by the same code.
+    /// </summary>
+    [TestCase("JAN/0", "1/0")]
+    [TestCase("JAN/13", "1/13")]
+    [TestCase("JAN/", "1/")]
+    [TestCase("JAN-JUN/0", "1-6/0")]
+    [TestCase("JAN-JUN/13", "1-6/13")]
+    [TestCase("JAN-JUN/", "1-6/")]
+    [TestCase("JAN-JUN/12X", "1-6/12X")]
+    public void ATextualMonthStepWrittenWrongIsRefusedAsItsNumericTwin(string textual, string numeric)
+    {
+        Action writtenWithNames = () => new CronExpression($"0 0 12 1 {textual} ?");
+        Action writtenWithNumbers = () => new CronExpression($"0 0 12 1 {numeric} ?");
+
+        string expected = writtenWithNumbers.Should().Throw<FormatException>().Which.Message;
+        writtenWithNames.Should().Throw<FormatException>().WithMessage(expected,
+            $"'{textual}' is '{numeric}' spelled with names, and is wrong in the same way");
+    }
+
+    private static List<DateTimeOffset> FireTimesThroughTwoYears(CronExpression expression, DateTimeOffset start)
+    {
+        List<DateTimeOffset> fireTimes = [];
+        DateTimeOffset? next = start;
+        DateTimeOffset end = start.AddYears(2);
+
+        while ((next = expression.GetNextValidTimeAfter(next.Value)) is not null && next.Value < end)
+        {
+            fireTimes.Add(next.Value);
+        }
+
+        return fireTimes;
+    }
+
     private static List<DateTimeOffset> FireTimesThroughAWeek(CronExpression expression, DateTimeOffset start)
     {
         List<DateTimeOffset> fireTimes = [];

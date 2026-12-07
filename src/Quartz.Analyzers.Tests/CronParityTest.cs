@@ -46,8 +46,8 @@ public class CronParityTest
 {
     /// <summary>
     /// Every shape <c>CronExpressionTest</c> and its neighbours exercise: the macros, <c>L</c>,
-    /// <c>W</c>, <c>#</c>, <c>H</c> in each of its forms, ranges that wrap, a textual day of week
-    /// with a step, seconds, years, the five-field Unix dialect - and the ways each of them is
+    /// <c>W</c>, <c>#</c>, <c>H</c> in each of its forms, ranges that wrap, a textual day of week or
+    /// month with a step, seconds, years, the five-field Unix dialect - and the ways each of them is
     /// written wrong.
     /// </summary>
     private static readonly (string Expression, CronFormat Format)[] corpus =
@@ -124,6 +124,14 @@ public class CronParityTest
         // A textual day of week taking a step, which 4.1 reads and 3.x did not.
         ("0 0 12 ? * MON/2", CronFormat.Quartz),
         ("0 0 12 ? * MON-FRI/2", CronFormat.Quartz),
+
+        // A textual month taking a step, which 4.10 reads and earlier versions dropped - and written wrong.
+        ("0 0 12 1 JAN/2 ?", CronFormat.Quartz),
+        ("0 0 12 1 JAN-JUN/2 ?", CronFormat.Quartz),
+        ("0 0 12 1 NOV-FEB/2 ?", CronFormat.Quartz),
+        ("0 0 12 1 JAN/13 ?", CronFormat.Quartz),
+        ("0 0 12 1 JAN-JUN/0 ?", CronFormat.Quartz),
+        ("0 0 1 JAN-JUN/2 *", CronFormat.Unix),
 
         // Years.
         ("0 0 12 * * ? 2026-2030", CronFormat.Quartz),
