@@ -491,19 +491,26 @@
             target: DisplayValueHelper.FormatKey(group, name));
     }
 
+    /// <remarks>
+    /// The group itself, in one call, rather than each trigger in it: a trigger stored into the group later is held
+    /// (#4319).
+    /// </remarks>
     private Task PauseGroup(string group)
     {
-        return ExecuteGroupMutatingActionAsync(
+        return ExecuteGroupActionAsync(
             group,
-            (schedulerName, triggerGroup, triggerName) => Api.PauseTrigger(schedulerName, triggerGroup, triggerName),
+            schedulerName => Api.PauseTriggerGroup(schedulerName, group),
             "Paused");
     }
 
+    /// <remarks>
+    /// The group itself, in one call, which lifts a pause of the group however it was made (#4319).
+    /// </remarks>
     private Task ResumeGroup(string group)
     {
-        return ExecuteGroupMutatingActionAsync(
+        return ExecuteGroupActionAsync(
             group,
-            (schedulerName, triggerGroup, triggerName) => Api.ResumeTrigger(schedulerName, triggerGroup, triggerName),
+            schedulerName => Api.ResumeTriggerGroup(schedulerName, group),
             "Resumed");
     }
 
@@ -615,9 +622,13 @@
         }
     }
 
-    private async Task ExecuteGroupMutatingActionAsync(
+    /// <summary>
+    /// One call on the group itself, and one Action Log entry with the group as its target: what
+    /// <em>Pause group</em> and <em>Resume group</em> make.
+    /// </summary>
+    private async Task ExecuteGroupActionAsync(
         string group,
-        Func<string, string, string, Task> operation,
+        Func<string, Task> operation,
         string actionVerb)
     {
         string? schedulerName = Scheduler.ActiveSchedulerName;
@@ -628,31 +639,10 @@
 
         try
         {
-            List<(string Group, string Name)> triggersInGroup = [];
-            foreach (object trigger in _allTriggers)
-            {
-                string triggerGroup = DisplayValueHelper.GetString(trigger, "Group", "Key.Group");
-                if (!string.Equals(triggerGroup, group, StringComparison.Ordinal))
-                {
-                    continue;
-                }
+            await operation(schedulerName);
 
-                string triggerName = DisplayValueHelper.GetString(trigger, "Name", "Key.Name");
-                triggersInGroup.Add((triggerGroup, triggerName));
-            }
-
-            foreach ((string triggerGroup, string triggerName) trigger in triggersInGroup)
-            {
-                await operation(schedulerName, trigger.triggerGroup, trigger.triggerName);
-            }
-
-            ActionLog.Record(
-                schedulerName,
-                actionVerb + "TriggerGroup",
-                group,
-                succeeded: true,
-                triggersInGroup.Count + " trigger(s)");
-            Toasts.Success(actionVerb + " " + triggersInGroup.Count + " trigger(s) in group " + group + ".");
+            ActionLog.Record(schedulerName, actionVerb + "TriggerGroup", group, succeeded: true);
+            Toasts.Success(actionVerb + " trigger group " + group + ".");
             await LoadDataAsync(keepListing: true);
         }
         catch (Exception ex)

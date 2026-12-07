@@ -360,6 +360,50 @@ public class TriggersPageTest
         page.FindAll("[data-testid=stale-marker]").Should().BeEmpty("the switch's read answered, and it writes the listing");
     }
 
+    /// <summary>
+    /// <em>Pause group</em> and <em>Resume group</em> act on the group in one call each, not a call per
+    /// trigger, and each click is one Action Log entry naming the group (#4319).
+    /// </summary>
+    [Test]
+    public void PauseGroupAndResumeGroupActOnTheGroupInOneCallEach()
+    {
+        GivenTriggers([
+            .. DashboardComponentContext.TriggerKeys("nightly", 2),
+            .. DashboardComponentContext.TriggerKeys("nightly-archive", 3)
+        ]);
+        A.CallTo(() => context.Api.PauseTriggerGroup(A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.ResumeTriggerGroup(A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.PauseTrigger(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => context.Api.ResumeTrigger(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<TriggersPage> page = context.Render<TriggersPage>();
+
+        GroupButton(page, "nightly", "Pause group").Click();
+
+        page.WaitForAssertion(() => context.Toasts.Messages.Should().ContainSingle()
+            .Which.Message.Should().Be("Paused trigger group nightly."));
+        A.CallTo(() => context.Api.PauseTriggerGroup(A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.PauseTriggerGroup(DashboardComponentContext.SchedulerName, "nightly")).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.PauseTrigger(A<string>._, A<string>._, A<string>._)).MustNotHaveHappened();
+
+        GroupButton(page, "nightly", "Resume group").Click();
+
+        page.WaitForAssertion(() => context.Toasts.Messages[^1].Message.Should().Be("Resumed trigger group nightly."));
+        A.CallTo(() => context.Api.ResumeTriggerGroup(DashboardComponentContext.SchedulerName, "nightly")).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.ResumeTrigger(A<string>._, A<string>._, A<string>._)).MustNotHaveHappened();
+        context.ActionLog.GetLatest(10).Select(entry => (entry.Action, entry.Target, entry.Message)).Should().Equal(
+            [("ResumedTriggerGroup", "nightly", (string?) null), ("PausedTriggerGroup", "nightly", null)],
+            "one entry per click, newest first, with the group as its target");
+    }
+
+    /// <summary>The group button of that label in <paramref name="group" />'s section.</summary>
+    private static IElement GroupButton(IRenderedComponent<TriggersPage> page, string group, string label)
+    {
+        return page.FindAll("section.qz-section")
+            .Single(section => section.QuerySelector("h2")?.TextContent.Trim() == group)
+            .QuerySelectorAll(".qz-group-actions button")
+            .First(button => button.TextContent.Trim() == label);
+    }
+
     /// <summary>The pager's button for that page.</summary>
     private static IElement PagerButton(IRenderedComponent<TriggersPage> page, string label)
     {

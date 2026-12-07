@@ -426,19 +426,26 @@
         }
     }
 
+    /// <remarks>
+    /// The group itself, in one call, rather than each job in it: a job added to the group later is held, and the
+    /// group's header reads Paused (#4319).
+    /// </remarks>
     private Task PauseGroup(string group)
     {
-        return ExecuteGroupMutatingActionAsync(
+        return ExecuteGroupActionAsync(
             group,
-            (schedulerName, jobGroup, jobName) => Api.PauseJob(schedulerName, jobGroup, jobName),
+            schedulerName => Api.PauseJobGroup(schedulerName, group),
             "Paused");
     }
 
+    /// <remarks>
+    /// The group itself, in one call, which lifts a pause of the group however it was made (#4319).
+    /// </remarks>
     private Task ResumeGroup(string group)
     {
-        return ExecuteGroupMutatingActionAsync(
+        return ExecuteGroupActionAsync(
             group,
-            (schedulerName, jobGroup, jobName) => Api.ResumeJob(schedulerName, jobGroup, jobName),
+            schedulerName => Api.ResumeJobGroup(schedulerName, group),
             "Resumed");
     }
 
@@ -454,7 +461,7 @@
 
         try
         {
-            await ExecuteGroupMutatingActionAsync(
+            await ExecuteForEachJobInGroupAsync(
                 group,
                 (schedulerName, jobGroup, jobName) => Api.TriggerJob(schedulerName, jobGroup, jobName),
                 "Triggered");
@@ -553,7 +560,41 @@
         }
     }
 
-    private async Task ExecuteGroupMutatingActionAsync(
+    /// <summary>
+    /// One call on the group itself, and one Action Log entry with the group as its target: what
+    /// <em>Pause group</em> and <em>Resume group</em> make.
+    /// </summary>
+    private async Task ExecuteGroupActionAsync(
+        string group,
+        Func<string, Task> operation,
+        string actionVerb)
+    {
+        string? schedulerName = Scheduler.ActiveSchedulerName;
+        if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
+        {
+            return;
+        }
+
+        try
+        {
+            await operation(schedulerName);
+
+            ActionLog.Record(schedulerName, actionVerb + "JobGroup", group, succeeded: true);
+            Toasts.Success(actionVerb + " job group " + group + ".");
+            await LoadDataAsync(keepListing: true);
+        }
+        catch (Exception ex)
+        {
+            ActionLog.Record(schedulerName, actionVerb + "JobGroup", group, succeeded: false, ex.Message);
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="operation" /> on each job in the group, and one Action Log entry with the group as its
+    /// target: what <em>Trigger group</em> makes, because a scheduler has no group-level trigger.
+    /// </summary>
+    private async Task ExecuteForEachJobInGroupAsync(
         string group,
         Func<string, string, string, Task> operation,
         string actionVerb)

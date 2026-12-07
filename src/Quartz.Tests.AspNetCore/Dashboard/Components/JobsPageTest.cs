@@ -379,6 +379,126 @@ public class JobsPageTest
         context.Focused().Should().HaveCount(focusedSoFar, "the reader has moved on to another scheduler, and the Delete's read wrote nothing");
     }
 
+    /// <summary>
+    /// <em>Pause group</em> pauses the group in one call rather than a call per job, so the group's header,
+    /// which reads the group's own pause, then says Paused (#4319).
+    /// </summary>
+    [Test]
+    public void PauseGroupPausesTheGroupInOneCallAndItsHeaderThenReadsPaused()
+    {
+        GivenJobs([.. DashboardComponentContext.JobKeys("reports", 2), .. DashboardComponentContext.JobKeys("reports-archive", 3)]);
+        bool paused = false;
+        A.CallTo(() => context.Api.IsJobGroupPaused(A<string>._, "reports")).ReturnsLazily(() => paused);
+        A.CallTo(() => context.Api.PauseJobGroup(A<string>._, A<string>._)).Invokes(() => paused = true);
+        A.CallTo(() => context.Api.PauseJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        page.WaitForAssertion(() => GroupState(page, "reports").Should().Be("Normal"));
+
+        GroupButton(page, "reports", "Pause group").Click();
+
+        page.WaitForAssertion(() => GroupState(page, "reports").Should().Be("Paused",
+            "the header reads the group's own pause, which only a pause of the group writes"));
+        A.CallTo(() => context.Api.PauseJobGroup(A<string>._, A<string>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.PauseJobGroup(DashboardComponentContext.SchedulerName, "reports")).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.PauseJob(A<string>._, A<string>._, A<string>._)).MustNotHaveHappened();
+        context.Toasts.Messages.Should().ContainSingle().Which.Message.Should().Be("Paused job group reports.");
+        context.ActionLog.GetLatest(10).Should().ContainSingle("one click is one entry")
+            .Which.Should().BeEquivalentTo(
+                new { Action = "PausedJobGroup", Target = "reports", Succeeded = true, Message = (string?) null },
+                options => options.ExcludingMissingMembers());
+    }
+
+    /// <summary>
+    /// <em>Resume group</em> resumes the group in one call, which lifts a group pause however it was made,
+    /// so a group paused through the scheduler's own API then reads Normal (#4319).
+    /// </summary>
+    [Test]
+    public void ResumeGroupResumesTheGroupInOneCallAndItsHeaderThenReadsNormal()
+    {
+        GivenJobs(DashboardComponentContext.JobKeys("reports", 2));
+        bool paused = true;
+        A.CallTo(() => context.Api.IsJobGroupPaused(A<string>._, "reports")).ReturnsLazily(() => paused);
+        A.CallTo(() => context.Api.ResumeJobGroup(A<string>._, A<string>._)).Invokes(() => paused = false);
+        A.CallTo(() => context.Api.ResumeJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+        page.WaitForAssertion(() => GroupState(page, "reports").Should().Be("Paused"));
+
+        GroupButton(page, "reports", "Resume group").Click();
+
+        page.WaitForAssertion(() => GroupState(page, "reports").Should().Be("Normal",
+            "resuming every job leaves a pause of the group in place; resuming the group lifts it"));
+        A.CallTo(() => context.Api.ResumeJobGroup(DashboardComponentContext.SchedulerName, "reports")).MustHaveHappenedOnceExactly();
+        A.CallTo(() => context.Api.ResumeJob(A<string>._, A<string>._, A<string>._)).MustNotHaveHappened();
+        context.Toasts.Messages.Should().ContainSingle().Which.Message.Should().Be("Resumed job group reports.");
+        context.ActionLog.GetLatest(10).Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(
+                new { Action = "ResumedJobGroup", Target = "reports", Succeeded = true, Message = (string?) null },
+                options => options.ExcludingMissingMembers());
+    }
+
+    /// <summary>
+    /// A group pause that fails says so as every other action does, with a toast and one Action Log entry.
+    /// </summary>
+    [Test]
+    public void AFailedGroupPauseRaisesAToastAndRecordsTheFailure()
+    {
+        GivenJobs(DashboardComponentContext.JobKeys("reports", 2));
+        A.CallTo(() => context.Api.PauseJobGroup(A<string>._, A<string>._))
+            .Throws(new InvalidOperationException("the store is not answering"));
+        A.CallTo(() => context.Api.PauseJob(A<string>._, A<string>._, A<string>._))
+            .Throws(new InvalidOperationException("the store is not answering"));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        GroupButton(page, "reports", "Pause group").Click();
+
+        page.WaitForAssertion(() => context.Toasts.Messages.Should().ContainSingle()
+            .Which.Message.Should().Be("the store is not answering"));
+        context.ActionLog.GetLatest(10).Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(
+                new { Action = "PausedJobGroup", Target = "reports", Succeeded = false, Message = "the store is not answering" },
+                options => options.ExcludingMissingMembers());
+    }
+
+    /// <summary>
+    /// <em>Trigger group</em> stays a loop, a scheduler having no group-level trigger: it fires each job of the
+    /// group it names, not of the groups that merely contain the name, and says how many in one entry.
+    /// </summary>
+    [Test]
+    public void TriggerGroupFiresEachJobOfTheGroupItNamesAndNotOfTheOnesThatMerelyContainIt()
+    {
+        GivenJobs([.. DashboardComponentContext.JobKeys("reports", 2), .. DashboardComponentContext.JobKeys("reports-archive", 3)]);
+        A.CallTo(() => context.Api.TriggerJob(A<string>._, A<string>._, A<string>._)).Returns(Task.CompletedTask);
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        GroupButton(page, "reports", "Trigger group").Click();
+
+        page.WaitForAssertion(() => context.Toasts.Messages.Should().ContainSingle()
+            .Which.Message.Should().Be("Triggered 2 job(s) in group reports."));
+        A.CallTo(() => context.Api.TriggerJob(DashboardComponentContext.SchedulerName, "reports", A<string>._)).MustHaveHappenedTwiceExactly();
+        A.CallTo(() => context.Api.TriggerJob(A<string>._, "reports-archive", A<string>._)).MustNotHaveHappened();
+        context.ActionLog.GetLatest(10).Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(
+                new { Action = "TriggeredJobGroup", Target = "reports", Message = "2 job(s)" },
+                options => options.ExcludingMissingMembers());
+    }
+
+    /// <summary>The state the header of <paramref name="group" />'s section reads.</summary>
+    private static string? GroupState(IRenderedComponent<Jobs> page, string group)
+    {
+        return Section(page, group).QuerySelector(".qz-row .qz-state-indicator")?.GetAttribute("title");
+    }
+
+    /// <summary>The group button of that label in <paramref name="group" />'s section.</summary>
+    private static IElement GroupButton(IRenderedComponent<Jobs> page, string group, string label)
+    {
+        return Section(page, group).QuerySelectorAll(".qz-group-actions button").First(button => button.TextContent.Trim() == label);
+    }
+
+    private static IElement Section(IRenderedComponent<Jobs> page, string group)
+    {
+        return page.FindAll("section.qz-section").Single(section => section.QuerySelector("h2")?.TextContent.Trim() == group);
+    }
+
     /// <summary>The button of that label in the row of the job with that key.</summary>
     private static IElement RowButton(IRenderedComponent<Jobs> page, string job, string label)
     {
