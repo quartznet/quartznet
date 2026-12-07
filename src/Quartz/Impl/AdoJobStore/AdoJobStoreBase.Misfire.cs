@@ -74,8 +74,20 @@ internal abstract partial class AdoJobStoreBase
 
         // Read the whole batch as fully populated triggers in one round-trip, rather than reading keys
         // and then reading each trigger back individually.
-        MisfiredTriggerBatch batch =
-            await Delegate.SelectMisfiredTriggersToRecover(conn, StoredTriggerState.Waiting, MisfireTime, maxMisfiresToHandleAtATime, cancellationToken).ConfigureAwait(false);
+        DateTimeOffset misfireTime = MisfireTime;
+        MisfiredTriggerBatch batch;
+        try
+        {
+            batch = await Delegate.SelectMisfiredTriggersToRecover(conn, StoredTriggerState.Waiting, misfireTime, maxMisfiresToHandleAtATime, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (ShippedDelegate is { } shipped && IsUnreadableRow(e))
+        {
+            // A row that cannot be turned back into a trigger failed the read of the whole batch, and as the
+            // earliest misfire it leads every pass: read the batch one trigger at a time and store that one
+            // ERROR, or no late trigger would ever be recovered again.
+            (List<TriggerKey> keys, bool hasMore) = await shipped.SelectMisfiredTriggerKeysToRecover(conn, StoredTriggerState.Waiting, misfireTime, maxMisfiresToHandleAtATime, cancellationToken).ConfigureAwait(false);
+            batch = new MisfiredTriggerBatch(await ReadWaitingInOrderParkingUnreadable(conn, keys, e, cancellationToken).ConfigureAwait(false), hasMore);
+        }
 
         List<IOperableTrigger> misfiredTriggers = batch.Triggers;
         bool hasMoreMisfiredTriggers = batch.HasMore;

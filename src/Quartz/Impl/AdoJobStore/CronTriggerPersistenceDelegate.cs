@@ -138,7 +138,17 @@ public sealed class CronTriggerPersistenceDelegate : ITriggerPersistenceDelegate
         var cronExpr = rs.GetString(AdoConstants.ColumnCronExpression)!;
         var timeZoneId = rs.GetString(AdoConstants.ColumnTimeZoneId);
 
-        CronScheduleBuilder cb = CronScheduleBuilder.Create(cronExpr);
+        CronScheduleBuilder cb;
+        try
+        {
+            cb = CronScheduleBuilder.Create(cronExpr);
+        }
+        catch (FormatException e)
+        {
+            // The parser's message says what is wrong but not with which expression, and the row it came from
+            // is the one an operator has to find and fix.
+            throw new FormatException($"The stored cron expression '{cronExpr}' cannot be read: {e.Message}", e);
+        }
 
         if (timeZoneId is not null)
         {

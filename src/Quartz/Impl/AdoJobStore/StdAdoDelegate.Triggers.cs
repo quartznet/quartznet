@@ -3145,23 +3145,12 @@ public partial class StdAdoDelegate
         int count,
         CancellationToken cancellationToken = default)
     {
-        // Always read one past the limit so we can tell the caller whether the limit truncated the result.
-        var sql = misfireRecoverySqlByCount.GetOrAdd(
-            count,
-            static (limit, self) => self.ReplaceTablePrefix(self.GetSelectMisfiredTriggersToRecoverSql(limit != -1 ? limit + 1 : limit)),
-            this);
-
         List<TriggerKey> keys = [];
         List<TriggerRow> rows = [];
         bool hasMore = false;
 
-        using (var cmd = PrepareCommand(conn, sql))
+        using (var cmd = PrepareMisfireRecoveryCommand(conn, state, misfireTime, count))
         {
-            AddCommandParameter(cmd, SqlParameters.SchedulerName, schedulerName);
-            AddMisfireParameters(cmd, misfireTime);
-            AddCommandParameter(cmd, SqlParameters.State, StoredTriggerStates.ToStoredValue(state));
-            AddExecutionGroupParameters(cmd, routedShape, routedGroups);
-
             using var rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             TriggerRowOrdinals? ordinals = null;
             while (await rs.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -3180,6 +3169,69 @@ public partial class StdAdoDelegate
 
         List<IOperableTrigger> triggers = await MaterializeMisfiredTriggers(conn, keys, rows, cancellationToken).ConfigureAwait(false);
         return new MisfiredTriggerBatch(triggers, hasMore);
+    }
+
+    /// <summary>
+    /// The keys of the rows <see cref="SelectMisfiredTriggersToRecover" /> would read, in its order and to its
+    /// limit, without turning a single row into a trigger.
+    /// </summary>
+    /// <remarks>
+    /// What the misfire pass falls back on when that read fails on a row that cannot be turned back into a
+    /// trigger: it reads the triggers one at a time and stores <c>ERROR</c> the one that fails, where the read
+    /// of the batch would fail on it every pass. Internal, as the store asks it only of a delegate Quartz
+    /// ships.
+    /// </remarks>
+    /// <returns>The keys, and whether more rows matched than <paramref name="count" />.</returns>
+    internal async ValueTask<(List<TriggerKey> Keys, bool HasMore)> SelectMisfiredTriggerKeysToRecover(
+        ConnectionAndTransactionHolder conn,
+        StoredTriggerState state,
+        DateTimeOffset misfireTime,
+        int count,
+        CancellationToken cancellationToken = default)
+    {
+        List<TriggerKey> keys = [];
+        bool hasMore = false;
+
+        using var cmd = PrepareMisfireRecoveryCommand(conn, state, misfireTime, count);
+        using var rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        TriggerRowOrdinals? ordinals = null;
+        while (await rs.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (count != -1 && keys.Count == count)
+            {
+                hasMore = true;
+                break;
+            }
+
+            ordinals ??= new TriggerRowOrdinals(rs, includesKey: true);
+            keys.Add(ordinals.Value.ReadKey(rs));
+        }
+
+        return (keys, hasMore);
+    }
+
+    /// <summary>
+    /// The misfire sweep's statement, bound: <see cref="SelectMisfiredTriggersToRecover" /> and
+    /// <see cref="SelectMisfiredTriggerKeysToRecover" /> read the same rows.
+    /// </summary>
+    private DbCommand PrepareMisfireRecoveryCommand(
+        ConnectionAndTransactionHolder conn,
+        StoredTriggerState state,
+        DateTimeOffset misfireTime,
+        int count)
+    {
+        // Always read one past the limit so we can tell the caller whether the limit truncated the result.
+        var sql = misfireRecoverySqlByCount.GetOrAdd(
+            count,
+            static (limit, self) => self.ReplaceTablePrefix(self.GetSelectMisfiredTriggersToRecoverSql(limit != -1 ? limit + 1 : limit)),
+            this);
+
+        var cmd = PrepareCommand(conn, sql);
+        AddCommandParameter(cmd, SqlParameters.SchedulerName, schedulerName);
+        AddMisfireParameters(cmd, misfireTime);
+        AddCommandParameter(cmd, SqlParameters.State, StoredTriggerStates.ToStoredValue(state));
+        AddExecutionGroupParameters(cmd, routedShape, routedGroups);
+        return cmd;
     }
 
     /// <summary>

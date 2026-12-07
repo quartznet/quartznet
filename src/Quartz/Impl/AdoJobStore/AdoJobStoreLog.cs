@@ -253,6 +253,9 @@ internal static partial class AdoJobStoreLog
     [LoggerMessage(EventId = 3063, Level = LogLevel.Warning, Message = "The fire of a firing round claimed without TRIGGER_ACCESS failed; the scheduler fires its due triggers under the lock")]
     public static partial void RoundFireWithoutLockFailed(this ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 3064, Level = LogLevel.Error, Message = "Trigger {TriggerKey}'s stored row cannot be read back into a trigger and is stored ERROR, so the other triggers go on firing; ResetTriggerFromErrorState returns it once its row is fixed")]
+    public static partial void UnreadableTriggerParkedInError(this ILogger logger, TriggerKey triggerKey, Exception exception);
+
     // Debug: the ordinary outcome of an edit racing a firing round that takes no lock (#4067). The edit is
     // applied to the row as the fire left it, which is the serialised order.
     [LoggerMessage(EventId = 3059, Level = LogLevel.Debug, Message = "Edit of trigger {TriggerKey} is applied again: a firing moved the row between the edit's read and its write")]

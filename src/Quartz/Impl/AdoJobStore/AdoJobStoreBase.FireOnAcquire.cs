@@ -450,7 +450,8 @@ internal abstract partial class AdoJobStoreBase
         }
 
         FireOnAcquireRound round = new(failed: null, oneByOne: false, throughRoundMembers: Delegate.SupportsFireOnAcquire, lockReason: null, firesApart: true);
-        Dictionary<TriggerKey, IOperableTrigger> rows = await ReadAcquisitionCandidates(conn, held, round, cancellationToken).ConfigureAwait(false);
+        TriggersRead read = await ReadAcquisitionCandidates(conn, held, round, StoredTriggerState.Acquired, cancellationToken).ConfigureAwait(false);
+        Dictionary<TriggerKey, IOperableTrigger> rows = read.Triggers;
 
         HashSet<TriggerKey> holds = [.. held];
         List<IOperableTrigger> firing = new(held.Count);
@@ -465,6 +466,13 @@ internal abstract partial class AdoJobStoreBase
 
             if (!rows.TryGetValue(claimed.Key, out IOperableTrigger? row))
             {
+                // A row that cannot be read back into a trigger is stored ERROR and not fired, and the
+                // scheduler's release of its reservation leaves the ERROR alone.
+                if (read.WasUnreadable(claimed.Key))
+                {
+                    continue;
+                }
+
                 // The guard moved the row and this transaction holds it, so it is there to read.
                 throw new JobPersistenceException($"Trigger '{claimed.Key}' was claimed again but could not be read back in the same transaction.");
             }
@@ -799,12 +807,14 @@ internal abstract partial class AdoJobStoreBase
         // The claimed rows, read now that this transaction holds them: the trigger the fire advances, and
         // the discriminator its write compares the type with, current by construction.
         HashSet<TriggerKey> took = [.. claimed];
-        Dictionary<TriggerKey, IOperableTrigger> rows = await ReadAcquisitionCandidates(
+        TriggersRead read = await ReadAcquisitionCandidates(
             conn,
             results.FindAll(candidate => took.Contains(candidate.TriggerKey)),
             leftOut: null,
             round,
+            StoredTriggerState.Acquired,
             cancellationToken).ConfigureAwait(false);
+        Dictionary<TriggerKey, IOperableTrigger> rows = read.Triggers;
 
         List<IOperableTrigger>? firedTriggerRows = null;
         foreach (TriggerClaim claim in planned)
@@ -816,6 +826,14 @@ internal abstract partial class AdoJobStoreBase
 
             if (!rows.TryGetValue(claim.TriggerKey, out IOperableTrigger? trigger))
             {
+                // A row that cannot be read back into a trigger is stored ERROR in place of the claim, and is no
+                // longer a candidate.
+                if (read.WasUnreadable(claim.TriggerKey))
+                {
+                    raced++;
+                    continue;
+                }
+
                 // The claim moved the row and this transaction holds it until it commits, so it is there
                 // to read. The attempt rolls back rather than leave a claim with no row behind it.
                 throw new JobPersistenceException($"Trigger '{claim.TriggerKey}' was claimed but could not be read back in the same transaction.");
