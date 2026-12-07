@@ -1612,7 +1612,13 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             }
             catch (Exception e)
             {
-                Log.ErrorException($"Error retrieving the misfired trigger: '{triggerKey}'", e);
+                // A row that cannot be turned back into a trigger is stored ERROR, where it was logged here on
+                // every pass and kept its place among the misfires each pass handles.
+                if (!IsUnreadableRow(e) || !await TryParkUnreadableTrigger(conn, triggerKey, StateWaiting, e, cancellationToken).ConfigureAwait(false))
+                {
+                    Log.ErrorException($"Error retrieving the misfired trigger: '{triggerKey}'", e);
+                }
+
                 continue;
             }
 
@@ -3078,6 +3084,75 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         {
             throw new JobPersistenceException("Couldn't retrieve trigger: " + e.Message, e);
         }
+    }
+
+    /// <summary>
+    /// Whether a failure to read a stored trigger is its row's own, which reading that row again meets again,
+    /// rather than the database's.
+    /// </summary>
+    /// <remarks>
+    /// A row that cannot be turned back into a trigger fails on this side of the connection: a cron
+    /// expression the parser refuses, a job data map that does not deserialize, a type with no persistence
+    /// delegate. A failure that carries a <see cref="DbException" /> anywhere in its chain, a transient one
+    /// and a cancellation are the database's or the caller's, and are left to fail the operation as before.
+    /// </remarks>
+    private bool IsUnreadableRow(Exception exception)
+    {
+        if (exception is OperationCanceledException)
+        {
+            return false;
+        }
+
+        for (Exception? cause = exception; cause != null; cause = cause.InnerException)
+        {
+            if (cause is DbException)
+            {
+                return false;
+            }
+        }
+
+        return !IsTransient(exception);
+    }
+
+    /// <summary>
+    /// Stores <c>ERROR</c> a trigger whose row cannot be turned back into a trigger, from the state its reader
+    /// holds it in, so that it stops failing every read that meets it.
+    /// </summary>
+    /// <remarks>
+    /// One such row failed every acquisition round once it was due, since it is first in fire-time order on
+    /// every round, and so no trigger fired at all; a serial job's completion that met it was retried for
+    /// ever. Parked, it costs its own trigger, which <see cref="IScheduler.ResetTriggerFromErrorState" />
+    /// returns once its row is fixed. A row that has left <paramref name="heldIn" /> meanwhile is left as it
+    /// is: another node moved it.
+    /// </remarks>
+    /// <returns>
+    /// Whether the read may go on without the trigger: <see langword="false" /> when the park itself failed,
+    /// and the caller's failure stands as it did before.
+    /// </returns>
+    private async Task<bool> TryParkUnreadableTrigger(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        string heldIn,
+        Exception reason,
+        CancellationToken cancellationToken)
+    {
+        int updated;
+        try
+        {
+            updated = await Delegate.UpdateTriggerStateFromOtherState(conn, triggerKey, StateError, heldIn, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            Log.ErrorException("Unable to set trigger state to ERROR.", e);
+            return false;
+        }
+
+        if (updated > 0)
+        {
+            Log.ErrorException($"The stored row of trigger '{triggerKey}' cannot be read back into a trigger and is stored ERROR, so the other triggers go on firing; ResetTriggerFromErrorState returns it once its row is fixed.", reason);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -4672,7 +4747,25 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                     var triggerKey = new TriggerKey(result.TriggerName, result.TriggerGroup);
 
                     // If our trigger is no longer available, try a new one.
-                    var nextTrigger = await RetrieveTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false);
+                    IOperableTrigger? nextTrigger;
+                    try
+                    {
+                        nextTrigger = await RetrieveTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (JobPersistenceException e) when (IsUnreadableRow(e))
+                    {
+                        // A row that cannot be turned back into a trigger failed every round once due, and with
+                        // it every trigger behind it. Stored ERROR, it is no longer a candidate, which the next
+                        // read tells apart, so it counts as a race.
+                        if (!await TryParkUnreadableTrigger(conn, triggerKey, StateWaiting, e, cancellationToken).ConfigureAwait(false))
+                        {
+                            throw;
+                        }
+
+                        raced++;
+                        continue;
+                    }
+
                     if (nextTrigger == null)
                     {
                         raced++;
@@ -5896,10 +5989,26 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         DateTimeOffset misfireTime,
         CancellationToken cancellationToken)
     {
+        IOperableTrigger? trig;
+        try
+        {
+            trig = await RetrieveTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false);
+        }
+        catch (JobPersistenceException e) when (IsUnreadableRow(e))
+        {
+            // A late trigger of the job whose row cannot be turned back into a trigger failed the completion, which
+            // was then retried for ever. Stored ERROR, it is not this completion's to settle.
+            if (await TryParkUnreadableTrigger(conn, triggerKey, StateWaiting, e, cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            throw new JobPersistenceException($"Couldn't update misfired trigger '{triggerKey}': {e.Message}", e);
+        }
+
         bool storedComplete;
         try
         {
-            IOperableTrigger? trig = await RetrieveTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false);
             DateTimeOffset? nextFireTime = trig?.GetNextFireTimeUtc();
             if (trig is null
                 || !nextFireTime.HasValue
