@@ -1770,6 +1770,23 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
                         CronThrow.FormatException($"Invalid Month value: '{sub.ToString()}'");
                     }
                 }
+
+                // 'JAN/2' is '1/2' and 'JAN-JUN/2' is '1-6/2', read by the code that reads the numbers. A month name
+                // takes a step as a day name does below; the step used to be read past and dropped, so 'JAN/2' was
+                // January alone and 'JAN-JUN/2' all six months.
+                if (s.Length > i + 3 && s[i + 3] == '/')
+                {
+                    if (eval == -1)
+                    {
+                        HandleSlashOption(s, sval, type, i + 3, -1);
+                    }
+                    else
+                    {
+                        HandleRangeStep(s, sval, eval, type, i + 3);
+                    }
+
+                    return;
+                }
             }
         }
         else if (type == CronExpressionConstants.DayOfWeek)
@@ -2017,29 +2034,37 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
 
         if (i < s.Length && s[i] == '/')
         {
-            i++;
-            if (i >= s.Length || char.IsWhiteSpace(s[i]))
-            {
-                CronThrow.FormatException("'/' must be followed by an integer.");
-            }
-
-            c = s[i];
-            var incr = ToInt32(c);
-            i++;
-            if (i < s.Length && char.IsDigit(s[i]))
-            {
-                (incr, i) = GetValue(incr, s, i);
-            }
-
-            // The step of a range was never range-checked, so '0-10/120' parsed where '0/120' threw.
-            CheckIncrementRange(incr, type);
-            CheckNothingFollowsRange(s, i, val, end);
-            AddToSet(val, end, incr, type);
+            HandleRangeStep(s, val, end, type, i);
             return;
         }
 
         CheckNothingFollowsRange(s, i, val, end);
         AddToSet(val, end, 1, type);
+    }
+
+    /// <summary>
+    /// Reads the step after a range, from the <c>/</c> at <paramref name="i" />: <c>1-6/2</c>, and
+    /// <c>JAN-JUN/2</c>, which is the same range spelled with month names and has to read the same way.
+    /// </summary>
+    private void HandleRangeStep(ReadOnlySpan<char> s, int val, int end, int type, int i)
+    {
+        i++;
+        if (i >= s.Length || char.IsWhiteSpace(s[i]))
+        {
+            CronThrow.FormatException("'/' must be followed by an integer.");
+        }
+
+        var incr = ToInt32(s[i]);
+        i++;
+        if (i < s.Length && char.IsDigit(s[i]))
+        {
+            (incr, i) = GetValue(incr, s, i);
+        }
+
+        // The step of a range was never range-checked, so '0-10/120' parsed where '0/120' threw.
+        CheckIncrementRange(incr, type);
+        CheckNothingFollowsRange(s, i, val, end);
+        AddToSet(val, end, incr, type);
     }
 
     /// <summary>

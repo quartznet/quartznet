@@ -53,6 +53,9 @@ second is intended. A `*` seconds field under a restricted minute or hour is war
   is `0/n`. `1/3` in day-of-month is every 3 days starting on the 1st. A day-of-week step may start from
   a name: `MON/2` is `2/2`, Monday, Wednesday and Friday — see
   [`MON/2` is a step through the week](#mon-2-is-a-step-through-the-week) if the expression came from 3.x.
+  So may a month step: `JAN/2` is `1/2`, every second month from January, and `JAN-JUN/2` is `1-6/2`,
+  January, March and May. Before 4.10, and on 3.x, the step after a month name was dropped: `JAN/2` was
+  January alone and `JAN-JUN/2` all six months.
 - `L` — last. Its meaning depends on the field:
   - Day-of-month: the last day of the month — 31 for January, 28 for February in a non-leap year.
     `L-3` is three days before the last day: the 28th of a 31-day month. `L` can be used in a list:
