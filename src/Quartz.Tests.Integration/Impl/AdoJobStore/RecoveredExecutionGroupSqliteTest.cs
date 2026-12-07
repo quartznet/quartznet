@@ -189,7 +189,6 @@ public sealed class RecoveredExecutionGroupSqliteTest
     /// </summary>
     /// <remarks>
     /// Each dead node fires and never checks in, so the next node's first check-in recovers it as orphaned.
-    /// 3.x cluster recovery writes no scheduled-fire-time marker, so the fire time is the one compared.
     /// </remarks>
     [Test]
     public async Task ClusterRecoveryOfAReplayKeepsTheFiringItReplays()
@@ -203,6 +202,8 @@ public sealed class RecoveredExecutionGroupSqliteTest
         firstReplay.Trigger.Key.Group.Should().Be(SchedulerConstants.DefaultRecoveryGroup, "the premise: the dead node's firing is replayed");
         firstReplay.Trigger.JobDataMap.GetString(SchedulerConstants.FailedJobOriginalTriggerName).Should().Be(TriggerKey.Name,
             "the premise: the first replay names the firing it replays");
+        firstReplay.Trigger.JobDataMap.GetString(SchedulerConstants.FailedJobOriginalTriggerScheduledFiretime).Should().NotBeNull(
+            "cluster recovery names the time the firing was scheduled for, as startup recovery does");
         (await ReadColumn("SELECT TRIGGER_NAME FROM QRTZ_FIRED_TRIGGERS WHERE REQUESTS_RECOVERY = 1")).Should().Equal(new[] { firstReplay.Trigger.Key.Name },
             "the premise: the replay's row is left behind and asks to be recovered");
 
@@ -225,6 +226,9 @@ public sealed class RecoveredExecutionGroupSqliteTest
         context.MergedJobDataMap.GetString(SchedulerConstants.FailedJobOriginalTriggerFiretime).Should().Be(
             firstReplay.Trigger.JobDataMap.GetString(SchedulerConstants.FailedJobOriginalTriggerFiretime),
             "and the time the original firing fired, which the first replay carried");
+        context.MergedJobDataMap.GetString(SchedulerConstants.FailedJobOriginalTriggerScheduledFiretime).Should().Be(
+            firstReplay.Trigger.JobDataMap.GetString(SchedulerConstants.FailedJobOriginalTriggerScheduledFiretime),
+            "and the time it was scheduled for");
     }
 
     /// <summary>
