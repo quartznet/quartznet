@@ -986,8 +986,9 @@
     }
 
     /// <summary>
-    /// A call into the dashboard's script, which a circuit that has gone, or a page still prerendering, cannot make.
-    /// Neither is a failure of the page: the reader's place is kept when it can be, and is not needed.
+    /// A call into the dashboard's script, which a circuit that has gone, a page still prerendering, or a page whose
+    /// script did not load cannot make. None is a failure of the page: the reader's place is kept when it can be, and is
+    /// not needed.
     /// </summary>
     private async Task CallAsync(string identifier, params object?[] arguments)
     {
@@ -997,6 +998,10 @@
         }
         catch (JSDisconnectedException)
         {
+        }
+        catch (JSException)
+        {
+            // The script did not load.
         }
         catch (TaskCanceledException)
         {

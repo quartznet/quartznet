@@ -707,12 +707,7 @@ public class DashboardEndpointsTest
     [TestCase("_content/Other.Library", "Other.Library.abc123.lib.module.js", "sibling.js")]
     public async Task CustomDashboardPathShouldForwardTheHostsFilesToItsRootEndpoints(string folder, string initializer, string sibling)
     {
-        await using WebApplication app = CreateApp(
-            options => options.DashboardPath = "/my-api/quartz",
-            builder => builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
-            {
-                ["_content/Quartz.Dashboard/css/quartz-dashboard.css"] = "body { }"u8.ToArray(),
-            }));
+        await using WebApplication app = CreateApp(options => options.DashboardPath = "/my-api/quartz");
         app.MapQuartzDashboard().AllowAnonymous();
 
         // As MapStaticAssets registers them: a literal route per file, with or without the leading slash
@@ -736,11 +731,6 @@ public class DashboardEndpointsTest
 
             using HttpResponseMessage climbing = await client.GetAsync("/my-api/quartz/" + folder + "/..%2F..%2Fappsettings.json");
             climbing.StatusCode.Should().Be(HttpStatusCode.NotFound);
-
-            // The dashboard's own assets keep their endpoint beside the mirror of the host's.
-            using HttpResponseMessage own = await client.GetAsync("/my-api/quartz/_content/Quartz.Dashboard/css/quartz-dashboard.css");
-            own.StatusCode.Should().Be(HttpStatusCode.OK);
-            own.Content.Headers.ContentType!.MediaType.Should().Be("text/css");
         }
         finally
         {
@@ -782,6 +772,7 @@ public class DashboardEndpointsTest
     /// The mirrors serve the host's own files, so a visitor gets one only where the host would serve it at the root:
     /// what the file's endpoint states, or the <c>FallbackPolicy</c> where the endpoint states nothing or there is no
     /// endpoint. A refusal is a 404, and the mirror never runs an endpoint that does not answer the request's method.
+    /// The dashboard's own assets keep their endpoint beside the mirror, which would refuse the anonymous visitor here.
     /// </summary>
     [TestCase("_framework")]
     [TestCase("_content/Other.Library")]
@@ -797,13 +788,14 @@ public class DashboardEndpointsTest
                 builder.Services.AddAuthorization(options =>
                 {
                     options.FallbackPolicy = new AuthorizationPolicyBuilder()
-                        .RequireAssertion(_ => false)
+                        .RequireAuthenticatedUser()
                         .Build();
                     options.AddPolicy("refusing", policy => policy.RequireAssertion(_ => false));
                 });
                 builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
                 {
                     [folder + "/in-the-web-root.js"] = "// web root"u8.ToArray(),
+                    ["_content/Quartz.Dashboard/css/quartz-dashboard.css"] = "body { }"u8.ToArray(),
                 });
             });
         app.MapQuartzDashboard();
@@ -816,19 +808,25 @@ public class DashboardEndpointsTest
         await app.StartAsync();
         try
         {
-            using HttpClient client = app.GetTestClient();
+            using HttpClient anonymous = app.GetTestClient();
+            using HttpClient signedIn = app.GetTestClient();
+            signedIn.DefaultRequestHeaders.Add(TestAuthenticationHandler.UserHeader, "operator");
 
-            async Task<HttpStatusCode> StatusOf(string file)
+            async Task<HttpStatusCode> StatusOf(HttpClient client, string path)
             {
-                using HttpResponseMessage response = await client.GetAsync("/my-api/quartz/" + folder + "/" + file);
+                using HttpResponseMessage response = await client.GetAsync("/my-api/quartz/" + path);
                 return response.StatusCode;
             }
 
-            (await StatusOf("anonymous.js")).Should().Be(HttpStatusCode.OK, "the host serves it to anyone");
-            (await StatusOf("unstated.js")).Should().Be(HttpStatusCode.NotFound, "the FallbackPolicy refuses an endpoint that states nothing");
-            (await StatusOf("refused.js")).Should().Be(HttpStatusCode.NotFound, "the endpoint's own policy refuses");
-            (await StatusOf("in-the-web-root.js")).Should().Be(HttpStatusCode.NotFound, "a file of the web root is held to the FallbackPolicy");
-            (await StatusOf("post-only.js")).Should().Be(HttpStatusCode.NotFound, "a GET never runs an endpoint that answers POST alone");
+            (await StatusOf(anonymous, folder + "/anonymous.js")).Should().Be(HttpStatusCode.OK, "the host serves it to anyone");
+            (await StatusOf(anonymous, folder + "/unstated.js")).Should().Be(HttpStatusCode.NotFound, "the FallbackPolicy refuses an anonymous visitor an endpoint that states nothing");
+            (await StatusOf(anonymous, folder + "/in-the-web-root.js")).Should().Be(HttpStatusCode.NotFound, "a file of the web root is held to the FallbackPolicy");
+            (await StatusOf(anonymous, folder + "/post-only.js")).Should().Be(HttpStatusCode.NotFound, "a GET never runs an endpoint that answers POST alone");
+            (await StatusOf(anonymous, "_content/Quartz.Dashboard/css/quartz-dashboard.css")).Should().Be(HttpStatusCode.OK, "the dashboard's own assets keep their endpoint");
+
+            (await StatusOf(signedIn, folder + "/unstated.js")).Should().Be(HttpStatusCode.OK, "the FallbackPolicy admits a signed-in visitor");
+            (await StatusOf(signedIn, folder + "/in-the-web-root.js")).Should().Be(HttpStatusCode.OK, "and so does the web root");
+            (await StatusOf(signedIn, folder + "/refused.js")).Should().Be(HttpStatusCode.NotFound, "the endpoint's own policy refuses whoever it refuses");
         }
         finally
         {

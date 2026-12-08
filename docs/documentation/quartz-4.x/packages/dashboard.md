@@ -1826,9 +1826,11 @@ middleware runs before authorization and ignores the `FallbackPolicy`. See
 
 With a custom `DashboardPath` this does not apply to the dashboard: its framework script and static assets are
 then served under the dashboard path by dashboard-owned endpoints carrying the dashboard's authorization metadata.
-The host's own files mirrored there, such as another library's JS initializer, go only to a visitor the host serves
-them to at the root; anyone else gets a 404. So `app.MapStaticAssets().AllowAnonymous()` is still what serves those
-files to an unauthenticated visitor.
+The host's own files mirrored there, such as another library's JS initializer, are held to the host's own rules, and a
+refusal is a 404. A file `MapStaticAssets()` serves goes to whoever its endpoint admits, so
+`app.MapStaticAssets().AllowAnonymous()` serves it to an unauthenticated visitor there too. A file only the web root
+has, in a host on `UseStaticFiles()`, is held to the `FallbackPolicy`, which is stricter than that host's root: the
+dashboard cannot see whether `UseStaticFiles()` runs before authorization.
 :::
 
 ### Authorizing the agent hub

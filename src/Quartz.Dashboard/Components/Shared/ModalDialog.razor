@@ -109,8 +109,8 @@
     }
 
     /// <summary>
-    /// A focus move, which a circuit that has gone, or a page still prerendering, cannot make. Neither is a failure
-    /// of the dialog.
+    /// A focus move, which a circuit that has gone, a page still prerendering, or a page whose script did not load
+    /// cannot make. None is a failure of the dialog.
     /// </summary>
     private async Task CallAsync(string identifier, params object?[] arguments)
     {
@@ -120,6 +120,10 @@
         }
         catch (JSDisconnectedException)
         {
+        }
+        catch (JSException)
+        {
+            // The script did not load: focus stays where it is.
         }
         catch (TaskCanceledException)
         {
