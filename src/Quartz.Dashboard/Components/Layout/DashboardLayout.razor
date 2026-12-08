@@ -7,7 +7,7 @@
 @inject Quartz.Dashboard.Services.SchedulerState SchedulerState
 @inject Quartz.Dashboard.Services.SchedulerAuthorization Authorization
 @inject NavigationManager Navigation
-@inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 @inject PersistentComponentState ApplicationState
 @inject Microsoft.Extensions.Options.IOptions<QuartzDashboardOptions> Options
 
@@ -248,7 +248,7 @@
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardDom.resetScrollTop", _content);
+            await Script.InvokeVoidAsync("quartzDashboardDom.resetScrollTop", _content);
         }
         catch (JSException)
         {
@@ -304,9 +304,9 @@
         {
             DisplayPreferences rendered = SchedulerState.DisplayPreferences;
 
-            string? storedTheme = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.ThemePreferenceKey });
-            string? storedTimeZoneId = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
-            string? storedSidebarCollapsed = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.SidebarCollapsedPreferenceKey });
+            string? storedTheme = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.ThemePreferenceKey });
+            string? storedTimeZoneId = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
+            string? storedSidebarCollapsed = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.SidebarCollapsedPreferenceKey });
 
             if (!string.IsNullOrWhiteSpace(storedTheme))
             {
@@ -426,7 +426,7 @@
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardDom.releaseTransitions", _root);
+            await Script.InvokeVoidAsync("quartzDashboardDom.releaseTransitions", _root);
             return;
         }
         catch (JSException)
@@ -488,7 +488,7 @@
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { key, value });
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { key, value });
         }
         catch (System.Text.Json.JsonException)
         {

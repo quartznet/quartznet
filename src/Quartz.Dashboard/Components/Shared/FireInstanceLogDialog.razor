@@ -10,7 +10,7 @@
 @inject SchedulerState Scheduler
 @inject IOptions<QuartzDashboardOptions> Options
 @inject IServiceProvider Services
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* Follows one running firing's log (#4437): every two seconds while it is open, the lines after the last one it has,
    read in the process running the firing. It holds its own copy of the row, so the page's refresh dropping a finished
@@ -565,7 +565,7 @@
         _self = DotNetObjectReference.Create(this);
         try
         {
-            _observer = await JS.InvokeAsync<int>("quartzDashboardLogFollow.observe", _scroller, _self);
+            _observer = await Script.InvokeAsync<int>("quartzDashboardLogFollow.observe", _scroller, _self);
         }
         catch (JSException)
         {
@@ -609,7 +609,7 @@
         _newWhilePaused = 0;
         try
         {
-            await JS.InvokeVoidAsync("quartzDashboardLogFollow.toLatest", _scroller);
+            await Script.InvokeVoidAsync("quartzDashboardLogFollow.toLatest", _scroller);
             await _logLines.FocusAsync(preventScroll: true);
         }
         catch (JSException)
@@ -633,7 +633,7 @@
         {
             try
             {
-                await JS.InvokeVoidAsync("quartzDashboardLogFollow.unobserve", _observer);
+                await Script.InvokeVoidAsync("quartzDashboardLogFollow.unobserve", _observer);
             }
             catch (JSException)
             {

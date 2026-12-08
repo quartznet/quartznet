@@ -1420,7 +1420,8 @@ services.AddQuartzDashboard(options =>
 With a custom path, the whole dashboard is under it: pages, navigation links, the SignalR hub, the interactive
 circuit (`{DashboardPath}/_blazor`), the framework script (`{DashboardPath}/_framework/blazor.web.js`) and the
 static assets (`{DashboardPath}/_content/Quartz.Dashboard/*`). The shell emits a `<base href>` rooted at the
-dashboard.
+dashboard. The host's own `_framework/*` and `_content/*` files are mirrored under the path too, because the page
+loads every JS initializer the host's Razor class libraries ship relative to that base.
 
 - **Behind a proxy that forwards a path prefix without setting a path base**, set `DashboardPath` to the external
   path (e.g. `/my-api/quartz` when the proxy forwards `/my-api/*` verbatim), and forward WebSocket connections
@@ -1825,6 +1826,9 @@ middleware runs before authorization and ignores the `FallbackPolicy`. See
 
 With a custom `DashboardPath` this does not apply to the dashboard: its framework script and static assets are
 then served under the dashboard path by dashboard-owned endpoints carrying the dashboard's authorization metadata.
+The host's own files mirrored there, such as another library's JS initializer, go only to a visitor the host serves
+them to at the root; anyone else gets a 404. So `app.MapStaticAssets().AllowAnonymous()` is still what serves those
+files to an unauthenticated visitor.
 :::
 
 ### Authorizing the agent hub
@@ -2247,11 +2251,11 @@ app.MapQuartzDashboard(blazor).RequireAuthorization();
 ```
 <!-- endSnippet -->
 
-`AddAdditionalAssemblies` registers the dashboard's pages into the host's endpoints, and its JavaScript arrives as a
-Blazor JS initializer, so `App.razor` needs no `<script>` tag. The dashboard's layout is not applied: the pages render
-under the application's own layout, without the dashboard's sidebar and header, or the stylesheet that layout adds. So
-the *Back to …* link and the *Served by* foot are not drawn; see
-[What integrated hosting changes](#what-integrated-hosting-changes).
+`AddAdditionalAssemblies` registers the dashboard's pages into the host's endpoints. A dashboard page loads the
+dashboard's script itself the first time it needs it, so `App.razor` needs no `<script>` tag, and the host's own pages
+never load it. The dashboard's layout is not applied: the pages render under the application's own layout, without the
+dashboard's sidebar and header, or the stylesheet that layout adds. So the *Back to …* link and the *Served by* foot are
+not drawn; see [What integrated hosting changes](#what-integrated-hosting-changes).
 
 The host's interactive router needs the dashboard's assembly too. Add it to `AdditionalAssemblies` of the `<Router>`
 in `Routes.razor`:

@@ -240,7 +240,7 @@ public partial class Timeline : ComponentBase
         _jobsRefreshInterval = interval;
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { JobsRefreshStorageKey, key }).ConfigureAwait(true);
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { JobsRefreshStorageKey, key }).ConfigureAwait(true);
         }
         catch (JSException)
         {
@@ -280,7 +280,7 @@ public partial class Timeline : ComponentBase
         _triggersRefreshInterval = interval;
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { TriggersRefreshStorageKey, key }).ConfigureAwait(true);
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { TriggersRefreshStorageKey, key }).ConfigureAwait(true);
         }
         catch (JSException)
         {
@@ -385,7 +385,7 @@ public partial class Timeline : ComponentBase
     {
         try
         {
-            TimelineService.ActionsMenuSpace space = await JsRuntime.InvokeAsync<TimelineService.ActionsMenuSpace>(
+            TimelineService.ActionsMenuSpace space = await Script.InvokeAsync<TimelineService.ActionsMenuSpace>(
                     "quartzDashboardDom.actionsMenuSpace",
                     anchor)
                 .ConfigureAwait(true);
@@ -710,8 +710,8 @@ public partial class Timeline : ComponentBase
     {
         try
         {
-            string? rawJobs = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { JobsRefreshStorageKey }).ConfigureAwait(true);
-            string? rawTriggers = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { TriggersRefreshStorageKey }).ConfigureAwait(true);
+            string? rawJobs = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { JobsRefreshStorageKey }).ConfigureAwait(true);
+            string? rawTriggers = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { TriggersRefreshStorageKey }).ConfigureAwait(true);
             ApplyRefreshPreferences(rawJobs, rawTriggers);
             _refreshPrefsReady = true;
             StateHasChanged();
@@ -733,30 +733,10 @@ public partial class Timeline : ComponentBase
             return;
         }
 
-        if (JsRuntime is IJSInProcessRuntime runtime)
-        {
-            try
-            {
-                string? rawGroups = runtime.Invoke<string?>("quartzDashboardPrefs.get", CollapsedGroupsStorageKey);
-                string? rawJobs = runtime.Invoke<string?>("quartzDashboardPrefs.get", CollapsedJobsStorageKey);
-                State.ApplyCollapsedPreferences(rawGroups, rawJobs);
-                _collapsedPrefsReady = true;
-                return;
-            }
-            catch (JSException)
-            {
-                _collapsedPrefsReady = true;
-                return;
-            }
-            catch (InvalidOperationException)
-            {
-            }
-        }
-
         try
         {
-            string? rawGroups = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { CollapsedGroupsStorageKey }).ConfigureAwait(true);
-            string? rawJobs = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { CollapsedJobsStorageKey }).ConfigureAwait(true);
+            string? rawGroups = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { CollapsedGroupsStorageKey }).ConfigureAwait(true);
+            string? rawJobs = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { CollapsedJobsStorageKey }).ConfigureAwait(true);
             State.ApplyCollapsedPreferences(rawGroups, rawJobs);
             _collapsedPrefsReady = true;
         }
@@ -776,8 +756,8 @@ public partial class Timeline : ComponentBase
             string groupsPayload = JsonSerializer.Serialize(
                 State.CollapsedGroups.OrderBy(static group => group, StringComparer.OrdinalIgnoreCase).ToArray());
             string jobsPayload = TimelineState.FormatCollapsedJobs(State.CollapsedJobs);
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { CollapsedGroupsStorageKey, groupsPayload }).ConfigureAwait(true);
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { CollapsedJobsStorageKey, jobsPayload }).ConfigureAwait(true);
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { CollapsedGroupsStorageKey, groupsPayload }).ConfigureAwait(true);
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { CollapsedJobsStorageKey, jobsPayload }).ConfigureAwait(true);
         }
         catch (JSException)
         {

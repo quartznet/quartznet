@@ -15,7 +15,7 @@
 @inject NavigationManager Navigation
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* Every fire of every trigger in a window, earliest first, grouped by the hours of the header's time zone. It reads
    on load, on a change and on Refresh, never on a timer: one read can compute over thousands of triggers. *@
@@ -993,7 +993,7 @@
     {
         try
         {
-            await JS.InvokeVoidAsync(identifier, arguments);
+            await Script.InvokeVoidAsync(identifier, arguments);
         }
         catch (JSDisconnectedException)
         {

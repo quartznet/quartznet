@@ -115,7 +115,8 @@ partial class Build
     /// which runtime it is on, reads a <see langword="double" /> in job data back as a
     /// <see langword="decimal" /> (#4210), and runs a job from <c>Quartz.Jobs</c>; then the dashboard's page
     /// is asked for, and every module its <c>Blazor-Web-Initializers</c> lists, the SDK's hot-reload
-    /// initializer among them, has to answer under the dashboard's path (#4224).
+    /// initializer among them, has to answer under the dashboard's path (#4224). None of them may be the
+    /// dashboard's own (#4553).
     /// </para>
     /// <para>
     /// Each of <see cref="TrimCanaries" /> is then published from the same packages as a <c>net11.0</c>
@@ -377,6 +378,11 @@ partial class Build
     /// and passing it would say nothing. The list is a comment ASP.NET Core writes into the page, JSON up to
     /// .NET 10 and base64-encoded JSON from 11, and either is read.
     /// </para>
+    /// <para>
+    /// The list is the application's, the same on every page it serves, so it also shows that the dashboard
+    /// ships no initializer of its own: Blazor would load one into every Blazor app in the process, where
+    /// another app mounted at a sub-path asked for it under its own path and stopped on the 404 (#4553).
+    /// </para>
     /// </remarks>
     static List<string> UnansweredInitializers(string baseAddress, string dashboardPath)
     {
@@ -419,6 +425,12 @@ partial class Build
         }
 
         Log.Information("The dashboard's page lists Blazor-Web-Initializers {Modules} under <base href=\"{Base}\">", modules, baseHref.Groups["href"].Value);
+
+        string[] dashboardModules = [.. modules.Where(x => x.Contains("_content/Quartz.Dashboard/", StringComparison.OrdinalIgnoreCase))];
+        if (dashboardModules.Length > 0)
+        {
+            return [$"the application lists the dashboard's own JS initializer ({string.Join(", ", dashboardModules)}), which Blazor loads into every Blazor app in the process (#4553)"];
+        }
 
         // The SDK's own initializer, whatever it is called: DotNetWatch in the 11 previews and release
         // candidates, HotReload from 11.0.100.

@@ -66,7 +66,7 @@ public partial class TimelineChart : ComponentBase, IAsyncDisposable
             if (!_axisPanAttached)
             {
                 _dotNetRef ??= DotNetObjectReference.Create(this);
-                await JsRuntime.InvokeVoidAsync(
+                await Script.InvokeVoidAsync(
                     "quartzDashboardDom.attachTimelineAxisPan",
                     _axisTrack,
                     _timelineRoot,
@@ -79,7 +79,7 @@ public partial class TimelineChart : ComponentBase, IAsyncDisposable
                      || panOffset != _lastPanOffset
                      || maxPan != _lastMaxPan)
             {
-                await JsRuntime.InvokeVoidAsync(
+                await Script.InvokeVoidAsync(
                     "quartzDashboardDom.updateTimelineAxisPan",
                     _axisTrack,
                     jsOptions).ConfigureAwait(true);
@@ -88,7 +88,7 @@ public partial class TimelineChart : ComponentBase, IAsyncDisposable
 
             if (!_stickyPinAttached)
             {
-                await JsRuntime.InvokeVoidAsync(
+                await Script.InvokeVoidAsync(
                     "quartzDashboardDom.attachTimelineStickyPin",
                     _stickyHeader).ConfigureAwait(true);
                 _stickyPinAttached = true;
@@ -147,7 +147,7 @@ public partial class TimelineChart : ComponentBase, IAsyncDisposable
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync(identifier, arg).ConfigureAwait(true);
+            await Script.InvokeVoidAsync(identifier, arg).ConfigureAwait(true);
         }
         catch (JSException)
         {

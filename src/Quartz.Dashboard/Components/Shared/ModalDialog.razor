@@ -1,5 +1,5 @@
 @implements IAsyncDisposable
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* The frame every dashboard dialog draws in, and what makes it modal for a keyboard: focus moves into the dialog
    as it opens (to the element marked data-autofocus, or the dialog itself), Tab and Shift+Tab wrap inside it
@@ -116,7 +116,7 @@
     {
         try
         {
-            await JS.InvokeVoidAsync(identifier, arguments);
+            await Script.InvokeVoidAsync(identifier, arguments);
         }
         catch (JSDisconnectedException)
         {

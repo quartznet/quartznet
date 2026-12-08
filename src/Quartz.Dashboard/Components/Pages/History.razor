@@ -12,7 +12,7 @@
 @inject NavigationManager Navigation
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
-@inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 @inject IServiceProvider Services
 
 <div class="qz-page">
@@ -1792,7 +1792,7 @@
     {
         try
         {
-            _copiedKey = await JsRuntime.InvokeAsync<bool>("quartzDashboardClipboard.copyText", new object?[] { key }) ? key : null;
+            _copiedKey = await Script.InvokeAsync<bool>("quartzDashboardClipboard.copyText", new object?[] { key }) ? key : null;
         }
         catch (System.Text.Json.JsonException)
         {

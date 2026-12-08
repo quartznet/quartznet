@@ -182,6 +182,7 @@ public static class QuartzDashboardServiceCollectionExtensions
         // is added or removed.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, FleetMonitor>());
         services.TryAddScoped<ToastService>();
+        services.TryAddScoped<DashboardScript>();
 
         // The live events are Quartz's: this registers the broker every scheduler in the container
         // publishes into, which is what the Live Logs page reads — in process for a local scheduler, and

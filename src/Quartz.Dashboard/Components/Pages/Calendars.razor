@@ -11,7 +11,7 @@
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 <div class="qz-page qz-calendars-page">
     <PageHeader Title="Calendars">
@@ -363,7 +363,7 @@
             {
                 if (index >= 0 && _rowLinks.TryGetValue(saved, out ElementReference link))
                 {
-                    await JS.InvokeVoidAsync("quartzDashboardDom.revealById", RowId(index));
+                    await Script.InvokeVoidAsync("quartzDashboardDom.revealById", RowId(index));
                     await link.FocusAsync(preventScroll: true);
                 }
                 else

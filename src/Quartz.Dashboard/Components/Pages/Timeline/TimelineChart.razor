@@ -1,7 +1,7 @@
 @namespace Quartz.Dashboard.Components.Pages
 @using Quartz.Dashboard.Models
 @using Quartz.Dashboard.Services.Timeline
-@inject IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* The time axis and the rows under it. Axis pan runs in JS (preview locally, commit once). *@
 <div @ref="_timelineRoot"
