@@ -160,6 +160,7 @@ public class DashboardEndpointsTest
         patterns.Should().Contain("/ops/scheduler/_framework/opaque-redirect");
         patterns.Should().Contain("/ops/scheduler/_framework/{**file}");
         patterns.Should().Contain("/ops/scheduler/_content/Quartz.Dashboard/{**path}");
+        patterns.Should().Contain("/ops/scheduler/_content/{**file}");
         patterns.Should().Contain("_content/Quartz.Dashboard/{**path}");
     }
 
@@ -194,6 +195,8 @@ public class DashboardEndpointsTest
             .Metadata.GetMetadata<IAuthorizeData>()!.Policy.Should().Be("dashboard-policy");
         endpoints.First(e => e.RoutePattern.RawText == "/ops/scheduler/_content/Quartz.Dashboard/{**path}")
             .Metadata.GetMetadata<IAuthorizeData>()!.Policy.Should().Be("dashboard-policy");
+        endpoints.First(e => e.RoutePattern.RawText == "/ops/scheduler/_content/{**file}")
+            .Metadata.GetMetadata<IAuthorizeData>()!.Policy.Should().Be("dashboard-policy");
     }
 
     [Test]
@@ -220,6 +223,8 @@ public class DashboardEndpointsTest
         endpoints.First(e => e.RoutePattern.RawText == "/ops/scheduler/_framework/{**file}")
             .Metadata.GetMetadata<IAllowAnonymous>().Should().NotBeNull();
         endpoints.First(e => e.RoutePattern.RawText == "/ops/scheduler/_content/Quartz.Dashboard/{**path}")
+            .Metadata.GetMetadata<IAllowAnonymous>().Should().NotBeNull();
+        endpoints.First(e => e.RoutePattern.RawText == "/ops/scheduler/_content/{**file}")
             .Metadata.GetMetadata<IAllowAnonymous>().Should().NotBeNull();
 
         RouteEndpoint dashboardPage = endpoints.First(e => e.RoutePattern.RawText == "/ops/scheduler");
@@ -599,39 +604,49 @@ public class DashboardEndpointsTest
     }
 
     /// <summary>
-    /// The dashboard-rooted base sends every relative framework request under the dashboard path, not only
-    /// <c>blazor.web.js</c> and <c>opaque-redirect</c>. A host built in Debug with the .NET 11 SDK lists a
-    /// hot-reload initializer module among the page's Blazor initializers, and a 404 on it stops
-    /// <c>Blazor.start</c> (#4224).
+    /// The dashboard-rooted base sends every relative request under the dashboard path, and Blazor imports each JS
+    /// initializer the page lists relative to it: the .NET 11 SDK's hot-reload initializer in a Debug build (#4224),
+    /// and the initializer of every Razor class library the host references, which Blazor loads into every Blazor app in
+    /// the process (#4553). A 404 on one stops <c>Blazor.start</c>.
     /// </summary>
-    [Test]
-    public async Task CustomDashboardPathShouldForwardAnyFrameworkFileToTheHostsRootEndpoint()
+    [TestCase("_framework", "Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.abc123.lib.module.js", "Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.BrowserTools.js")]
+    [TestCase("_content/Other.Library", "Other.Library.abc123.lib.module.js", "sibling.js")]
+    public async Task CustomDashboardPathShouldForwardTheHostsFilesToItsRootEndpoints(string folder, string initializer, string sibling)
     {
-        const string Initializer = "Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.abc123.lib.module.js";
-        await using WebApplication app = CreateApp(options => options.DashboardPath = "/my-api/quartz");
+        await using WebApplication app = CreateApp(
+            options => options.DashboardPath = "/my-api/quartz",
+            builder => builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
+            {
+                ["_content/Quartz.Dashboard/css/quartz-dashboard.css"] = "body { }"u8.ToArray(),
+            }));
         app.MapQuartzDashboard().AllowAnonymous();
 
         // As MapStaticAssets registers them: a literal route per file, with or without the leading slash
-        app.MapGet("/_framework/" + Initializer, () => Results.Text("export function beforeWebStart() { }", "text/javascript")).AllowAnonymous();
-        app.MapGet("_framework/Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.BrowserTools.js", () => Results.Text("// tools", "text/javascript")).AllowAnonymous();
+        app.MapGet("/" + folder + "/" + initializer, () => Results.Text("export function beforeWebStart() { }", "text/javascript")).AllowAnonymous();
+        app.MapGet(folder + "/" + sibling, () => Results.Text("// sibling", "text/javascript")).AllowAnonymous();
 
         await app.StartAsync();
         try
         {
             using HttpClient client = app.GetTestClient();
 
-            using HttpResponseMessage initializer = await client.GetAsync("/my-api/quartz/_framework/" + Initializer);
-            initializer.StatusCode.Should().Be(HttpStatusCode.OK);
-            (await initializer.Content.ReadAsStringAsync()).Should().Contain("beforeWebStart");
+            using HttpResponseMessage initializerResponse = await client.GetAsync("/my-api/quartz/" + folder + "/" + initializer);
+            initializerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await initializerResponse.Content.ReadAsStringAsync()).Should().Contain("beforeWebStart");
 
-            using HttpResponseMessage sibling = await client.GetAsync("/my-api/quartz/_framework/Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.BrowserTools.js");
-            sibling.StatusCode.Should().Be(HttpStatusCode.OK);
+            using HttpResponseMessage siblingResponse = await client.GetAsync("/my-api/quartz/" + folder + "/" + sibling);
+            siblingResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            using HttpResponseMessage missing = await client.GetAsync("/my-api/quartz/_framework/nothing-serves-this.js");
+            using HttpResponseMessage missing = await client.GetAsync("/my-api/quartz/" + folder + "/nothing-serves-this.js");
             missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-            using HttpResponseMessage climbing = await client.GetAsync("/my-api/quartz/_framework/..%2F..%2Fappsettings.json");
+            using HttpResponseMessage climbing = await client.GetAsync("/my-api/quartz/" + folder + "/..%2F..%2Fappsettings.json");
             climbing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            // The dashboard's own assets keep their endpoint beside the mirror of the host's.
+            using HttpResponseMessage own = await client.GetAsync("/my-api/quartz/_content/Quartz.Dashboard/css/quartz-dashboard.css");
+            own.StatusCode.Should().Be(HttpStatusCode.OK);
+            own.Content.Headers.ContentType!.MediaType.Should().Be("text/css");
         }
         finally
         {
@@ -640,18 +655,18 @@ public class DashboardEndpointsTest
     }
 
     /// <summary>
-    /// A host that serves static web assets through <c>UseStaticFiles</c> rather than
-    /// <c>MapStaticAssets</c> has no endpoint for a framework file, and the web root has it.
+    /// A host that serves static web assets through <c>UseStaticFiles</c> rather than <c>MapStaticAssets</c> has no
+    /// endpoint for a file, and the web root has it.
     /// </summary>
-    [Test]
-    public async Task CustomDashboardPathShouldServeFrameworkFilesFromTheWebRoot()
+    [TestCase("_framework/Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.abc123.lib.module.js")]
+    [TestCase("_content/Other.Library/Other.Library.abc123.lib.module.js")]
+    public async Task CustomDashboardPathShouldServeTheHostsFilesFromTheWebRoot(string file)
     {
-        const string Initializer = "_framework/Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.abc123.lib.module.js";
         await using WebApplication app = CreateApp(
             options => options.DashboardPath = "/my-api/quartz",
             builder => builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
             {
-                [Initializer] = "export function beforeWebStart() { }"u8.ToArray(),
+                [file] = "export function beforeWebStart() { }"u8.ToArray(),
             }));
         app.MapQuartzDashboard().AllowAnonymous();
         await app.StartAsync();
@@ -659,9 +674,67 @@ public class DashboardEndpointsTest
         {
             using HttpClient client = app.GetTestClient();
 
-            using HttpResponseMessage response = await client.GetAsync("/my-api/quartz/" + Initializer);
+            using HttpResponseMessage response = await client.GetAsync("/my-api/quartz/" + file);
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             response.Content.Headers.ContentType!.MediaType.Should().Be("text/javascript");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// The mirrors serve the host's own files, so a visitor gets one only where the host would serve it at the root:
+    /// what the file's endpoint states, or the <c>FallbackPolicy</c> where the endpoint states nothing or there is no
+    /// endpoint. A refusal is a 404, and the mirror never runs an endpoint that does not answer the request's method.
+    /// </summary>
+    [TestCase("_framework")]
+    [TestCase("_content/Other.Library")]
+    public async Task CustomDashboardPathShouldServeTheHostsFilesOnlyWhereTheHostWould(string folder)
+    {
+        await using WebApplication app = CreateApp(
+            options => options.DashboardPath = "/my-api/quartz",
+            builder =>
+            {
+                builder.Services
+                    .AddAuthentication(TestAuthenticationHandler.SchemeName)
+                    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TestAuthenticationHandler>(TestAuthenticationHandler.SchemeName, null);
+                builder.Services.AddAuthorization(options =>
+                {
+                    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                        .RequireAssertion(_ => false)
+                        .Build();
+                    options.AddPolicy("refusing", policy => policy.RequireAssertion(_ => false));
+                });
+                builder.Environment.WebRootFileProvider = new TestFileProvider(new Dictionary<string, byte[]>
+                {
+                    [folder + "/in-the-web-root.js"] = "// web root"u8.ToArray(),
+                });
+            });
+        app.MapQuartzDashboard();
+
+        app.MapGet("/" + folder + "/anonymous.js", () => Results.Text("// anonymous", "text/javascript")).AllowAnonymous();
+        app.MapGet("/" + folder + "/unstated.js", () => Results.Text("// unstated", "text/javascript"));
+        app.MapGet("/" + folder + "/refused.js", () => Results.Text("// refused", "text/javascript")).RequireAuthorization("refusing");
+        app.MapPost("/" + folder + "/post-only.js", () => Results.Text("// post", "text/javascript")).AllowAnonymous();
+
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            async Task<HttpStatusCode> StatusOf(string file)
+            {
+                using HttpResponseMessage response = await client.GetAsync("/my-api/quartz/" + folder + "/" + file);
+                return response.StatusCode;
+            }
+
+            (await StatusOf("anonymous.js")).Should().Be(HttpStatusCode.OK, "the host serves it to anyone");
+            (await StatusOf("unstated.js")).Should().Be(HttpStatusCode.NotFound, "the FallbackPolicy refuses an endpoint that states nothing");
+            (await StatusOf("refused.js")).Should().Be(HttpStatusCode.NotFound, "the endpoint's own policy refuses");
+            (await StatusOf("in-the-web-root.js")).Should().Be(HttpStatusCode.NotFound, "a file of the web root is held to the FallbackPolicy");
+            (await StatusOf("post-only.js")).Should().Be(HttpStatusCode.NotFound, "a GET never runs an endpoint that answers POST alone");
         }
         finally
         {

@@ -1,6 +1,6 @@
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* The frame a dashboard dialog draws in, and what makes it modal for a keyboard: focus moves to the dialog as it
    opens, Tab and Shift+Tab wrap inside it through the two guards either side, Escape is the dialog's Cancel, and
@@ -108,7 +108,7 @@
     {
         try
         {
-            await JS.InvokeVoidAsync(identifier, arguments);
+            await Script.InvokeVoidAsync(identifier, arguments);
         }
         catch (JSDisconnectedException)
         {

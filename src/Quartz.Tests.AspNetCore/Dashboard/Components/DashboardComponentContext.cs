@@ -83,6 +83,7 @@ internal sealed class DashboardComponentContext : BunitContext
 
         Services.AddSingleton<SchedulerState>();
         Services.AddSingleton<ToastService>();
+        Services.AddSingleton<DashboardScript>();
         Services.AddSingleton<DashboardActionLogService>();
 
         SchedulerState = Services.GetRequiredService<SchedulerState>();

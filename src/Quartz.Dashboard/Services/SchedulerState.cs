@@ -25,10 +25,10 @@ namespace Quartz.Dashboard.Services;
 
 /// <remarks>
 /// The display preferences, the theme and the time zone, are kept in the browser under the names below, each in local
-/// storage and in a cookie of the same name (<c>quartzDashboardPrefs</c> in the script module writes both). Local
-/// storage is the record of the choice; the cookie is its copy for the server, which reads it here while the page
-/// prerenders, so the page arrives painted with the choice rather than switching to it once the circuit has read local
-/// storage. A value that is not one of the theme's three, or a zone this machine does not know, is ignored.
+/// storage and in a cookie of the same name (<c>quartzDashboardPrefs</c> in the dashboard's script,
+/// <see cref="DashboardScript" />, writes both). Local storage is the record of the choice; the cookie is its copy for
+/// the server, which reads it here while the page prerenders, so the page arrives painted with the choice rather than
+/// switching to it once the circuit has read local storage. A value that is not one of the theme's three, or a zone this machine does not know, is ignored.
 /// </remarks>
 internal sealed class SchedulerState
 {

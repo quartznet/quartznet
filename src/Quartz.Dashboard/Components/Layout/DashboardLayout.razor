@@ -4,7 +4,7 @@
 @using Microsoft.JSInterop
 @implements IDisposable
 @inject Quartz.Dashboard.Services.SchedulerState SchedulerState
-@inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 @inject PersistentComponentState ApplicationState
 
 <HeadContent>
@@ -140,8 +140,8 @@
         {
             DisplayPreferences rendered = SchedulerState.DisplayPreferences;
 
-            string? storedTheme = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.ThemePreferenceKey });
-            string? storedTimeZoneId = await JsRuntime.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
+            string? storedTheme = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.ThemePreferenceKey });
+            string? storedTimeZoneId = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
 
             if (!string.IsNullOrWhiteSpace(storedTheme))
             {
@@ -200,7 +200,7 @@
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardDom.releaseTransitions", _root);
+            await Script.InvokeVoidAsync("quartzDashboardDom.releaseTransitions", _root);
             return;
         }
         catch (JSException)
@@ -251,7 +251,7 @@
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { key, value });
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { key, value });
         }
         catch (System.Text.Json.JsonException)
         {
