@@ -60,6 +60,7 @@ public sealed class TriggerRescheduleTest
         context.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
         context.Services.AddSingleton<SchedulerState>();
         context.Services.AddSingleton<ToastService>();
+        context.Services.AddSingleton<DashboardScript>();
         context.Services.AddSingleton<DashboardActionLogService>();
 
         SchedulerState state = context.Services.GetRequiredService<SchedulerState>();

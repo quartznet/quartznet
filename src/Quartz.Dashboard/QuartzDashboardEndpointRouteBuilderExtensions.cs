@@ -21,7 +21,9 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Cryptography;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Hosting;
@@ -181,11 +183,14 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
             // With a custom path the shell renders a dashboard-rooted <base href>, so the browser
             // requests the static assets and the Blazor framework plumbing under the dashboard path.
             // Mirror them there so a reverse proxy that forwards only the dashboard prefix can reach
-            // them (#3134); the root asset endpoint stays for backwards compatibility.
+            // them (#3134); the root asset endpoint stays for backwards compatibility. The host's own
+            // framework files and other libraries' static web assets are mirrored too, because the page
+            // imports their JS initializers relative to the same base (#4224, #4553).
             assetEndpoints.Add(MapDashboardStaticAssets(builder, pathPrefix: dashboardPath));
             assetEndpoints.Add(MapDashboardFrameworkScript(builder, dashboardPath));
             assetEndpoints.Add(MapDashboardOpaqueRedirect(builder, dashboardPath));
-            assetEndpoints.Add(MapDashboardFrameworkFiles(builder, dashboardPath));
+            assetEndpoints.Add(MapDashboardHostFiles(builder, dashboardPath, "_framework"));
+            assetEndpoints.Add(MapDashboardHostFiles(builder, dashboardPath, "_content"));
         }
 
         if (!string.IsNullOrWhiteSpace(options.AuthorizationPolicy))
@@ -229,6 +234,8 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
             // Without a dashboard policy the dashboard adds no authorization of its own. The static
             // asset endpoints opt out of authorization so applications enforcing a fail-closed
             // FallbackPolicy can still load dashboard CSS/JS; the files are public package content (#3097).
+            // The mirrors of the host's own files still hold each request to what the host says about
+            // the file itself (MapDashboardHostFiles).
             foreach (IEndpointConventionBuilder assetEndpoint in assetEndpoints)
             {
                 assetEndpoint.AllowAnonymous();
@@ -368,39 +375,56 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
     }
 
     /// <summary>
-    /// Every other file of the Blazor framework tree under the dashboard path, forwarded to what the host
-    /// serves at <c>/_framework/{file}</c>.
+    /// The host's own files in <paramref name="folder" />, <c>_framework</c> or <c>_content</c>, under the dashboard
+    /// path: whatever the host serves at <c>/{folder}/{file}</c>.
     /// </summary>
     /// <remarks>
-    /// The dashboard-rooted <c>&lt;base href&gt;</c> sends every relative <c>_framework</c> request under the
-    /// dashboard path, not only the two that have endpoints of their own above, which keep them by route
-    /// precedence. A host built in Debug with the .NET 11 SDK lists a hot-reload JS initializer,
-    /// <c>_framework/Microsoft.NET.Sdk.BlazorWeb.DotNetWatch.&lt;hash&gt;.lib.module.js</c>, among the page's
-    /// Blazor initializers, and the initializer imports its siblings relative to itself. A failed import
-    /// stops <c>Blazor.start</c>, so the circuit never started (#4224). Forwarding whatever the host serves
-    /// covers that and any later framework file without naming them. Only an endpoint whose route is that
-    /// exact path, or a file in the web root under <c>_framework</c>, is ever served.
+    /// <para>
+    /// The dashboard-rooted <c>&lt;base href&gt;</c> sends every relative request under the dashboard path, and Blazor
+    /// imports each JS initializer the page lists relative to it. A failed import stops <c>Blazor.start</c>, so the
+    /// circuit never starts. The page lists the initializer of every Razor class library the host references,
+    /// <c>_content/{Package}/{Package}.&lt;hash&gt;.lib.module.js</c>, because Blazor loads those into every Blazor app
+    /// in the process (#4553). A host built in Debug with the .NET 11 SDK also lists the SDK's hot-reload initializer,
+    /// <c>_framework/Microsoft.NET.Sdk.BlazorWeb.HotReload.&lt;hash&gt;.lib.module.js</c> (<c>DotNetWatch</c> before
+    /// 11.0.100), which imports its siblings relative to itself (#4224). Forwarding whatever the host serves covers
+    /// these and any later file without naming them. <c>blazor.web.js</c>, <c>opaque-redirect</c> and the dashboard's
+    /// own <c>_content/Quartz.Dashboard</c> keep their own endpoints, which win by route precedence.
+    /// </para>
+    /// <para>
+    /// These are the host's files, so the dashboard serves them only to a visitor the host would serve them to at the
+    /// root. An endpoint whose route is exactly <c>/{folder}/{file}</c>, and that answers the request's method, runs
+    /// once its own authorization admits the visitor: what the endpoint states, or the host's <c>FallbackPolicy</c> when
+    /// it states nothing and does not allow anonymous. Without such an endpoint, as in a host that serves static web
+    /// assets with <c>UseStaticFiles</c>, the file in the web root under <paramref name="folder" /> is served to a
+    /// visitor the <c>FallbackPolicy</c> admits. A refusal is a 404, and so is a file the host does not have and a path
+    /// that could leave <paramref name="folder" />.
+    /// </para>
     /// </remarks>
-    private static RouteHandlerBuilder MapDashboardFrameworkFiles(IEndpointRouteBuilder builder, string dashboardPath)
+    private static RouteHandlerBuilder MapDashboardHostFiles(IEndpointRouteBuilder builder, string dashboardPath, string folder)
     {
-        return builder.MapMethods(dashboardPath + "/_framework/{**file}", GetAndHeadMethods, async (HttpContext context, string file) =>
+        return builder.MapMethods(dashboardPath + "/" + folder + "/{**file}", GetAndHeadMethods, async (HttpContext context, string file) =>
         {
-            if (file.Contains("..", StringComparison.Ordinal))
+            if (file.Length == 0
+                || file[0] == '/'
+                || file.Contains("..", StringComparison.Ordinal)
+                || file.Contains('\\', StringComparison.Ordinal)
+                || file.Contains('\0', StringComparison.Ordinal))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
             }
 
-            if (await TryForwardToRootEndpointAsync(context, "/_framework/" + file).ConfigureAwait(false))
+            string rootPath = "/" + folder + "/" + file;
+            if (await TryForwardToRootEndpointAsync(context, rootPath, enforceRootAuthorization: true).ConfigureAwait(false))
             {
                 return;
             }
 
-            // A host that serves static web assets with UseStaticFiles rather than MapStaticAssets has no
-            // endpoint for them, and its web root has the file
             IWebHostEnvironment env = context.RequestServices.GetRequiredService<IWebHostEnvironment>();
-            IFileInfo fileInfo = env.WebRootFileProvider.GetFileInfo("_framework/" + file);
-            if (!fileInfo.Exists || fileInfo.IsDirectory)
+            IFileInfo fileInfo = env.WebRootFileProvider.GetFileInfo(folder + "/" + file);
+            if (!fileInfo.Exists
+                || fileInfo.IsDirectory
+                || !await IsAdmittedAsync(context, rootPath, rootEndpoint: null).ConfigureAwait(false))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
@@ -415,7 +439,18 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         }).ExcludeFromDescription();
     }
 
-    private static async Task<bool> TryForwardToRootEndpointAsync(HttpContext context, string rootPath)
+    /// <summary>
+    /// Runs the host's own endpoint for <paramref name="rootPath" /> in place of the mirrored request, and says whether
+    /// it answered the request, served or refused.
+    /// </summary>
+    /// <param name="context">The mirrored request.</param>
+    /// <param name="rootPath">The absolute path the host serves the file at.</param>
+    /// <param name="enforceRootAuthorization">
+    /// Whether the endpoint's own authorization decides first, a refusal answering 404, as it does for the host's files
+    /// (<see cref="MapDashboardHostFiles" />). The framework script and the opaque redirect are the framework's own,
+    /// which the dashboard serves to any visitor of its own.
+    /// </param>
+    private static async Task<bool> TryForwardToRootEndpointAsync(HttpContext context, string rootPath, bool enforceRootAuthorization = false)
     {
         var dataSource = context.RequestServices.GetRequiredService<EndpointDataSource>();
         RouteEndpoint? rootEndpoint = null;
@@ -426,7 +461,8 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
                 string? rawText = routeEndpoint.RoutePattern.RawText;
                 if (rawText is not null
                     && (rootPath.Equals(rawText, StringComparison.OrdinalIgnoreCase)
-                        || (rawText.Length == rootPath.Length - 1 && rootPath.EndsWith(rawText, StringComparison.OrdinalIgnoreCase))))
+                        || (rawText.Length == rootPath.Length - 1 && rootPath.EndsWith(rawText, StringComparison.OrdinalIgnoreCase)))
+                    && AnswersMethod(routeEndpoint, context.Request.Method))
                 {
                     rootEndpoint = routeEndpoint;
                     break;
@@ -437,6 +473,12 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         if (rootEndpoint is null)
         {
             return false;
+        }
+
+        if (enforceRootAuthorization && !await IsAdmittedAsync(context, rootPath, rootEndpoint).ConfigureAwait(false))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return true;
         }
 
         // Handlers resolve content from the request path and the endpoint metadata, so both must
@@ -456,6 +498,93 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         }
 
         return true;
+    }
+
+    /// <summary>Whether <paramref name="endpoint" /> is matched for <paramref name="method" />: no method metadata means any.</summary>
+    private static bool AnswersMethod(Endpoint endpoint, string method)
+    {
+        return endpoint.Metadata.GetMetadata<IHttpMethodMetadata>() is not { } methods
+            || methods.HttpMethods.Contains(method, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether the host's authorization admits this request to <paramref name="rootEndpoint" />, as <c>UseAuthorization</c>
+    /// decides it for a request to <paramref name="rootPath" />: the endpoint's <see cref="IAuthorizeData" />, policies and
+    /// <see cref="IAuthorizationRequirementData" /> combined, or the <c>FallbackPolicy</c> when the endpoint states nothing
+    /// and does not allow anonymous. With no endpoint, a file of the web root, it is the <c>FallbackPolicy</c> alone.
+    /// Evaluated, never challenged: a refusal is the caller's 404.
+    /// </summary>
+    /// <remarks>
+    /// The middleware passes the <see cref="HttpContext" /> as the resource, while the request's path and endpoint are the
+    /// root's own, and a host's handler may read both. So they describe the root request while the policy is evaluated,
+    /// as they do while the root endpoint's delegate runs, and are restored whatever happens.
+    /// </remarks>
+    private static async Task<bool> IsAdmittedAsync(HttpContext context, string rootPath, Endpoint? rootEndpoint)
+    {
+        if (rootEndpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+        {
+            return true;
+        }
+
+        IReadOnlyList<IAuthorizeData> authorizeData = rootEndpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>() ?? [];
+        IReadOnlyList<AuthorizationPolicy> policies = rootEndpoint?.Metadata.GetOrderedMetadata<AuthorizationPolicy>() ?? [];
+        IReadOnlyList<IAuthorizationRequirementData> requirementData = rootEndpoint?.Metadata.GetOrderedMetadata<IAuthorizationRequirementData>() ?? [];
+        bool statesSomething = authorizeData.Count > 0 || policies.Count > 0 || requirementData.Count > 0;
+
+        IAuthorizationPolicyProvider? provider = context.RequestServices.GetService<IAuthorizationPolicyProvider>();
+        IPolicyEvaluator? evaluator = context.RequestServices.GetService<IPolicyEvaluator>();
+        if (provider is null || evaluator is null)
+        {
+            // No authorization services, so nothing enforces a fallback; an endpoint that asks for authorization cannot
+            // be judged here and is not served.
+            return !statesSomething;
+        }
+
+        PathString originalPath = context.Request.Path;
+        Endpoint? originalEndpoint = context.GetEndpoint();
+        context.Request.Path = rootPath;
+        context.SetEndpoint(rootEndpoint);
+        try
+        {
+            AuthorizationPolicy? policy;
+            if (statesSomething)
+            {
+                policy = await AuthorizationPolicy.CombineAsync(provider, authorizeData, policies).ConfigureAwait(false);
+
+                // As the middleware does: the requirements an attribute states about itself join the policy.
+                if (requirementData.Count > 0)
+                {
+                    AuthorizationPolicyBuilder requirements = new();
+                    foreach (IAuthorizationRequirementData data in requirementData)
+                    {
+                        foreach (IAuthorizationRequirement requirement in data.GetRequirements())
+                        {
+                            requirements.AddRequirements(requirement);
+                        }
+                    }
+
+                    policy = policy is null ? requirements.Build() : AuthorizationPolicy.Combine(policy, requirements.Build());
+                }
+            }
+            else
+            {
+                policy = await provider.GetFallbackPolicyAsync().ConfigureAwait(false);
+            }
+
+            if (policy is null)
+            {
+                return true;
+            }
+
+            AuthenticateResult authentication = await evaluator.AuthenticateAsync(policy, context).ConfigureAwait(false);
+            PolicyAuthorizationResult authorization = await evaluator.AuthorizeAsync(policy, authentication, context, resource: context).ConfigureAwait(false);
+            return authorization.Succeeded;
+        }
+        finally
+        {
+            context.Request.Path = originalPath;
+            context.SetEndpoint(originalEndpoint);
+        }
     }
 
     private static readonly ConcurrentDictionary<string, (long Length, DateTimeOffset LastModified, EntityTagHeaderValue ETag)> ETagCache = new();

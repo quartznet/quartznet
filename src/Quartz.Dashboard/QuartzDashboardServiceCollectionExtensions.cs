@@ -65,6 +65,7 @@ public static class QuartzDashboardServiceCollectionExtensions
         services.TryAddScoped<IQuartzApiClient, InProcessQuartzApiClient>();
         services.TryAddScoped<SchedulerState>();
         services.TryAddScoped<ToastService>();
+        services.TryAddScoped<DashboardScript>();
         services.TryAddSingleton<IDashboardHistoryStore, DashboardHistoryStore>();
         services.TryAddSingleton<DashboardActionLogService>();
 

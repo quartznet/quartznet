@@ -60,6 +60,7 @@ public sealed class TriggerCronPreviewTest
         context.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
         context.Services.AddSingleton<SchedulerState>();
         context.Services.AddSingleton<ToastService>();
+        context.Services.AddSingleton<DashboardScript>();
         context.Services.AddSingleton<DashboardActionLogService>();
         context.Services.AddSingleton<TimeProvider>(clock);
 
