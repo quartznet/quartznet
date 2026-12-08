@@ -4,9 +4,11 @@ using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
+using Quartz.Dashboard.Services;
 
 using TriggersPage = Quartz.Dashboard.Components.Pages.Triggers;
 
@@ -54,6 +56,27 @@ public sealed class ModalDialogTest
         // Sent after the render that removed the dialog, so focus moves to the page as it now is.
         dialog.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.close").Should().ContainSingle(
             "focus goes back to what opened the dialog as it closes"));
+    }
+
+    /// <summary>
+    /// A script that did not load, on a 404 or a dropped connection, fails every helper call with a
+    /// <see cref="JSException" /> (#4553). The dialog still opens, wraps and closes, without the focus moves, and the
+    /// exception never reaches the renderer, where it would end the circuit.
+    /// </summary>
+    [Test]
+    public void ADialogOpensAndClosesWhenTheScriptDidNotLoad()
+    {
+        context.JSInterop.SetupVoid("import", DashboardScript.Path)
+            .SetException(new JSException("Failed to fetch dynamically imported module"));
+
+        IRenderedComponent<ConfirmDialog> dialog = context.Render<ConfirmDialog>(parameters => parameters.Add(x => x.IsOpen, true));
+        dialog.Find("[data-testid=modal-guard-end]").Focus();
+        dialog.Render(parameters => parameters.Add(x => x.IsOpen, false));
+
+        dialog.WaitForAssertion(() => context.Invoked("import").Should().HaveCountGreaterThanOrEqualTo(3,
+            "opening, wrapping and closing each asked for the script"));
+        dialog.FindAll("[role=dialog]").Should().BeEmpty("the dialog closed");
+        context.Invoked("quartzDashboardDialog.open").Should().BeEmpty("no helper is called without its script");
     }
 
     /// <summary>
