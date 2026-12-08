@@ -1,14 +1,14 @@
 @using Microsoft.Extensions.DependencyInjection
 @implements IAsyncDisposable
-@inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 @inject IServiceProvider Services
 
 @* Calls a page's Refresh every Every while its browser tab is visible. The timer stops while the tab is hidden,
    and the page is refreshed once when the tab is shown again. Renders nothing.
 
-   The browser reports the tab through quartzDashboardVisibility in Quartz.Dashboard.lib.module.js, which listens
-   for visibilitychange once this has rendered. Until it says otherwise the tab counts as visible, so a page with
-   no browser behind it refreshes on its timer. *@
+   The browser reports the tab through quartzDashboardVisibility in the dashboard's script (DashboardScript), which
+   listens for visibilitychange once this has rendered. Until it says otherwise the tab counts as visible, so a page
+   with no browser behind it refreshes on its timer. *@
 
 @code {
     /// <summary>The running timer's, or <see langword="null" /> while the tab is hidden.</summary>
@@ -62,7 +62,7 @@
         _self = Microsoft.JSInterop.DotNetObjectReference.Create(this);
         try
         {
-            int observer = await JsRuntime.InvokeAsync<int>("quartzDashboardVisibility.observe", _self);
+            int observer = await Script.InvokeAsync<int>("quartzDashboardVisibility.observe", _self);
             if (_disposed)
             {
                 // The page left while the browser was registering this.
@@ -127,7 +127,7 @@
 
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardVisibility.unobserve", observer);
+            await Script.InvokeVoidAsync("quartzDashboardVisibility.unobserve", observer);
         }
         catch (Microsoft.JSInterop.JSException)
         {

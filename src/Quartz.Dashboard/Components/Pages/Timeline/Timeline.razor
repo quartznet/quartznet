@@ -12,7 +12,7 @@
 @inject NavigationManager Navigation
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
-@inject IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 <div class="qz-page qz-page-timeline">
     @* Ticks every second and reads when the Jobs or Triggers refresh chosen below is due. *@

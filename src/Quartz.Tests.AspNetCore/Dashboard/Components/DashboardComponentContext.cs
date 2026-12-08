@@ -149,6 +149,7 @@ internal sealed class DashboardComponentContext : BunitContext
         Services.AddSingleton<SchedulerState>();
         Services.AddSingleton<SchedulerAuthorization>();
         Services.AddSingleton<ToastService>();
+        Services.AddSingleton<DashboardScript>();
         Services.AddSingleton<DashboardActionLogService>();
         Services.AddSingleton<DashboardActionLog>();
 

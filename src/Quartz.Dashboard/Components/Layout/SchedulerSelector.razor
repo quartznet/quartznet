@@ -2,7 +2,7 @@
 @inject Quartz.Dashboard.Services.SchedulerState SchedulerState
 @inject Quartz.Dashboard.Services.IQuartzApiClient ApiClient
 @inject Quartz.Dashboard.Services.SchedulerAuthorization Authorization
-@inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 @implements IDisposable
 
 <div class="qz-scheduler-selector">
@@ -201,7 +201,7 @@
     {
         try
         {
-            await JsRuntime.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { SchedulerState.SchedulerCookieName, key });
+            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { SchedulerState.SchedulerCookieName, key });
         }
         catch (System.Text.Json.JsonException)
         {

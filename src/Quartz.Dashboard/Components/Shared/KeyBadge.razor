@@ -1,4 +1,4 @@
-@inject Microsoft.JSInterop.IJSRuntime JsRuntime
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 <span class="qz-key-badge" title="@FullKey">
     @* A break opportunity between each two of the key's words, so a listing that wraps a long key breaks it there
@@ -57,7 +57,7 @@
     {
         try
         {
-            bool copied = await JsRuntime.InvokeAsync<bool>("quartzDashboardClipboard.copyText", new object?[] { FullKey });
+            bool copied = await Script.InvokeAsync<bool>("quartzDashboardClipboard.copyText", new object?[] { FullKey });
             _copied = copied;
         }
         catch (System.Text.Json.JsonException)

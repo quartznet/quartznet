@@ -1,5 +1,5 @@
 @using Quartz
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* An annual calendar's days as a grid, a month to a row: a check per day, February counting 29. Read-only on
    Calendar Detail, where a filled check is an excluded day. In the editor the grid is one tab stop: the arrow
@@ -91,7 +91,7 @@
             // The arrow keys move focus here, so they must not scroll the page as well.
             try
             {
-                await JS.InvokeVoidAsync("quartzDashboardKeys.holdArrowKeys", _table);
+                await Script.InvokeVoidAsync("quartzDashboardKeys.holdArrowKeys", _table);
             }
             catch (JSDisconnectedException)
             {

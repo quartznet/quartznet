@@ -2,7 +2,7 @@
 @using Quartz
 @using Quartz.Dashboard.Services
 @inject SchedulerState Scheduler
-@inject IJSRuntime JS
+@inject Quartz.Dashboard.Services.DashboardScript Script
 
 @* Runs per bucket stacked by result, and beneath them the median and 95th percentile durations on an axis
    of their own: two measures, two scales, one time axis. RunStatisticsLayout works out every coordinate:
@@ -266,7 +266,7 @@
             _heldPlot = plot;
             try
             {
-                await JS.InvokeVoidAsync("quartzDashboardKeys.holdArrowKeys", _runsPlot);
+                await Script.InvokeVoidAsync("quartzDashboardKeys.holdArrowKeys", _runsPlot);
             }
             catch (JSDisconnectedException)
             {

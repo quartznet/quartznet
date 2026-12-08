@@ -1,0 +1,95 @@
+#region License
+/*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+ *
+ */
+#endregion
+
+using System.Diagnostics.CodeAnalysis;
+
+using Microsoft.JSInterop;
+
+namespace Quartz.Dashboard.Services;
+
+/// <summary>
+/// The dashboard's browser helpers, <c>wwwroot/js/dashboard.js</c>, and the one way its components call them: the
+/// circuit's first call imports the script, and every call waits until it has loaded.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The package ships no Blazor JS initializer (#4553). Blazor imports the initializers of every referenced Razor class
+/// library into every Blazor app in the process, so the dashboard's ran on every page of the host's own app, and another
+/// app mounted at a sub-path asked for it under its own path, where nothing serves it; the import failed, and a failed
+/// initializer stops <c>Blazor.start</c>. A script tag in the dashboard's own document would miss a host that maps the
+/// dashboard into its own Blazor app, <c>MapQuartzDashboard(blazor)</c>, whose document is the host's. Imported from
+/// here, the script loads in either mode, and only on the dashboard's pages.
+/// </para>
+/// <para>
+/// <see cref="Path" /> is relative to the document's base, which Blazor resolves an import against: the host's base
+/// when the dashboard is integrated or at its default path, and the dashboard's own under a custom path, where the
+/// dashboard serves its assets. The script defines the <c>window.quartzDashboard*</c> objects that the identifiers
+/// name.
+/// </para>
+/// <para>
+/// A failed import fails the call that waited for it, as a missing script failed every call before, and the next call
+/// tries again. Once the script has loaded, a call is sent at once, with nothing to wait for, so it keeps its place
+/// among the renders around it.
+/// </para>
+/// </remarks>
+internal sealed class DashboardScript
+{
+    /// <summary>The script, relative to the document's base.</summary>
+    internal const string Path = "./_content/Quartz.Dashboard/js/dashboard.js";
+
+    /// <summary>What <see cref="IJSRuntime" /> asks of a type it reads an answer into.</summary>
+    private const DynamicallyAccessedMemberTypes JsonSerialized =
+        DynamicallyAccessedMemberTypes.PublicConstructors
+        | DynamicallyAccessedMemberTypes.PublicFields
+        | DynamicallyAccessedMemberTypes.PublicProperties;
+
+    private readonly IJSRuntime jsRuntime;
+
+    /// <summary>The import, once a call has started it; started again when it failed.</summary>
+    private Task? loading;
+
+    public DashboardScript(IJSRuntime jsRuntime)
+    {
+        this.jsRuntime = jsRuntime;
+    }
+
+    /// <summary>Calls a helper that answers nothing, once the script has loaded.</summary>
+    public async ValueTask InvokeVoidAsync(string identifier, params object?[]? args)
+    {
+        await LoadAsync().ConfigureAwait(true);
+        await jsRuntime.InvokeVoidAsync(identifier, args).ConfigureAwait(true);
+    }
+
+    /// <summary>Calls a helper and reads its answer, once the script has loaded.</summary>
+    public async ValueTask<TValue> InvokeAsync<[DynamicallyAccessedMembers(JsonSerialized)] TValue>(string identifier, params object?[]? args)
+    {
+        await LoadAsync().ConfigureAwait(true);
+        return await jsRuntime.InvokeAsync<TValue>(identifier, args).ConfigureAwait(true);
+    }
+
+    private Task LoadAsync()
+    {
+        if (loading is null || loading.IsFaulted || loading.IsCanceled)
+        {
+            loading = jsRuntime.InvokeVoidAsync("import", Path).AsTask();
+        }
+
+        return loading;
+    }
+}
