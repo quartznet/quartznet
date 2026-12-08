@@ -29,12 +29,12 @@ namespace Quartz.Dashboard.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The package ships no Blazor JS initializer (#4553). Blazor imports the initializers of every referenced Razor class
-/// library into every Blazor app in the process, so the dashboard's ran on every page of the host's own app, and another
-/// app mounted at a sub-path asked for it under its own path, where nothing serves it; the import failed, and a failed
-/// initializer stops <c>Blazor.start</c>. A script tag in the dashboard's own document would miss a host that maps the
-/// dashboard into its own Blazor app, <c>MapQuartzDashboard(blazor)</c>, whose document is the host's. Imported from
-/// here, the script loads in either mode, and only on the dashboard's pages.
+/// The package ships no Blazor JS initializer (#4553). Blazor imports the initializers of every referenced Razor
+/// class library into every Blazor app in the process, so the dashboard's ran on every page of the host's own app, and
+/// another app mounted at a sub-path asked for it under its own path, where nothing serves it; the import failed, and a
+/// failed initializer stops <c>Blazor.start</c>. A script tag in the dashboard's own document would miss a host that
+/// maps the dashboard into its own Blazor app, <c>MapQuartzDashboard(blazor)</c>, whose document is the host's.
+/// Imported from here, the script loads in either mode, and only on the dashboard's pages.
 /// </para>
 /// <para>
 /// <see cref="Path" /> is relative to the document's base, which Blazor resolves an import against: the host's base
@@ -43,9 +43,11 @@ namespace Quartz.Dashboard.Services;
 /// name.
 /// </para>
 /// <para>
-/// A failed import fails the call that waited for it, as a missing script failed every call before, and the next call
-/// tries again. Once the script has loaded, a call is sent at once, with nothing to wait for, so it keeps its place
-/// among the renders around it.
+/// A failed import, a 404 or a dropped connection, fails the call that waited for it with a <see cref="JSException" />,
+/// which every caller catches: the page goes on without that helper, as it does in a browser where the helper cannot
+/// work. The next call imports again, though a browser may answer it with the failure it keeps for the page. Once the
+/// script has loaded, a call is sent at once, with nothing to wait for, so it keeps its place among the renders around
+/// it.
 /// </para>
 /// </remarks>
 internal sealed class DashboardScript
