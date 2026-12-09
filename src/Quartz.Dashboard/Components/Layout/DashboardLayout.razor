@@ -7,9 +7,15 @@
 @inject Quartz.Dashboard.Services.DashboardScript Script
 @inject PersistentComponentState ApplicationState
 
-<HeadContent>
-    <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
-</HeadContent>
+@* Integrated into an application's router, the dashboard's pages still carry this layout, and it adds the stylesheet
+   through the application's HeadOutlet. The dashboard's own router cascades itself, and in that document the head
+   links the stylesheet already (QuartzDashboardApp). *@
+@if (DashboardRoutes is null)
+{
+    <HeadContent>
+        <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
+    </HeadContent>
+}
 
 @* qz-settling holds every transition for the one frame that switches to preferences the page was not painted with. *@
 <div class="@(_settling ? "qz-dashboard qz-settling" : "qz-dashboard")"
@@ -71,6 +77,10 @@
     /// The key the display preferences cross from the prerender into the circuit under, as persisted component state.
     /// </summary>
     internal const string DisplayPreferencesStateKey = "Quartz.Dashboard.DisplayPreferences";
+
+    /// <summary>The dashboard's own router, which only its own document renders; null in an application's router.</summary>
+    [CascadingParameter]
+    private Routes? DashboardRoutes { get; set; }
 
     private readonly IReadOnlyList<TimeZoneInfo> _timeZones = TimeZoneInfo
         .GetSystemTimeZones()

@@ -492,6 +492,72 @@ public class DashboardEndpointsTest
     }
 
     /// <summary>
+    /// The standalone shell links the stylesheet in its own head, ahead of the head outlet. The outlet is interactive:
+    /// when the circuit starts it removes what it prerendered and draws its content again only after the layout, so a
+    /// stylesheet inside it left the page unstyled until it was fetched again, the mark as wide as the window.
+    /// </summary>
+    [Test]
+    public async Task StandaloneShellShouldLinkTheStylesheetOutsideTheHeadOutlet()
+    {
+        await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage response = await client.GetAsync("/quartz");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            string body = await response.Content.ReadAsStringAsync();
+            string head = body[..body.IndexOf("</head>", StringComparison.Ordinal)];
+
+            const string stylesheet = "<link rel=\"stylesheet\" href=\"_content/Quartz.Dashboard/css/quartz-dashboard.css\"";
+            Regex.Matches(body, Regex.Escape(stylesheet)).Should().ContainSingle("the document links the stylesheet once");
+            int outlet = head.IndexOf("<!--Blazor:", StringComparison.Ordinal);
+            outlet.Should().BePositive("the head outlet is an interactive root, prerendered between Blazor's markers");
+            head.IndexOf(stylesheet, StringComparison.Ordinal).Should().BeInRange(0, outlet - 1,
+                "the stylesheet is the document's own, which the circuit never removes");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// Integrated into an application's own Blazor root, the dashboard's pages keep their layout, which adds the
+    /// stylesheet through the application's head outlet: the application's document does not link it.
+    /// </summary>
+    [Test]
+    public async Task IntegratedPagesShouldAddTheStylesheetThroughTheApplicationsHeadOutlet()
+    {
+        await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        RazorComponentsEndpointConventionBuilder blazor = app.MapRazorComponents<TestHostDocument>().AddInteractiveServerRenderMode();
+        app.MapQuartzDashboard(blazor).AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage response = await client.GetAsync("/quartz/jobs");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            string body = await response.Content.ReadAsStringAsync();
+
+            const string stylesheet = "<link rel=\"stylesheet\" href=\"_content/Quartz.Dashboard/css/quartz-dashboard.css\"";
+            Regex.Matches(body, Regex.Escape(stylesheet)).Should().ContainSingle(
+                "the layout adds the stylesheet once, through the application's head outlet");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
     /// On .NET 10 the framework script is a static web asset, so a host that serves static files with
     /// <c>UseStaticFiles</c> has it in its web root and nowhere else: no embedded manifest, no endpoint.
     /// The web root comes before the manifest .NET 8 and 9 still embed, so this sees its copy on every runtime.
