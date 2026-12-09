@@ -540,6 +540,41 @@ public class DashboardEndpointsTest
         }
     }
 
+    /// <summary>
+    /// The standalone shell links the stylesheet in its own head, ahead of the head outlet. The outlet is interactive:
+    /// when the circuit starts it removes what it prerendered and draws its content again only after the layout, so a
+    /// stylesheet inside it left the page unstyled until it was fetched again, the mark as wide as the window.
+    /// </summary>
+    [Test]
+    public async Task StandaloneShellShouldLinkTheStylesheetOutsideTheHeadOutlet()
+    {
+        await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage response = await client.GetAsync("/quartz");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            string body = await response.Content.ReadAsStringAsync();
+            string head = body[..body.IndexOf("</head>", StringComparison.Ordinal)];
+
+            const string stylesheet = "<link rel=\"stylesheet\" href=\"_content/Quartz.Dashboard/css/quartz-dashboard.css\"";
+            Regex.Matches(body, Regex.Escape(stylesheet)).Should().ContainSingle("the document links the stylesheet once");
+            int outlet = head.IndexOf("<!--Blazor:", StringComparison.Ordinal);
+            outlet.Should().BePositive("the head outlet is an interactive root, prerendered between Blazor's markers");
+            head.IndexOf(stylesheet, StringComparison.Ordinal).Should().BeInRange(0, outlet - 1,
+                "the stylesheet is the document's own, which the circuit never removes");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
     [Test]
     public async Task CustomDashboardPathScriptShouldSupportHeadAndConditionalRequests()
     {

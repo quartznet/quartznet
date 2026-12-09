@@ -11,10 +11,6 @@
 @inject PersistentComponentState ApplicationState
 @inject Microsoft.Extensions.Options.IOptions<QuartzDashboardOptions> Options
 
-<HeadContent>
-    <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
-</HeadContent>
-
 @* The tab's title while no page names it: loading, and a scheduler the visitor may not see. Drawn before the page, so
    a page's own title, drawn later, is the one the outlet shows, and this one comes back when the page goes. *@
 <PageTitle>@DashboardTitle.Tab(null, Options.Value)</PageTitle>
