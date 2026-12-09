@@ -7,9 +7,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Quartz.NET Dashboard</title>
     <base href="@BaseHref" />
-    @* The dashboard's own document carries the Quartz.NET mark as its icon. A host that maps the dashboard into a Blazor
-       app of its own keeps its own icon: the dashboard's layout adds none. *@
+    @* The dashboard's own document carries the Quartz.NET mark as its icon and links its stylesheet. The stylesheet is
+       linked here and not through the HeadOutlet: when the circuit starts, the interactive outlet removes what it
+       prerendered and draws its content again only after the layout has rendered, so a stylesheet there left the page
+       unstyled until it was fetched again, with the mark and the icons as wide as the window. A host that maps the
+       dashboard into a Blazor app of its own keeps its own icon, and the dashboard's layout adds the stylesheet to that
+       app's HeadOutlet. *@
     <link rel="icon" type="image/svg+xml" href="_content/Quartz.Dashboard/img/quartz-mark.svg" />
+    <link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
     <HeadOutlet @rendermode="RenderMode.InteractiveServer" />
 </head>
 <body>
