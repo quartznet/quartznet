@@ -87,8 +87,7 @@ public class PageTitleTest
     }
 
     /// <summary>
-    /// Integrated into an application's own Blazor root, the page's title reaches the application's head outlet, which
-    /// the dashboard already needs there for its stylesheet.
+    /// Integrated into an application's own Blazor root, the page's title reaches the application's head outlet.
     /// </summary>
     [Test]
     public async Task IntegratedIntoAnApplicationThePageNamesItselfThroughTheApplicationsHeadOutlet()

@@ -2255,9 +2255,9 @@ app.MapQuartzDashboard(blazor).RequireAuthorization();
 
 `AddAdditionalAssemblies` registers the dashboard's pages into the host's endpoints. A dashboard page loads the
 dashboard's script itself the first time it needs it, so `App.razor` needs no `<script>` tag, and the host's own pages
-never load it. The dashboard's layout is not applied: the pages render under the application's own layout, without the
-dashboard's sidebar and header, or the stylesheet that layout adds. So the *Back to …* link and the *Served by* foot are
-not drawn; see [What integrated hosting changes](#what-integrated-hosting-changes).
+never load it. The dashboard's document and layout are not used: the pages render in the application's own, without
+the dashboard's stylesheet, sidebar and header. So the *Back to …* link and the *Served by* foot are not drawn; see
+[What integrated hosting changes](#what-integrated-hosting-changes).
 
 The host's interactive router needs the dashboard's assembly too. Add it to `AdditionalAssemblies` of the `<Router>`
 in `Routes.razor`:
