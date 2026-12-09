@@ -30,9 +30,9 @@ namespace Quartz.Tests.Unit;
 internal static class RuntimeIssues
 {
     /// <summary>
-    /// Whether this runtime has TZ-YEAR-1, dotnet/runtime#137673: exactly .NET 11.0.0, on a platform that
-    /// reads the zone from TZif files. Windows reads it from the registry, and its 11.0.0 runs the
-    /// Lord_Howe cases clean.
+    /// Whether this runtime has TZ-YEAR-1, dotnet/runtime#137673: exactly .NET 11.0.0 or 11.0.1, on a
+    /// platform that reads the zone from TZif files. Windows reads it from the registry, and its 11.0.0 runs
+    /// the Lord_Howe cases clean. The fix, dotnet/runtime#137784, is in .NET 12 and in no 11.0 patch yet.
     /// </summary>
     /// <remarks>
     /// <see cref="RuntimeInformation.FrameworkDescription" /> is <c>.NET 11.0.0</c> on the release and
@@ -41,7 +41,7 @@ internal static class RuntimeIssues
     /// too, <c>11.0.0-rtm.26529.118+…</c>.
     /// </remarks>
     internal static bool HasTzYear1 { get; } =
-        string.Equals(RuntimeInformation.FrameworkDescription, ".NET 11.0.0", StringComparison.Ordinal)
+        RuntimeInformation.FrameworkDescription is ".NET 11.0.0" or ".NET 11.0.1"
         && !OperatingSystem.IsWindows();
 
     /// <summary>
@@ -55,7 +55,7 @@ internal static class RuntimeIssues
     {
         if (HasTzYear1 && string.Equals(zoneId, "Australia/Lord_Howe", StringComparison.Ordinal))
         {
-            Assert.Ignore("On .NET 11.0.0 outside Windows, TimeZoneInfo gives Australia/Lord_Howe an offset of +10:30 at "
+            Assert.Ignore("On .NET 11.0.0 and 11.0.1 outside Windows, TimeZoneInfo gives Australia/Lord_Howe an offset of +10:30 at "
                 + "2037-12-31T13:00Z, where +11:00 is expected: TZ-YEAR-1, https://github.com/dotnet/runtime/issues/137673.");
         }
     }
