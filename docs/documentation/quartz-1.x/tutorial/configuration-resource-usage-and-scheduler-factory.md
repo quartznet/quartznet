@@ -25,7 +25,7 @@ what you're using the scheduler for. There are no real rules, other than to keep
 small as possible (for the sake of your machine's resources) - but make sure you have enough for your Jobs to fire on time.
 Note that if a trigger's time to fire arrives, and there isn't an available thread,
 Quartz will block (pause) until a thread comes available, then the Job will execute -
-some number of milliseconds later than it should have. This may even cause the tread to misfire - if
+some number of milliseconds later than it should have. This may even cause the thread to misfire - if
 there is no available thread for the duration of the scheduler's configured "misfire threshold".
 
 A IThreadPool interface is defined in the Quartz.Spi namespace, and you can create a IThreadPool implementation in any way you like.
@@ -62,5 +62,5 @@ configuration - or in other words, you end up hard-coding all of the scheduler's
 Quartz.NET uses the [Common.Logging framework](http://netcommon.sourceforge.net/) for all of its logging needs.
 Quartz does not produce much logging information - generally just some information during initialization, and
 then only messages about serious problems while Jobs are executing. In order to "tune" the logging settings
-(such as the amount of output, and where the output goes), you need to understand the `Commmon.Logging framework`,
+(such as the amount of output, and where the output goes), you need to understand the `Common.Logging framework`,
 which is beyond the scope of this document, please refer to [Common.Logging Documentation](http://netcommon.sourceforge.net/documentation.html).
