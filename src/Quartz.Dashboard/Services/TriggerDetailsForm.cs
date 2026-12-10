@@ -72,6 +72,9 @@ internal sealed class TriggerDetailsForm
         JobTimeout = original.GetJobTimeout() is { } timeout ? SchedulingFileValues.FormatJobTimeout(timeout) : string.Empty;
         MeasureIntervalFromCompletion = original is ISimpleTrigger { MeasureIntervalFromCompletion: true };
         JobDataMap = Copy(original.JobDataMap);
+
+        // The budget is edited in its own field, not as a data entry: the field is the one place it is shown here.
+        JobDataMap.Remove(SchedulerConstants.JobTimeout);
         MisfireOptions = OptionsFor(original);
 
         // TriggerDetailsUpdate refuses a policy for a trigger outside TriggerBase before it changes anything,
@@ -134,8 +137,8 @@ internal sealed class TriggerDetailsForm
     /// none at all, or blank for its job's, its job type's or the scheduler's.
     /// </summary>
     /// <remarks>
-    /// It lives in the trigger's data, under <see cref="SchedulerConstants.JobTimeout" />, which the map editor
-    /// shows read-only as it shows every <c>QRTZ_</c> key: this field is the one place it is edited.
+    /// It lives in the trigger's data, under <see cref="SchedulerConstants.JobTimeout" />, which
+    /// <see cref="JobDataMap" /> leaves out: this field is the one place the form shows and edits it.
     /// </remarks>
     public string JobTimeout { get; set; }
 
@@ -231,9 +234,12 @@ internal sealed class TriggerDetailsForm
 
         // The budget is carried in the data the map editor edits, so it is written into the map sent rather
         // than into an update member of its own, and said as a change of its own.
+        JobDataMap originalEntries = Copy(original.JobDataMap);
+        originalEntries.Remove(SchedulerConstants.JobTimeout);
+        bool entriesChanged = !JobDataMap.Equals(originalEntries);
+
         JobDataMap outgoing = Copy(JobDataMap);
         bool timeoutChanged = BuildJobTimeout(outgoing, changes, errors);
-        bool entriesChanged = !JobDataMap.Equals(Copy(original.JobDataMap));
         if (timeoutChanged || entriesChanged)
         {
             update.WithJobDataMap(outgoing);
@@ -467,6 +473,10 @@ internal sealed class TriggerDetailsForm
     /// Writes what the field says about the trigger's own budget into the map that is sent, and says whether it
     /// changed it.
     /// </summary>
+    /// <remarks>
+    /// The map the field is written into holds no budget, since the editor never showed one, so an unchanged
+    /// budget is put back as it was stored, a value that does not parse included.
+    /// </remarks>
     private bool BuildJobTimeout(JobDataMap outgoing, List<string> changes, List<string> errors)
     {
         // Blank is no budget of the trigger's own: its job's, its job type's or the scheduler's.
@@ -486,6 +496,11 @@ internal sealed class TriggerDetailsForm
         TimeSpan? before = original.GetJobTimeout();
         if (timeout == before)
         {
+            if (original.JobDataMap.TryGetValue(SchedulerConstants.JobTimeout, out object? stored))
+            {
+                outgoing[SchedulerConstants.JobTimeout] = stored;
+            }
+
             return false;
         }
 

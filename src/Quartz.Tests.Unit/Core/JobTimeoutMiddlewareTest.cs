@@ -267,7 +267,7 @@ public sealed class JobTimeoutMiddlewareTest
             fireManually: manual);
 
         recorder.CancellationSeenByJob.Should().BeTrue(
-            "the budget is in the job's data, which every firing of the job reads through its merged data");
+            "the budget is in the job's data, which every firing of the job reads, one asked for by hand included");
         recorder.JobException!.Message.Should().Contain("00:00:00.2000000");
     }
 
@@ -324,15 +324,17 @@ public sealed class JobTimeoutMiddlewareTest
     {
         Recorder recorder = new(expectedFirings: 1);
 
+        // The scheduler's default is long enough that only the stored budget can interrupt the hanging job, and only
+        // the stored zero can exempt the impatient one from its type's 200 ms.
         await RunScheduler(
             recorder,
             interrupted ? typeof(HangingJob) : typeof(ImpatientJob),
-            quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)),
+            quartz => quartz.AddJobTimeout(TimeSpan.FromSeconds(30)),
             trigger => trigger.WithJobTimeout(TimeSpan.FromMilliseconds(milliseconds)),
             persistent: true);
 
         recorder.CancellationSeenByJob.Should().Be(interrupted,
-            "200 ms bounds the hanging job, and a stored zero exempts the impatient one from its type's 200 ms and the scheduler's");
+            "a stored 200 ms bounds the hanging job, and a stored zero exempts the impatient one from its type's 200 ms");
     }
 
     /// <summary>

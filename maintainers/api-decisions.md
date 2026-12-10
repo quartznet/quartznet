@@ -208,8 +208,8 @@ table, each row a cron expression and a timeout. Decided in 4.10:
   and the data already reaches every place the budget must, which the column did not: a manual run takes the
   job's, and a backfill slot and every recovery path copy the trigger's data. A 4.9 node keeps the key and
   ignores it.
-- **On the job and on the trigger, the trigger's winning.** As a job input, through the merged data: a job's
-  bounds every firing of it, `TriggerJob` included; a trigger's bounds one schedule. Then the type's
+- **On the job and on the trigger, the trigger's winning.** As a job input: the trigger's data is read first,
+  then the job's, each map where it is rather than merged (#3802). A job's bounds every firing of it, `TriggerJob` included; a trigger's bounds one schedule. Then the type's
   `[JobTimeout]`, then `AddJobTimeout`'s default. Zero at any level is no timeout, as
   `[JobTimeout("00:00:00")]` is.
 - **Extensions, not interface members.** `JobTimeoutExtensions`: `WithJobTimeout` on the two builders and the two
