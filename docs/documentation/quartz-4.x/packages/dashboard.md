@@ -439,7 +439,7 @@ times and state are kept; the [schedule editor](#rescheduling-a-trigger) is the 
 | Preferred node | any node, the first node to fire it, or a named node |
 | Overlap policy | one of the five; disabled, with the reason, for a trigger that does not derive from `TriggerBase` |
 | Misfire threshold | a `TimeSpan`, `00:15:00`; blank is the store's. Disabled, with the reason, for a trigger that does not derive from `TriggerBase`. 4.6 |
-| Job timeout | a `TimeSpan` in `"c"` form, `00:10:00`, or `00:00:00` for no timeout; blank inherits the job's, the job type's [`[JobTimeout]`](../tutorial/job-execution-middleware.md#timing-a-job-out) or the scheduler's default. Written into the trigger's data as `QRTZ_JOB_TIMEOUT`, which the map editor shows read-only. 4.10 |
+| Job timeout | a `TimeSpan` in `"c"` form, `00:10:00`, or `00:00:00` for no timeout; blank inherits the job's, the job type's [`[JobTimeout]`](../tutorial/job-execution-middleware.md#timing-a-job-out) or the scheduler's default. Written into the trigger's data as `QRTZ_JOB_TIMEOUT`; this field is the one place *Edit details* shows it. 4.10 |
 | Interval measured from completion | a checkbox, on a simple trigger only: see [Measured from completion](../tutorial/simpletriggers.md#measured-from-completion). 4.7 |
 | `JobDataMap` | add, edit and remove entries; an entry nobody edited keeps its value and type |
 

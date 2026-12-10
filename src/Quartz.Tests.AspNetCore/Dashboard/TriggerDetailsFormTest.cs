@@ -206,6 +206,8 @@ public sealed class TriggerDetailsFormTest
         TriggerDetailsForm.JobTimeoutOf(unbounded.JobDataMap).Should().Be("None", "zero is a trigger whose firings have no timeout");
         TriggerDetailsForm clearing = TriggerDetailsForm.From(unbounded);
         clearing.JobTimeout.Should().Be("00:00:00");
+        clearing.JobDataMap.ContainsKey(SchedulerConstants.JobTimeout).Should().BeFalse(
+            "the field is the one place the form shows the budget, so the map editor does not show a copy that goes stale as it is edited");
         clearing.Build().Update.Should().BeNull("an unchanged budget is not an edit");
 
         clearing.JobTimeout = " ";
@@ -228,6 +230,23 @@ public sealed class TriggerDetailsFormTest
             "an edit of the map does not lose the budget written into it");
         edit.Update.JobDataMap!.GetString("region").Should().Be("eu");
         edit.Changes.Should().Contain("job timeout inherited → 00:01:00").And.Contain(change => change.StartsWith("job data map", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void AnEntryEditedBesideAnUnchangedBudgetKeepsTheBudgetAsStored()
+    {
+        ITrigger bounded = TriggerBuilder.Create().WithIdentity("t").ForJob("j").WithCronSchedule("0 0 1 * * ?")
+            .UsingJobData(SchedulerConstants.JobTimeout, "soon")
+            .Build();
+        TriggerDetailsForm form = TriggerDetailsForm.From(bounded);
+        form.JobTimeout.Should().BeEmpty("a value that does not parse is no budget, and the field shows none");
+
+        form.JobDataMap["region"] = "eu";
+        TriggerDetailsEdit edit = form.Build();
+
+        edit.Update!.JobDataMap!.GetString(SchedulerConstants.JobTimeout).Should().Be("soon",
+            "the map is sent whole, so a budget the field did not change goes back as it was stored");
+        edit.Changes.Should().ContainSingle().Which.Should().StartWith("job data map");
     }
 
     [TestCase("-00:05:00")]

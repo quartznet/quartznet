@@ -387,5 +387,5 @@ internal static class SchedulingFileValues
 
     /// <summary>What a job timeout is spelled as, for a diagnostic.</summary>
     internal const string JobTimeoutForm =
-        "State a TimeSpan the way TimeSpan's \"c\" format writes one: \"00:05:00\" for five minutes, \"1.00:00:00\" for a day, or \"00:00:00\" for no timeout.";
+        "State a TimeSpan of zero or more the way TimeSpan's \"c\" format writes one: \"00:05:00\" for five minutes, \"1.00:00:00\" for a day, or \"00:00:00\" for no timeout.";
 }

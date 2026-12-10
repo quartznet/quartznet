@@ -434,15 +434,6 @@ public sealed class JobBuilder<[DynamicallyAccessedMembers(JobTypeMembers.Requir
     }
 
     /// <summary>
-    /// Replace the <see cref="IJobDetail" />'s <see cref="JobDataMap" /> with the given
-    /// <see cref="JobDataMap" />, discarding whatever the builder held.
-    /// </summary>
-    /// <remarks>
-    /// Internal because replacing is only ever what a job store rebuilding a stored job wants:
-    /// everything else is adding to what the builder already carries, which
-    /// <see cref="UsingJobData(JobDataMap)" /> does.
-    /// </remarks>
-    /// <summary>
     /// Takes a key out of the data the job will carry, which no public member does: adding is all a definition
     /// otherwise needs.
     /// </summary>
@@ -452,6 +443,15 @@ public sealed class JobBuilder<[DynamicallyAccessedMembers(JobTypeMembers.Requir
         return this;
     }
 
+    /// <summary>
+    /// Replace the <see cref="IJobDetail" />'s <see cref="JobDataMap" /> with the given
+    /// <see cref="JobDataMap" />, discarding whatever the builder held.
+    /// </summary>
+    /// <remarks>
+    /// Internal because replacing is only ever what a job store rebuilding a stored job wants:
+    /// everything else is adding to what the builder already carries, which
+    /// <see cref="UsingJobData(JobDataMap)" /> does.
+    /// </remarks>
     internal JobBuilder<TJob> ReplaceJobData(JobDataMap newJobDataMap)
     {
         if (newJobDataMap is null)
