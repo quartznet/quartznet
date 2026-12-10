@@ -921,6 +921,10 @@ internal abstract partial class AdoJobStoreBase
     /// startup recovery's. It also keeps the attempt the firing was, read off the fired-trigger row,
     /// and its previous fire time is the occurrence, so a recovery of a retry or a misfire catch-up serves
     /// the occurrence rather than the time that attempt was due, for firings a 4.9 node recorded (#4272).
+    /// And it keeps the retry policy of the trigger that fired, read off that trigger's row: a schedule's
+    /// own, the one a backfill's slot copied, none for a manual run. Before 4.10 it had none, and answered to
+    /// the job type's policy or the scheduler's default, so with neither a failing replay of a retry was
+    /// not retried at all.
     /// </para>
     /// <para>
     /// A firing that was itself a recovery already stands in for an earlier one, and its data map says
@@ -995,6 +999,13 @@ internal abstract partial class AdoJobStoreBase
         }
 
         recoveryTrigger.JobDataMap = jobDataMap;
+
+        // The policy of the trigger that fired, so a failing replay is retried as that firing would have
+        // been rather than under the job type's or the scheduler's. Only a StdAdoDelegate reads it.
+        if (Delegate is StdAdoDelegate stdDelegate)
+        {
+            recoveryTrigger.RetryPolicy = await stdDelegate.SelectTriggerRetryPolicy(conn, triggerKey, cancellationToken).ConfigureAwait(false);
+        }
 
         // A replay stands in for the firing the row records. A retry's fire leaves its previous fire
         // time unset on a fresh trigger, so a retry's replay takes that firing's occurrence for it —

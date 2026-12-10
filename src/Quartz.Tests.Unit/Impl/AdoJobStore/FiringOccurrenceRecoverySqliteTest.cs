@@ -32,15 +32,16 @@ using Quartz.Impl.AdoJobStore;
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
 /// <summary>
-/// A recovery serves the occurrence of the firing it runs again, and keeps its origin, on each of the three
-/// paths that build a recovery trigger: cluster recovery of a dead node, a firing a shutdown hands back, and
-/// a node recovering its own firing when it starts again (#4246).
+/// A recovery serves the occurrence of the firing it runs again, keeps its origin, and answers to the retry
+/// policy of the trigger that fired, on each of the three paths that build a recovery trigger: cluster
+/// recovery of a dead node, a firing a shutdown hands back, and a node recovering its own firing when it
+/// starts again (#4246).
 /// </summary>
 /// <remarks>
 /// <para>
 /// Each path copies the original trigger's data onto the recovery trigger, which is what carries a manual
-/// run's mark and a backfill's slot across. The firing left behind ran ten seconds late, inside the misfire
-/// threshold, so its fire time and its occurrence differ.
+/// run's mark and a backfill's slot across, and its retry policy. The firing left behind ran ten seconds
+/// late, inside the misfire threshold, so its fire time and its occurrence differ.
 /// </para>
 /// <para>
 /// The harness is <see cref="RecoveredExecutionGroupSqliteTest" />'s: SQLite refuses to be clustered, so the
@@ -71,6 +72,9 @@ public sealed class FiringOccurrenceRecoverySqliteTest
     /// <summary>The slot a backfill stands in for, ten days earlier.</summary>
     private static readonly DateTimeOffset slot = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
+    /// <summary>The policy of the triggers whose firings are left behind; neither the job type nor the scheduler has one.</summary>
+    private static readonly RetryPolicy retryEveryFiveMinutes = RetryPolicy.Fixed(2, TimeSpan.FromMinutes(5));
+
     private SqliteTestDatabase database = null!;
 
     [SetUp]
@@ -95,7 +99,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         DateTimeOffset dueAt = subSecond ? due : due.AddMilliseconds(-due.Millisecond);
         FakeTimeProvider clock = new(dueAt);
 
-        (FiringOccurrence original, FiringOccurrence recovered) = path switch
+        (FiringOccurrence original, FiringOccurrence recovered, RetryPolicy? recoveredRetryPolicy) = path switch
         {
             RecoveryPath.ClusterRecovery => await RecoveredByAPeer(origin, clock),
             RecoveryPath.ShutdownHandBack => await HandedBackAtShutdown(origin, clock),
@@ -117,6 +121,11 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         // Not part of the occurrence's equality, so asserted on its own (#4504).
         original.RequestedBy.Should().Be(requester, "the premise: the firing left behind names who asked for it");
         recovered.RequestedBy.Should().Be(requester, "a recovery runs that firing again, asked for by the same caller");
+
+        // The policy of the trigger that fired: a schedule's own, the one a backfill's slot copied from its
+        // trigger, and none for a manual run, which has none of its own.
+        recoveredRetryPolicy.Should().Be(origin == FiringOrigin.Manual ? null : retryEveryFiveMinutes,
+            "a recovery is retried under the policy the firing it runs again was");
     }
 
     private const string ManualRequester = "alice";
@@ -240,39 +249,13 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         FakeTimeProvider clock = new(due);
         await using ServiceProvider node = BuildNode("one", clock, handBack: true);
         IScheduler scheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
-        AdoJobStoreBase store = (AdoJobStoreBase) node.GetRequiredService<IJobStore>();
+        IJobStore store = node.GetRequiredService<IJobStore>();
 
-        IJobDetail job = JobBuilder.Create<RecordingJob>().WithIdentity(jobKey).StoreDurably().RequestRecovery().Build();
-        await scheduler.ScheduleJob(job, TriggerBuilder.Create(clock)
-            .WithIdentity("hourly", "occurrence")
-            .ForJob(jobKey)
-            .StartAt(due)
-            .WithRetryPolicy(RetryPolicy.Fixed(2, TimeSpan.FromMinutes(5)))
-            .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever().WithMisfireInstruction(SimpleTriggerMisfireInstruction.FireNow))
-            .Build());
-
-        // The occurrence fails on time, and its retry is due five minutes later.
-        TriggerFiredBundle first = await Fire(store, clock);
-        using JobExecutionContextImpl context = new(scheduler, first, new RecordingJob());
-        SchedulerInstruction instruction = first.Trigger.ExecutionComplete(context, new JobExecutionException(new InvalidOperationException("boom")));
-        instruction.Should().Be(SchedulerInstruction.RetryTrigger, "the premise: a failure with attempts left is retried");
-        await store.TriggeredJobComplete(first.Trigger, first.JobDetail, instruction);
-
-        clock.Advance(TimeSpan.FromMinutes(5));
-        TriggerFiredBundle retry = await Fire(store, clock);
+        TriggerFiredBundle retry = await LeaveARetryBehind(node, clock);
         FiringOccurrence original = OccurrenceOf(scheduler, retry);
-        original.Should().Be(new FiringOccurrence(due, FiringOrigin.Schedule) { RetryAttempt = 1 },
-            "the premise: the retry left behind serves the occurrence due at nine");
 
         // The shutdown cancels the retry and hands it back, and the node runs the recovery itself.
-        await store.FiringComplete(new TriggeredJobCompleteContext
-        {
-            Trigger = retry.Trigger,
-            JobDetail = retry.JobDetail,
-            Instruction = SchedulerInstruction.NoInstruction,
-            Outcome = ExecutionOutcome.Cancelled,
-            HandBackForRecovery = true
-        });
+        await HandBack(store, retry);
 
         TriggerFiredBundle replay = await Fire(store, clock);
         FiringOccurrence recovered = OccurrenceOf(scheduler, replay);
@@ -295,31 +278,10 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         await using (ServiceProvider dead = BuildNode("one", clock))
         {
             IScheduler deadScheduler = await dead.GetRequiredService<ISchedulerFactory>().GetScheduler();
-            AdoJobStoreBase deadStore = (AdoJobStoreBase) dead.GetRequiredService<IJobStore>();
+            original = OccurrenceOf(deadScheduler, await LeaveARetryBehind(dead, clock));
 
-            IJobDetail job = JobBuilder.Create<RecordingJob>().WithIdentity(jobKey).StoreDurably().RequestRecovery().Build();
-            await deadScheduler.ScheduleJob(job, TriggerBuilder.Create(clock)
-                .WithIdentity("hourly", "occurrence")
-                .ForJob(jobKey)
-                .StartAt(due)
-                .WithRetryPolicy(RetryPolicy.Fixed(2, TimeSpan.FromMinutes(5)))
-                .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever().WithMisfireInstruction(SimpleTriggerMisfireInstruction.FireNow))
-                .Build());
-
-            // The occurrence fails on time, and its retry is due five minutes later.
-            TriggerFiredBundle first = await Fire(deadStore, clock);
-            using JobExecutionContextImpl context = new(deadScheduler, first, new RecordingJob());
-            SchedulerInstruction instruction = first.Trigger.ExecutionComplete(context, new JobExecutionException(new InvalidOperationException("boom")));
-            instruction.Should().Be(SchedulerInstruction.RetryTrigger, "the premise: a failure with attempts left is retried");
-            await deadStore.TriggeredJobComplete(first.Trigger, first.JobDetail, instruction);
-
-            clock.Advance(TimeSpan.FromMinutes(5));
-            original = OccurrenceOf(deadScheduler, await Fire(deadStore, clock));
-            original.Should().Be(new FiringOccurrence(due, FiringOrigin.Schedule) { RetryAttempt = 1 },
-                "the premise: the retry left behind serves the occurrence due at nine");
-
-            // No completion: the node dies here, and the trigger's next occurrence passes before it
-            // starts again, so the misfire pass zeroes the trigger's own count first.
+            // The trigger's next occurrence passes before the node starts again, so the misfire pass
+            // zeroes the trigger's own count first.
             clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(10));
         }
 
@@ -328,7 +290,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         IScheduler scheduler = await restarted.GetRequiredService<ISchedulerFactory>().GetScheduler();
         await scheduler.Start();
 
-        FiringOccurrence recovered = await Recordings.Recovered.WaitAsync(waitLimit);
+        FiringOccurrence recovered = (await Recordings.Recovered.WaitAsync(waitLimit)).Occurrence;
         await scheduler.Shutdown(waitForJobsToComplete: true);
         recovered.Should().Be(original with { Recovering = true },
             "a startup recovery runs that firing again: the same occurrence, for the same reason, even after the trigger's next occurrence");
@@ -371,7 +333,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         IScheduler scheduler = await restarted.GetRequiredService<ISchedulerFactory>().GetScheduler();
         await scheduler.Start();
 
-        FiringOccurrence recovered = await Recordings.Recovered.WaitAsync(waitLimit);
+        FiringOccurrence recovered = (await Recordings.Recovered.WaitAsync(waitLimit)).Occurrence;
         await scheduler.Shutdown(waitForJobsToComplete: true);
         recovered.Should().Be(new FiringOccurrence(due.AddMinutes(5), FiringOrigin.Schedule) { RetryAttempt = 0, Recovering = true },
             "a row without the new columns recovers at the time the attempt was due, with its attempts started again from 0");
@@ -384,31 +346,9 @@ public sealed class FiringOccurrenceRecoverySqliteTest
     private async Task LeaveARowWithoutTheNewColumnsBehind(string instanceId, FakeTimeProvider clock)
     {
         await using ServiceProvider dead = BuildNode(instanceId, clock);
-        IScheduler deadScheduler = await dead.GetRequiredService<ISchedulerFactory>().GetScheduler();
-        AdoJobStoreBase deadStore = (AdoJobStoreBase) dead.GetRequiredService<IJobStore>();
+        await LeaveARetryBehind(dead, clock);
 
-        IJobDetail job = JobBuilder.Create<RecordingJob>().WithIdentity(jobKey).StoreDurably().RequestRecovery().Build();
-        await deadScheduler.ScheduleJob(job, TriggerBuilder.Create(clock)
-            .WithIdentity("hourly", "occurrence")
-            .ForJob(jobKey)
-            .StartAt(due)
-            .WithRetryPolicy(RetryPolicy.Fixed(2, TimeSpan.FromMinutes(5)))
-            .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever().WithMisfireInstruction(SimpleTriggerMisfireInstruction.FireNow))
-            .Build());
-
-        // The occurrence fails on time, and its retry is due five minutes later.
-        TriggerFiredBundle first = await Fire(deadStore, clock);
-        using JobExecutionContextImpl context = new(deadScheduler, first, new RecordingJob());
-        SchedulerInstruction instruction = first.Trigger.ExecutionComplete(context, new JobExecutionException(new InvalidOperationException("boom")));
-        instruction.Should().Be(SchedulerInstruction.RetryTrigger, "the premise: a failure with attempts left is retried");
-        await deadStore.TriggeredJobComplete(first.Trigger, first.JobDetail, instruction);
-
-        clock.Advance(TimeSpan.FromMinutes(5));
-        FiringOccurrence original = OccurrenceOf(deadScheduler, await Fire(deadStore, clock));
-        original.Should().Be(new FiringOccurrence(due, FiringOrigin.Schedule) { RetryAttempt = 1 },
-            "the premise: the retry left behind serves the occurrence due at nine");
-
-        // No completion: the node dies here, leaving a row a 4.8 node would have written.
+        // Rewritten as a 4.8 node would have written it.
         await using SqliteConnection connection = new(database.ConnectionString);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();
@@ -416,11 +356,101 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         (await command.ExecuteNonQueryAsync()).Should().Be(1, "the premise: one fired row, the retry left behind");
     }
 
+    /// <summary>
+    /// A replay of a retry is retried under the trigger's own policy when it fails too. The recovery trigger
+    /// used to have no policy of its own and answer to the job type's or the scheduler's, and with neither,
+    /// a failing replay was not retried at all, though #4272 carries the attempt so that the replay counts it.
+    /// </summary>
+    [Test]
+    public async Task AFailingReplayOfARetryIsRetriedUnderItsTriggersPolicy([Values] RecoveryPath path)
+    {
+        FakeTimeProvider clock = new(due);
+        switch (path)
+        {
+            case RecoveryPath.ClusterRecovery:
+            {
+                await using ServiceProvider dead = BuildNode("node-a", clock);
+                await LeaveARetryBehind(dead, clock);
+
+                await using ServiceProvider survivor = BuildNode("node-b", clock);
+                IScheduler scheduler = await survivor.GetRequiredService<ISchedulerFactory>().GetScheduler();
+                AdoJobStoreBase store = (AdoJobStoreBase) survivor.GetRequiredService<IJobStore>();
+                store.Clustered = true;
+                (await store.CheckIn(Guid.NewGuid())).Should().BeTrue("the premise: the check-in recovers the dead node's retry");
+
+                await TheReplayFailsAndIsRetried(scheduler, store, clock);
+                break;
+            }
+
+            case RecoveryPath.ShutdownHandBack:
+            {
+                await using ServiceProvider node = BuildNode("one", clock, handBack: true);
+                IScheduler scheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
+                IJobStore store = node.GetRequiredService<IJobStore>();
+                await HandBack(store, await LeaveARetryBehind(node, clock));
+
+                await TheReplayFailsAndIsRetried(scheduler, store, clock);
+                break;
+            }
+
+            default:
+            {
+                await using (ServiceProvider killed = BuildNode("one", clock))
+                {
+                    await LeaveARetryBehind(killed, clock);
+                }
+
+                await using ServiceProvider restarted = BuildNode("one", clock);
+                IScheduler scheduler = await restarted.GetRequiredService<ISchedulerFactory>().GetScheduler();
+                IJobStore store = restarted.GetRequiredService<IJobStore>();
+
+                // What Start() asks of the store first, without the scheduler thread that would run the
+                // replay before the test could fail it. It starts the store's misfire handler too, which
+                // only a shutdown stops.
+                await store.SchedulerStarted();
+                try
+                {
+                    await TheReplayFailsAndIsRetried(scheduler, store, clock);
+                }
+                finally
+                {
+                    await scheduler.Shutdown(waitForJobsToComplete: false);
+                }
+
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fires the replay of the retry <see cref="LeaveARetryBehind" /> left, fails it, and fires the retry
+    /// that failure schedules.
+    /// </summary>
+    private static async Task TheReplayFailsAndIsRetried(IScheduler scheduler, IJobStore store, FakeTimeProvider clock)
+    {
+        TriggerFiredBundle replay = await Fire(store, clock);
+        replay.Trigger.Key.Group.Should().Be(SchedulerConstants.DefaultRecoveryGroup, "the premise: the recovery trigger fires");
+        replay.Trigger.RetryAttempt.Should().Be(1, "the premise: the replay counts the retry it runs again");
+        replay.Trigger.RetryPolicy.Should().Be(retryEveryFiveMinutes, "a replay keeps the policy of the trigger whose firing it runs again");
+
+        using JobExecutionContextImpl context = new(scheduler, replay, new RecordingJob());
+        context.RetryPolicy.Should().Be(retryEveryFiveMinutes, "the job sees the policy it is retried under");
+        SchedulerInstruction instruction = replay.Trigger.ExecutionComplete(context, new JobExecutionException(new InvalidOperationException("boom")));
+        instruction.Should().Be(SchedulerInstruction.RetryTrigger, "a failing replay with attempts left is retried");
+        await store.TriggeredJobComplete(replay.Trigger, replay.JobDetail, instruction);
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        TriggerFiredBundle retry = await Fire(store, clock);
+        retry.Trigger.Key.Should().Be(replay.Trigger.Key, "the replay's own retry fires");
+        retry.Trigger.RetryAttempt.Should().Be(2, "as the occurrence's second retry");
+        retry.DueTimeUtc.Should().Be(replay.FireTimeUtc.AddMinutes(5), "the policy's five minutes after the replay failed");
+    }
+
     //////////////////////////////////////////////////////////////////////////////////////////////
     // The three paths
     //////////////////////////////////////////////////////////////////////////////////////////////
 
-    private async Task<(FiringOccurrence Original, FiringOccurrence Recovered)> RecoveredByAPeer(FiringOrigin origin, FakeTimeProvider clock)
+    private async Task<(FiringOccurrence Original, FiringOccurrence Recovered, RetryPolicy? RecoveredRetryPolicy)> RecoveredByAPeer(FiringOrigin origin, FakeTimeProvider clock)
     {
         await using ServiceProvider dead = BuildNode("node-a", clock);
         (FiringOccurrence original, _) = await LeaveAFiringBehind(dead, origin, clock);
@@ -434,30 +464,23 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         store.Clustered = true;
         (await store.CheckIn(Guid.NewGuid())).Should().BeTrue("the premise: the check-in recovers the dead node's firing");
 
-        return (original, OccurrenceOf(scheduler, await Fire(store, clock)));
+        TriggerFiredBundle replay = await Fire(store, clock);
+        return (original, OccurrenceOf(scheduler, replay), replay.Trigger.RetryPolicy);
     }
 
-    private async Task<(FiringOccurrence Original, FiringOccurrence Recovered)> HandedBackAtShutdown(FiringOrigin origin, FakeTimeProvider clock)
+    private async Task<(FiringOccurrence Original, FiringOccurrence Recovered, RetryPolicy? RecoveredRetryPolicy)> HandedBackAtShutdown(FiringOrigin origin, FakeTimeProvider clock)
     {
         await using ServiceProvider node = BuildNode("one", clock, handBack: true);
         IScheduler scheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
         IJobStore store = node.GetRequiredService<IJobStore>();
         (FiringOccurrence original, TriggerFiredBundle bundle) = await LeaveAFiringBehind(node, origin, clock);
+        await HandBack(store, bundle);
 
-        // What the run shell reports for a firing the shutdown cancelled, to a store that hands such firings back.
-        await store.FiringComplete(new TriggeredJobCompleteContext
-        {
-            Trigger = bundle.Trigger,
-            JobDetail = bundle.JobDetail,
-            Instruction = SchedulerInstruction.NoInstruction,
-            Outcome = ExecutionOutcome.Cancelled,
-            HandBackForRecovery = true
-        });
-
-        return (original, OccurrenceOf(scheduler, await Fire(store, clock)));
+        TriggerFiredBundle replay = await Fire(store, clock);
+        return (original, OccurrenceOf(scheduler, replay), replay.Trigger.RetryPolicy);
     }
 
-    private async Task<(FiringOccurrence Original, FiringOccurrence Recovered)> RecoveredAtStartup(FiringOrigin origin, FakeTimeProvider clock)
+    private async Task<(FiringOccurrence Original, FiringOccurrence Recovered, RetryPolicy? RecoveredRetryPolicy)> RecoveredAtStartup(FiringOrigin origin, FakeTimeProvider clock)
     {
         FiringOccurrence original;
         await using (ServiceProvider killed = BuildNode("one", clock))
@@ -470,9 +493,9 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         IScheduler scheduler = await restarted.GetRequiredService<ISchedulerFactory>().GetScheduler();
         await scheduler.Start();
 
-        FiringOccurrence recovered = await Recordings.Recovered.WaitAsync(waitLimit);
+        Recovery recovered = await Recordings.Recovered.WaitAsync(waitLimit);
         await scheduler.Shutdown(waitForJobsToComplete: true);
-        return (original, recovered);
+        return (original, recovered.Occurrence, recovered.RetryPolicy);
     }
 
     //////////////////////////////////////////////////////////////////////////////////////////////
@@ -499,6 +522,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                     .WithIdentity("hourly", "occurrence")
                     .ForJob(jobKey)
                     .StartAt(clock.GetUtcNow())
+                    .WithRetryPolicy(retryEveryFiveMinutes)
                     .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever())
                     .Build());
                 break;
@@ -513,6 +537,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                     .WithIdentity(nightlyKey)
                     .ForJob(jobKey)
                     .StartAt(slot)
+                    .WithRetryPolicy(retryEveryFiveMinutes)
                     .WithCronSchedule("0 0 0 * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc))
                     .Build());
                 BackfillResult backfill = await scheduler.Backfill(nightlyKey, slot, slot.AddDays(1), new BackfillOptions { RequestedBy = BackfillRequester });
@@ -527,6 +552,56 @@ public sealed class FiringOccurrenceRecoverySqliteTest
 
         // No completion: this is where the node dies.
         return (OccurrenceOf(scheduler, bundle), bundle);
+    }
+
+    /// <summary>
+    /// What a node killed while it retries an occurrence leaves in the database: the occurrence due at nine
+    /// failed on time under the trigger's own policy, and its first retry fired five minutes later and is
+    /// never completed.
+    /// </summary>
+    private static async Task<TriggerFiredBundle> LeaveARetryBehind(ServiceProvider node, FakeTimeProvider clock)
+    {
+        IScheduler scheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        IJobStore store = node.GetRequiredService<IJobStore>();
+
+        IJobDetail job = JobBuilder.Create<RecordingJob>().WithIdentity(jobKey).StoreDurably().RequestRecovery().Build();
+        await scheduler.ScheduleJob(job, TriggerBuilder.Create(clock)
+            .WithIdentity("hourly", "occurrence")
+            .ForJob(jobKey)
+            .StartAt(due)
+            .WithRetryPolicy(retryEveryFiveMinutes)
+            .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever().WithMisfireInstruction(SimpleTriggerMisfireInstruction.FireNow))
+            .Build());
+
+        // The occurrence fails on time, and its retry is due five minutes later.
+        TriggerFiredBundle first = await Fire(store, clock);
+        using JobExecutionContextImpl context = new(scheduler, first, new RecordingJob());
+        SchedulerInstruction instruction = first.Trigger.ExecutionComplete(context, new JobExecutionException(new InvalidOperationException("boom")));
+        instruction.Should().Be(SchedulerInstruction.RetryTrigger, "the premise: a failure with attempts left is retried");
+        await store.TriggeredJobComplete(first.Trigger, first.JobDetail, instruction);
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        TriggerFiredBundle retry = await Fire(store, clock);
+        OccurrenceOf(scheduler, retry).Should().Be(new FiringOccurrence(due, FiringOrigin.Schedule) { RetryAttempt = 1 },
+            "the premise: the retry left behind serves the occurrence due at nine");
+
+        // No completion: this is where the node dies.
+        return retry;
+    }
+
+    /// <summary>
+    /// What the run shell reports for a firing the shutdown cancelled, to a store that hands such firings back.
+    /// </summary>
+    private static async Task HandBack(IJobStore store, TriggerFiredBundle bundle)
+    {
+        await store.FiringComplete(new TriggeredJobCompleteContext
+        {
+            Trigger = bundle.Trigger,
+            JobDetail = bundle.JobDetail,
+            Instruction = SchedulerInstruction.NoInstruction,
+            Outcome = ExecutionOutcome.Cancelled,
+            HandBackForRecovery = true
+        });
     }
 
     /// <summary>Acquires and fires the one trigger due, as the scheduler thread would.</summary>
@@ -576,12 +651,15 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         return services.BuildServiceProvider();
     }
 
+    /// <summary>What a recovery run served, and the retry policy of the trigger that fired it.</summary>
+    private readonly record struct Recovery(FiringOccurrence Occurrence, RetryPolicy? RetryPolicy);
+
     /// <summary>The recovery run, once it happens.</summary>
     private static class Recordings
     {
-        private static TaskCompletionSource<FiringOccurrence> recovered = NewSource();
+        private static TaskCompletionSource<Recovery> recovered = NewSource();
 
-        public static Task<FiringOccurrence> Recovered => recovered.Task;
+        public static Task<Recovery> Recovered => recovered.Task;
 
         public static void Reset()
         {
@@ -592,13 +670,13 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         {
             if (context.Recovering)
             {
-                recovered.TrySetResult(context.GetOccurrence());
+                recovered.TrySetResult(new Recovery(context.GetOccurrence(), context.Trigger.RetryPolicy));
             }
         }
 
-        private static TaskCompletionSource<FiringOccurrence> NewSource()
+        private static TaskCompletionSource<Recovery> NewSource()
         {
-            return new TaskCompletionSource<FiringOccurrence>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return new TaskCompletionSource<Recovery>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
     }
 
