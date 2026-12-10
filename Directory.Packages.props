@@ -119,8 +119,8 @@
       alone, floored below, so none of these reaches a nuspec. One line for the EF Core family, at the patch the
       competitor benchmark measured TickerQ on.
     -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <!--
       The current stable line, 11.x since #4277. It once spent a while on 11.0.0-preview.*, while .NET 10
       was itself in preview and Dependabot kept it walking that line, which no shipped package took,
