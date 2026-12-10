@@ -38,6 +38,8 @@
          schema, so nothing else is needed. -->
     <PackageReference Include="Microsoft.Data.SQLite" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- GHSA-rqwp-67g9-2w53: bunit's Microsoft.AspNetCore.Components.Forms brings a vulnerable copy. -->
+    <PackageReference Include="Microsoft.Extensions.Validation" />
     <!-- The MCP client Quartz.Mcp's tests call the endpoint with, at the server's floor. -->
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="PublicApiGenerator" />

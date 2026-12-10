@@ -249,6 +249,7 @@ updates:
         patterns:
           - "Microsoft.Extensions.*"
           - "Microsoft.AspNetCore.*"
+          - "Microsoft.Bcl.*"
           - "System.*"
       # Web/API packages used by the samples and the server host.
       web:
