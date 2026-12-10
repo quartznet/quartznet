@@ -204,9 +204,9 @@ no policy of its own, so the job type's policy or the default retries them. `[Re
 that.
 
 **Recovery keeps the trigger's policy.** The trigger that [recovers](../tutorial/more-about-jobs.md) a job a
-dead node was running is retried under the policy of the trigger that fired, from the attempt that firing was,
-and inherits only when that trigger has none: a backfill's slot has its trigger's, a manual run none. Before
-4.10 it always inherited, and a recovery a 4.9 node stores still does.
+dead node was running is retried under the policy of the trigger that fired, from the attempt that firing was.
+It inherits only when that trigger has no policy of its own: a backfill's slot has its trigger's, a manual run
+none. Before 4.10 it always inherited, and a recovery a 4.9 node stores still does.
 
 **Mark a job that must not run twice with `[RetryPolicy(0)]`.** It lives in code, so no node can drop it. A
 trigger's `RetryPolicy.None` is a stored value, which a 4.3 node empties when it fires the trigger.
