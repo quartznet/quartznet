@@ -199,10 +199,14 @@ and the default cover triggers stored before them, and the `RETRY_POLICY` column
 **Every node decides for itself.** A node reads the attribute from its own build and the default from its
 own configuration, so deploy the same on every node. A node older than 4.4 ignores both.
 
-**Manual runs and recovery inherit too.** `TriggerJob`, the dashboard's *Run now* and *Run again*, and the
-trigger that [recovers](../tutorial/more-about-jobs.md) a job a dead node was running all fire on a trigger
-with no policy of its own, so the job type's policy or the default retries them. `[RetryPolicy(0)]` on the job
-stops that.
+**Manual runs inherit too.** `TriggerJob` and the dashboard's *Run now* and *Run again* fire on a trigger with
+no policy of its own, so the job type's policy or the default retries them. `[RetryPolicy(0)]` on the job stops
+that.
+
+**Recovery keeps the trigger's policy.** The trigger that [recovers](../tutorial/more-about-jobs.md) a job a
+dead node was running is retried under the policy of the trigger that fired, from the attempt that firing was,
+and inherits only when that trigger has none: a backfill's slot has its trigger's, a manual run none. Before
+4.10 it always inherited, and a recovery a 4.9 node stores still does.
 
 **Mark a job that must not run twice with `[RetryPolicy(0)]`.** It lives in code, so no node can drop it. A
 trigger's `RetryPolicy.None` is a stored value, which a 4.3 node empties when it fires the trigger.
@@ -309,9 +313,8 @@ What a hand-back does:
 * Records a `Cancelled` history row with the summary *Handed back for recovery: the scheduler shut down
   while it ran.* Log event `3054` names the recovery trigger.
 
-The replay is an ordinary recovery trigger, as after a crash. It has no policy of its own, nor the original
-trigger's, so a failed replay is retried by the job type's `[RetryPolicy]` or the scheduler's default, from
-attempt `0`; see
+The replay is an ordinary recovery trigger, as after a crash: a failed replay is retried under the original
+trigger's policy, from the attempt the cancelled firing was; see
 [Declare it on the job, or set a default](#declare-it-on-the-job-or-set-a-default). Handed back again, it
 keeps the markers of the original firing.
 

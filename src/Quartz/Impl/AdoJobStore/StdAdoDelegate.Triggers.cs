@@ -443,6 +443,10 @@ public partial class StdAdoDelegate
             }
 
             trigger.JobDataMap = jd;
+
+            // The policy of the trigger that fired, so a failing replay is retried as that firing would
+            // have been rather than under the job type's or the scheduler's.
+            trigger.RetryPolicy = await SelectTriggerRetryPolicy(conn, key, cancellationToken).ConfigureAwait(false);
         }
 
         return triggers;
@@ -1846,6 +1850,33 @@ public partial class StdAdoDelegate
         }
 
         return new JobDataMap();
+    }
+
+    /// <summary>
+    /// The retry policy a trigger's row stores, which a recovery trigger standing in for one of its
+    /// firings carries.
+    /// </summary>
+    /// <remarks>
+    /// Internal rather than a member of <see cref="IDriverDelegate" />: under a delegate of another lineage
+    /// a replay has no policy of its own and answers to the job type's or the scheduler's, as before 4.10.
+    /// A row that is gone, or a policy this version cannot read, answers <see langword="null" />, as the
+    /// trigger's own read does.
+    /// </remarks>
+    /// <param name="conn">The unit of work.</param>
+    /// <param name="triggerKey">The trigger that fired.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    internal async ValueTask<RetryPolicy?> SelectTriggerRetryPolicy(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        CancellationToken cancellationToken = default)
+    {
+        using var cmd = PrepareCommand(conn, ReplaceTablePrefix(StdAdoConstants.SqlSelectTriggerRetryPolicy));
+        AddCommandParameter(cmd, SqlParameters.SchedulerName, schedulerName);
+        AddCommandParameter(cmd, SqlParameters.TriggerName, triggerKey.Name);
+        AddCommandParameter(cmd, SqlParameters.TriggerGroup, triggerKey.Group);
+
+        object? stored = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return RetryPolicy.TryParse(stored as string, out RetryPolicy? retryPolicy) ? retryPolicy : null;
     }
 
     /// <inheritdoc />
