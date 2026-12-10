@@ -365,20 +365,55 @@ public sealed class FiringOccurrenceRecoverySqliteTest
     public async Task AFailingReplayOfARetryIsRetriedUnderItsTriggersPolicy([Values] RecoveryPath path)
     {
         FakeTimeProvider clock = new(due);
+        await ReplayOn(path, clock, node => LeaveARetryBehind(node, clock), (scheduler, store) => TheReplayFailsAndIsRetried(scheduler, store, clock));
+    }
+
+    /// <summary>
+    /// A replay keeps a trigger's <see cref="RetryPolicy.None" /> too, so the job type's policy does not retry
+    /// it. The recovery trigger used to have no policy of its own, and the job type's retried the replay of a
+    /// trigger that refuses retries.
+    /// </summary>
+    [Test]
+    public async Task AFailingReplayOfATriggerThatRefusesRetriesIsNotRetriedByItsJobTypesPolicy([Values] RecoveryPath path)
+    {
+        FakeTimeProvider clock = new(due);
+        await ReplayOn(path, clock, node => LeaveAFiringThatRefusesRetriesBehind(node, clock), async (scheduler, store) =>
+        {
+            TriggerFiredBundle replay = await Fire(store, clock);
+            replay.Trigger.Key.Group.Should().Be(SchedulerConstants.DefaultRecoveryGroup, "the premise: the recovery trigger fires");
+            replay.Trigger.RetryPolicy.Should().Be(RetryPolicy.None, "a replay keeps the trigger's refusal");
+
+            using JobExecutionContextImpl context = new(scheduler, replay, new RetryingJob());
+            context.RetryPolicy.Should().BeNull("the trigger's refusal wins over the job type's policy");
+            replay.Trigger.ExecutionComplete(context, new JobExecutionException(new InvalidOperationException("boom")))
+                .Should().Be(SchedulerInstruction.DeleteTrigger, "a failing replay nothing retries is spent");
+        });
+    }
+
+    /// <summary>
+    /// Leaves a firing behind on a node, has <paramref name="path" /> recover it, and hands the node that
+    /// holds the replay to <paramref name="replay" />, which fires it.
+    /// </summary>
+    private async Task ReplayOn(
+        RecoveryPath path,
+        FakeTimeProvider clock,
+        Func<ServiceProvider, Task<TriggerFiredBundle>> leaveBehind,
+        Func<IScheduler, IJobStore, Task> replay)
+    {
         switch (path)
         {
             case RecoveryPath.ClusterRecovery:
             {
                 await using ServiceProvider dead = BuildNode("node-a", clock);
-                await LeaveARetryBehind(dead, clock);
+                await leaveBehind(dead);
 
                 await using ServiceProvider survivor = BuildNode("node-b", clock);
                 IScheduler scheduler = await survivor.GetRequiredService<ISchedulerFactory>().GetScheduler();
                 AdoJobStoreBase store = (AdoJobStoreBase) survivor.GetRequiredService<IJobStore>();
                 store.Clustered = true;
-                (await store.CheckIn(Guid.NewGuid())).Should().BeTrue("the premise: the check-in recovers the dead node's retry");
+                (await store.CheckIn(Guid.NewGuid())).Should().BeTrue("the premise: the check-in recovers the dead node's firing");
 
-                await TheReplayFailsAndIsRetried(scheduler, store, clock);
+                await replay(scheduler, store);
                 break;
             }
 
@@ -387,9 +422,9 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                 await using ServiceProvider node = BuildNode("one", clock, handBack: true);
                 IScheduler scheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
                 IJobStore store = node.GetRequiredService<IJobStore>();
-                await HandBack(store, await LeaveARetryBehind(node, clock));
+                await HandBack(store, await leaveBehind(node));
 
-                await TheReplayFailsAndIsRetried(scheduler, store, clock);
+                await replay(scheduler, store);
                 break;
             }
 
@@ -397,7 +432,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
             {
                 await using (ServiceProvider killed = BuildNode("one", clock))
                 {
-                    await LeaveARetryBehind(killed, clock);
+                    await leaveBehind(killed);
                 }
 
                 await using ServiceProvider restarted = BuildNode("one", clock);
@@ -410,7 +445,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                 await store.SchedulerStarted();
                 try
                 {
-                    await TheReplayFailsAndIsRetried(scheduler, store, clock);
+                    await replay(scheduler, store);
                 }
                 finally
                 {
@@ -590,6 +625,26 @@ public sealed class FiringOccurrenceRecoverySqliteTest
     }
 
     /// <summary>
+    /// What a node killed mid-execution leaves in the database: the firing due at nine of a job type whose own
+    /// policy retries it, on a trigger that refuses retries, never completed.
+    /// </summary>
+    private static async Task<TriggerFiredBundle> LeaveAFiringThatRefusesRetriesBehind(ServiceProvider node, FakeTimeProvider clock)
+    {
+        IScheduler scheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        IJobDetail job = JobBuilder.Create<RetryingJob>().WithIdentity(jobKey).StoreDurably().RequestRecovery().Build();
+        await scheduler.ScheduleJob(job, TriggerBuilder.Create(clock)
+            .WithIdentity("hourly", "occurrence")
+            .ForJob(jobKey)
+            .StartAt(due)
+            .WithRetryPolicy(RetryPolicy.None)
+            .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever())
+            .Build());
+
+        // No completion: this is where the node dies.
+        return await Fire(node.GetRequiredService<IJobStore>(), clock);
+    }
+
+    /// <summary>
     /// What the run shell reports for a firing the shutdown cancelled, to a store that hands such firings back.
     /// </summary>
     private static async Task HandBack(IJobStore store, TriggerFiredBundle bundle)
@@ -685,6 +740,16 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
             Recordings.Record(context);
+            return default;
+        }
+    }
+
+    /// <summary>A job type whose own policy retries it, which a trigger's <see cref="RetryPolicy.None" /> refuses.</summary>
+    [RetryPolicy(3, "00:01:00")]
+    public sealed class RetryingJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
             return default;
         }
     }
