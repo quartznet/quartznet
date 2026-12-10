@@ -1681,6 +1681,43 @@ public abstract class JobStoreContractTest
     }
 
     /// <summary>
+    /// A job timeout given as data comes back out of every store as it went in, on the job and on the trigger, and
+    /// zero — no timeout at all — as zero rather than as no budget of its own (#4560).
+    /// </summary>
+    /// <remarks>
+    /// It is a string in the data map, so what this holds every store to is that the map keeps it: written, read
+    /// back, replaced with the rest of an update's map, and taken away by a rebuilt trigger's definition.
+    /// </remarks>
+    [Test]
+    public async Task AJobTimeoutGivenAsDataComesBackOutOfTheStore()
+    {
+        IJobDetail job = JobBuilder.Create<ContractTestJob>().WithIdentity("bounded", JobGroupA).WithJobTimeout(TimeSpan.Zero).Build();
+        IOperableTrigger trigger = (IOperableTrigger) TriggerBuilder.Create()
+            .WithIdentity("bounded", TriggerGroupA)
+            .ForJob(job.Key)
+            .WithSimpleSchedule(x => x.WithInterval(TimeSpan.FromHours(1)).RepeatForever())
+            .StartAt(RoundTripStart)
+            .WithJobTimeout(TimeSpan.FromMilliseconds(90_250))
+            .Build();
+        trigger.ComputeFirstFireTimeUtc(null);
+        await Store.ScheduleJob(job, trigger);
+
+        (await Store.GetJob(job.Key))!.GetJobTimeout().Should().Be(TimeSpan.Zero,
+            "zero says the job's firings have no timeout, and read back as nothing it would hand them the scheduler's");
+        (await Store.GetTrigger(trigger.Key))!.GetJobTimeout().Should().Be(TimeSpan.FromMilliseconds(90_250));
+
+        JobDataMap changed = new() { [SchedulerConstants.JobTimeout] = "00:00:05" };
+        (await Store.UpdateTriggerDetails(trigger.Key, new TriggerDetailsUpdate().WithJobDataMap(changed))).Should().BeTrue();
+        (await Store.GetTrigger(trigger.Key))!.GetJobTimeout().Should().Be(TimeSpan.FromSeconds(5),
+            "the dashboard's Edit details sends the budget in the map it replaces");
+
+        IOperableTrigger replacement = (IOperableTrigger) (await Store.GetTrigger(trigger.Key))!.GetTriggerBuilder().WithJobTimeout(null).Build();
+        replacement.ComputeFirstFireTimeUtc(null);
+        (await Store.ReplaceTrigger(trigger.Key, replacement)).Should().BeTrue();
+        (await Store.GetTrigger(trigger.Key))!.GetJobTimeout().Should().BeNull("a definition that names no budget takes the stored one away");
+    }
+
+    /// <summary>
     /// Acquisition and the misfire decision read each trigger's own threshold, shorter or longer than the
     /// store's, on every dialect the statements run on (#4070).
     /// </summary>

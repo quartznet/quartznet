@@ -55,7 +55,7 @@ One one-shot trigger per slot, for the same job:
 | Group | `backfill:` and the trigger's group; `SchedulerConstants.BackfillGroupPrefix` |
 | Name | the trigger's name, `@`, the slot in UTC: `nightly-export@2026-09-01T02:00:00Z` |
 | Job data | the trigger's, plus the slot under `SchedulerConstants.BackfillOriginalFireTime`, and `BackfillOptions.RequestedBy` in place of any requester the trigger's data held |
-| Priority, retry policy, preferred node | the trigger's |
+| Priority, retry policy, job timeout, preferred node | the trigger's |
 | Execution group | `BackfillOptions.ExecutionGroup`, else the trigger's |
 | Calendar | none; the slot has been checked against it |
 | Misfire instruction | `FireNow` |

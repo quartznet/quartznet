@@ -226,6 +226,7 @@ public sealed class SchedulerBackfillExtensionsTest
             .WithPriority(8)
             .WithExecutionGroup("imports")
             .WithRetryPolicy(RetryPolicy.Fixed(3, TimeSpan.FromMinutes(1)))
+            .WithJobTimeout(TimeSpan.FromMinutes(10))
             .WithPreferredNode(PreferredNode.For("node-a"))
             .StartAt(since)
             .WithCronSchedule("0 0 * * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc))
@@ -240,6 +241,7 @@ public sealed class SchedulerBackfillExtensionsTest
         stored.Priority.Should().Be(8);
         stored.ExecutionGroup.Should().Be("imports", "the firing counts against the limits the original's firings count against");
         stored.RetryPolicy.Should().Be(RetryPolicy.Fixed(3, TimeSpan.FromMinutes(1)));
+        stored.GetJobTimeout().Should().Be(TimeSpan.FromMinutes(10), "a slot is a run of the original's schedule, on the original's budget (#4560)");
         stored.PreferredNode.Should().Be(PreferredNode.For("node-a"));
         stored.Description.Should().Be("Backfill of reports.hourly for 2026-09-09T00:00:00Z");
     }

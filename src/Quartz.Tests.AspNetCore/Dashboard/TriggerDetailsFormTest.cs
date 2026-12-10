@@ -185,6 +185,65 @@ public sealed class TriggerDetailsFormTest
     }
 
     [Test]
+    public void TheJobTimeoutIsEditedAsATimeSpanZeroForNoneAndClearedWithBlank()
+    {
+        TriggerDetailsForm form = TriggerDetailsForm.From(Cron());
+        form.JobTimeout.Should().BeEmpty("a trigger with no budget of its own shows nothing to edit");
+        TriggerDetailsForm.JobTimeoutOf(Cron().JobDataMap).Should().Be("\u2014");
+
+        form.JobTimeout = "00:10:00";
+        TriggerDetailsEdit set = form.Build();
+
+        set.Errors.Should().BeEmpty();
+        set.Update!.HasJobDataMap.Should().BeTrue("the budget is the trigger's data, so it is sent in the map the update replaces");
+        set.Update.JobDataMap!.GetString(SchedulerConstants.JobTimeout).Should().Be("00:10:00");
+        set.Changes.Should().Equal(["job timeout inherited → 00:10:00"], "the map is sent, but only the budget changed, and that is what is said");
+
+        ITrigger unbounded = TriggerBuilder.Create().WithIdentity("t").ForJob("j").WithCronSchedule("0 0 1 * * ?")
+            .UsingJobData("region", "eu")
+            .WithJobTimeout(TimeSpan.Zero)
+            .Build();
+        TriggerDetailsForm.JobTimeoutOf(unbounded.JobDataMap).Should().Be("None", "zero is a trigger whose firings have no timeout");
+        TriggerDetailsForm clearing = TriggerDetailsForm.From(unbounded);
+        clearing.JobTimeout.Should().Be("00:00:00");
+        clearing.Build().Update.Should().BeNull("an unchanged budget is not an edit");
+
+        clearing.JobTimeout = " ";
+        TriggerDetailsEdit cleared = clearing.Build();
+        cleared.Update!.JobDataMap!.ContainsKey(SchedulerConstants.JobTimeout).Should().BeFalse("blank takes the trigger's own budget away");
+        cleared.Update.JobDataMap!.GetString("region").Should().Be("eu", "and leaves the rest of its data as it was");
+        cleared.Changes.Should().Equal("job timeout none → inherited");
+    }
+
+    [Test]
+    public void ABudgetAndTheDataEditedTogetherAreBothSent()
+    {
+        TriggerDetailsForm form = TriggerDetailsForm.From(Cron());
+
+        form.JobTimeout = "00:01:00";
+        form.JobDataMap["region"] = "eu";
+        TriggerDetailsEdit edit = form.Build();
+
+        edit.Update!.JobDataMap!.GetString(SchedulerConstants.JobTimeout).Should().Be("00:01:00",
+            "an edit of the map does not lose the budget written into it");
+        edit.Update.JobDataMap!.GetString("region").Should().Be("eu");
+        edit.Changes.Should().Contain("job timeout inherited → 00:01:00").And.Contain(change => change.StartsWith("job data map", StringComparison.Ordinal));
+    }
+
+    [TestCase("-00:05:00")]
+    [TestCase("300")]
+    public void AJobTimeoutThatIsNotOneIsSaidAndNotSent(string written)
+    {
+        TriggerDetailsForm form = TriggerDetailsForm.From(Cron());
+
+        form.JobTimeout = written;
+        TriggerDetailsEdit edit = form.Build();
+
+        edit.Update.Should().BeNull();
+        edit.Errors.Should().ContainSingle().Which.Should().StartWith($"Job timeout: '{written}' is not a job timeout.");
+    }
+
+    [Test]
     public void ASimpleTriggerIsOfferedMeasuringFromCompletionAndACronTriggerIsNot()
     {
         TriggerDetailsForm form = TriggerDetailsForm.From(TriggerBuilder.Create().WithIdentity("t").ForJob("j")

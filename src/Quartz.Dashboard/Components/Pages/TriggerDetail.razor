@@ -204,6 +204,7 @@
                 <tr><th>Previous fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
                 <tr><th>Retry policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
                 <tr><th>Retry attempt</th><td>@_trigger.RetryAttempt</td></tr>
+                <tr><th>Job timeout</th><td data-testid="trigger-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_trigger.JobDataMap)</td></tr>
                 <tr><th>Overlap policy</th><td>@_trigger.OverlapPolicy</td></tr>
                 @if (_trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true })
                 {

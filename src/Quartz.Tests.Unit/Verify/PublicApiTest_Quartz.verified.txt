@@ -1415,6 +1415,19 @@ namespace Quartz
         public JobTimeoutAttribute(string timeout) { }
         public System.TimeSpan Timeout { get; }
     }
+    public static class JobTimeoutExtensions
+    {
+        public static System.TimeSpan? GetJobTimeout(this Quartz.IJobDetail job) { }
+        public static System.TimeSpan? GetJobTimeout(this Quartz.ITrigger trigger) { }
+        public static Quartz.IJobConfigurator<TJob> WithJobTimeout<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob>(this Quartz.IJobConfigurator<TJob> configurator, System.TimeSpan? timeout)
+            where TJob : Quartz.IJob { }
+        public static Quartz.ITriggerConfigurator<TJob> WithJobTimeout<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob>(this Quartz.ITriggerConfigurator<TJob> configurator, System.TimeSpan? timeout)
+            where TJob : Quartz.IJob { }
+        public static Quartz.JobBuilder<TJob> WithJobTimeout<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob>(this Quartz.JobBuilder<TJob> builder, System.TimeSpan? timeout)
+            where TJob : Quartz.IJob { }
+        public static Quartz.TriggerBuilder<TJob> WithJobTimeout<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)]  TJob>(this Quartz.TriggerBuilder<TJob> builder, System.TimeSpan? timeout)
+            where TJob : Quartz.IJob { }
+    }
     public sealed class JobType : System.IEquatable<Quartz.JobType>
     {
         public JobType([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)] System.Type type) { }
@@ -2002,6 +2015,7 @@ namespace Quartz
         public const string FailedJobOriginalTriggerScheduledFireTime = "QRTZ_FAILED_JOB_ORIG_TRIGGER_SCHEDULED_FIRETIME_AS_STRING";
         public const string ForceJobDataMapDirty = "QRTZ_FORCE_JOB_DATAMAP_DIRTY";
         public const string JobInput = "QRTZ_JOB_INPUT";
+        public const string JobTimeout = "QRTZ_JOB_TIMEOUT";
         public const string ManualTrigger = "QRTZ_MANUAL_TRIGGER";
         public const string ScheduledJobGroup = "QRTZ_SCHEDULED";
         public const string StartupGroup = "QRTZ_STARTUP";

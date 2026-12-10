@@ -37,6 +37,10 @@ namespace Quartz.Util;
 /// against this while the options are validated, so that the report names the setting and the ceiling.
 /// </para>
 /// <para>
+/// A job timeout is the exception that times its way past the ceiling: the timeout middleware re-arms its
+/// timer for what is left of a longer budget, so a budget is never refused for its length.
+/// </para>
+/// <para>
 /// A duration that ends up somewhere else is a separate question and gets a separate answer:
 /// <c>IdleWaitTime</c> is spent on a <see cref="SemaphoreSlim" />, which takes a timeout of any length,
 /// so it is bounded below and not above. <c>TimerLimitsTest</c> holds both of those facts to what the

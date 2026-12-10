@@ -140,8 +140,8 @@ services.AddQuartz(q =>
 |---|---|
 | `[DisallowConcurrentExecution]` | `.DisallowConcurrentExecution()` in `AddJob`'s `configure`; both stores enforce it |
 | `[PersistJobDataAfterExecution]` | `.PersistJobDataAfterExecution()` in `AddJob`'s `configure` |
-| `[JobTimeout]` | [`AddJobTimeout(defaultTimeout)`](job-execution-middleware.md#timing-a-job-out); there is no attribute to put on a lambda |
-| Retry policy, execution group, preferred node, calendar | on the trigger, as for any job |
+| `[JobTimeout]` | [`WithJobTimeout` on the job or the trigger, or `AddJobTimeout(defaultTimeout)` for every job](job-execution-middleware.md#timing-a-job-out); there is no attribute to put on a lambda |
+| Retry policy, job timeout, execution group, preferred node, calendar | on the trigger, as for any job |
 | Middleware, listeners, execution history, metrics | unchanged; the job type they report is `DelegateJob` |
 | `ConfigureJobScope` | runs before the handler's services are resolved |
 
@@ -149,7 +149,7 @@ services.AddQuartz(q =>
 ```csharp
 services.AddQuartz(q =>
 {
-    // DelegateJob carries no [JobTimeout], so the scheduler-wide default bounds it.
+    // DelegateJob carries no [JobTimeout], so a budget of the job's or the trigger's own, or the scheduler-wide default, bounds it.
     q.AddJobTimeout(TimeSpan.FromMinutes(5));
 
     q.AddJob(
@@ -167,6 +167,7 @@ services.AddQuartz(q =>
     q.AddTrigger(trigger => trigger
         .ForJob("reindex", "maintenance")
         .WithCronSchedule("0 0/15 * * * ?")
+        .WithJobTimeout(TimeSpan.FromMinutes(10))
         .WithRetryPolicy(RetryPolicy.Exponential(3, TimeSpan.FromSeconds(30))));
 });
 ```
@@ -175,7 +176,6 @@ services.AddQuartz(q =>
 ## When to write an `IJob` class instead
 
 * The job needs a typed input: `IJob<TInput>` and `ScheduleJob<TJob, TInput>` take a class.
-* It needs a `[JobTimeout]` of its own, rather than the scheduler-wide default.
 * It should be tested, reused or found by name in the code base.
 * Job data should arrive as properties.
 * Not every node that runs the scheduler registers the same jobs. A class resolves by its type name; a

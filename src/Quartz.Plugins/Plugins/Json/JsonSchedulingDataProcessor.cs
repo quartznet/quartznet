@@ -327,6 +327,7 @@ internal sealed class JsonSchedulingDataProcessor : XmlSchedulingDataProcessor
             else tb.ForJob(triggerJobName);
             if (continuation.Parent is { } continuationParent) tb.StartAfter(continuationParent, continuation.When);
             if (SchedulingFileValues.ReadMisfireThreshold(NormalizeEmpty(triggerDef.MisfireThreshold), $"Trigger '{triggerName}'") is { } misfireThreshold) tb.WithMisfireThreshold(misfireThreshold);
+            tb.WithJobTimeout(SchedulingFileValues.ReadJobTimeout(NormalizeEmpty(triggerDef.JobTimeout), $"Trigger '{triggerName}'"));
 
             var trigger = (IMutableTrigger) tb
                 .WithDescription(triggerDef.Description?.TrimEmptyToNull())

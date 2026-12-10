@@ -79,9 +79,30 @@ public static class JobExecutionMiddlewareSamples
             // every job gets five minutes, unless it says otherwise
             q.AddJobTimeout(TimeSpan.FromMinutes(5));
 
-            // or: no scheduler-wide budget, and only the jobs carrying [JobTimeout] are bounded
+            // or: no scheduler-wide budget, and only the jobs and triggers that carry one are bounded
             q.AddJobTimeout();
         });
+
+        #endregion
+    }
+
+    public static async Task TimeoutOnTheTrigger(IScheduler scheduler, IReadOnlyList<ScheduledReport> reports)
+    {
+        #region sample_job_timeout_trigger
+
+        // A schedule kept as data: each row holds a cron expression and a budget.
+        foreach (ScheduledReport report in reports)
+        {
+            ITrigger trigger = TriggerBuilder.Create()
+                .WithIdentity(report.Name, "reports")
+                .ForJob("report", "reports")
+                .WithCronSchedule(report.Cron)
+                // null for none of its own; TimeSpan.Zero for no timeout, whatever the job or the scheduler says
+                .WithJobTimeout(report.Timeout)
+                .Build();
+
+            await scheduler.ScheduleJob(trigger);
+        }
 
         #endregion
     }
@@ -128,6 +149,11 @@ public sealed class NightlyRebuildJob : IJob
 }
 
 #endregion
+
+/// <summary>
+/// A row of an application's own schedule table, for the trigger-level timeout sample.
+/// </summary>
+public sealed record ScheduledReport(string Name, string Cron, TimeSpan? Timeout);
 
 #region sample_job_middleware_start_jitter
 

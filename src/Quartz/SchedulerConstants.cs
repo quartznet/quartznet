@@ -191,6 +191,28 @@ public static class SchedulerConstants
     public const string JobInput = "QRTZ_JOB_INPUT";
 
     /// <summary>
+    /// The <see cref="JobDataMap" /> key a job timeout is carried under, on the job's own map or — overriding it
+    /// — on the trigger's, as a <see cref="TimeSpan" /> in constant (<c>"c"</c>) form: how long a firing may run
+    /// before the timeout middleware interrupts it, <c>00:00:00</c> for no timeout (#4560).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A string, for the reason <see cref="JobInput" /> is one: it survives every path a job's or a trigger's data
+    /// takes — every store, serializer and wire format, a backfill's slots, a recovered firing — so every node and
+    /// reader of a cluster sees the same budget, and no column has to be migrated to hold it. A 4.9 node keeps the
+    /// key as data and ignores it.
+    /// </para>
+    /// <para>
+    /// Set it with <c>WithJobTimeout</c> on a job or trigger builder rather than by spelling this key, and read it
+    /// with <see cref="JobTimeoutExtensions.GetJobTimeout(IJobDetail)" />. A value that does not parse is no budget,
+    /// and the timeout middleware says so in its log each time it reads one.
+    /// </para>
+    /// </remarks>
+    /// <seealso cref="JobTimeoutExtensions" />
+    /// <seealso cref="JobTimeoutAttribute" />
+    public const string JobTimeout = "QRTZ_JOB_TIMEOUT";
+
+    /// <summary>
     /// The <see cref="JobDataMap" /> key on a job's own map that holds the window it must have succeeded within,
     /// as a <see cref="TimeSpan" /> in constant (<c>"c"</c>) form (#4502).
     /// </summary>

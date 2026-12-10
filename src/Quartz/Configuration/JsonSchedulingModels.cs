@@ -65,6 +65,15 @@ internal sealed class JsonTriggerDefinition
     /// </summary>
     public string? MisfireThreshold { get; set; }
 
+    /// <summary>
+    /// How long a firing of the trigger may run before it is interrupted and reported as having timed out,
+    /// as a <see cref="TimeSpan" /> in its invariant form — <c>00:05:00</c> for five minutes, <c>00:00:00</c>
+    /// for no timeout, in <c>"c"</c> form. Absent means the job's, the job type's <c>[JobTimeout]</c> or the
+    /// scheduler's default, and nothing enforces it without <c>AddJobTimeout</c>. Written into the trigger's data,
+    /// as <c>WithJobTimeout</c> writes it. A setting rather than a kind of trigger, so any schedule below can carry it.
+    /// </summary>
+    public string? JobTimeout { get; set; }
+
     public DateTimeOffset? StartTime { get; set; }
     public int? StartTimeSecondsInFuture { get; set; }
     public DateTimeOffset? EndTime { get; set; }

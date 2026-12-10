@@ -393,6 +393,7 @@ internal class XmlSchedulingDataProcessor
                 $"XML trigger '{triggerName}'");
             OverlapPolicy triggerOverlapPolicy = SchedulingFileValues.ReadOverlapPolicy(triggerNode.OverlapPolicy.TrimEmptyToNull(), $"XML trigger '{triggerName}'");
             TimeSpan? triggerMisfireThreshold = SchedulingFileValues.ReadMisfireThreshold(triggerNode.MisfireThreshold.TrimEmptyToNull(), $"XML trigger '{triggerName}'");
+            TimeSpan? triggerJobTimeout = SchedulingFileValues.ReadJobTimeout(triggerNode.JobTimeout.TrimEmptyToNull(), $"XML trigger '{triggerName}'");
             string triggerJobName = triggerNode.JobName.TrimEmptyToNull()!;
             string triggerJobGroup = triggerNode.JobGroup.TrimEmptyToNull() ?? Key<string>.DefaultGroup;
 
@@ -497,6 +498,8 @@ internal class XmlSchedulingDataProcessor
             {
                 triggerBuilder.WithMisfireThreshold(misfireThreshold);
             }
+
+            triggerBuilder.WithJobTimeout(triggerJobTimeout);
 
             IMutableTrigger trigger = (IMutableTrigger) triggerBuilder.Build();
 

@@ -124,6 +124,7 @@ public sealed class TriggerDetailsEditorTest
         page.Find("#trigger-edit-misfire").Change(((int) CronTriggerMisfireInstruction.DoNothing).ToString(System.Globalization.CultureInfo.InvariantCulture));
         page.Find("#trigger-edit-overlap").Change("Skip");
         page.Find("#trigger-edit-misfire-threshold").Change("00:05:00");
+        page.Find("#trigger-edit-job-timeout").Change("00:10:00");
         page.Find(".qz-trigger-editor-save").Click();
 
         page.WaitForAssertion(() => A.CallTo(() => context.Api.UpdateTriggerDetails(
@@ -135,8 +136,9 @@ public sealed class TriggerDetailsEditorTest
                     && update.MisfireInstructionFamily == TriggerFamily.Cron
                     && update.HasOverlapPolicy && update.OverlapPolicy == OverlapPolicy.Skip
                     && update.HasMisfireThreshold && update.MisfireThreshold == TimeSpan.FromMinutes(5)
+                    && update.HasJobDataMap && update.JobDataMap!.GetString(SchedulerConstants.JobTimeout) == "00:10:00"
                     && !update.HasDescription && !update.HasCalendarName && !update.HasRetryPolicy
-                    && !update.HasExecutionGroup && !update.HasPreferredNode && !update.HasJobDataMap),
+                    && !update.HasExecutionGroup && !update.HasPreferredNode),
                 A<CancellationToken>._))
             .MustHaveHappenedOnceExactly());
         page.WaitForAssertion(() => page.FindAll("[data-testid=trigger-editor]").Should().BeEmpty(

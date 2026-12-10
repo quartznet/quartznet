@@ -112,6 +112,8 @@ matching on its text is not.
 | 1091 | Debug | `Quartz` | `"Job {JobKey} finished before the interrupt its timeout asked for reached fire instance {FireInstanceId}"` |
 | 1092 | Error | `Quartz` | `"Interrupting timed out job {JobKey}, fire instance {FireInstanceId}, failed"` |
 | 1093 | Information | `Quartz` | `"Scheduler {SchedulerIdentifier} {Verb} execution groups {Groups}{ClusterNote}"` |
+| 1094 | Warning | `Quartz` | `"Job {JobKey}, fired by trigger {TriggerKey}, carries a job timeout of {Budget}, but this scheduler has no timeout middleware to enforce it: call AddJobTimeout() when configuring the scheduler. Said once; every firing that carries a job timeout runs unbounded until then"` |
+| 1095 | Warning | `Quartz` | `"Job {JobKey}, fired by trigger {TriggerKey}, carries '{Value}' as its job timeout, which is not a TimeSpan of zero or more in "c" form; the firing is bounded as if it carried none. Set it with WithJobTimeout"` |
 | 2000 | Information | `Quartz` | `"RAMJobStore initialized."` |
 | 2001 | Warning | `Quartz` | `"Skipping trigger {TriggerKey}: its job {JobKey} no longer exists"` |
 | 2002 | Warning | `Quartz` | `"Trigger {TriggerKey} references calendar '{CalendarName}', which does not exist - the fire was skipped and the trigger will not run until the calendar is added or the reference is cleared."` |

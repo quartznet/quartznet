@@ -99,6 +99,31 @@ public class JobDetailPageTest
     }
 
     /// <summary>
+    /// The job's own job timeout, kept in its data, is shown as a property of the job; one with none says so with a
+    /// dash (#4560).
+    /// </summary>
+    [TestCase("00:10:00", "00:10:00")]
+    [TestCase("00:00:00", "None")]
+    [TestCase(null, "—")]
+    public void ThePageShowsTheJobsOwnJobTimeout(string? stored, string shown)
+    {
+        JobDataMap data = new();
+        if (stored is not null)
+        {
+            data[SchedulerConstants.JobTimeout] = stored;
+        }
+
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(Job() with { JobDataMap = data });
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.Find("[data-testid=job-job-timeout]").TextContent.Should().Be(shown));
+    }
+
+    /// <summary>
     /// The read an action starts keeps the page on screen until it answers, as Refresh does: Pause the reader
     /// pressed stays where it was, and nothing else takes focus. Behind the spinner, on a store or a host that answers
     /// after a delay, the page and the control with it would leave the screen while the read is out, and focus would fall

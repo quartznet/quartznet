@@ -1154,11 +1154,12 @@ public static class QuartzBuilderExtensions
     /// should not have to reproduce it.
     /// </para>
     /// <para>
-    /// <strong>How the budget is found.</strong> The job type's <see cref="JobTimeoutAttribute" />
-    /// decides, and <paramref name="defaultTimeout" /> applies to every job that carries none. A job
-    /// declaring <c>[JobTimeout("00:00:00")]</c> has no timeout at all, so a long-running job is exempt
-    /// from a scheduler-wide default rather than fighting it. Called with no argument, only the jobs
-    /// that declare a budget are bounded.
+    /// <strong>How the budget is found.</strong> A budget given with <c>WithJobTimeout</c> on the trigger
+    /// decides, then one given on the job, then the job type's <see cref="JobTimeoutAttribute" />, and
+    /// <paramref name="defaultTimeout" /> applies to every firing that has none of them. Any of them
+    /// declaring zero means no timeout at all, so a long-running job is exempt from a scheduler-wide default
+    /// rather than fighting it. Called with no argument, only the firings that carry a budget are bounded.
+    /// See <see cref="JobTimeoutExtensions" />.
     /// </para>
     /// <para>
     /// <strong>What a timeout does.</strong> The firing is interrupted through
@@ -1179,8 +1180,9 @@ public static class QuartzBuilderExtensions
     /// </remarks>
     /// <param name="builder">The builder.</param>
     /// <param name="defaultTimeout">
-    /// How long a job that carries no <see cref="JobTimeoutAttribute" /> may run.
-    /// <see langword="null" />, the default, bounds only the jobs that declare a budget of their own.
+    /// How long a firing may run when neither its trigger, its job nor its job type's
+    /// <see cref="JobTimeoutAttribute" /> says. <see langword="null" />, the default, bounds only the
+    /// firings that carry a budget of their own.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="defaultTimeout" /> is zero or negative. A scheduler-wide default of nothing is
@@ -1194,7 +1196,7 @@ public static class QuartzBuilderExtensions
         {
             Throw.ArgumentOutOfRangeException(
                 nameof(defaultTimeout),
-                "A scheduler-wide job timeout must be positive. Leave it out to bound only the jobs that carry [JobTimeout].");
+                "A scheduler-wide job timeout must be positive. Leave it out to bound only the firings that carry a budget of their own.");
         }
 
         return builder.AddJobMiddleware(provider => new JobTimeoutMiddleware(
@@ -1220,9 +1222,9 @@ public static class QuartzBuilderExtensions
     /// </remarks>
     /// <param name="builder">The builder.</param>
     /// <param name="defaultTimeout">
-    /// Answers how long a job that carries no <see cref="JobTimeoutAttribute" /> may run, given this
-    /// scheduler's view of the container. <see langword="null" /> bounds only the jobs that declare a
-    /// budget of their own.
+    /// Answers how long a firing may run when neither its trigger, its job nor its job type's
+    /// <see cref="JobTimeoutAttribute" /> says, given this scheduler's view of the container.
+    /// <see langword="null" /> bounds only the firings that carry a budget of their own.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="defaultTimeout" /> answered zero or negative. A scheduler-wide default of nothing
@@ -1240,7 +1242,7 @@ public static class QuartzBuilderExtensions
             {
                 Throw.ArgumentOutOfRangeException(
                     nameof(defaultTimeout),
-                    "A scheduler-wide job timeout must be positive. Answer null to bound only the jobs that carry [JobTimeout].");
+                    "A scheduler-wide job timeout must be positive. Answer null to bound only the firings that carry a budget of their own.");
             }
 
             return new JobTimeoutMiddleware(

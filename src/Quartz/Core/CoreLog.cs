@@ -213,6 +213,20 @@ internal static partial class CoreLog
     public static partial void JobTimeoutInterruptFailed(this ILogger logger, JobKey jobKey, string fireInstanceId, Exception exception);
 
     /// <summary>
+    /// A firing whose job or trigger carries a job timeout of its own ran on a scheduler with no timeout
+    /// middleware, said once in the scheduler's life (#4560).
+    /// </summary>
+    [LoggerMessage(EventId = 1094, Level = LogLevel.Warning, Message = "Job {JobKey}, fired by trigger {TriggerKey}, carries a job timeout of {Budget}, but this scheduler has no timeout middleware to enforce it: call AddJobTimeout() when configuring the scheduler. Said once; every firing that carries a job timeout runs unbounded until then")]
+    public static partial void JobTimeoutNotEnforced(this ILogger logger, JobKey jobKey, TriggerKey triggerKey, TimeSpan budget);
+
+    /// <summary>
+    /// A job's or a trigger's data holds a job timeout that does not parse, so the firing is bounded by what comes
+    /// after it (#4560).
+    /// </summary>
+    [LoggerMessage(EventId = 1095, Level = LogLevel.Warning, Message = "Job {JobKey}, fired by trigger {TriggerKey}, carries '{Value}' as its job timeout, which is not a TimeSpan of zero or more in \"c\" form; the firing is bounded as if it carried none. Set it with WithJobTimeout")]
+    public static partial void JobTimeoutUnreadable(this ILogger logger, JobKey jobKey, TriggerKey triggerKey, object value);
+
+    /// <summary>
     /// What this node routes, said once at start beside the store it was built with. <c>Verb</c> is
     /// <c>serves</c> or <c>refuses</c>; <c>ClusterNote</c> is empty for a clustered store and says, for
     /// one that is not, that no other node runs what this one refuses.

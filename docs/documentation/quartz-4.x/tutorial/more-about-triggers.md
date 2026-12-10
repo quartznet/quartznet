@@ -147,6 +147,12 @@ ITrigger report = TriggerBuilder.Create()
   by the store's threshold, so roll every node to 4.6 before you rely on it. See
   [Version 4.6](../../database/schema-changes.md#version-4-6).
 
+### A trigger's own job timeout
+
+From 4.10, `WithJobTimeout` gives a trigger's firings a budget of their own, kept in its data, ahead of its
+job's, the job type's `[JobTimeout]` and the scheduler's default; `TimeSpan.Zero` means no timeout. Nothing
+enforces it without `AddJobTimeout`. See [Timing a job out](job-execution-middleware.md#timing-a-job-out).
+
 ### The scheduler's default instruction
 
 A trigger whose instruction nobody stated takes the scheduler's `DefaultMisfireHandling` when it is

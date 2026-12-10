@@ -101,6 +101,14 @@
                    @bind="_form.RetryPolicy" />
         </div>
         <div class="qz-form-group">
+            <label class="qz-form-label" for="trigger-edit-job-timeout">Job timeout</label>
+            <input id="trigger-edit-job-timeout"
+                   class="qz-input qz-input-mono"
+                   placeholder="(inherited)"
+                   title="How long a firing may run before it is interrupted and fails, as a TimeSpan: 00:05:00 is five minutes, 00:00:00 is no timeout — blank inherits the job's, the job type's [JobTimeout] or the scheduler's default. Enforced only by a scheduler that calls AddJobTimeout()"
+                   @bind="_form.JobTimeout" />
+        </div>
+        <div class="qz-form-group">
             <label class="qz-form-label" for="trigger-edit-node-mode">Preferred node</label>
             <select id="trigger-edit-node-mode" class="qz-select" @bind="_form.PreferredNodeMode">
                 <option value="@TriggerDetailsForm.NodeNone">Any node</option>

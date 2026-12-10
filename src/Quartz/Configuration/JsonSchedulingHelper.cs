@@ -203,6 +203,7 @@ internal static class JsonSchedulingHelper
                 $"JSON trigger '{name}'");
             OverlapPolicy overlapPolicy = SchedulingFileValues.ReadOverlapPolicy(NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.OverlapPolicy)]), $"JSON trigger '{name}'");
             TimeSpan? misfireThreshold = SchedulingFileValues.ReadMisfireThreshold(NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.MisfireThreshold)]), $"JSON trigger '{name}'");
+            TimeSpan? jobTimeout = SchedulingFileValues.ReadJobTimeout(NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.JobTimeout)]), $"JSON trigger '{name}'");
             var priorityStr = triggerSection[nameof(JsonTriggerDefinition.Priority)];
             var startTimeStr = triggerSection[nameof(JsonTriggerDefinition.StartTime)];
             var startTimeFutureStr = triggerSection[nameof(JsonTriggerDefinition.StartTimeSecondsInFuture)];
@@ -279,6 +280,8 @@ internal static class JsonSchedulingHelper
             {
                 triggerBuilder.WithMisfireThreshold(threshold);
             }
+
+            triggerBuilder.WithJobTimeout(jobTimeout);
 
             var trigger = (IMutableTrigger) triggerBuilder
                 .WithDescription(description)

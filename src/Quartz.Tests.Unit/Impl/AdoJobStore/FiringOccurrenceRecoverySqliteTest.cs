@@ -126,7 +126,13 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         // trigger, and none for a manual run, which has none of its own.
         recoveredRetryPolicy.Should().Be(origin == FiringOrigin.Manual ? null : retryEveryFiveMinutes,
             "a recovery is retried under the policy the firing it runs again was");
+
+        // The trigger's job timeout is its data too, so the firing run again is bounded as the one left behind was (#4560).
+        Recordings.RecoveredJobTimeout.Should().Be(origin == FiringOrigin.Manual ? null : budget,
+            "every recovery path copies the trigger's data, and a backfill slot carries its original's");
     }
+
+    private static readonly TimeSpan budget = TimeSpan.FromMinutes(7);
 
     private const string ManualRequester = "alice";
     private const string BackfillRequester = "ops";
@@ -499,7 +505,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         store.Clustered = true;
         (await store.CheckIn(Guid.NewGuid())).Should().BeTrue("the premise: the check-in recovers the dead node's firing");
 
-        TriggerFiredBundle replay = await Fire(store, clock);
+        TriggerFiredBundle replay = Recordings.Replayed(await Fire(store, clock));
         return (original, OccurrenceOf(scheduler, replay), replay.Trigger.RetryPolicy);
     }
 
@@ -511,7 +517,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
         (FiringOccurrence original, TriggerFiredBundle bundle) = await LeaveAFiringBehind(node, origin, clock);
         await HandBack(store, bundle);
 
-        TriggerFiredBundle replay = await Fire(store, clock);
+        TriggerFiredBundle replay = Recordings.Replayed(await Fire(store, clock));
         return (original, OccurrenceOf(scheduler, replay), replay.Trigger.RetryPolicy);
     }
 
@@ -559,6 +565,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                     .StartAt(clock.GetUtcNow())
                     .WithRetryPolicy(retryEveryFiveMinutes)
                     .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever())
+                    .WithJobTimeout(budget)
                     .Build());
                 break;
 
@@ -574,6 +581,7 @@ public sealed class FiringOccurrenceRecoverySqliteTest
                     .StartAt(slot)
                     .WithRetryPolicy(retryEveryFiveMinutes)
                     .WithCronSchedule("0 0 0 * * ?", cron => cron.InTimeZone(TimeZoneInfo.Utc))
+                    .WithJobTimeout(budget)
                     .Build());
                 BackfillResult backfill = await scheduler.Backfill(nightlyKey, slot, slot.AddDays(1), new BackfillOptions { RequestedBy = BackfillRequester });
                 backfill.Scheduled.Should().Be(1, "the premise: one night, one backfilled firing");
@@ -716,15 +724,29 @@ public sealed class FiringOccurrenceRecoverySqliteTest
 
         public static Task<Recovery> Recovered => recovered.Task;
 
+        /// <summary>
+        /// The job timeout the recovered firing's trigger carried: read as it runs on the startup path, and off the
+        /// replay a test fires itself on the others.
+        /// </summary>
+        public static TimeSpan? RecoveredJobTimeout { get; private set; }
+
+        public static TriggerFiredBundle Replayed(TriggerFiredBundle replay)
+        {
+            RecoveredJobTimeout = replay.Trigger.GetJobTimeout();
+            return replay;
+        }
+
         public static void Reset()
         {
             recovered = NewSource();
+            RecoveredJobTimeout = null;
         }
 
         public static void Record(IJobExecutionContext context)
         {
             if (context.Recovering)
             {
+                RecoveredJobTimeout = context.Trigger.GetJobTimeout();
                 recovered.TrySetResult(new Recovery(context.GetOccurrence(), context.Trigger.RetryPolicy));
             }
         }

@@ -316,7 +316,7 @@ builder.AddQuartz(q =>
     // every job gets five minutes, unless it says otherwise
     q.AddJobTimeout(TimeSpan.FromMinutes(5));
 
-    // or: no scheduler-wide budget, and only the jobs carrying [JobTimeout] are bounded
+    // or: no scheduler-wide budget, and only the jobs and triggers that carry one are bounded
     q.AddJobTimeout();
 });
 ```
@@ -349,12 +349,57 @@ public sealed class NightlyRebuildJob : IJob
 ```
 <!-- endSnippet -->
 
+From 4.10, a budget that is data rather than code goes on the job or the trigger. `WithJobTimeout` writes it
+into their data, so a schedule kept in an application's own table gives each job or trigger the budget its row
+holds:
+
+<!-- snippet: sample_job_timeout_trigger -->
+```csharp
+// A schedule kept as data: each row holds a cron expression and a budget.
+foreach (ScheduledReport report in reports)
+{
+    ITrigger trigger = TriggerBuilder.Create()
+        .WithIdentity(report.Name, "reports")
+        .ForJob("report", "reports")
+        .WithCronSchedule(report.Cron)
+        // null for none of its own; TimeSpan.Zero for no timeout, whatever the job or the scheduler says
+        .WithJobTimeout(report.Timeout)
+        .Build();
+
+    await scheduler.ScheduleJob(trigger);
+}
+```
+<!-- endSnippet -->
+
 **Precedence:**
 
-1. The job type's `[JobTimeout]`, whenever there is one. Zero means no timeout: the job is exempt from
-   the scheduler-wide default.
-2. Otherwise, `AddJobTimeout`'s argument.
-3. Without an argument, or when `AddJobTimeout` was never called, nothing is bounded.
+1. The trigger's `WithJobTimeout`.
+2. The job's `WithJobTimeout`.
+3. The job type's `[JobTimeout]`.
+4. `AddJobTimeout`'s argument.
+5. Without an argument, or when `AddJobTimeout` was never called, nothing is bounded.
+
+Zero at any level means no timeout: its firings are exempt from what comes after it. A table column that
+defaults to `0` passed straight through exempts every row; pass `null` for "no budget of its own".
+
+**Where the budget goes:**
+
+* It is the job's or the trigger's data, under `SchedulerConstants.JobTimeout` (`QRTZ_JOB_TIMEOUT`), as the
+  `TimeSpan`'s `"c"` form: every store, serializer and wire format keeps it, and no database migration is needed.
+* A job's budget bounds every firing of it, a manual `TriggerJob` included. A backfill slot and a recovered
+  firing keep their trigger's.
+* `GetJobTimeout()` reads it back. A trigger rebuilt with `GetTriggerBuilder()` keeps it, and
+  `WithJobTimeout(null)` takes it away.
+* The `Quartz:Schedule` section, `quartz_jobs.json` and `quartz_jobs.xml` take a trigger's as `JobTimeout` and
+  `<job-timeout>`. The dashboard shows it on the job and trigger pages, and edits a trigger's in **Edit details**.
+* A value that is not a `TimeSpan` of zero or more in `"c"` form, spelled into the key by hand, is no budget:
+  the middleware logs event 1095 and uses the next level. A bare `300` is refused, not read as days.
+
+::: warning
+**Nothing is bounded without `AddJobTimeout`.** A scheduler that runs a firing whose job or trigger carries a
+budget, but has no timeout middleware, logs event 1094 once and runs it unbounded. A node older than 4.10
+keeps the data and ignores it, so roll every node before relying on a budget.
+:::
 
 **What a timeout does:**
 
@@ -370,6 +415,9 @@ public sealed class NightlyRebuildJob : IJob
 **A timeout is a retryable failure.** It arrives as a `JobExecutionException`, so the trigger's
 [`RetryPolicy`](../how-tos/retrying-failed-jobs.md) decides what happens next, as for any failure. A
 retry is a new acquisition with a new fire instance, so the pipeline runs again with the full budget.
+
+**A budget may be longer than a timer can wait.** One past about 49.7 days, the limit of
+`System.Threading.Timer`, is timed in several waits rather than refused.
 
 ::: warning
 **A job that ignores its `CancellationToken` cannot be stopped.** Cancellation is cooperative and
