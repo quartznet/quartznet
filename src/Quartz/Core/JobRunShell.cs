@@ -300,6 +300,13 @@ internal sealed class JobRunShell
                     // The execution's instruments start here, the start delay among them.
                     Instrumentation instrumentation = qs.resources.Meters.StartJobExecute(context, startDelay);
 
+                    // A job timeout given as data is the timeout middleware's to enforce, and it can reach a
+                    // scheduler that never registered it: said once, not ignored (#4560).
+                    if (!qs.resources.EnforcesJobTimeouts)
+                    {
+                        qs.ReportJobTimeoutNotEnforced(context.Trigger, context.JobDetail);
+                    }
+
                     // Execute the job, through this scheduler's middleware when it has any. Inside the
                     // activity and the instrumentation above, so what a middleware costs is part of what the
                     // firing cost, and outside the classification below, so an exception a middleware throws

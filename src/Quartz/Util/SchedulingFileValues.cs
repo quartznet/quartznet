@@ -321,4 +321,71 @@ internal static class SchedulingFileValues
     /// <summary>What a misfire threshold is spelled as, for a diagnostic.</summary>
     internal const string MisfireThresholdForm =
         "State a TimeSpan longer than zero, in whole milliseconds, the way TimeSpan does invariantly: \"00:05:00\" for five minutes.";
+
+    /// <summary>
+    /// Reads a job timeout, as a <see cref="TimeSpan" /> in its constant (<c>"c"</c>) form — <c>00:05:00</c> for
+    /// five minutes, <c>1.00:00:00</c> for a day, <c>00:00:00</c> for no timeout — or nothing at all for none of the
+    /// trigger's own.
+    /// </summary>
+    /// <param name="value">The value the file stated, or <see langword="null" /> when it stated none.</param>
+    /// <param name="trigger">How the reader names the trigger in a diagnostic, for example <c>Trigger 'nightly'</c>.</param>
+    /// <remarks>
+    /// A file that states none leaves the trigger with no budget of its own, which is also what a trigger built
+    /// with no <c>WithJobTimeout</c> gets.
+    /// </remarks>
+    /// <exception cref="SchedulerConfigException">
+    /// The file stated something that is not a <see cref="TimeSpan" /> of zero or more in that form. Refused as the
+    /// file is read, rather than scheduling a trigger that runs for longer than it was given.
+    /// </exception>
+    internal static TimeSpan? ReadJobTimeout(string? value, string trigger)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (!TryReadJobTimeout(value, out TimeSpan timeout))
+        {
+            throw new SchedulerConfigException($"{trigger}: '{value}' is not a job timeout. {JobTimeoutForm}");
+        }
+
+        return timeout;
+    }
+
+    /// <summary>
+    /// Reads a job timeout in its constant (<c>"c"</c>) <see cref="TimeSpan" /> form: the form every job timeout is
+    /// stored in, and the only one taken.
+    /// </summary>
+    /// <remarks>
+    /// The value has to name hours, minutes and seconds: <see cref="TimeSpan" />'s parsers, the exact <c>"c"</c> one
+    /// included, read a bare <c>300</c> as three hundred days, which a budget written as a number of seconds or
+    /// minutes would silently become.
+    /// </remarks>
+    /// <returns>
+    /// <see langword="false" /> when <paramref name="value" /> is missing, is not a <see cref="TimeSpan" /> in that
+    /// form, or is negative.
+    /// </returns>
+    internal static bool TryReadJobTimeout(string? value, out TimeSpan timeout)
+    {
+        if (value is not null
+            && value.Contains(':', StringComparison.Ordinal)
+            && TimeSpan.TryParseExact(value.Trim(), "c", System.Globalization.CultureInfo.InvariantCulture, out timeout)
+            && timeout >= TimeSpan.Zero)
+        {
+            return true;
+        }
+
+        timeout = default;
+        return false;
+    }
+
+    /// <summary>
+    /// A job timeout in the form <see cref="TryReadJobTimeout" /> reads.
+    /// </summary>
+    internal static string FormatJobTimeout(TimeSpan timeout)
+        => timeout.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>What a job timeout is spelled as, for a diagnostic.</summary>
+    internal const string JobTimeoutForm =
+        "State a TimeSpan the way TimeSpan's \"c\" format writes one: \"00:05:00\" for five minutes, \"1.00:00:00\" for a day, or \"00:00:00\" for no timeout.";
 }

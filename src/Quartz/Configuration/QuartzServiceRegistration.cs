@@ -257,7 +257,7 @@ internal static class QuartzServiceRegistration
             // store decorator's.
             bool recordExceptionSpanEvents = ExceptionSignal.RecordsSpanEvents(options.RecordExceptionSpanEvents);
 
-            (JobExecutionDelegate? pipeline, bool capturesExecutionLog) = ComposeJobExecutionPipeline(provider, key);
+            (JobExecutionDelegate? pipeline, bool capturesExecutionLog, bool enforcesJobTimeouts) = ComposeJobExecutionPipeline(provider, key);
 
             var resources = new QuartzSchedulerResources
             {
@@ -290,6 +290,7 @@ internal static class QuartzServiceRegistration
                 SchedulerRepository = provider.GetRequiredService<ISchedulerRepository>(),
                 JobExecutionPipeline = pipeline,
                 CapturesExecutionLog = capturesExecutionLog,
+                EnforcesJobTimeouts = enforcesJobTimeouts,
                 DeclaredContent = DeclaredContent.For(provider.GetSchedulerOptions<QuartzOptions>(key).Scheduling, jobStore),
                 JobHealth = JobHealthSourceFor(provider, key, instanceName),
             };
@@ -384,17 +385,18 @@ internal static class QuartzServiceRegistration
     /// what the scheduler <em>is</em> rather than content applied to it once it exists: the run shell
     /// reads it out of the resources on every firing, so it has to be there before the first one. Each
     /// middleware is built from this scheduler's own view of the container, so a middleware that takes a
-    /// scheduler's parts is handed that scheduler's. Whether the chain holds the capture middleware is read here
-    /// too, where the list it is composed of still exists: the composed delegate cannot say it (#4437).
+    /// scheduler's parts is handed that scheduler's. Whether the chain holds the capture middleware and the
+    /// timeout middleware is read here too, where the list it is composed of still exists: the composed
+    /// delegate cannot say it (#4437, #4560).
     /// </remarks>
-    private static (JobExecutionDelegate? Pipeline, bool CapturesExecutionLog) ComposeJobExecutionPipeline(IServiceProvider provider, object? key)
+    private static (JobExecutionDelegate? Pipeline, bool CapturesExecutionLog, bool EnforcesJobTimeouts) ComposeJobExecutionPipeline(IServiceProvider provider, object? key)
     {
         List<JobExecutionMiddlewareRegistration> registrations =
             [.. provider.GetSchedulerServices<JobExecutionMiddlewareRegistration>(key)];
 
         if (registrations.Count == 0)
         {
-            return (null, false);
+            return (null, false, false);
         }
 
         IServiceProvider scoped = Scoped(provider, key);
@@ -405,7 +407,8 @@ internal static class QuartzServiceRegistration
         }
 
         bool capturesExecutionLog = middleware.Exists(static m => m is ExecutionLogCaptureMiddleware);
-        return (JobExecutionPipeline.Compose(middleware), capturesExecutionLog);
+        bool enforcesJobTimeouts = middleware.Exists(static m => m is JobTimeoutMiddleware);
+        return (JobExecutionPipeline.Compose(middleware), capturesExecutionLog, enforcesJobTimeouts);
     }
 
     /// <summary>

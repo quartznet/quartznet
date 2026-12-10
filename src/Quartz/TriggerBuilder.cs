@@ -780,6 +780,16 @@ public sealed class TriggerBuilder<[DynamicallyAccessedMembers(JobTypeMembers.Re
         return this;
     }
 
+    /// <summary>
+    /// Takes a key out of the data the trigger will carry, which no public member does: adding is all a
+    /// definition otherwise needs, and a rebuilt trigger's data arrives through <see cref="UsingJobData(JobDataMap)" />.
+    /// </summary>
+    internal TriggerBuilder<TJob> WithoutJobData(string key)
+    {
+        jobDataMap.Remove(key);
+        return this;
+    }
+
     internal void ClearDirty()
     {
         jobDataMap?.ClearDirtyFlag();

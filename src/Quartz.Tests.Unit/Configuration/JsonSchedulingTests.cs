@@ -629,6 +629,67 @@ public class JsonSchedulingTests
     }
 
     [Test]
+    public void AddQuartz_WithJobTimeoutInJson_GivesTheTriggerThatBudget()
+    {
+        var config = BuildConfig(new Dictionary<string, string>
+        {
+            { "Schedule:Jobs:0:Name", "reportJob" },
+            { "Schedule:Jobs:0:JobType", "Quartz.Jobs.NativeJob, Quartz.Jobs" },
+            { "Schedule:Jobs:0:Durable", "true" },
+            { "Schedule:Triggers:0:Name", "bounded" },
+            { "Schedule:Triggers:0:JobName", "reportJob" },
+            { "Schedule:Triggers:0:JobTimeout", "00:10:00" },
+            { "Schedule:Triggers:0:Cron:Expression", "0 0 * * * ?" },
+            { "Schedule:Triggers:1:Name", "unbounded" },
+            { "Schedule:Triggers:1:JobName", "reportJob" },
+            { "Schedule:Triggers:1:JobTimeout", "00:00:00" },
+            { "Schedule:Triggers:1:Cron:Expression", "0 0 * * * ?" },
+            { "Schedule:Triggers:2:Name", "ordinary" },
+            { "Schedule:Triggers:2:JobName", "reportJob" },
+            { "Schedule:Triggers:2:Cron:Expression", "0 0 * * * ?" },
+        });
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddQuartz(config);
+
+        using var provider = services.BuildServiceProvider();
+        var triggers = provider.ScheduledTriggers();
+
+        triggers.Single(x => x.Key.Name == "bounded").GetJobTimeout().Should().Be(TimeSpan.FromMinutes(10),
+            "a budget kept in configuration is a setting of the trigger, whatever its schedule (#4560)");
+        triggers.Single(x => x.Key.Name == "unbounded").GetJobTimeout().Should().Be(TimeSpan.Zero, "zero says the firings have no timeout");
+        triggers.Single(x => x.Key.Name == "ordinary").GetJobTimeout().Should().BeNull(
+            "a trigger that names none takes its job type's or the scheduler's, as one built in code does");
+    }
+
+    [Test]
+    public void AddQuartz_WithAJobTimeoutThatIsNotOne_IsRefused()
+    {
+        var config = BuildConfig(new Dictionary<string, string>
+        {
+            { "Schedule:Jobs:0:Name", "reportJob" },
+            { "Schedule:Jobs:0:JobType", "Quartz.Jobs.NativeJob, Quartz.Jobs" },
+            { "Schedule:Jobs:0:Durable", "true" },
+            { "Schedule:Triggers:0:Name", "typo" },
+            { "Schedule:Triggers:0:JobName", "reportJob" },
+            { "Schedule:Triggers:0:JobTimeout", "five minutes" },
+            { "Schedule:Triggers:0:Cron:Expression", "0 0 * * * ?" },
+        });
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddQuartz(config);
+
+        using var provider = services.BuildServiceProvider();
+        Action act = () => provider.ScheduledTriggers();
+
+        act.Should().Throw<SchedulerConfigException>(
+                "a trigger meant to be bounded that silently would not be is a mistake to report at startup")
+            .WithMessage("*'five minutes' is not a job timeout*TimeSpan*");
+    }
+
+    [Test]
     public void AddQuartz_WithMeasureIntervalFromCompletionInJson_MakesTheSimpleTriggerAFixedDelayOne()
     {
         var config = BuildConfig(new Dictionary<string, string>

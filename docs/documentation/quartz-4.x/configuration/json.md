@@ -298,6 +298,7 @@ turns one trigger off without editing the file.
 | `ContinuationCondition` | Which outcomes release the wait: `OnSuccess`, `OnFailure`, `OnCancellation`, `OnVeto` or `OnAnyOutcome`, joined with `\|`. Omitted: `OnSuccess` |
 | `OverlapPolicy` | What happens when a firing comes due while the last one runs: `Skip`, `BufferOne`, `CancelPrevious`, `AllowAll` or `Default` — an [overlap policy](../how-tos/overlap-policy.md). Omitted: `Default` |
 | `MisfireThreshold` | How late the trigger may fire before it misfires, as a `TimeSpan`: `"00:15:00"` — its [own threshold](../tutorial/more-about-triggers.md#a-trigger-s-own-misfire-threshold). Omitted: the store's. 4.6 |
+| `JobTimeout` | How long a firing may run before it is interrupted, as a `TimeSpan`: `"00:10:00"`, or `"00:00:00"` for none — its [own job timeout](../tutorial/job-execution-middleware.md#timing-a-job-out), enforced once `AddJobTimeout` is called. Omitted: the job's, the job type's `[JobTimeout]` or the scheduler's default. A bare number is refused. 4.10 |
 | `StartTime` | ISO 8601 start time (e.g., `"2024-01-01T00:00:00Z"`) |
 | `StartTimeSecondsInFuture` | Start time as seconds from now (mutually exclusive with StartTime) |
 | `EndTime` | ISO 8601 end time |

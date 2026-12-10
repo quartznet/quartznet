@@ -23,7 +23,8 @@ namespace Quartz;
 
 /// <summary>
 /// How long a firing of this job may run before the scheduler signals cancellation to it. Read by the
-/// timeout middleware <c>AddJobTimeout</c> registers, and overrides that call's scheduler-wide default.
+/// timeout middleware <c>AddJobTimeout</c> registers, and overrides that call's scheduler-wide default;
+/// a budget given to the job or its trigger with <see cref="JobTimeoutExtensions" /> overrides it in turn.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,6 +34,11 @@ namespace Quartz;
 /// format and every way of scheduling — where a value written into a detail would have to be persisted,
 /// migrated and round-tripped to reach the same places. It is inherited from a base class or from an
 /// interface the job implements, so a contract can set the budget for everything that fulfils it.
+/// </para>
+/// <para>
+/// A budget that is data rather than code — a timeout kept beside a cron expression in an application's
+/// own table — belongs on the job or the trigger instead: <c>WithJobTimeout</c> stores it in their data,
+/// and it wins over this attribute for their firings.
 /// </para>
 /// <para>
 /// <strong>Nothing happens without <c>AddJobTimeout</c>.</strong> The attribute is read by the timeout

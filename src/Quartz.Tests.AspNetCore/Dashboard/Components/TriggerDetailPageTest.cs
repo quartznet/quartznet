@@ -229,6 +229,22 @@ public class TriggerDetailPageTest
     }
 
     [Test]
+    public void ThePageShowsTheTriggersJobTimeout()
+    {
+        GivenTrigger(TriggerBuilder.Create()
+            .WithIdentity(TriggerName, TriggerGroup)
+            .ForJob("CronJobKey", "CronJobGroup")
+            .WithCronSchedule("0/25 * * * * ?")
+            .WithJobTimeout(TimeSpan.FromMinutes(10))
+            .Build());
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=trigger-job-timeout]").TextContent.Should().Be("00:10:00",
+            "how long a firing of the trigger may run is part of what it is (#4560)"));
+    }
+
+    [Test]
     public void ThePageSaysASimpleTriggerMeasuresFromCompletion()
     {
         GivenTrigger(TriggerBuilder.Create()

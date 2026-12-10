@@ -23,6 +23,7 @@ using Microsoft.Extensions.Logging;
 
 using Quartz.Diagnostics;
 using Quartz.Impl;
+using Quartz.Util;
 
 namespace Quartz.Core;
 
@@ -60,9 +61,15 @@ namespace Quartz.Core;
 /// logged either way.
 /// </para>
 /// <para>
+/// A budget longer than a timer can be armed for — <see cref="TimerLimits.MaxDelay" />, a little under
+/// 50 days — is timed in legs, the timer re-armed for what is left each time it fires, so a budget kept
+/// as data can be as long as its owner wrote it rather than failing the firing it was meant to bound.
+/// </para>
+/// <para>
 /// Internal because nothing needs to name it: <c>AddJobTimeout</c> registers it, and every knob it has
-/// is that call's argument or the job's <see cref="JobTimeoutAttribute" />. Registered like any other
-/// middleware, so it takes its place in the chain where the call was written.
+/// is that call's argument, a budget given with <see cref="JobTimeoutExtensions" /> or the job's
+/// <see cref="JobTimeoutAttribute" />. Registered like any other middleware, so it takes its place in
+/// the chain where the call was written.
 /// </para>
 /// </remarks>
 internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
@@ -75,8 +82,9 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
     /// Builds the middleware with the scheduler-wide budget <c>AddJobTimeout</c> was given.
     /// </summary>
     /// <param name="defaultTimeout">
-    /// The budget for a job that does not carry <see cref="JobTimeoutAttribute" />, or
-    /// <see cref="TimeSpan.Zero" /> when only the jobs that declare one are bounded.
+    /// The budget for a firing whose trigger and job have none of their own and whose job type does not carry
+    /// <see cref="JobTimeoutAttribute" />, or <see cref="TimeSpan.Zero" /> when only the triggers and jobs
+    /// that declare one are bounded.
     /// </param>
     /// <param name="timeProvider">The scheduler's clock, which is also what times the budget.</param>
     /// <param name="loggerFactory">
@@ -92,7 +100,7 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
 
     public async ValueTask Invoke(IJobExecutionContext context, JobExecutionDelegate next, CancellationToken cancellationToken = default)
     {
-        TimeSpan budget = ResolveTimeout(context.JobDetail);
+        TimeSpan budget = ResolveTimeout(context);
         if (budget <= TimeSpan.Zero)
         {
             await next(context, cancellationToken).ConfigureAwait(false);
@@ -101,11 +109,15 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
 
         // Per firing, because the outcome is per firing: one instance of this middleware serves every
         // execution the scheduler performs, and several of them are in flight at once.
-        Budget spend = new(context, budget, logger);
+        Budget spend = new(context, budget, timeProvider, logger);
 
         // The token is not linked and not replaced - it is passed on exactly as it arrived. What the
         // timer does is interrupt the firing, which cancels the token the context already carries.
-        using ITimer timer = timeProvider.CreateTimer(static state => ((Budget) state!).Expire(), spend, budget, Timeout.InfiniteTimeSpan);
+        // Created unarmed and armed once the budget holds it, so a leg that ends always finds the timer to
+        // re-arm for the next one.
+        using ITimer timer = timeProvider.CreateTimer(static state => ((Budget) state!).Elapse(), spend, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        spend.Timer = timer;
+        timer.Change(Budget.Leg(budget), Timeout.InfiniteTimeSpan);
 
         try
         {
@@ -132,23 +144,56 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
     }
 
     /// <summary>
-    /// The budget this firing gets: what the job type declares, or the scheduler's default.
+    /// The budget this firing gets: its trigger's, else its job's, else what the job type declares, else the
+    /// scheduler's default.
     /// </summary>
     /// <remarks>
-    /// <see cref="JobTimeoutAttribute" /> wins whenever the job carries one, including when it declares
-    /// <see cref="TimeSpan.Zero" /> — a job that says it has no timeout is exempt from the scheduler's
-    /// default rather than overruled by it. A job type that cannot be resolved gets the default; the
-    /// firing would not be running at all if the type were truly unreachable, and refusing to time out
-    /// on a technicality is the wrong way round.
+    /// <para>
+    /// A budget given with <c>WithJobTimeout</c> is data — the trigger's overriding the job's, as a job input
+    /// is — and wins over <see cref="JobTimeoutAttribute" />: it is what an application said about this job or
+    /// this schedule, often from data the job type cannot know. Any of them declaring <see cref="TimeSpan.Zero" />
+    /// means no timeout: what says it has none is exempt from what comes after it rather than overruled by it.
+    /// </para>
+    /// <para>
+    /// The two maps are read where they are rather than merged, so a firing whose job never reads
+    /// <see cref="IJobExecutionContext.MergedJobDataMap" /> does not build one here (#3802). A budget that does not
+    /// parse is said in the log, every firing it is read on, and passed over.
+    /// </para>
+    /// <para>
+    /// A job type that cannot be resolved gets the default; the firing would not be running at all if the
+    /// type were truly unreachable, and refusing to time out on a technicality is the wrong way round.
+    /// </para>
     /// </remarks>
-    private TimeSpan ResolveTimeout(IJobDetail jobDetail)
+    private TimeSpan ResolveTimeout(IJobExecutionContext context)
     {
+        if (ReadBudget(context, JobDataMaps.OrNull(context.Trigger)) is { } triggers)
+        {
+            return triggers;
+        }
+
+        IJobDetail jobDetail = context.JobDetail;
+        if (ReadBudget(context, JobDataMaps.OrNull(jobDetail)) is { } jobs)
+        {
+            return jobs;
+        }
+
         if (jobDetail.JobType.TryResolve(out Type? jobType))
         {
             return JobTypeInformation.GetOrCreate(jobType).Timeout ?? defaultTimeout;
         }
 
         return defaultTimeout;
+    }
+
+    private TimeSpan? ReadBudget(IJobExecutionContext context, JobDataMap? map)
+    {
+        TimeSpan? budget = JobTimeoutExtensions.Read(map, out object? unreadable);
+        if (unreadable is not null)
+        {
+            logger.JobTimeoutUnreadable(context.JobDetail.Key, context.Trigger.Key, unreadable);
+        }
+
+        return budget;
     }
 
     private static string TimedOutMessage(IJobExecutionContext context, TimeSpan budget)
@@ -172,16 +217,32 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
 
         private readonly IJobExecutionContext context;
         private readonly TimeSpan budget;
+        private readonly TimeProvider timeProvider;
+        private readonly long started;
         private readonly ILogger logger;
 
         private int state;
 
-        public Budget(IJobExecutionContext context, TimeSpan budget, ILogger logger)
+        public Budget(IJobExecutionContext context, TimeSpan budget, TimeProvider timeProvider, ILogger logger)
         {
             this.context = context;
             this.budget = budget;
+            this.timeProvider = timeProvider;
             this.logger = logger;
+            started = timeProvider.GetTimestamp();
         }
+
+        /// <summary>
+        /// The timer timing this budget, for a budget longer than one leg to re-arm. Set before the timer is
+        /// armed, so it is there whenever a leg ends.
+        /// </summary>
+        public ITimer? Timer { get; set; }
+
+        /// <summary>
+        /// How long to arm the timer for when <paramref name="remaining" /> of the budget is left: all of it,
+        /// or as much of it as a timer can be armed for.
+        /// </summary>
+        public static TimeSpan Leg(TimeSpan remaining) => remaining < TimerLimits.MaxDelay ? remaining : TimerLimits.MaxDelay;
 
         /// <summary>
         /// Whether the budget ran out before the job finished.
@@ -194,9 +255,37 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
         public void Complete() => Interlocked.CompareExchange(ref state, StateCompleted, StateRunning);
 
         /// <summary>
-        /// The timer callback: claims the firing, then interrupts it through the scheduler.
+        /// The timer callback: expires the budget, or arms the timer for the next leg of a budget longer
+        /// than one.
         /// </summary>
-        public void Expire()
+        public void Elapse()
+        {
+            if (budget > TimerLimits.MaxDelay && Volatile.Read(ref state) == StateRunning)
+            {
+                TimeSpan remaining = budget - timeProvider.GetElapsedTime(started);
+                if (remaining > TimeSpan.Zero && Timer is { } timer)
+                {
+                    try
+                    {
+                        timer.Change(Leg(remaining), System.Threading.Timeout.InfiniteTimeSpan);
+                        return;
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // The job finished and the middleware let go of the timer while this leg was
+                        // ending: there is nothing left to time.
+                        return;
+                    }
+                }
+            }
+
+            Expire();
+        }
+
+        /// <summary>
+        /// Claims the firing, then interrupts it through the scheduler.
+        /// </summary>
+        private void Expire()
         {
             if (Interlocked.CompareExchange(ref state, StateExpired, StateRunning) != StateRunning)
             {

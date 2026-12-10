@@ -108,6 +108,10 @@
     "Interrupting timed out job {JobKey}, fire instance {FireInstanceId}, failed"
 1093  Information  CoreLog.ExecutionGroupRoutingConfigured
     "Scheduler {SchedulerIdentifier} {Verb} execution groups {Groups}{ClusterNote}"
+1094  Warning  CoreLog.JobTimeoutNotEnforced
+    "Job {JobKey}, fired by trigger {TriggerKey}, carries a job timeout of {Budget}, but this scheduler has no timeout middleware to enforce it: call AddJobTimeout() when configuring the scheduler. Said once; every firing that carries a job timeout runs unbounded until then"
+1095  Warning  CoreLog.JobTimeoutUnreadable
+    "Job {JobKey}, fired by trigger {TriggerKey}, carries '{Value}' as its job timeout, which is not a TimeSpan of zero or more in "c" form; the firing is bounded as if it carried none. Set it with WithJobTimeout"
 2000  Information  RAMJobStoreLog.StoreInitialized
     "RAMJobStore initialized."
 2001  Warning  RAMJobStoreLog.TriggerSkippedJobMissing

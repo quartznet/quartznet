@@ -123,7 +123,8 @@ The rule above, for the things that are not names. The reason is on the member t
 - **A job's timeout is `[JobTimeout]`, not a builder member.** How long the work may take is a property
   of the code that does it, and an attribute travels with the type through every job store, wire format
   and way of scheduling, as with `[DisallowConcurrentExecution]`. Nothing enforces it until
-  `AddJobTimeout` registers the middleware.
+  `AddJobTimeout` registers the middleware. 4.10 adds a budget given as data beside it: see
+  [A job timeout given as data](#a-job-timeout-given-as-data-4560).
 
 ## Promises 4.0 makes (#3647)
 
@@ -195,3 +196,36 @@ deduplicates per occurrence. Decided in 4.8:
   `scheduleDescription` and `scheduleExpression` on each row; `HttpScheduler` hands them on through the
   internal `IScheduleDescribingScheduler`, which `DelegatingScheduler` forwards. A host older than 4.8 sends
   neither, and the dashboard shows a dash.
+
+## A job timeout given as data (#4560)
+
+`WithJobTimeout` gives a job, or one trigger of it, a budget kept as data: a schedule in an application's own
+table, each row a cron expression and a timeout. Decided in 4.10:
+
+- **A `QRTZ_` key, not a column.** It is `SchedulerConstants.JobTimeout` in the job's or the trigger's data,
+  as `JobInput` is, so 4.10 needs no migration on `QRTZ_TRIGGERS` (the same call as `RequireSuccessWithin`'s,
+  #4502). A column was built and dropped: the only reader is the middleware at fire time, no SQL searches on it,
+  and the data already reaches every place the budget must, which the column did not: a manual run takes the
+  job's, and a backfill slot and every recovery path copy the trigger's data. A 4.9 node keeps the key and
+  ignores it.
+- **On the job and on the trigger, the trigger's winning.** As a job input, through the merged data: a job's
+  bounds every firing of it, `TriggerJob` included; a trigger's bounds one schedule. Then the type's
+  `[JobTimeout]`, then `AddJobTimeout`'s default. Zero at any level is no timeout, as
+  `[JobTimeout("00:00:00")]` is.
+- **Extensions, not interface members.** `JobTimeoutExtensions`: `WithJobTimeout` on the two builders and the two
+  configurators, `GetJobTimeout` on `IJobDetail` and `ITrigger`, as `RequireSuccessWithin` and
+  `GetSuccessRequirement` are. No interface grows. `null` takes a budget away, which a rebuilt trigger needs:
+  `GetTriggerBuilder()` carries its data.
+- **The `"c"` form only.** Stored, read and written in a file as `TimeSpan`'s constant form. A bare `300` is
+  refused rather than read as 300 days, and a value that does not parse is no budget, logged (1095) at every
+  firing that reads it.
+- **Enforcement stays with `AddJobTimeout`.** Where that call sits in the middleware chain decides what the
+  budget covers, an execution-limit wait included, and the attribute has needed it since 4.0. A scheduler
+  that fires a budget given as data with no middleware says so once (1094). It does not look for the
+  attribute: that would add a lookup by type to every firing of every scheduler without the middleware.
+- **A budget longer than a timer waits is timed in legs**, not refused: a budget is data that may be read on
+  any node, so there is no startup to refuse it at.
+- **Not added:** a `[CronTrigger]`/`[SimpleTrigger]` property (`[JobTimeout]` on the class covers a declared
+  job), a typed `TriggerDetailsUpdate` member and HTTP field (the data map is both), and a job-level key in the
+  scheduling files.
+- **Not on 3.x**, which has `JobInterruptMonitorPlugin`'s `MaxRunTime`.

@@ -461,6 +461,103 @@ public sealed class SchedulingDataPluginTwinsTest
     }
 
     /// <summary>
+    /// The two formats declare a trigger's job timeout in the same words, zero for none included, and produce
+    /// the same trigger (#4560).
+    /// </summary>
+    [Test]
+    public async Task BothFormatsDeclareTheSameJobTimeout()
+    {
+        List<ITrigger> xml = await ReadXml($"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <job-scheduling-data xmlns="http://quartznet.sourceforge.net/JobSchedulingData" version="2.0">
+              <schedule>
+                <job>
+                  <name>job1</name>
+                  <job-type>{JobType}</job-type>
+                </job>
+                <trigger>
+                  <cron>
+                    <name>bounded</name>
+                    <job-name>job1</job-name>
+                    <job-timeout>00:10:00</job-timeout>
+                    <cron-expression>0 0 12 * * ?</cron-expression>
+                  </cron>
+                </trigger>
+                <trigger>
+                  <simple>
+                    <name>unbounded</name>
+                    <job-name>job1</job-name>
+                    <job-timeout>00:00:00</job-timeout>
+                    <repeat-count>-1</repeat-count>
+                    <repeat-interval>60000</repeat-interval>
+                  </simple>
+                </trigger>
+                <trigger>
+                  <cron>
+                    <name>ordinary</name>
+                    <job-name>job1</job-name>
+                    <cron-expression>0 0 12 * * ?</cron-expression>
+                  </cron>
+                </trigger>
+              </schedule>
+            </job-scheduling-data>
+            """);
+
+        List<ITrigger> json = ReadJson($$"""
+            {
+              "Schedule": {
+                "Jobs": [{ "Name": "job1", "JobType": "{{JobType}}" }],
+                "Triggers": [
+                  { "Name": "bounded", "JobName": "job1", "JobTimeout": "00:10:00", "Cron": { "Expression": "0 0 12 * * ?" } },
+                  { "Name": "unbounded", "JobName": "job1", "JobTimeout": "00:00:00", "Simple": { "RepeatCount": -1, "Interval": "00:01:00" } },
+                  { "Name": "ordinary", "JobName": "job1", "Cron": { "Expression": "0 0 12 * * ?" } }
+                ]
+              }
+            }
+            """);
+
+        JobTimeouts(xml).Should().Equal(JobTimeouts(json),
+            "the two formats are one feature spelled twice, and a budget is a setting any schedule can carry");
+        JobTimeouts(xml).Should().Equal(["bounded: 00:10:00", "unbounded: 00:00:00", "ordinary: none of its own"]);
+    }
+
+    [Test]
+    public async Task BothFormatsRefuseAJobTimeoutThatIsNotOne()
+    {
+        Func<Task> xml = () => ReadXml($"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <job-scheduling-data xmlns="http://quartznet.sourceforge.net/JobSchedulingData" version="2.0">
+              <schedule>
+                <job>
+                  <name>job1</name>
+                  <job-type>{JobType}</job-type>
+                </job>
+                <trigger>
+                  <cron>
+                    <name>typo</name>
+                    <job-name>job1</job-name>
+                    <job-timeout>-00:01:00</job-timeout>
+                    <cron-expression>0 0 12 * * ?</cron-expression>
+                  </cron>
+                </trigger>
+              </schedule>
+            </job-scheduling-data>
+            """);
+
+        Action json = () => ReadJson($$"""
+            {
+              "Schedule": {
+                "Jobs": [{ "Name": "job1", "JobType": "{{JobType}}" }],
+                "Triggers": [{ "Name": "typo", "JobName": "job1", "JobTimeout": "-00:01:00", "Cron": { "Expression": "0 0 12 * * ?" } }]
+              }
+            }
+            """);
+
+        (await xml.Should().ThrowAsync<SchedulerConfigException>()).WithMessage("*'-00:01:00' is not a job timeout*");
+        json.Should().Throw<SchedulerConfigException>().WithMessage("*'-00:01:00' is not a job timeout*");
+    }
+
+    /// <summary>
     /// The two formats declare a simple schedule measured from completion in the same words (#4140).
     /// </summary>
     [Test]
@@ -514,6 +611,11 @@ public sealed class SchedulingDataPluginTwinsTest
     private static List<string> MeasuredFrom(List<ITrigger> triggers)
     {
         return triggers.Select(x => $"{x.Key.Name}: {(((ISimpleTrigger) x).MeasureIntervalFromCompletion ? "completion" : "scheduled time")}").ToList();
+    }
+
+    private static List<string> JobTimeouts(List<ITrigger> triggers)
+    {
+        return triggers.Select(x => $"{x.Key.Name}: {(x.GetJobTimeout() is { } timeout ? timeout.ToString("c", System.Globalization.CultureInfo.InvariantCulture) : "none of its own")}").ToList();
     }
 
     private static List<string> MisfireThresholds(List<ITrigger> triggers)

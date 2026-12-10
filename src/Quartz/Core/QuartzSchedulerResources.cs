@@ -417,6 +417,19 @@ internal sealed class QuartzSchedulerResources
     internal bool CapturesExecutionLog { get; set; }
 
     /// <summary>
+    /// Whether <see cref="JobExecutionPipeline" /> holds the timeout middleware: whether the scheduler calls
+    /// <c>AddJobTimeout</c> (#4560).
+    /// </summary>
+    /// <remarks>
+    /// Kept beside the composed chain for the reason <see cref="CapturesExecutionLog" /> is. A firing whose
+    /// trigger carries a job timeout of its own on a scheduler without the middleware is said once in the
+    /// log, rather than run unbounded in silence: a trigger's budget is data that any node, a scheduling
+    /// file or an operator may have written, so the scheduler firing it is the first to see it has nothing
+    /// to enforce it with.
+    /// </remarks>
+    internal bool EnforcesJobTimeouts { get; set; }
+
+    /// <summary>
     /// The execution history this scheduler's recorder writes, or <see langword="null" /> when it has no
     /// recorder.
     /// </summary>

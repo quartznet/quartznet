@@ -442,6 +442,16 @@ public sealed class JobBuilder<[DynamicallyAccessedMembers(JobTypeMembers.Requir
     /// everything else is adding to what the builder already carries, which
     /// <see cref="UsingJobData(JobDataMap)" /> does.
     /// </remarks>
+    /// <summary>
+    /// Takes a key out of the data the job will carry, which no public member does: adding is all a definition
+    /// otherwise needs.
+    /// </summary>
+    internal JobBuilder<TJob> WithoutJobData(string key)
+    {
+        jobDataMap.Remove(key);
+        return this;
+    }
+
     internal JobBuilder<TJob> ReplaceJobData(JobDataMap newJobDataMap)
     {
         if (newJobDataMap is null)

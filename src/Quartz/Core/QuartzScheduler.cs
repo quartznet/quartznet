@@ -82,6 +82,11 @@ internal sealed class QuartzScheduler
     private volatile SchedulerStatus status = SchedulerStatus.Created;
 
     private int shutdownInitiated;
+
+    // Whether this scheduler has said that a job timeout given as data reached it with no middleware to
+    // enforce it; see ReportJobTimeoutNotEnforced.
+    private int jobTimeoutNotEnforcedReported;
+
     private DateTimeOffset? initialStart;
     private volatile ExecutionLimits? executionLimits;
 
@@ -428,6 +433,38 @@ internal sealed class QuartzScheduler
     /// subscriber that arrives later, so the order the two are created in does not matter.
     /// </remarks>
     private static readonly DiagnosticListener legacyDiagnosticListener = new(QuartzInstrumentation.ActivitySourceName);
+
+    /// <summary>
+    /// Says, once in this scheduler's life, that it is running a firing whose job or trigger carries a job
+    /// timeout it has no middleware to enforce (#4560).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Called by the run shell only for a scheduler without the timeout middleware, so a scheduler with it pays
+    /// nothing, and one that has said it pays a flag read. Until then it reads the two maps where they are,
+    /// creating neither (#3802). A budget of zero asks for no timeout, so there is nothing to say about it.
+    /// </para>
+    /// <para>
+    /// A <see cref="JobTimeoutAttribute" /> is not looked for: the attribute has been inert without
+    /// <c>AddJobTimeout</c> since 4.0 and is documented so, and finding it would add a lookup by job type to
+    /// every firing of every scheduler without the middleware. A budget given as data can reach a scheduler from
+    /// another node, a scheduling file or an operator, which is why it is said.
+    /// </para>
+    /// </remarks>
+    internal void ReportJobTimeoutNotEnforced(ITrigger trigger, IJobDetail jobDetail)
+    {
+        if (Volatile.Read(ref jobTimeoutNotEnforcedReported) != 0)
+        {
+            return;
+        }
+
+        TimeSpan? budget = JobTimeoutExtensions.Read(JobDataMaps.OrNull(trigger), out _)
+                           ?? JobTimeoutExtensions.Read(JobDataMaps.OrNull(jobDetail), out _);
+        if (budget > TimeSpan.Zero && Interlocked.Exchange(ref jobTimeoutNotEnforcedReported, 1) == 0)
+        {
+            logger.JobTimeoutNotEnforced(jobDetail.Key, trigger.Key, budget.Value);
+        }
+    }
 
     /// <summary>
     /// Says so, once per start, when something is listening where 4.x no longer speaks.

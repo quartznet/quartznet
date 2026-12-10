@@ -69,6 +69,7 @@ internal sealed class TriggerDetailsForm
         PreferredNodeName = original.PreferredNode is { IsAutomatic: false, Node: { } node } ? node : string.Empty;
         OverlapPolicy = original.OverlapPolicy.ToString();
         MisfireThreshold = original.MisfireThreshold is { } threshold ? SchedulingFileValues.FormatMisfireThreshold(threshold) : string.Empty;
+        JobTimeout = original.GetJobTimeout() is { } timeout ? SchedulingFileValues.FormatJobTimeout(timeout) : string.Empty;
         MeasureIntervalFromCompletion = original is ISimpleTrigger { MeasureIntervalFromCompletion: true };
         JobDataMap = Copy(original.JobDataMap);
         MisfireOptions = OptionsFor(original);
@@ -127,6 +128,16 @@ internal sealed class TriggerDetailsForm
     /// the job store's.
     /// </summary>
     public string MisfireThreshold { get; set; }
+
+    /// <summary>
+    /// The trigger's own job timeout as a <see cref="TimeSpan" /> in its constant form, <c>00:00:00</c> for
+    /// none at all, or blank for its job's, its job type's or the scheduler's.
+    /// </summary>
+    /// <remarks>
+    /// It lives in the trigger's data, under <see cref="SchedulerConstants.JobTimeout" />, which the map editor
+    /// shows read-only as it shows every <c>QRTZ_</c> key: this field is the one place it is edited.
+    /// </remarks>
+    public string JobTimeout { get; set; }
 
     /// <summary>
     /// Whether the simple trigger measures its interval from the previous run's completion.
@@ -218,9 +229,18 @@ internal sealed class TriggerDetailsForm
             changes.Add(Changed("interval measured from", FromWhat(measuresFromCompletion), FromWhat(MeasureIntervalFromCompletion)));
         }
 
-        if (!JobDataMap.Equals(Copy(original.JobDataMap)))
+        // The budget is carried in the data the map editor edits, so it is written into the map sent rather
+        // than into an update member of its own, and said as a change of its own.
+        JobDataMap outgoing = Copy(JobDataMap);
+        bool timeoutChanged = BuildJobTimeout(outgoing, changes, errors);
+        bool entriesChanged = !JobDataMap.Equals(Copy(original.JobDataMap));
+        if (timeoutChanged || entriesChanged)
         {
-            update.WithJobDataMap(Copy(JobDataMap));
+            update.WithJobDataMap(outgoing);
+        }
+
+        if (entriesChanged)
+        {
             changes.Add("job data map (" + Number(JobDataMap.Count) + " entries)");
         }
 
@@ -430,6 +450,64 @@ internal sealed class TriggerDetailsForm
 
     private static string DescribeThreshold(TimeSpan? threshold)
         => threshold is { } value ? SchedulingFileValues.FormatMisfireThreshold(value) : "store's";
+
+    /// <summary>
+    /// A job's or a trigger's own job timeout as a detail page shows it: the budget, <c>None</c> for one whose
+    /// firings have no timeout, or a dash for one with no budget of its own.
+    /// </summary>
+    /// <param name="data">The job's or the trigger's data, where the budget is kept.</param>
+    public static string JobTimeoutOf(JobDataMap? data) => JobTimeoutExtensions.Read(data, out _) switch
+    {
+        null => "\u2014",
+        { } timeout when timeout == TimeSpan.Zero => "None",
+        { } timeout => SchedulingFileValues.FormatJobTimeout(timeout)
+    };
+
+    /// <summary>
+    /// Writes what the field says about the trigger's own budget into the map that is sent, and says whether it
+    /// changed it.
+    /// </summary>
+    private bool BuildJobTimeout(JobDataMap outgoing, List<string> changes, List<string> errors)
+    {
+        // Blank is no budget of the trigger's own: its job's, its job type's or the scheduler's.
+        string? text = Blank(JobTimeout);
+        TimeSpan? timeout = null;
+        if (text is not null)
+        {
+            if (!SchedulingFileValues.TryReadJobTimeout(text, out TimeSpan parsed))
+            {
+                errors.Add("Job timeout: '" + text + "' is not a job timeout. " + SchedulingFileValues.JobTimeoutForm);
+                return false;
+            }
+
+            timeout = parsed;
+        }
+
+        TimeSpan? before = original.GetJobTimeout();
+        if (timeout == before)
+        {
+            return false;
+        }
+
+        if (timeout is { } budget)
+        {
+            outgoing[SchedulerConstants.JobTimeout] = SchedulingFileValues.FormatJobTimeout(budget);
+        }
+        else
+        {
+            outgoing.Remove(SchedulerConstants.JobTimeout);
+        }
+
+        changes.Add(Changed("job timeout", DescribeTimeout(before), DescribeTimeout(timeout)));
+        return true;
+    }
+
+    private static string DescribeTimeout(TimeSpan? timeout) => timeout switch
+    {
+        null => "inherited",
+        { } value when value == TimeSpan.Zero => "none",
+        { } value => SchedulingFileValues.FormatJobTimeout(value)
+    };
 
     private static string FromWhat(bool measureIntervalFromCompletion)
         => measureIntervalFromCompletion ? "completion" : "scheduled time";

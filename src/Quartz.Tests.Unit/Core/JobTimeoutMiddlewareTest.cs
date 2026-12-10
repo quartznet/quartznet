@@ -19,11 +19,17 @@
 
 #nullable enable
 
+using FakeItEasy;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
+using Quartz.Core;
 using Quartz.Tests.Unit.Plugin.History;
+using Quartz.Util;
 
 namespace Quartz.Tests.Unit.Core;
 
@@ -158,6 +164,264 @@ public sealed class JobTimeoutMiddlewareTest
         recorder.CancellationSeenByJob.Should().BeFalse(
             "[JobTimeout(\"00:00:00\")] exempts a job from the scheduler's default rather than being overruled by it");
         recorder.JobException.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A budget kept as data, on the trigger, bounds a job type that declares none (#4560): the schedule
+    /// and its budget come from an application's own table, and the job type is the same for every row.
+    /// </summary>
+    [Test]
+    public async Task ATriggersOwnBudgetBoundsAJobThatDeclaresNone()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            typeof(HangingJob),
+            quartz => quartz.AddJobTimeout(),
+            trigger => trigger.WithJobTimeout(TimeSpan.FromMilliseconds(200)));
+
+        recorder.CancellationSeenByJob.Should().BeTrue(
+            "AddJobTimeout() with no default bounds only what declares a budget, and the trigger declared one");
+        recorder.JobException.Should().NotBeNull("a timeout is a failure, whichever level gave the budget");
+        recorder.JobException!.Message.Should().Contain("00:00:00.2000000",
+            "the message names the budget that was spent, here the trigger's");
+    }
+
+    /// <summary>
+    /// The trigger's budget beats the job type's <c>[JobTimeout]</c>, as its own retry policy beats the
+    /// type's: it is what the application said about this schedule.
+    /// </summary>
+    [Test]
+    public async Task ATriggersOwnBudgetBeatsTheJobsAndTheSchedulers()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            typeof(ImpatientJob),
+            quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)),
+            trigger => trigger.WithJobTimeout(TimeSpan.FromSeconds(30)));
+
+        recorder.Executions.Should().Be(1);
+        recorder.CancellationSeenByJob.Should().BeFalse(
+            "the job declares 200 ms and the scheduler 200 ms, but the trigger's 30 seconds decide its firings, "
+            + "so the job's 600 ms run is within budget");
+        recorder.JobException.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A trigger saying zero has no timeout, whatever the job type and the scheduler say.
+    /// </summary>
+    [Test]
+    public async Task ATriggerDeclaringNoBudgetIsExemptFromTheJobsAndTheSchedulers()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            typeof(ImpatientJob),
+            quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)),
+            trigger => trigger.WithJobTimeout(TimeSpan.Zero));
+
+        recorder.Executions.Should().Be(1);
+        recorder.CancellationSeenByJob.Should().BeFalse(
+            "a trigger's budget of zero exempts its firings from the job type's [JobTimeout] and the scheduler's "
+            + "default, as [JobTimeout(\"00:00:00\")] exempts a job type from the default");
+        recorder.JobException.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A trigger with no budget of its own leaves the decision where it was: here, to the job type.
+    /// </summary>
+    [Test]
+    public async Task ATriggerWithNoBudgetOfItsOwnLeavesTheJobsInForce()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            typeof(ImpatientJob),
+            quartz => quartz.AddJobTimeout(TimeSpan.FromSeconds(30)),
+            trigger => trigger.WithJobTimeout(null));
+
+        recorder.CancellationSeenByJob.Should().BeTrue("null on the trigger is no budget of its own, so [JobTimeout] decides");
+        recorder.JobException.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// A job's own budget, given as data, bounds every firing of it: one a trigger fires and one asked for by
+    /// hand, which has a trigger of its own with no budget.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AJobsOwnBudgetBoundsItsFiringsAManualRunIncluded(bool manual)
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            typeof(HangingJob),
+            quartz => quartz.AddJobTimeout(),
+            job: job => job.WithJobTimeout(TimeSpan.FromMilliseconds(200)),
+            fireManually: manual);
+
+        recorder.CancellationSeenByJob.Should().BeTrue(
+            "the budget is in the job's data, which every firing of the job reads through its merged data");
+        recorder.JobException!.Message.Should().Contain("00:00:00.2000000");
+    }
+
+    /// <summary>
+    /// The trigger's budget beats the job's, as a trigger's job input beats the job's: the trigger's data is laid
+    /// over the job's.
+    /// </summary>
+    [Test]
+    public async Task ATriggersOwnBudgetBeatsItsJobs()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            typeof(ImpatientJob),
+            quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)),
+            trigger => trigger.WithJobTimeout(TimeSpan.FromSeconds(30)),
+            job: job => job.WithJobTimeout(TimeSpan.FromMilliseconds(200)));
+
+        recorder.CancellationSeenByJob.Should().BeFalse(
+            "the job, its type and the scheduler all say 200 ms, and the trigger's 30 seconds decide its firings");
+        recorder.JobException.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A value spelled into the key by hand that is not a budget is said in the log and passed over, so the firing
+    /// is bounded by what comes after it rather than by nothing.
+    /// </summary>
+    [Test]
+    public async Task ABudgetThatDoesNotParseIsSaidAndPassedOver()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+        RecordingLoggerProvider logs = new();
+
+        await RunScheduler(
+            recorder,
+            typeof(ImpatientJob),
+            quartz => quartz.AddJobTimeout(),
+            trigger => trigger.UsingJobData(SchedulerConstants.JobTimeout, "soon"),
+            services => services.AddLogging(logging => logging.AddProvider(logs)));
+
+        recorder.CancellationSeenByJob.Should().BeTrue("the job type's [JobTimeout] decides when the trigger's budget does not parse");
+        logs.Entries.Should().Contain(entry => entry.EventId.Id == 1095 && entry.Level == LogLevel.Warning && entry.Message.Contains("'soon'"),
+            "a budget that was meant and is not read is said, not dropped in silence");
+    }
+
+    /// <summary>
+    /// A budget stored with the trigger in a database comes back with it and bounds the firing: the store keeps the
+    /// trigger's data as it was given, zero included.
+    /// </summary>
+    [TestCase(200L, true)]
+    [TestCase(0L, false)]
+    public async Task ATriggersOwnBudgetComesBackFromADatabase(long milliseconds, bool interrupted)
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(
+            recorder,
+            interrupted ? typeof(HangingJob) : typeof(ImpatientJob),
+            quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)),
+            trigger => trigger.WithJobTimeout(TimeSpan.FromMilliseconds(milliseconds)),
+            persistent: true);
+
+        recorder.CancellationSeenByJob.Should().Be(interrupted,
+            "200 ms bounds the hanging job, and a stored zero exempts the impatient one from its type's 200 ms and the scheduler's");
+    }
+
+    /// <summary>
+    /// A trigger's budget reaching a scheduler with no timeout middleware is said in the log, once, rather
+    /// than ignored in silence: it is data, and the scheduler firing it is the first to know there is
+    /// nothing to enforce it with.
+    /// </summary>
+    [Test]
+    public async Task WithoutTheMiddlewareATriggersOwnBudgetIsSaidOnce()
+    {
+        Recorder recorder = new(expectedFirings: 2);
+        RecordingLoggerProvider logs = new();
+
+        await RunScheduler(
+            recorder,
+            typeof(QuickJob),
+            _ => { },
+            trigger => trigger
+                .WithJobTimeout(TimeSpan.FromSeconds(5))
+                .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromMilliseconds(50)).WithRepeatCount(1)),
+            services => services.AddLogging(logging => logging.AddProvider(logs)));
+
+        recorder.Executions.Should().Be(2);
+        logs.Entries.Where(entry => entry.EventId.Id == 1094).Should().ContainSingle(
+            "the warning is said once in the scheduler's life, not once per firing")
+            .Which.Level.Should().Be(LogLevel.Warning);
+        logs.Entries.Single(entry => entry.EventId.Id == 1094).Message.Should().Contain("AddJobTimeout()",
+            "the warning says what to call");
+    }
+
+    /// <summary>
+    /// The scheduler that has the middleware has nothing to warn about.
+    /// </summary>
+    [Test]
+    public async Task WithTheMiddlewareATriggersOwnBudgetIsNotWarnedAbout()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+        RecordingLoggerProvider logs = new();
+
+        await RunScheduler(
+            recorder,
+            typeof(QuickJob),
+            quartz => quartz.AddJobTimeout(),
+            trigger => trigger.WithJobTimeout(TimeSpan.FromSeconds(5)),
+            services => services.AddLogging(logging => logging.AddProvider(logs)));
+
+        logs.Entries.Should().NotContain(entry => entry.EventId.Id == 1094);
+    }
+
+    /// <summary>
+    /// A budget longer than a timer can be armed for is timed in legs, rather than failing the firing it
+    /// was meant to bound when the system timer refuses the due time.
+    /// </summary>
+    /// <remarks>
+    /// The clock refuses what <see cref="TimeProvider.System" />'s timers refuse, so that a middleware arming
+    /// one timer for the whole budget fails here as it fails in production.
+    /// </remarks>
+    [Test]
+    public async Task ABudgetLongerThanATimerCanWaitIsTimedInLegs()
+    {
+        SystemLimitedTimeProvider clock = new();
+        JobTimeoutMiddleware middleware = new(TimeSpan.Zero, clock, NullLoggerFactory.Instance);
+
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.InterruptFireInstance(A<string>._, A<CancellationToken>._)).Returns(new ValueTask<bool>(true));
+
+        IJobExecutionContext context = A.Fake<IJobExecutionContext>();
+        A.CallTo(() => context.Scheduler).Returns(scheduler);
+        A.CallTo(() => context.FireInstanceId).Returns("fire-1");
+        A.CallTo(() => context.JobDetail).Returns(JobBuilder.Create<QuickJob>().WithIdentity("long").Build());
+        A.CallTo(() => context.Trigger).Returns(TriggerBuilder.Create()
+            .WithIdentity("long")
+            .ForJob("long")
+            .WithJobTimeout(TimeSpan.FromDays(60))
+            .StartNow()
+            .Build());
+
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ValueTask run = middleware.Invoke(context, (_, _) => new ValueTask(release.Task));
+
+        clock.Advance(TimerLimits.MaxDelay + TimeSpan.FromDays(1));
+        A.CallTo(() => scheduler.InterruptFireInstance(A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+
+        clock.Advance(TimeSpan.FromDays(60) - (TimerLimits.MaxDelay + TimeSpan.FromDays(1)));
+        A.CallTo(() => scheduler.InterruptFireInstance("fire-1", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+
+        release.SetResult();
+        Func<Task> finish = async () => await run;
+        await finish.Should().ThrowAsync<JobExecutionException>().WithMessage("*60.00:00:00*");
     }
 
     /// <summary>
@@ -339,10 +603,14 @@ public sealed class JobTimeoutMiddlewareTest
         Type jobType,
         Action<IQuartzBuilder> configure,
         Action<ITriggerConfigurator<IJob>>? trigger = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<IJobConfigurator<IJob>>? job = null,
+        bool fireManually = false,
+        bool persistent = false)
     {
         string id = Guid.NewGuid().ToString("N");
         JobKey jobKey = new($"job-{id}", $"group-{id}");
+        using SqliteTestDatabase? database = persistent ? new SqliteTestDatabase("job-timeout") : null;
 
         ServiceCollection services = new();
         services.AddSingleton(recorder);
@@ -354,11 +622,30 @@ public sealed class JobTimeoutMiddlewareTest
                 options.InstanceName = $"timeout-{id}";
                 options.IdleWaitTime = TimeSpan.FromSeconds(1);
             });
+            if (database is not null)
+            {
+                quartz.UsePersistentStore(store =>
+                {
+                    store.UseSqlite(Microsoft.Data.Sqlite.SqliteFactory.Instance, database.ConnectionString);
+                    store.ProvisionSchema();
+                });
+            }
+
             quartz.AddJobListener(new CompletionListener(recorder));
             quartz.AddTriggerListener(new InstructionListener(recorder));
             configure(quartz);
 
-            quartz.AddJob(jobType, job => job.WithIdentity(jobKey).StoreDurably());
+            quartz.AddJob(jobType, configurator =>
+            {
+                configurator.WithIdentity(jobKey).StoreDurably();
+                job?.Invoke(configurator);
+            });
+
+            if (fireManually)
+            {
+                return;
+            }
+
             quartz.AddTrigger(configurator =>
             {
                 configurator
@@ -378,6 +665,11 @@ public sealed class JobTimeoutMiddlewareTest
         try
         {
             await scheduler.Start();
+            if (fireManually)
+            {
+                await scheduler.TriggerJob(jobKey);
+            }
+
             await recorder.WaitForCompletion();
         }
         finally
@@ -438,6 +730,40 @@ public sealed class JobTimeoutMiddlewareTest
         finally
         {
             await scheduler.Shutdown(waitForJobsToComplete: true);
+        }
+    }
+
+    /// <summary>
+    /// A fake clock whose timers refuse a due time longer than the system's do, as
+    /// <see cref="System.Threading.Timer" /> does.
+    /// </summary>
+    private sealed class SystemLimitedTimeProvider : FakeTimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Refuse(dueTime);
+            return new LimitedTimer(base.CreateTimer(callback, state, dueTime, period));
+        }
+
+        private static void Refuse(TimeSpan dueTime)
+        {
+            if (dueTime != Timeout.InfiniteTimeSpan && dueTime > TimerLimits.MaxDelay)
+            {
+                throw new ArgumentOutOfRangeException(nameof(dueTime), dueTime, "longer than a system timer waits");
+            }
+        }
+
+        private sealed class LimitedTimer(ITimer inner) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                Refuse(dueTime);
+                return inner.Change(dueTime, period);
+            }
+
+            public void Dispose() => inner.Dispose();
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
         }
     }
 

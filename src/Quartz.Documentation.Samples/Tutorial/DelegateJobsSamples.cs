@@ -95,7 +95,7 @@ public static class DelegateJobsSamples
 
         services.AddQuartz(q =>
         {
-            // DelegateJob carries no [JobTimeout], so the scheduler-wide default bounds it.
+            // DelegateJob carries no [JobTimeout], so a budget of the job's or the trigger's own, or the scheduler-wide default, bounds it.
             q.AddJobTimeout(TimeSpan.FromMinutes(5));
 
             q.AddJob(
@@ -113,6 +113,7 @@ public static class DelegateJobsSamples
             q.AddTrigger(trigger => trigger
                 .ForJob("reindex", "maintenance")
                 .WithCronSchedule("0 0/15 * * * ?")
+                .WithJobTimeout(TimeSpan.FromMinutes(10))
                 .WithRetryPolicy(RetryPolicy.Exponential(3, TimeSpan.FromSeconds(30))));
         });
 

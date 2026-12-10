@@ -232,6 +232,7 @@ internal sealed class JobSchedulingData
         trigger.ContinuationCondition = Text(element, "continuation-condition");
         trigger.OverlapPolicy = Text(element, "overlap-policy");
         trigger.MisfireThreshold = Text(element, "misfire-threshold");
+        trigger.JobTimeout = Text(element, "job-timeout");
         trigger.MisfireInstruction = Text(element, "misfire-instruction");
         trigger.JobDataMap = ReadJobDataMap(element);
         trigger.StartTime = Timestamp(element, "start-time");
@@ -410,6 +411,12 @@ internal abstract class TriggerDefinition
     /// <c>00:05:00</c>, or null for the job store's own threshold.
     /// </summary>
     public string? MisfireThreshold { get; set; }
+
+    /// <summary>
+    /// The <c>job-timeout</c> element: a <see cref="TimeSpan" /> in its invariant form, such as
+    /// <c>00:05:00</c>, <c>00:00:00</c> for no timeout, or null for the job's, the job type's or the scheduler's.
+    /// </summary>
+    public string? JobTimeout { get; set; }
 
     public string? MisfireInstruction { get; set; }
 

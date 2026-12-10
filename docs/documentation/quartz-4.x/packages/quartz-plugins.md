@@ -245,6 +245,7 @@ applies to both formats.
 | a [continuation](../how-tos/job-continuations.md) (waits for another trigger's firing) | `<continues-after>`, `<continuation-condition>` | `ContinuesAfter`, `ContinuationCondition` |
 | a trigger with an [overlap policy](../how-tos/overlap-policy.md) | `<overlap-policy>` | `OverlapPolicy` |
 | a trigger with its [own misfire threshold](../tutorial/more-about-triggers.md#a-trigger-s-own-misfire-threshold) | `<misfire-threshold>` | `MisfireThreshold` |
+| a trigger with its [own job timeout](../tutorial/job-execution-middleware.md#timing-a-job-out), 4.10 | `<job-timeout>` | `JobTimeout` |
 | a simple trigger [measured from completion](../tutorial/simpletriggers.md#measured-from-completion) | `<measure-interval-from-completion>` in `<simple>` | `MeasureIntervalFromCompletion` in `Simple` |
 
 - **XML scheduling is not deprecated and is not going away in 4.x.** A `quartz_jobs.xml` that worked on 3.x
@@ -307,7 +308,7 @@ builder.AddQuartz(q =>
     // every job gets five minutes, unless it says otherwise
     q.AddJobTimeout(TimeSpan.FromMinutes(5));
 
-    // or: no scheduler-wide budget, and only the jobs carrying [JobTimeout] are bounded
+    // or: no scheduler-wide budget, and only the jobs and triggers that carry one are bounded
     q.AddJobTimeout();
 });
 ```
@@ -337,6 +338,10 @@ public sealed class NightlyRebuildJob : IJob
 }
 ```
 <!-- endSnippet -->
+
+A budget kept as data, which the plugin read from the job's or the trigger's `"MaxRunTime"`, is
+`.WithJobTimeout(TimeSpan.FromSeconds(5))` on the job or the trigger from 4.10, or a trigger's `JobTimeout` and
+`<job-timeout>` in a scheduling file.
 
 The plugin's `JobDataMap` keys, `"AutoInterruptable"` and `"MaxRunTime"`, are now ignored; delete them from job
 and trigger data. See the [migration guide](../migration-guide.md) for before and after, and
