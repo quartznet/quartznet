@@ -232,19 +232,20 @@ public sealed class TriggerDetailsFormTest
         edit.Changes.Should().Contain("job timeout inherited → 00:01:00").And.Contain(change => change.StartsWith("job data map", StringComparison.Ordinal));
     }
 
-    [Test]
-    public void AnEntryEditedBesideAnUnchangedBudgetKeepsTheBudgetAsStored()
+    [TestCase("00:05:00", "00:05:00")]
+    [TestCase("soon", "")]
+    public void AnEntryEditedBesideAnUnchangedBudgetKeepsTheBudgetAsStored(string stored, string shown)
     {
         ITrigger bounded = TriggerBuilder.Create().WithIdentity("t").ForJob("j").WithCronSchedule("0 0 1 * * ?")
-            .UsingJobData(SchedulerConstants.JobTimeout, "soon")
+            .UsingJobData(SchedulerConstants.JobTimeout, stored)
             .Build();
         TriggerDetailsForm form = TriggerDetailsForm.From(bounded);
-        form.JobTimeout.Should().BeEmpty("a value that does not parse is no budget, and the field shows none");
+        form.JobTimeout.Should().Be(shown, "a value that does not parse is no budget, and the field shows none");
 
         form.JobDataMap["region"] = "eu";
         TriggerDetailsEdit edit = form.Build();
 
-        edit.Update!.JobDataMap!.GetString(SchedulerConstants.JobTimeout).Should().Be("soon",
+        edit.Update!.JobDataMap!.GetString(SchedulerConstants.JobTimeout).Should().Be(stored,
             "the map is sent whole, so a budget the field did not change goes back as it was stored");
         edit.Changes.Should().ContainSingle().Which.Should().StartWith("job data map");
     }
