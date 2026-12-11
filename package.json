@@ -84,6 +84,7 @@
     "follow-redirects": "^1.16.1",
     "cross-spawn": "^7.1.0",
     "webpack-dev-middleware": "^7.4.6",
-    "terser": "^5.51.3"
+    "terser": "^5.51.3",
+    "css-what": "^8.1.0"
   }
 }
