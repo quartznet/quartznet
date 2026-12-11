@@ -363,7 +363,6 @@ partial class Build : FalloutBuild
                 "Quartz.Jobs",
                 "Quartz.Plugins",
                 "Quartz.Plugins.TimeZoneConverter",
-                "Quartz.OpenTelemetry.Instrumentation",
                 "Quartz.OpenTracing",
                 "Quartz.Extensions.Redis"
             };
