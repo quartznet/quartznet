@@ -73,7 +73,7 @@ The only documentation kept on this branch is the per-package NuGet README at `s
 - **Never hand-edit a `.verified.txt`.** They are generated. To accept a change, run the test, then rename the emitted `*.received.txt` to `*.verified.txt` and re-run. Set `DiffEngine_Disabled=true` first unless you want a diff tool to open per file.
 - **A failure is a report, not a bug.** Read the diff. If the change is deliberate, accept the new baseline and say so in the PR. If it is not, the diff is the bug report.
 - **This is a maintenance branch.** A removed member or a changed signature in one of these files is a breaking change for 3.x users, and needs an explicit justification — not a quiet re-baseline.
-- **Every packable project gets a baseline.** That is the 13 projects in `packTargetProjects` in `build/Build.cs`; add a test case when a package is added. The one deliberate exception is `Quartz.OpenTelemetry.Instrumentation`, whose `OpenTelemetry 0.6.0-beta.1` dependency cannot be referenced under warnings-as-errors (NU1608 ×2 and the NU1902 advisory GHSA-g94r-2vxg-569j).
+- **Every packable project gets a baseline.** That is the 12 projects in `packTargetProjects` in `build/Build.cs`; add a test case when a package is added.
 - **Baselines are taken on `net10.0` only** — the file is behind `#if NETCORE`. The `net472` build has a different surface (`REMOTING` adds `RemoteScheduler` and friends) and is deliberately not snapshotted.
 - They run on every CI leg. `UnitTest` runs each test project once per target framework it declares, skipping `net4x` off Windows — so the baselines are taken on `net10.0` on Windows, Ubuntu and macOS alike, and the generated output is identical on all three.
 
@@ -103,7 +103,6 @@ The package boundaries moved in 4.0, so match the files up first:
 | `PublicApiTest_Quartz.Serialization.Json` | `PublicApiTest_Quartz.Serialization.Newtonsoft` |
 | `Quartz.Jobs`, `Quartz.Plugins`, `Quartz.Plugins.TimeZoneConverter`, `Quartz.Extensions.Redis`, `Quartz.AspNetCore`, `Quartz.Dashboard` | same name on both sides |
 | `PublicApiTest_Quartz.OpenTracing` | dropped on main |
-| (no baseline — see above) | dropped on main; use `OpenTelemetry.Instrumentation.Quartz` |
 | — | `PublicApiTest_Quartz.HttpClient` — new on main |
 
 Two differences are systematic and are **not** API deltas worth reporting: `Task` → `ValueTask` on nearly every member, and `Quartz.Spi` → `Quartz.Extensibility` / `Quartz.Simpl` → `Quartz.Impl`. `AGENTS.md` on main tabulates the rest of the renames.
@@ -125,7 +124,7 @@ Quartz.NET is a .NET port of the Java Quartz scheduler. The core scheduling loop
 
 ### Shipped packages
 
-Thirteen, listed authoritatively in `packTargetProjects` in `build/Build.cs`:
+Twelve, listed authoritatively in `packTargetProjects` in `build/Build.cs`:
 
 - `Quartz` — the core library
 - `Quartz.Extensions.DependencyInjection` — `IServiceCollection.AddQuartz()`
@@ -135,7 +134,9 @@ Thirteen, listed authoritatively in `packTargetProjects` in `build/Build.cs`:
 - `Quartz.Serialization.Json` (Newtonsoft) / `Quartz.Serialization.SystemTextJson` — job data serialization
 - `Quartz.Jobs` / `Quartz.Plugins` / `Quartz.Plugins.TimeZoneConverter` — built-in jobs and plugins
 - `Quartz.Extensions.Redis` — Redis-backed lock handler
-- `Quartz.OpenTelemetry.Instrumentation` / `Quartz.OpenTracing` — legacy tracing shims, both dropped in 4.x
+- `Quartz.OpenTracing` — legacy tracing shim, dropped in 4.x
+
+`Quartz.OpenTelemetry.Instrumentation`, obsolete since 3.4, was last published as 3.22.13: its `OpenTelemetry 0.6.0-beta.1` dependency carries GHSA-g94r-2vxg-569j, fixed only in OpenTelemetry 1.15.3, whose API it predates. `OpenTelemetry.Instrumentation.Quartz` replaces it.
 
 ### ADO.NET job store
 

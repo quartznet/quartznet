@@ -18,15 +18,6 @@ namespace Quartz.Tests.Unit;
 /// every packable project has a baseline — add one here or there when a new package is added.
 /// </remarks>
 /// <remarks>
-/// <c>Quartz.OpenTelemetry.Instrumentation</c> is the one packable project without a baseline.
-/// Referencing it drags in <c>OpenTelemetry 0.6.0-beta.1</c>, which fails restore under this
-/// repository's warnings-as-errors with two NU1608 constraint violations and the NU1902 advisory
-/// GHSA-g94r-2vxg-569j. Buying a snapshot of two frozen types is not worth suppressing a
-/// vulnerability warning for; the package is gone in 4.x in favour of
-/// <c>OpenTelemetry.Instrumentation.Quartz</c>. If it is ever brought up to a current
-/// OpenTelemetry, add it back here.
-/// </remarks>
-/// <remarks>
 /// This is the only guard the repository has against unintended public API changes — there is no
 /// ApiCompat run and no shipped/unshipped API files. A failure here is not automatically a bug:
 /// read the diff, and when the change is deliberate, accept the new baseline. When it is not
