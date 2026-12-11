@@ -26,7 +26,8 @@
     <PackageReference Include="GitHubActionsTestLogger" Version="2.4.1" PrivateAssets="all" />
     <PackageReference Include="FirebirdSql.Data.FirebirdClient" Version="10.3.4" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.1" />
-    <PackageReference Include="Microsoft.Data.SQLite" Version="8.0.13" />
+    <PackageReference Include="Microsoft.Data.SQLite" Version="11.0.1" Condition=" '$(TargetFramework)' == 'net10.0' " />
+    <PackageReference Include="Microsoft.Data.SQLite" Version="8.0.13" Condition=" '$(TargetFramework)' == 'net472' " />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.3.0" />
     <PackageReference Include="MySqlConnector" Version="2.6.1" />
     <PackageReference Include="NUnit" Version="4.5.1" />
@@ -49,9 +50,10 @@
     <DefineConstants>$(DefineConstants);NETCORE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <!-- GHSA-2m69-gcr7-jv3q: bundled SQLite < 3.50.2 in SQLitePCLRaw, pulled in transitively by
-         Microsoft.Data.Sqlite. No patched SQLitePCLRaw has shipped (all versions <= 2.1.11 are flagged).
-         This is a non-shipping integration test project; suppress the audit until an upstream fix is released. -->
+    <!-- GHSA-2m69-gcr7-jv3q: SQLitePCLRaw 2.1.11 and older bundle a SQLite before 3.50.2. net10.0 takes
+         Microsoft.Data.Sqlite 11.0.1, whose SQLitePCLRaw 3.0.5 is outside it. 11.x has no .NET Framework asset,
+         so net472 stays on 8.0.13 and SQLitePCLRaw 2.1.6. The suppression is for that leg of this test-only
+         project, and goes with it. -->
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-2m69-gcr7-jv3q" />
   </ItemGroup>
   <ItemGroup>
