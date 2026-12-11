@@ -95,6 +95,11 @@ updates:
         versions: [">= 10.0.1"]
       - dependency-name: "Microsoft.Extensions.Options.ConfigurationExtensions"
         versions: [">= 10.0.1"]
+      # Microsoft.Bcl.Cryptography is the dashboard host's security pin on the .NET 10 line it runs on, at the
+      # 10.0 patch that fixed its advisory (Directory.Packages.props says which). A patch on that line is still
+      # offered; a new major is not, since the package is multi-targeted and 11.x restores on net10.0 too (#4568).
+      - dependency-name: "Microsoft.Bcl.Cryptography"
+        versions: [">= 11.0.0"]
       # The other floors are ignored whole, majors included: a new major of a shipped floor is a Quartz 5
       # decision, as MySqlConnector 3.0.0 was (#4288). Aspire.Hosting is Quartz.Aspire.Hosting's floor;
       # the example's Aspire packages move on $(AspireVersion) through the aspire group, and this row does not.
