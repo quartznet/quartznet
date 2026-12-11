@@ -4,7 +4,7 @@ title: OpenTelemetry Integration
 ---
 
 ::: warning DEPRECATED
-The `Quartz.OpenTelemetry.Instrumentation` package is **obsolete** and no longer maintained. It is incompatible with .NET 10 and later.
+The `Quartz.OpenTelemetry.Instrumentation` package is **obsolete** and no longer maintained. It is incompatible with .NET 10 and later. Its last release is 3.22.13: its `OpenTelemetry 0.6.0-beta.1` dependency carries advisory [GHSA-g94r-2vxg-569j](https://github.com/advisories/GHSA-g94r-2vxg-569j), so 3.22.14 and later 3.x releases do not publish it.
 
 **Use the official [OpenTelemetry.Instrumentation.Quartz](https://www.nuget.org/packages/OpenTelemetry.Instrumentation.Quartz) package instead.** The OpenTelemetry community maintains it, and it supports the latest .NET versions.
 :::
