@@ -129,6 +129,19 @@ public sealed class MixedVersionClusterPostgresTest
     private static bool ReleasedRecoversAtTheDueTime => Version.Parse(ReleasedQuartz) >= new Version(4, 8);
 
     /// <summary>
+    /// Whether the released node writes the occurrence a firing serves and the attempt it is on its
+    /// fired-trigger row, in <c>OCCURRENCE_TIME</c> and <c>RETRY_ATTEMPT</c>, and a recovery of its serves
+    /// both, as a node does from 4.9 on (#4272).
+    /// </summary>
+    private static bool ReleasedRecordsTheOccurrence => Version.Parse(ReleasedQuartz) >= new Version(4, 9);
+
+    /// <summary>
+    /// Whether the released node keeps <c>QRTZ_TRIGGER_STATUS</c> when the table is there, as a node does from
+    /// 4.9 on.
+    /// </summary>
+    private static bool ReleasedKeepsTriggerStatuses => Version.Parse(ReleasedQuartz) >= new Version(4, 9);
+
+    /// <summary>
     /// The release whose fresh install the database starts as: its install plus every migration through
     /// the released node's minor is the database an operator on that minor has.
     /// </summary>
@@ -410,7 +423,7 @@ public sealed class MixedVersionClusterPostgresTest
                 AssertProgressSurvived(runs);
                 AssertEachRunIsInTheHistoryOnce(runs, history);
                 AssertEachNodeWritesTheOutcomeItsJobsReport(runs, history);
-                AssertOnlyTheWorkingTreeKeepsTriggerStatuses(runs, history, migrations);
+                AssertTriggerStatusesCountTheNodesThatKeepThem(runs, history, migrations);
                 AssertTheWorkingTreeReadsTheHistoryBack(runs, history, throughTheApi);
                 AssertNeitherNodeLocksForTheOther(stamps, releasedRounds, workingTreeRounds, lockFreeRounds);
             }
@@ -695,16 +708,16 @@ public sealed class MixedVersionClusterPostgresTest
     /// <remarks>
     /// <para>
     /// The job fails its first attempt, its trigger's retry policy fires it again a second later on the node
-    /// it is pinned to, and the retry holds until the test kills that node's process. A working-tree node
+    /// it is pinned to, and the retry holds until the test kills that node's process. A node from 4.9 on
     /// writes the occurrence and the attempt on the fired row, in <c>OCCURRENCE_TIME</c> and
-    /// <c>RETRY_ATTEMPT</c>, and the released node leaves both <c>NULL</c>. <c>SCHED_TIME</c> is when the retry
-    /// was due, a retry delay after the occurrence. What the replay reports:
+    /// <c>RETRY_ATTEMPT</c>, and an older released node leaves both <c>NULL</c>. <c>SCHED_TIME</c> is when the
+    /// retry was due, a retry delay after the occurrence. What the replay reports:
     /// </para>
     /// <list type="table">
     /// <listheader><term>Killed, recovering</term><description>The replay's scheduled fire time and attempt</description></listheader>
     /// <item><term>working tree, working tree</term><description>The occurrence, and attempt 1</description></item>
-    /// <item><term>released, working tree</term><description><c>SCHED_TIME</c> and attempt 0, as before 4.9</description></item>
-    /// <item><term>working tree, released</term><description><c>SCHED_TIME</c> from 4.8 and <c>FIRED_TIME</c> before it, and attempt 0</description></item>
+    /// <item><term>released, working tree</term><description>The occurrence and attempt 1 from 4.9; before it, <c>SCHED_TIME</c> and attempt 0</description></item>
+    /// <item><term>working tree, released</term><description>The occurrence and attempt 1 from 4.9; before it, <c>SCHED_TIME</c> from 4.8 and <c>FIRED_TIME</c> before it, and attempt 0</description></item>
     /// </list>
     /// <para>
     /// Both nodes check in every second and recover a peer four seconds past that (<see cref="ShortCheckIn" />),
@@ -783,13 +796,14 @@ public sealed class MixedVersionClusterPostgresTest
             long firedRowsLeft = await CountFiredRowsOf(connectionString, killedNode);
             List<Run> replays = runs.Where(x => x.Recovering).ToList();
 
-            (long expectedScheduled, int expectedAttempt, string because) = recoveringNode == Released
-                ? ReleasedRecoversAtTheDueTime
-                    ? (row.ScheduledTime, 0, "from 4.8 a released node starts the replay at the row's SCHED_TIME, and it reads no attempt")
-                    : (row.FiredTime, 0, "a released node before 4.8 starts the replay at the row's FIRED_TIME, and it reads no attempt")
-                : killedNode == Released
-                    ? (row.ScheduledTime, 0, "the released node left OCCURRENCE_TIME and RETRY_ATTEMPT NULL, which the working tree reads as SCHED_TIME and attempt 0, as before 4.9")
-                    : (occurrence, 1, "the working tree recorded the occurrence and the attempt on the row, and the replay serves both");
+            bool bothRecordTheOccurrence = ReleasedRecordsTheOccurrence || (killedNode != Released && recoveringNode != Released);
+            (long expectedScheduled, int expectedAttempt, string because) = bothRecordTheOccurrence
+                ? (occurrence, 1, $"{killedNode} recorded the occurrence and the attempt on the row, and {recoveringNode}'s replay serves both, as a node does from 4.9 on")
+                : recoveringNode == Released
+                    ? ReleasedRecoversAtTheDueTime
+                        ? (row.ScheduledTime, 0, "a released 4.8 node starts the replay at the row's SCHED_TIME, and it reads no attempt")
+                        : (row.FiredTime, 0, "a released node before 4.8 starts the replay at the row's FIRED_TIME, and it reads no attempt")
+                    : (row.ScheduledTime, 0, "a released node before 4.9 left OCCURRENCE_TIME and RETRY_ATTEMPT NULL, which the working tree reads as SCHED_TIME and attempt 0");
 
             TestContext.Out.WriteLine(KillReport(killed, recovering, occurrence, row, replays, killing, expectedScheduled, expectedAttempt));
 
@@ -803,15 +817,15 @@ public sealed class MixedVersionClusterPostgresTest
                 row.State.Should().Be("EXECUTING", "the retry was running when its node was killed");
                 row.RequestsRecovery.Should().BeTrue("the job requests recovery");
                 row.ScheduledTime.Should().BeGreaterThanOrEqualTo(occurrence + RetryDelay.Ticks, "SCHED_TIME is when the retry was due, a retry delay after the first attempt failed");
-                if (killedNode == Released)
+                if (killedNode == Released && !ReleasedRecordsTheOccurrence)
                 {
-                    row.OccurrenceTime.Should().BeNull("the released node never names OCCURRENCE_TIME");
-                    row.RetryAttempt.Should().BeNull("the released node never names the fired row's RETRY_ATTEMPT");
+                    row.OccurrenceTime.Should().BeNull("a released node before 4.9 never names OCCURRENCE_TIME");
+                    row.RetryAttempt.Should().BeNull("a released node before 4.9 never names the fired row's RETRY_ATTEMPT");
                 }
                 else
                 {
-                    row.OccurrenceTime.Should().Be(occurrence, "the working tree records the occurrence the retry serves");
-                    row.RetryAttempt.Should().Be(1, "the working tree records the attempt the retry is");
+                    row.OccurrenceTime.Should().Be(occurrence, "{0} records the occurrence the retry serves, as a node does from 4.9 on", killedNode);
+                    row.RetryAttempt.Should().Be(1, "{0} records the attempt the retry is, as a node does from 4.9 on", killedNode);
                 }
 
                 settled.Should().BeTrue("{0} recovers {1} and fires the replay within {2} s", recoveringNode, killedNode, StopSettlesWithin.TotalSeconds);
@@ -1592,44 +1606,50 @@ public sealed class MixedVersionClusterPostgresTest
     }
 
     /// <summary>
-    /// Only the working tree keeps the 4.9 <c>QRTZ_TRIGGER_STATUS</c>: the released node knows no such table, so
-    /// a trigger's status counts the working tree's firings of it and names no other node, and a one-off, which
-    /// its one firing finalizes, has none. The table is the 4.9 migration's, run while the released node is up.
+    /// Every node from 4.9 on keeps the 4.9 <c>QRTZ_TRIGGER_STATUS</c>, and an older released node knows no such
+    /// table: a trigger's status counts the firings of it by the nodes that keep the table and names one of them,
+    /// and a one-off, which its one firing finalizes, has none. Beside an older released node the table is the
+    /// 4.9 migration's, run while that node is up; a 4.9 node's schema has it from the start.
     /// </summary>
     /// <remarks>
     /// A serial trigger repeats until the gate pauses it, so each of its firings leaves it a next one, and every
-    /// firing of it the working tree ran folds into its status; one the released node alone fired has no row.
+    /// firing of it by a node that keeps the table folds into its status; one only an older released node fired
+    /// has no row.
     /// </remarks>
-    private static void AssertOnlyTheWorkingTreeKeepsTriggerStatuses(List<Run> runs, HistoryAfter history, List<string> migrations)
+    private static void AssertTriggerStatusesCountTheNodesThatKeepThem(List<Run> runs, HistoryAfter history, List<string> migrations)
     {
-        migrations.Should().Contain("4.9/add_trigger_status",
-            "the trigger status table is the optional 4.9 migration's, and it runs while the released node is up");
+        string[] keepers = ReleasedKeepsTriggerStatuses ? [Released, WorkingTree] : [WorkingTree];
+        if (!ReleasedKeepsTriggerStatuses)
+        {
+            migrations.Should().Contain("4.9/add_trigger_status",
+                "the trigger status table is the optional 4.9 migration's, and it runs while the released node is up");
+        }
 
         NoViolations(
             "trigger status: a one-off's firing finalizes it, so none of the one-offs has a row",
             history.TriggerStatuses.Keys.Where(x => x.StartsWith("one-off.", StringComparison.Ordinal)));
 
         NoViolations(
-            "trigger status: every row is the working tree's, since the released node keeps none",
+            $"trigger status: every row names a node that keeps the table, {string.Join(" or ", keepers)}",
             history.TriggerStatuses
-                .Where(x => x.Value.LastInstanceName != WorkingTree)
+                .Where(x => !keepers.Contains(x.Value.LastInstanceName))
                 .Select(x => $"{x.Key}: LAST_INSTANCE_NAME {x.Value.LastInstanceName}"));
 
         List<Run> serial = runs.Where(x => x.JobName == "serial").ToList();
-        Dictionary<string, int> firedByWorkingTree = serial
-            .Where(x => x.Node == WorkingTree)
+        Dictionary<string, int> firedByKeepers = serial
+            .Where(x => keepers.Contains(x.Node))
             .GroupBy(x => x.Trigger, StringComparer.Ordinal)
             .ToDictionary(x => x.Key, x => x.Count(), StringComparer.Ordinal);
 
-        firedByWorkingTree.Should().NotBeEmpty("the premise: the working tree fired serial triggers of its own and of the race");
+        firedByKeepers.Should().NotBeEmpty("the premise: the nodes that keep the table fired serial triggers of their own and of the race");
 
         NoViolations(
-            "trigger status: a serial trigger's RUN_COUNT is the working tree's firings of it, and one only the released node fired has no row",
+            "trigger status: a serial trigger's RUN_COUNT is the firings of it by the nodes that keep the table, and one none of them fired has no row",
             serial.Select(x => x.Trigger).Distinct(StringComparer.Ordinal)
                 .Where(trigger => (history.TriggerStatuses.TryGetValue(trigger, out (long RunCount, string LastInstanceName) row) ? row.RunCount : 0)
-                                  != firedByWorkingTree.GetValueOrDefault(trigger))
+                                  != firedByKeepers.GetValueOrDefault(trigger))
                 .Select(trigger => $"{trigger}: RUN_COUNT {(history.TriggerStatuses.TryGetValue(trigger, out (long RunCount, string LastInstanceName) row) ? row.RunCount.ToString(CultureInfo.InvariantCulture) : "no row")}; "
-                                   + $"{WorkingTree} fired it {firedByWorkingTree.GetValueOrDefault(trigger)} time(s), "
+                                   + $"{WorkingTree} fired it {serial.Count(x => x.Trigger == trigger && x.Node == WorkingTree)} time(s), "
                                    + $"{Released} {serial.Count(x => x.Trigger == trigger && x.Node == Released)}"));
     }
 
@@ -1663,7 +1683,7 @@ public sealed class MixedVersionClusterPostgresTest
         api.OneOffStatus.LastSchedulerInstanceId.Should().BeOneOf(Released, WorkingTree);
 
         api.TriggerStatuses.Select(x => x.Trigger.ToString()).Should().BeEquivalentTo(history.TriggerStatuses.Keys,
-            "the store reads every trigger status row the working tree wrote");
+            "the store reads every trigger status row the nodes wrote");
         NoViolations(
             "read back, trigger status: the run count and node its row holds",
             api.TriggerStatuses
