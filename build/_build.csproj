@@ -35,7 +35,6 @@
     <PackageReference Include="MarkdownSnippets" Version="30.0.1" />
 
     <PackageReference Include="Semver" Version="3.0.0" />
-    <PackageReference Include="Serilog" VersionOverride="4.4.2" />
 
   </ItemGroup>
 
