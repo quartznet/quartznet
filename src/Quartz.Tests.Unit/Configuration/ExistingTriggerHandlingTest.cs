@@ -32,6 +32,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 using Quartz.Configuration;
 using Quartz.Extensibility;
@@ -64,6 +65,12 @@ public sealed class ExistingTriggerHandlingTest
 
     /// <summary>Log event <c>XmlSchedulingLog.KeptTriggerFiresAnotherJob</c>.</summary>
     private const int KeptTriggerFiresAnotherJob = 5039;
+
+    /// <summary>Log event <c>XmlSchedulingLog.NotOverwritingExistingTrigger</c>, one for each trigger a start keeps.</summary>
+    private const int NotOverwritingExistingTrigger = 5028;
+
+    /// <summary>Log event <c>ClusterLog.WaitingForRecentCheckIns</c>.</summary>
+    private const int WaitingForRecentCheckIns = 3526;
 
     private const string DeclaredCron = "0 0 6 * * ?";
     private const string EditedCron = "0 30 7 * * ?";
@@ -484,6 +491,53 @@ public sealed class ExistingTriggerHandlingTest
         await act.Should().ThrowAsync<SchedulerException>().WithMessage("*was added with no trigger, so it must be durable*");
     }
 
+    /// <summary>
+    /// A start cancelled while an unclustered store waits for a clustered node's recent check-in can run again in
+    /// full (#4582), and the declarations are not applied again by it: they are applied once, as the scheduler is
+    /// built. A kept trigger stays as stored, and the record still says the next start leaves it alone.
+    /// </summary>
+    [Test]
+    public async Task ARetriedStartDoesNotApplyTheDeclarationsAgain()
+    {
+        FakeTimeProvider clock = new(new DateTimeOffset(2031, 6, 17, 10, 0, 0, TimeSpan.Zero));
+        Action<IQuartzBuilder> declare = q =>
+        {
+            q.UseTimeProvider(clock);
+            DeclareOne()(q);
+        };
+
+        await using (ServiceProvider first = await Start(StoreKind.Sqlite, declare, keep: true))
+        {
+            await EditSchedule(first, triggerKey, EditedCron);
+        }
+
+        await WriteCheckIn("node-b", clock.GetUtcNow().AddSeconds(-2));
+
+        await using ServiceProvider restarted = await Start(StoreKind.Sqlite, declare, keep: true);
+        IScheduler scheduler = await SchedulerOf(restarted);
+        Kept().Should().Be(1, "the premise: building the scheduler applied the declarations, and kept the stored trigger");
+
+        using CancellationTokenSource cancellation = new();
+        Task start = scheduler.Start(cancellation.Token).AsTask();
+        await Until(() => logs.Entries.Any(x => x.EventId.Id == WaitingForRecentCheckIns), start);
+        await cancellation.CancelAsync();
+        Func<Task> cancelled = () => start.WaitAsync(TimeSpan.FromSeconds(30));
+        await cancelled.Should().ThrowAsync<OperationCanceledException>("the premise: the start was cancelled while it waited");
+
+        await ExecuteSql("DELETE FROM QRTZ_SCHEDULER_STATE");
+        await scheduler.Start();
+
+        scheduler.Status.Should().Be(SchedulerStatus.Running);
+        (await CronOf(scheduler, triggerKey)).Should().Be(EditedCron);
+        Kept().Should().Be(1, "neither start applied the declarations again");
+        (await StartupDeclarations.IsDeclaredAtStartup(scheduler, triggerKey)).Should().BeFalse(
+            "the record kept across the cancelled start still says the next start leaves the trigger alone");
+
+        await scheduler.Shutdown();
+
+        int Kept() => logs.Entries.Count(x => x.EventId.Id == NotOverwritingExistingTrigger);
+    }
+
     [Test]
     public void TheOptionBindsFromTheSchedulingSection()
     {
@@ -625,6 +679,45 @@ public sealed class ExistingTriggerHandlingTest
         (await scheduler.RescheduleJobWith(key, stored.GetTriggerBuilder().WithCronSchedule(cron).Build(), RescheduleJobOptions.KeepingPause))
             .Should().NotBeNull();
         (await CronOf(scheduler, key)).Should().Be(cron, "the premise: the operator's edit is stored");
+    }
+
+    /// <summary>
+    /// A clustered node's check-in under this test's scheduler name, as <c>UnclusteredSchedulerStartSqliteTest</c>
+    /// writes one.
+    /// </summary>
+    private Task WriteCheckIn(string instanceId, DateTimeOffset checkedIn)
+    {
+        return ExecuteSql(
+            "INSERT INTO QRTZ_SCHEDULER_STATE (SCHED_NAME, INSTANCE_NAME, LAST_CHECKIN_TIME, CHECKIN_INTERVAL, QUARTZ_VERSION) "
+            + "VALUES (@scheduler, @node, @checkedIn, 7500, '4.11')",
+            ("@scheduler", "existing-triggers"),
+            ("@node", instanceId),
+            ("@checkedIn", checkedIn.UtcTicks));
+    }
+
+    private async Task ExecuteSql(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using SqliteConnection connection = new(database!.ConnectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach ((string name, object value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task Until(Func<bool> condition, Task start)
+    {
+        DateTime giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            start.IsCompleted.Should().BeFalse("the start should be waiting, not finished");
+            DateTime.UtcNow.Should().BeBefore(giveUp);
+            await Task.Delay(10);
+        }
     }
 
     private static async Task<string> CronOf(IScheduler scheduler, TriggerKey key)
