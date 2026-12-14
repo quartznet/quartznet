@@ -146,6 +146,41 @@ public sealed class RescheduleKeepingPauseTest
             "an error is not a pause, and a reschedule stores the trigger afresh out of it as it always has");
     }
 
+    /// <summary>
+    /// A trigger paused while a firing of its <c>[DisallowConcurrentExecution]</c> job runs is paused-blocked. Kept,
+    /// the replacement is paused-blocked behind the same execution, and paused once it completes. Lost, it would be
+    /// blocked, read as executing, and waiting once the execution completed.
+    /// </summary>
+    [TestCase(StoreKind.InMemory)]
+    [TestCase(StoreKind.Sqlite)]
+    public async Task KeepPauseOfATriggerPausedWhileItsJobRunsKeepsItPausedBlocked(StoreKind kind)
+    {
+        IScheduler scheduler = await StartWithTrigger(kind, startNow: true, nonConcurrent: true);
+        IJobStore store = StoreOf();
+        List<IOperableTrigger> acquired = await store.AcquireNextTriggers(new TriggerAcquisitionRequest
+        {
+            NoLaterThan = clock.GetUtcNow().AddMinutes(1),
+            MaxCount = 1,
+            TimeWindow = TimeSpan.Zero,
+        });
+        TriggerFiredBundle bundle = (await store.TriggersFired(acquired)).Should().ContainSingle().Which.TriggerFiredBundle!;
+        await scheduler.PauseTriggerWith(triggerKey, maintenance);
+        PauseInfo? before = await scheduler.GetTriggerPause(triggerKey);
+        before.Should().NotBeNull("the premise: the trigger is paused, blocked behind its running job");
+
+        await scheduler.RescheduleJobWith(triggerKey, Daily(triggerKey, "0 30 2 * * ?"), RescheduleJobOptions.KeepingPause);
+
+        (await scheduler.GetTriggerState(triggerKey)).Should().Be(TriggerState.Paused,
+            "the pause is kept while the job still runs: a replacement only blocked would read as executing");
+        (await scheduler.GetTriggerPause(triggerKey)).Should().Be(before);
+
+        await store.TriggeredJobComplete(bundle.Trigger, bundle.JobDetail, SchedulerInstruction.NoInstruction);
+
+        (await scheduler.GetTriggerState(triggerKey)).Should().Be(TriggerState.Paused,
+            "the execution's completion releases a paused-blocked trigger to paused, not to waiting");
+        (await scheduler.GetTriggerPause(triggerKey)).Should().Be(before);
+    }
+
     [TestCase(StoreKind.InMemory)]
     [TestCase(StoreKind.Sqlite)]
     public async Task AnExplicitPauseWinsOverTheKeptOne(StoreKind kind)
@@ -258,7 +293,7 @@ public sealed class RescheduleKeepingPauseTest
             "a continuation waits for its parent whatever the options say");
     }
 
-    private async Task<IScheduler> StartWithTrigger(StoreKind kind, bool startNow = false)
+    private async Task<IScheduler> StartWithTrigger(StoreKind kind, bool startNow = false, bool nonConcurrent = false)
     {
         ServiceCollection services = new();
         services.AddQuartz(q =>
@@ -275,7 +310,9 @@ public sealed class RescheduleKeepingPauseTest
         provider = services.BuildServiceProvider();
         IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
 
-        IJobDetail job = JobBuilder.Create<NoOpJob>().WithIdentity(jobKey).StoreDurably().Build();
+        IJobDetail job = nonConcurrent
+            ? JobBuilder.Create<NonConcurrentJob>().WithIdentity(jobKey).StoreDurably().Build()
+            : JobBuilder.Create<NoOpJob>().WithIdentity(jobKey).StoreDurably().Build();
         ITrigger trigger = startNow
             ? TriggerBuilder.Create().WithIdentity(triggerKey).ForJob(jobKey).StartNow().WithSimpleSchedule(s => s.WithInterval(TimeSpan.FromHours(1)).RepeatForever()).Build()
             : Daily(triggerKey, "0 0 2 * * ?");
@@ -324,6 +361,12 @@ public sealed class RescheduleKeepingPauseTest
     }
 
     public sealed class NoOpJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
+    }
+
+    [DisallowConcurrentExecution]
+    public sealed class NonConcurrentJob : IJob
     {
         public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
     }

@@ -884,6 +884,49 @@ public abstract class JobStoreContractTest
         (await AcquireDue()).Should().BeEmpty("the replacement was stored paused");
     }
 
+    /// <summary>
+    /// A trigger paused while its <c>[DisallowConcurrentExecution]</c> job runs is paused-blocked, and keeping its
+    /// pause stores the replacement paused-blocked behind the same execution, released to paused when it completes.
+    /// Lost, the replacement would be blocked, and waiting after the completion.
+    /// </summary>
+    [Test]
+    public async Task ReplaceTriggerKeepingThePauseOfAPausedBlockedTriggerKeepsItPausedBlocked()
+    {
+        IJobDetail job = JobBuilder.Create<NonConcurrentContractTestJob>()
+            .WithIdentity("serial-kept", JobGroupA)
+            .Build();
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        IOperableTrigger running = CreateTrigger("serial-kept-running", TriggerGroupA, job.Key, startAt: now.AddSeconds(-2));
+        IOperableTrigger blocked = CreateTrigger("serial-kept-blocked", TriggerGroupA, job.Key, startAt: now.AddHours(1));
+        await Store.ScheduleJob(job, running);
+        await Store.AddTrigger(blocked);
+
+        TriggerAcquisitionResult round = await Store.AcquireNextTriggersAndFireDue(new TriggerAcquisitionRequest
+        {
+            NoLaterThan = now.AddMinutes(1),
+            MaxCount = 5,
+            TimeWindow = TimeSpan.FromMinutes(1)
+        });
+        TriggerFiredBundle bundle = round.Fired.Should().ContainSingle().Which.TriggerFiredBundle;
+        bundle.Should().NotBeNull();
+        (await Store.GetTriggerState(blocked.Key)).Should().Be(TriggerState.Blocked, "the premise: the job runs");
+        await Store.PauseTriggerWith(blocked.Key, Maintenance);
+        PauseInfo pause = await Store.GetTriggerPause(blocked.Key);
+
+        IOperableTrigger replacement = CreateTrigger("serial-kept-blocked", TriggerGroupA, job.Key, startAt: now.AddHours(2));
+        (await Store.ReplaceTriggerWith(blocked.Key, replacement, RescheduleJobOptions.KeepingPause)).Should().BeTrue();
+
+        (await Store.GetTriggerState(blocked.Key)).Should().Be(TriggerState.Paused, "the pause is kept while the job still runs");
+        (await Store.GetTriggerPause(blocked.Key)).Should().Be(pause);
+
+        await Store.TriggeredJobComplete(bundle.Trigger, bundle.JobDetail, SchedulerInstruction.NoInstruction);
+
+        (await Store.GetTriggerState(blocked.Key)).Should().Be(TriggerState.Paused,
+            "the completion releases a paused-blocked trigger to paused, where a blocked one would go back to waiting");
+        (await Store.GetTriggerPause(blocked.Key)).Should().Be(pause);
+    }
+
     private ValueTask<List<IOperableTrigger>> AcquireDue()
     {
         return Store.AcquireNextTriggers(new TriggerAcquisitionRequest
