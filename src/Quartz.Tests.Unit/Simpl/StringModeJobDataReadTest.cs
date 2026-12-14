@@ -310,6 +310,70 @@ public sealed class StringModeJobDataReadTest
         read["count"].Should().Be("5");
     }
 
+    /// <summary>
+    /// A collection this reader hands back is written back as the object it holds. The reader hands back
+    /// its own subclass, and the serializer picks the writer by the value's runtime type, so a converter
+    /// that answered for <see cref="NameValueCollection" /> alone let the collection be written as the
+    /// array of its keys, which no reader takes back.
+    /// </summary>
+    [TestCase("""{"where":"home","count":"5"}""", TestName = "{m}(strings)")]
+    [TestCase("""{"where":"home","count":5,"flag":true}""", TestName = "{m}(converted)")]
+    [TestCase("""{"FILE_SCAN_LISTENER_NAME":"inbox","MINIMUM_UPDATE_AGE":5000,"CURRENT_FILE_LIST":{"a.txt":"1"}}""", TestName = "{m}(scan map)")]
+    public void ACollectionReadAsStringsIsWrittenBackAsTheObjectItHolds(string json)
+    {
+        NameValueCollection read = Read(json);
+
+        byte[] written = serializer.Serialize(read);
+
+        Encoding.UTF8.GetString(written).TrimStart().Should().StartWith("{",
+            "a collection of names and values is written as a JSON object, not as the array of its keys");
+        NameValueCollection again = serializer.DeSerialize<NameValueCollection>(written);
+        again.AllKeys.Should().Equal(read.AllKeys);
+        foreach (string key in read.AllKeys)
+        {
+            again[key].Should().Be(read[key], key);
+        }
+    }
+
+    /// <summary>
+    /// A converted entry is written back as the string it was read as, which is what a process with the
+    /// setting on writes for it, so the map read again is a map of strings and nothing more is converted.
+    /// </summary>
+    [Test]
+    public void AConvertedEntryIsWrittenBackAsItsString()
+    {
+        NameValueCollection read = Read("""{"where":"home","count":5,"flag":true}""");
+
+        StoredProperties again = serializer.DeSerialize<NameValueCollection>(serializer.Serialize(read)).Should().BeOfType<StoredProperties>().Subject;
+
+        again["count"].Should().Be("5");
+        again["flag"].Should().Be("True");
+        again.FirstConvertedKey.Should().BeNull("written back, every entry is a string");
+    }
+
+    /// <summary>
+    /// A scan map's collection holds its strings view, and that is what it writes back: a number as its
+    /// string, and the object it has no string for as <see langword="null" />. Its typed answer is not
+    /// carried by the collection, so the map read again is a map of strings and no longer answers typed.
+    /// The store never writes back a collection it read: it hands the typed answer to the job, and
+    /// <c>SerializeJobData</c> writes a map naming a scan listener typed.
+    /// </summary>
+    [Test]
+    public void AScanMapsCollectionIsWrittenBackAsItsStringsView()
+    {
+        StoredProperties read = Read("""{"FILE_SCAN_LISTENER_NAME":"inbox","MINIMUM_UPDATE_AGE":5000,"CURRENT_FILE_LIST":{"a.txt":"1"}}""")
+            .Should().BeOfType<StoredProperties>().Subject;
+        read.TypedMap.Should().NotBeNull("the premise: a map naming a scan listener is answered typed");
+
+        StoredProperties again = serializer.DeSerialize<NameValueCollection>(serializer.Serialize(read)).Should().BeOfType<StoredProperties>().Subject;
+
+        again["FILE_SCAN_LISTENER_NAME"].Should().Be("inbox");
+        again["MINIMUM_UPDATE_AGE"].Should().Be("5000");
+        again.AllKeys.Should().Contain("CURRENT_FILE_LIST");
+        again["CURRENT_FILE_LIST"].Should().BeNull("a collection of strings has no form for the file list");
+        again.TypedMap.Should().BeNull("a map of strings is not answered typed");
+    }
+
     private NameValueCollection Read(string json) => serializer.DeSerialize<NameValueCollection>(Encoding.UTF8.GetBytes(json));
 
     private static JobDataMap AsMap(NameValueCollection read)

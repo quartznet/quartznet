@@ -21,7 +21,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -231,7 +230,7 @@ public sealed class DeclaredTriggerReappliedUnderAFiringTest
 
         await start.Should().NotThrowAsync("the store refused every write, so nothing is at risk and the start goes on");
         refused.Should().Be(8, "the declaration is worked out again after each refusal, eight times in all");
-        logs.Warnings.Should().ContainSingle(x => x.Contains(triggerKey.ToString()) && x.Contains("left as stored"));
+        logs.Entries.Select(x => x.Message).Should().ContainSingle(x => x.Contains(triggerKey.ToString()) && x.Contains("left as stored"));
         ((ISimpleTrigger) await store.RetrieveTrigger(triggerKey)).RepeatInterval.Should().Be(interval,
             "the trigger is left as stored, and the changed declaration applies at the next start");
         (await store.RetrieveTrigger(next)).Should().NotBeNull("the declarations after the one left as stored are still applied");
@@ -415,73 +414,6 @@ public sealed class DeclaredTriggerReappliedUnderAFiringTest
         protected override IReadOnlyList<IJobDetail> LoadedJobs => jobs;
 
         protected override IReadOnlyList<ITrigger> LoadedTriggers => triggers;
-    }
-
-    /// <summary>
-    /// Records the warnings logged while it is the current log provider.
-    /// </summary>
-    private sealed class RecordingLogProvider : ILogProvider
-    {
-        private readonly List<string> warnings = new List<string>();
-
-        public IReadOnlyList<string> Warnings
-        {
-            get
-            {
-                lock (warnings)
-                {
-                    return warnings.ToArray();
-                }
-            }
-        }
-
-        public Logger GetLogger(string name)
-        {
-            return (logLevel, messageFunc, exception, formatParameters) =>
-            {
-                // LibLog asks whether a level is enabled by passing no message.
-                if (messageFunc is null)
-                {
-                    return true;
-                }
-
-                if (logLevel >= LogLevel.Warn)
-                {
-                    string message = messageFunc();
-                    if (formatParameters is { Length: > 0 })
-                    {
-                        try
-                        {
-                            message = string.Format(CultureInfo.InvariantCulture, message, formatParameters);
-                        }
-                        catch (FormatException)
-                        {
-                            // A template with named holes; the template is enough to tell warnings apart.
-                        }
-                    }
-
-                    lock (warnings)
-                    {
-                        warnings.Add(message);
-                    }
-                }
-
-                return true;
-            };
-        }
-
-        public IDisposable OpenNestedContext(string message) => NoContext.Instance;
-
-        public IDisposable OpenMappedContext(string key, object value, bool destructure = false) => NoContext.Instance;
-
-        private sealed class NoContext : IDisposable
-        {
-            public static readonly NoContext Instance = new NoContext();
-
-            public void Dispose()
-            {
-            }
-        }
     }
 
     public sealed class NoOpJob : IJob

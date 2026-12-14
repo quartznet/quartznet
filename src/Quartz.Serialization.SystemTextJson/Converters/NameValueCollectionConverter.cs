@@ -20,6 +20,18 @@ internal sealed class NameValueCollectionConverter : JsonConverter<NameValueColl
 {
     private const string ArrayWithStructure = "an array that holds an object or an array";
 
+    /// <remarks>
+    /// The reader hands back <see cref="StoredProperties" />, and <c>SystemTextJsonObjectSerializer</c> writes
+    /// a value as <see cref="object" />, so the converter is picked by the runtime type: without it here, a
+    /// collection this converter read is written as the array of its keys. An exact match, not
+    /// <see cref="Type.IsAssignableFrom" />: an application's own subclass would be read as a
+    /// <see cref="StoredProperties" /> it cannot be cast to.
+    /// </remarks>
+    public override bool CanConvert(Type typeToConvert)
+    {
+        return typeToConvert == typeof(NameValueCollection) || typeToConvert == typeof(StoredProperties);
+    }
+
     public override void Write(Utf8JsonWriter writer, NameValueCollection value, JsonSerializerOptions options)
     {
         writer.WriteStartObject();

@@ -93,7 +93,11 @@ public class NameValueCollectionConverter : JsonConverter
 
     public override bool CanConvert(Type objectType)
     {
-        return objectType == typeof(NameValueCollection);
+        // The reader hands back StoredProperties, and a write picks its converter by the value's runtime
+        // type: without it here, a collection this converter read is written as the array of its keys. An
+        // exact match, not IsAssignableFrom: an application's own subclass would be read as a
+        // StoredProperties it cannot be cast to.
+        return objectType == typeof(NameValueCollection) || objectType == typeof(StoredProperties);
     }
 
     /// <summary>
