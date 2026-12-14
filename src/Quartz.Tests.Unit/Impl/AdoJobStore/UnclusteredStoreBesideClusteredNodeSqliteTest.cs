@@ -256,6 +256,36 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
     }
 
     /// <summary>
+    /// A start that comes after the store has shut down, and would wait, ends at once as a cancellation:
+    /// <c>Shutdown</c> disposed what a wait links in, and nothing reads it afterwards.
+    /// </summary>
+    /// <remarks>
+    /// Through a store whose reads take no lock, as on every database but SQLite: SQLite's reads take the lock
+    /// its shut-down handler no longer grants, so its first read fails and the start never reaches the wait.
+    /// The dialect-neutral delegate reads the same file without one.
+    /// </remarks>
+    [Test]
+    public async Task AStartAfterTheStoreHasShutDownIsACancellation()
+    {
+        await WriteCheckIn("node-b", Epoch.AddSeconds(-2));
+
+        LocalTransactionJobStore lockFree = new(TestJobStores.Dependencies(
+            timeProvider: clock,
+            schedulerOptions: TestJobStores.SchedulerOptions(instanceName: SchedulerName, instanceId: "NON_CLUSTERED"),
+            storeOptions: TestJobStores.StoreOptions("unclustered-beside-clustered-lock-free"),
+            dbProvider: new DbProvider("SQLite-Microsoft", database.ConnectionString),
+            driverDelegate: new StdAdoDelegate(),
+            loggerFactory: loggerFactory));
+        await lockFree.Initialize(TestJobStores.Identity(instanceName: SchedulerName, instanceId: "NON_CLUSTERED"));
+        await lockFree.Shutdown();
+
+        Func<Task> start = () => lockFree.SchedulerStarted().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+
+        await start.Should().ThrowAsync<SchedulerStartCancelledException>().WithMessage("*'orders' was shut down*node-b*");
+        (await FiredRowCount()).Should().Be(1, "nothing of the start-up ran");
+    }
+
+    /// <summary>
     /// A row that lapsed before the start costs it nothing: no wait and nothing said.
     /// </summary>
     [Test]

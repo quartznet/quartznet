@@ -1553,7 +1553,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         shutdown = true;
 
         // Ends a start that is still waiting to see whether a clustered node checks in (#4582).
-        await shutdownCancellation.CancelAsync().ConfigureAwait(false);
+        await CancelStartWaits().ConfigureAwait(false);
 
         if (misfireHandler is not null)
         {
@@ -1590,6 +1590,9 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         // way down is logged rather than allowed to abandon the rest of the shutdown, which is the
         // same treatment the provider above gets.
         await ShutdownLockHandler(cancellationToken).ConfigureAwait(false);
+
+        // Last, after CancelStartWaits above: a start that comes now is told the store has shut down.
+        DisposeStartWaitCancellation();
     }
 
     /// <summary>

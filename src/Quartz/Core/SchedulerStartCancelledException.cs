@@ -30,7 +30,7 @@ namespace Quartz.Core;
 /// </summary>
 internal sealed class SchedulerStartCancelledException : OperationCanceledException
 {
-    internal SchedulerStartCancelledException(string message, Exception innerException, CancellationToken token)
+    internal SchedulerStartCancelledException(string message, Exception? innerException, CancellationToken token)
         : base(message, innerException, token)
     {
     }
