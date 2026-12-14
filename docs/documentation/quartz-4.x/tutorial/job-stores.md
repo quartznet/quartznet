@@ -305,6 +305,23 @@ store.ConfigureStore(options => options.StoreJobDataAsStrings = true);
 
 The flat key is `quartz.jobStore.useProperties`, its 3.x name.
 
+Every process over one store sets it alike: each node, an admin process, a tool. When two differ:
+
+| Written with it | Read with it | What the job gets |
+|---|---|---|
+| off | on | Strings and nulls as stored. A number or a boolean as the invariant text `PutAsString` stores for it, `123`, `12.34` or `True`, and event [`3065`](../log-events.md) once per store. An array of strings, numbers and booleans as its elements by the same rule, joined with a comma: `p,7`. An object, such as a `Dictionary<string, string>`, or an array that holds an object or another array makes the map unreadable: the trigger is stored `ERROR`, and event `3026` or `3064` names the setting and the entry |
+| on | off | The strings stored. `GetInt`, `GetBoolean` and the other accessors parse them; a cast such as `(int) map["count"]` throws |
+
+* A number is read as the setting-off reader reads it, a `long` or a `double`, so `1.50` reads `1.5`, and a
+  decimal loses the digits past a double's precision.
+* The accessors answer the same from both sides, with two exceptions. `GetInt` and `GetLong` read `2.5` as `2`
+  and `true` as `1` with the setting off, through `Convert`, and throw on the strings `2.5` and `True`.
+  `GetBoolean` reads `1` as `true` with the setting off, and the string `1` as `false`.
+* A map that names a scan listener, the data of `FileScanJob` and `DirectoryScanJob`, is written and read
+  typed whatever the setting.
+* A process with the setting on that writes the map back, as a job with `[PersistJobDataAfterExecution]`
+  does, stores the strings.
+
 ### Choosing a serializer
 
 Anything not stored as a string (a calendar, a trigger's own state, a job data value under

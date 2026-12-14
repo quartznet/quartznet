@@ -186,6 +186,11 @@ builder.Services.AddQuartz(q =>
   the switch they answer `false`. Interrupt through the leader itself: its HTTP API or its agent.
 * **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
   reference your job assemblies.
+* **It stores job data as the nodes do.** Set `StoreJobDataAsStrings` (flat key
+  `quartz.jobStore.useProperties`) alike in both. Written with it off and read with it on, a number or a
+  boolean reaches the job as a string, with event [`3065`](../log-events.md) once, and an object, or an array
+  that holds one or another array, stores the trigger `ERROR`. Written with it on and read with it off, the job gets strings where it expects
+  numbers. See [Storing job data as strings](../tutorial/job-stores.md#storing-job-data-as-strings).
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
 
 The dashboard's [`AttachStore`](../packages/dashboard.md#store-attached-targets) builds one of these per

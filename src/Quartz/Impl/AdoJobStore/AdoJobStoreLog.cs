@@ -256,6 +256,11 @@ internal static partial class AdoJobStoreLog
     [LoggerMessage(EventId = 3064, Level = LogLevel.Error, Message = "Trigger {TriggerKey}'s stored row cannot be read back into a trigger and is stored ERROR, so the other triggers go on firing; ResetTriggerFromErrorState returns it once its row is fixed")]
     public static partial void UnreadableTriggerParkedInError(this ILogger logger, TriggerKey triggerKey, Exception exception);
 
+    // Warning, once per store: the map loads and the job fires, but two processes disagree on the setting,
+    // and the one that reads strings where the other wrote numbers is the only one that can tell (#4582).
+    [LoggerMessage(EventId = 3065, Level = LogLevel.Warning, Message = "A job data map read as strings (StoreJobDataAsStrings, quartz.jobStore.useProperties) holds entry '{Key}' as a number or a boolean, which only a process with the setting off writes; it is read as its string. Every process over one store has to agree on the setting. Said once")]
+    public static partial void JobDataReadAsStrings(this ILogger logger, string key);
+
     // Debug: the ordinary outcome of an edit racing a firing round that takes no lock (#4067). The edit is
     // applied to the row as the fire left it, which is the serialised order.
     [LoggerMessage(EventId = 3059, Level = LogLevel.Debug, Message = "Edit of trigger {TriggerKey} is applied again: a firing moved the row between the edit's read and its write")]

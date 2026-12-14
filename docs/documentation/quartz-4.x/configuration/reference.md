@@ -181,7 +181,7 @@ services.AddQuartz(q => q.UsePersistentStore(store =>
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `TablePrefix` | string | `QRTZ_` | Prefix on every Quartz table name. |
-| `StoreJobDataAsStrings` | bool | `false` | Persists job data as name/value strings, not serialized objects, so it stays readable and version tolerant. |
+| `StoreJobDataAsStrings` | bool | `false` | Persists job data as name/value strings, not serialized objects, so it stays readable and version tolerant. Every process over one store sets it alike; see [Storing job data as strings](../tutorial/job-stores.md#storing-job-data-as-strings). |
 | `MisfireThreshold` | TimeSpan | `00:01:00` | How late a trigger may fire before it counts as misfired. |
 | `MisfireHandlerFrequency` | TimeSpan? | `MisfireThreshold` | How often misfires are handled. |
 | `MaxMisfiresToHandleAtATime` | int | `20` | Misfired triggers handled per pass. |
