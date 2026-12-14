@@ -1,6 +1,6 @@
 ---
 title: Quartz.Dashboard UX crosscheck against Data Studio's page-anatomy findings
-status: in-progress
+status: done
 created: 2026-12-14
 summary: Measured in a browser, the dashboard already holds most of what Data Studio had to fix (fonts, contrast, prose, remembered state). Three things do not hold - History's listing starts 1,023 px down, Jobs and Triggers show 3 and 4 rows on a screen, and actions are drawn whatever the state - and this plan fixes those in six small pull requests.
 ---
