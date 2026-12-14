@@ -63,6 +63,8 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
     private const int UnclusteredStartRefused = 3527;
     private const int StartingAfterCheckInsLapsed = 3528;
     private const int ClusteredNodeBesideUnclusteredScheduler = 3529;
+    private const int CheckInsUnreadable = 3530;
+    private const int StartingWithoutReadingCheckIns = 3533;
 
     /// <summary>Event id of <c>MisfireLog.ScanningForMisfires</c>, the first line of every misfire pass.</summary>
     private const int ScanningForMisfires = 3606;
@@ -256,33 +258,151 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
     }
 
     /// <summary>
-    /// A start that comes after the store has shut down, and would wait, ends at once as a cancellation:
-    /// <c>Shutdown</c> disposed what a wait links in, and nothing reads it afterwards.
+    /// A start that comes after the store has shut down ends at once as a cancellation, before it reads:
+    /// <c>Shutdown</c> disposed what the check links in, and nothing reads it afterwards.
     /// </summary>
-    /// <remarks>
-    /// Through a store whose reads take no lock, as on every database but SQLite: SQLite's reads take the lock
-    /// its shut-down handler no longer grants, so its first read fails and the start never reaches the wait.
-    /// The dialect-neutral delegate reads the same file without one.
-    /// </remarks>
     [Test]
     public async Task AStartAfterTheStoreHasShutDownIsACancellation()
     {
         await WriteCheckIn("node-b", Epoch.AddSeconds(-2));
+        await store.Shutdown();
 
-        LocalTransactionJobStore lockFree = new(TestJobStores.Dependencies(
+        Func<Task> start = () => store.SchedulerStarted().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+
+        await start.Should().ThrowAsync<SchedulerStartCancelledException>().WithMessage("*'orders' was shut down*");
+        (await FiredRowCount()).Should().Be(1, "nothing of the start-up ran");
+    }
+
+    /// <summary>
+    /// A cancellation that lands during the first read ends the start as one landing during the wait does: a
+    /// <see cref="SchedulerStartCancelledException" />, after which the scheduler can be started again.
+    /// </summary>
+    [Test]
+    public async Task ACancellationDuringTheFirstReadIsACancellation()
+    {
+        await WriteCheckIn("node-b", Epoch.AddSeconds(-2));
+        BlockingReadDelegate reads = new();
+        LocalTransactionJobStore blocked = await StoreWith(reads);
+        try
+        {
+            using CancellationTokenSource cancellation = new();
+            Task start = blocked.SchedulerStarted(cancellation.Token).AsTask();
+            await reads.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            await cancellation.CancelAsync();
+
+            Func<Task> cancelled = () => start.WaitAsync(TimeSpan.FromSeconds(30));
+            await cancelled.Should().ThrowAsync<SchedulerStartCancelledException>().WithMessage("*'orders' was cancelled*");
+            (await FiredRowCount()).Should().Be(1, "nothing of the start-up ran");
+        }
+        finally
+        {
+            await blocked.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// And a shutdown that lands during the first read ends it too.
+    /// </summary>
+    [Test]
+    public async Task AShutdownDuringTheFirstReadEndsIt()
+    {
+        await WriteCheckIn("node-b", Epoch.AddSeconds(-2));
+        BlockingReadDelegate reads = new();
+        LocalTransactionJobStore blocked = await StoreWith(reads);
+
+        Task start = blocked.SchedulerStarted().AsTask();
+        await reads.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await blocked.Shutdown().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Func<Task> ended = () => start.WaitAsync(TimeSpan.FromSeconds(30));
+        await ended.Should().ThrowAsync<SchedulerStartCancelledException>().WithMessage("*'orders' was shut down*");
+        (await FiredRowCount()).Should().Be(1);
+    }
+
+    /// <summary>
+    /// A wait in which every read fails has not looked, so it does not say it saw no check-in: it starts, and
+    /// says it starts without knowing, as event 3533 at warning, rather than event 3528.
+    /// </summary>
+    [Test]
+    public async Task AStartThatCouldNotReadTheRowsWhileItWaitedSaysSo()
+    {
+        await WriteCheckIn("node-b", Epoch.AddSeconds(-2));
+        LocalTransactionJobStore unreadable = await StoreWith(new FailingAfterTheFirstReadDelegate());
+        try
+        {
+            Task start = unreadable.SchedulerStarted().AsTask();
+            await Until(() => Logged(WaitingForRecentCheckIns) > 0, start);
+            await DriveClockUntil(start);
+
+            Func<Task> started = () => start;
+            await started.Should().NotThrowAsync("a wait that cannot read is no evidence of a live node, and the recovery after it needs the database too");
+
+            using AssertionScope scope = new();
+            logs.Entries.Should().ContainSingle(x => x.EventId.Id == StartingWithoutReadingCheckIns)
+                .Which.Level.Should().Be(LogLevel.Warning);
+            logs.Entries.Single(x => x.EventId.Id == StartingWithoutReadingCheckIns).Message.Should().Contain("node-b");
+            logs.Entries.Should().NotContain(x => x.EventId.Id == StartingAfterCheckInsLapsed,
+                "3528 says the rows did not advance, which a start that read none of them cannot say");
+            logs.Entries.Should().Contain(x => x.EventId.Id == CheckInsUnreadable, "each failed read is logged at debug");
+        }
+        finally
+        {
+            await unreadable.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// A second store over the same file, through <paramref name="driverDelegate" />, initialized and not
+    /// started, on the fixture's clock and logs.
+    /// </summary>
+    private async Task<LocalTransactionJobStore> StoreWith(IDriverDelegate driverDelegate)
+    {
+        LocalTransactionJobStore other = new(TestJobStores.Dependencies(
             timeProvider: clock,
             schedulerOptions: TestJobStores.SchedulerOptions(instanceName: SchedulerName, instanceId: "NON_CLUSTERED"),
-            storeOptions: TestJobStores.StoreOptions("unclustered-beside-clustered-lock-free"),
+            storeOptions: TestJobStores.StoreOptions("unclustered-beside-clustered-other"),
             dbProvider: new DbProvider("SQLite-Microsoft", database.ConnectionString),
-            driverDelegate: new StdAdoDelegate(),
+            driverDelegate: driverDelegate,
             loggerFactory: loggerFactory));
-        await lockFree.Initialize(TestJobStores.Identity(instanceName: SchedulerName, instanceId: "NON_CLUSTERED"));
-        await lockFree.Shutdown();
+        await other.Initialize(TestJobStores.Identity(instanceName: SchedulerName, instanceId: "NON_CLUSTERED"));
+        return other;
+    }
 
-        Func<Task> start = () => lockFree.SchedulerStarted().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+    /// <summary>A delegate whose reads of the check-in rows wait until they are cancelled.</summary>
+    private sealed class BlockingReadDelegate : SQLiteDelegate
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await start.Should().ThrowAsync<SchedulerStartCancelledException>().WithMessage("*'orders' was shut down*node-b*");
-        (await FiredRowCount()).Should().Be(1, "nothing of the start-up ran");
+        public override async ValueTask<List<SchedulerStateRecord>> SelectSchedulerStateRecords(
+            ConnectionAndTransactionHolder conn,
+            string? instanceId,
+            CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return [];
+        }
+    }
+
+    /// <summary>A delegate that reads the check-in rows once, and then fails every read, as a database that went away.</summary>
+    private sealed class FailingAfterTheFirstReadDelegate : SQLiteDelegate
+    {
+        private int reads;
+
+        public override ValueTask<List<SchedulerStateRecord>> SelectSchedulerStateRecords(
+            ConnectionAndTransactionHolder conn,
+            string? instanceId,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                return base.SelectSchedulerStateRecords(conn, instanceId, cancellationToken);
+            }
+
+            throw new InvalidOperationException("The database stopped answering.");
+        }
     }
 
     /// <summary>

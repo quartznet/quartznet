@@ -1231,6 +1231,11 @@ A *window* is a scheduler this process builds over the same store, with `ZeroSiz
 documented [admin-process pattern](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule) (a
 process that writes a schedule for others to run) plus discovery and presentation.
 
+A window locks with the database, as a clustered node does (4.11). Over SQL Server's memory-optimized tables, add
+the nodes' handler to the `AttachStore` recipe, `UseLockHandler<SqlServerMemoryOptimizedUpdateRowLockHandler>()`:
+without it the first change made through the dashboard fails with *Failure obtaining db row lock: The table option
+'rowlock' is not supported with memory optimized tables*.
+
 Discovery queries distinct `SCHED_NAME` values in `QRTZ_SCHEDULER_STATE`, `QRTZ_TRIGGERS` and
 `QRTZ_JOB_DETAILS`. A name in any of them is a scheduler: a non-clustered scheduler writes no check-in row, and
 one with only durable, unscheduled jobs has no triggers. Discovery runs at start-up and then every

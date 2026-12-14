@@ -247,6 +247,7 @@ matching on its text is not.
 | 3530 | Debug | `Quartz` | `"Scheduler '{SchedulerName}' could not read the check-in rows under its name to look for a clustered node, and goes on without: {ExceptionMessage}"` |
 | 3531 | Warning | `Quartz` | `"Cluster observer '{SchedulerName}' finds no check-in row, trigger or job under its scheduler name, and the database holds {SchedulerNames}. An observer reads and writes only the rows under its own name, so it shows an empty schedule and what it schedules runs nowhere. Give it the scheduler name of the nodes it watches"` |
 | 3532 | Debug | `Quartz` | `"Cluster observer '{SchedulerName}' could not list the scheduler names in its database to check its own, and goes on without: {ExceptionMessage}"` |
+| 3533 | Warning | `Quartz` | `"Scheduler '{SchedulerName}' is not clustered, found recent check-in rows under its name from {InstanceIds}, and could not read them again while it waited until {Deadline}. It starts without knowing whether one of them is a live clustered node: event 3530 says why the reads failed, and event 3529 follows if one of them checks in"` |
 | 3600 | Information | `Quartz` | `"Handling the first {Count} triggers that missed their scheduled fire-time. More misfired triggers remain to be processed."` |
 | 3601 | Information | `Quartz` | `"Handling {Count} trigger(s) that missed their scheduled fire-time."` |
 | 3602 | Debug | `Quartz` | `"Found 0 triggers that missed their scheduled fire-time."` |

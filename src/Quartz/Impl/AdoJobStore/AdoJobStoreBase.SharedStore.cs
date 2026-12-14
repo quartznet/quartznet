@@ -106,16 +106,45 @@ internal abstract partial class AdoJobStoreBase
     /// start first read its row, so a row stamped ahead of this clock is waited on no longer than that.
     /// </para>
     /// <para>
-    /// A read that fails is no evidence either way, and is logged at debug: the recovery that follows needs
-    /// the same database and says what is wrong with it.
+    /// A read that fails is no evidence either way, and is logged at debug. A first read that fails ends the
+    /// check, since the recovery that follows needs the same database and says what is wrong with it. A wait
+    /// in which every read fails starts without knowing, and says so as event 3533 rather than 3528.
+    /// </para>
+    /// <para>
+    /// One token for the whole of it, from the first read to the last: the caller's, linked to the one
+    /// <see cref="Shutdown" /> cancels. A cancellation or a shutdown anywhere in it ends it the same way, as a
+    /// <see cref="Core.SchedulerStartCancelledException" />, and a start that comes once the store has shut down
+    /// ends before it reads.
     /// </para>
     /// </remarks>
     /// <exception cref="Core.SchedulerStartRefusedException">A clustered node checked in while the start waited.</exception>
     /// <exception cref="Core.SchedulerStartCancelledException">
-    /// The start was cancelled, or the store shut down, while it waited: a cancellation to the caller, after
-    /// which the scheduler can be started again.
+    /// The start was cancelled, or the store shut down, before the check ended: a cancellation to the caller,
+    /// after which the scheduler can be started again.
     /// </exception>
     private async ValueTask RefuseStartBesideClusteredNode(CancellationToken cancellationToken)
+    {
+        if (StartWaitShutdownToken() is not { } storeShutdown)
+        {
+            throw StartCancelled(innerException: null, new CancellationToken(canceled: true), cancellationToken);
+        }
+
+        using CancellationTokenSource check = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, storeShutdown);
+        try
+        {
+            await CheckForClusteredNode(check.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException e) when (check.IsCancellationRequested)
+        {
+            throw StartCancelled(e, storeShutdown, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The check <see cref="RefuseStartBesideClusteredNode" /> runs under its one token: the first read, the
+    /// rows that have not lapsed, the wait, and what the wait found.
+    /// </summary>
+    private async ValueTask CheckForClusteredNode(CancellationToken cancellationToken)
     {
         List<SchedulerStateRecord>? rows = await ReadCheckIns(cancellationToken).ConfigureAwait(false);
         if (rows is null)
@@ -132,20 +161,25 @@ internal abstract partial class AdoJobStoreBase
         }
 
         Logger.WaitingForRecentCheckIns(InstanceName, recent.InstanceIds, recent.Deadline);
-        SchedulerStateRecord? checkedIn = await WaitForCheckIn(firstRead, recent, cancellationToken).ConfigureAwait(false);
-        if (checkedIn is null)
+        WaitOutcome outcome = await WaitForCheckIn(firstRead, recent, cancellationToken).ConfigureAwait(false);
+        if (outcome.CheckedIn is { } checkedIn)
         {
-            Logger.StartingAfterCheckInsLapsed(InstanceName, recent.InstanceIds);
+            Logger.UnclusteredStartRefused(InstanceName, checkedIn.SchedulerInstanceId, checkedIn.CheckinTimestamp);
+            throw new Core.SchedulerStartRefusedException(
+                $"The scheduler '{InstanceName}' is not clustered, and node '{checkedIn.SchedulerInstanceId}' checked in under that name "
+                + $"at {checkedIn.CheckinTimestamp:O} while it was starting: a clustered node runs this schedule. Starting here would "
+                + "reset that node's acquired triggers and delete its in-flight firings, and the two would fire one schedule "
+                + "without a shared lock. Give every process over this store the same clustering settings, give this scheduler a "
+                + "name of its own, or make an admin process a cluster observer with UseClusterObserver().");
+        }
+
+        if (outcome.Unread)
+        {
+            Logger.StartingWithoutReadingCheckIns(InstanceName, recent.InstanceIds, recent.Deadline);
             return;
         }
 
-        Logger.UnclusteredStartRefused(InstanceName, checkedIn.SchedulerInstanceId, checkedIn.CheckinTimestamp);
-        throw new Core.SchedulerStartRefusedException(
-            $"The scheduler '{InstanceName}' is not clustered, and node '{checkedIn.SchedulerInstanceId}' checked in under that name "
-            + $"at {checkedIn.CheckinTimestamp:O} while it was starting: a clustered node runs this schedule. Starting here would "
-            + "reset that node's acquired triggers and delete its in-flight firings, and the two would fire one schedule "
-            + "without a shared lock. Give every process over this store the same clustering settings, give this scheduler a "
-            + "name of its own, or make an admin process a cluster observer with UseClusterObserver().");
+        Logger.StartingAfterCheckInsLapsed(InstanceName, recent.InstanceIds);
     }
 
     /// <summary>
@@ -157,6 +191,11 @@ internal abstract partial class AdoJobStoreBase
     /// When the last of them lapses, each no later than its check-in interval and the misfire threshold from now.
     /// </param>
     private readonly record struct RecentCheckIns(string InstanceIds, DateTimeOffset Deadline);
+
+    /// <summary>What a wait found.</summary>
+    /// <param name="CheckedIn">The row that checked in since the first read, or <see langword="null" /> when none did.</param>
+    /// <param name="Unread">Whether the wait tried to read the rows and never could.</param>
+    private readonly record struct WaitOutcome(SchedulerStateRecord? CheckedIn, bool Unread);
 
     /// <summary>The rows that have not lapsed, and when the start stops waiting for them.</summary>
     private RecentCheckIns? FindRecentCheckIns(List<SchedulerStateRecord> rows)
@@ -179,48 +218,36 @@ internal abstract partial class AdoJobStoreBase
     }
 
     /// <summary>
-    /// Reads the rows each second until one of them has checked in since <paramref name="firstRead" />, and
-    /// answers that row, or until the deadline passes, and answers <see langword="null" />.
+    /// Reads the rows each second until one of them has checked in since <paramref name="firstRead" />, or the
+    /// deadline passes.
     /// </summary>
-    /// <exception cref="Core.SchedulerStartCancelledException">
-    /// The start was cancelled, or the store shut down, before or while it waited.
-    /// </exception>
-    private async ValueTask<SchedulerStateRecord?> WaitForCheckIn(
+    private async ValueTask<WaitOutcome> WaitForCheckIn(
         Dictionary<string, DateTimeOffset> firstRead,
         RecentCheckIns recent,
         CancellationToken cancellationToken)
     {
-        if (StartWaitShutdownToken() is not { } storeShutdown)
+        bool attempted = false;
+        bool read = false;
+        for (TimeSpan remaining = recent.Deadline - timeProvider.GetUtcNow(); remaining > TimeSpan.Zero; remaining = recent.Deadline - timeProvider.GetUtcNow())
         {
-            throw StartCancelled(recent, innerException: null, new CancellationToken(canceled: true), cancellationToken);
-        }
+            await Task.Delay(remaining < RecentCheckInPollInterval ? remaining : RecentCheckInPollInterval, timeProvider, cancellationToken).ConfigureAwait(false);
 
-        using CancellationTokenSource wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, storeShutdown);
-        try
-        {
-            for (TimeSpan remaining = recent.Deadline - timeProvider.GetUtcNow(); remaining > TimeSpan.Zero; remaining = recent.Deadline - timeProvider.GetUtcNow())
+            attempted = true;
+            List<SchedulerStateRecord>? rows = await ReadCheckIns(cancellationToken).ConfigureAwait(false);
+            if (rows is null)
             {
-                await Task.Delay(remaining < RecentCheckInPollInterval ? remaining : RecentCheckInPollInterval, timeProvider, wait.Token).ConfigureAwait(false);
-
-                List<SchedulerStateRecord>? rows = await ReadCheckIns(wait.Token).ConfigureAwait(false);
-                if (rows is null)
-                {
-                    continue;
-                }
-
-                lastReadCheckIns = CheckInTimes(rows);
-                if (rows.Find(row => CheckedInSince(firstRead, row)) is { } checkedIn)
-                {
-                    return checkedIn;
-                }
+                continue;
             }
 
-            return null;
+            read = true;
+            lastReadCheckIns = CheckInTimes(rows);
+            if (rows.Find(row => CheckedInSince(firstRead, row)) is { } checkedIn)
+            {
+                return new WaitOutcome(checkedIn, Unread: false);
+            }
         }
-        catch (OperationCanceledException e) when (wait.IsCancellationRequested)
-        {
-            throw StartCancelled(recent, e, storeShutdown, cancellationToken);
-        }
+
+        return new WaitOutcome(CheckedIn: null, Unread: attempted && !read);
     }
 
     /// <summary>
@@ -228,7 +255,6 @@ internal abstract partial class AdoJobStoreBase
     /// still a cancellation to the caller, and the scheduler stays startable, as it does after a refusal.
     /// </summary>
     private Core.SchedulerStartCancelledException StartCancelled(
-        RecentCheckIns recent,
         Exception? innerException,
         CancellationToken storeShutdown,
         CancellationToken cancellationToken)
@@ -236,7 +262,7 @@ internal abstract partial class AdoJobStoreBase
         bool cancelled = cancellationToken.IsCancellationRequested;
         return new Core.SchedulerStartCancelledException(
             (cancelled ? $"The start of the scheduler '{InstanceName}' was cancelled" : $"The scheduler '{InstanceName}' was shut down")
-            + $" while its start waited to see whether a clustered node still checks in under its name ({recent.InstanceIds}).",
+            + " while its start checked whether a clustered node checks in under its name.",
             innerException,
             cancelled ? cancellationToken : storeShutdown);
     }
@@ -390,16 +416,25 @@ internal abstract partial class AdoJobStoreBase
     /// The rows under this store's scheduler name, or <see langword="null" /> when they could not be read,
     /// which is logged at debug.
     /// </summary>
+    /// <remarks>
+    /// A read that fails once <paramref name="cancellationToken" /> is cancelled ended because of it, whatever
+    /// the failure says: a shutdown that lands during a read also closes the lock the read holds on SQLite,
+    /// and that failure would otherwise pass for an unreadable row. It is the cancellation, then.
+    /// </remarks>
     private async ValueTask<List<SchedulerStateRecord>?> ReadCheckIns(CancellationToken cancellationToken)
     {
         try
         {
             return await ExecuteWithoutLock(conn => Delegate.SelectSchedulerStateRecords(conn, instanceId: null, cancellationToken), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             Logger.CheckInsUnreadable(InstanceName, e.Message, e);
             return null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            throw new OperationCanceledException("The read of the check-in rows was cancelled.", e, cancellationToken);
         }
     }
 

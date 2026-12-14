@@ -468,6 +468,14 @@ that advances or appears meanwhile refuses the start, and the scheduler stays `C
 again once that node has gone. Rows that lapsed before the start cost nothing. Only an advancing check-in
 counts, because a recent row is also what a node that crashed, or this one's own clustered past, leaves.
 
+While the start waits, the scheduler is still `Created`, so the health check reports *Unhealthy*: "created but
+never started" (*Degraded* for a scheduler the application starts itself). With `AwaitApplicationStarted = false`
+the host's own start blocks for the whole wait, which counts against `HostOptions.StartupTimeout` when one is
+set; under the default the wait runs after the host has started. The wait lasts until the other node's row
+lapses: at most its check-in interval plus `CheckinMisfireThreshold` after its last check-in, fifteen seconds on
+the defaults. If no read of the rows succeeds while it waits, the start goes on at the deadline without having
+looked, and says so as event `3533` at warning.
+
 A refused start throws a `SchedulerException`, logs event `3527` at error, and leaves the scheduler `Created`.
 Nothing retries it. What that looks like depends on who started the scheduler:
 

@@ -156,4 +156,8 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3532, Level = LogLevel.Debug, Message = "Cluster observer '{SchedulerName}' could not list the scheduler names in its database to check its own, and goes on without: {ExceptionMessage}")]
     public static partial void SchedulerNamesUnreadable(this ILogger logger, string schedulerName, string exceptionMessage, Exception exception);
+
+    // Beside 3528, for a wait that never got to look: a start must not say it saw no check-in when it read none.
+    [LoggerMessage(EventId = 3533, Level = LogLevel.Warning, Message = "Scheduler '{SchedulerName}' is not clustered, found recent check-in rows under its name from {InstanceIds}, and could not read them again while it waited until {Deadline}. It starts without knowing whether one of them is a live clustered node: event 3530 says why the reads failed, and event 3529 follows if one of them checks in")]
+    public static partial void StartingWithoutReadingCheckIns(this ILogger logger, string schedulerName, string instanceIds, DateTimeOffset deadline);
 }
