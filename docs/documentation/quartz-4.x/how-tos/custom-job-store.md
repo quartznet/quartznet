@@ -258,8 +258,9 @@ To answer `true`, store each trigger paused in the same operation as the rest of
 
 ### Replacing a trigger, keeping its pause
 
-From 4.11, `ReplaceTriggerWith(key, trigger, RescheduleJobOptions)` is what `RescheduleJobWith` calls. The
-scheduler calls `ReplaceTrigger` for options that ask for nothing.
+From 4.11, `ReplaceTriggerWith(key, trigger, RescheduleJobOptions)` is what `RescheduleJobWith` calls, and what
+a start re-applies a declared trigger through, keeping its pause. The scheduler calls `ReplaceTrigger` for options
+that ask for nothing.
 
 | Your store | What happens |
 |---|---|
@@ -273,7 +274,8 @@ To override it, decide from the trigger being replaced, under the lock the repla
   answers for it, its time included.
 * Otherwise, what `ReplaceTrigger` does. Paused-blocked while the job runs; a continuation stays awaiting.
 
-`DelegatingJobStore` forwards it.
+`DelegatingJobStore` forwards it. A store that wraps another without deriving from `DelegatingJobStore` forwards
+it too, or every start keeps a paused trigger's pause in three calls.
 
 ### Two properties that are answers, not settings
 

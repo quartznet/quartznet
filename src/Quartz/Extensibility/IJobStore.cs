@@ -385,7 +385,8 @@ public interface IJobStore
     /// A default interface member, so a store written against an earlier 4.x keeps working. The default reads
     /// the trigger's state and pause, calls <see cref="ReplaceTrigger" />, and pauses the replacement with
     /// <see cref="PauseTriggerWith" />: correct, and not atomic. The replacement can be acquired between the
-    /// replace and the pause, and the pause is dated when it is made again. The scheduler calls
+    /// replace and the pause, the pause is dated when it is made again, and a pause or resume made between the
+    /// read and the replace is lost. The scheduler calls
     /// <see cref="ReplaceTrigger" /> for options that ask for nothing, so a store's own
     /// <see cref="ReplaceTrigger" /> keeps its caller.
     /// </para>

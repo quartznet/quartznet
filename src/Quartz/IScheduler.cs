@@ -643,8 +643,8 @@ public interface IScheduler : IAsyncDisposable
     /// reads the trigger's state and pause, reschedules, and pauses the replacement again with
     /// <see cref="PauseTriggerWith" />: correct, and not atomic. A trigger due at once can fire between the
     /// reschedule and the pause, the pause is dated when it is made again, and a pause or resume made between
-    /// the read and the reschedule is lost. A new name rather than an overload, so a <c>cref</c> to
-    /// <see cref="RescheduleJob" /> stays unambiguous.
+    /// the read and the reschedule is lost. A new name rather than an overload, as for
+    /// <see cref="PauseTriggerWith" />, because the API baseline marks default implementations per name.
     /// </para>
     /// </remarks>
     /// <param name="triggerKey">The <see cref="ITrigger" /> to be replaced.</param>

@@ -274,8 +274,11 @@ the store in the replace. Decided in 4.11:
   second store path that would need its own decision, and the dashboard's editor cannot use an upsert: it would bring
   back a trigger deleted while the dialog was open. Options rather than a flag, so the call can also store a pause of its
   own, which wins over the kept one.
-- **A new name, not an overload.** An overload of `RescheduleJob` makes every bare `cref` to it ambiguous (`CS0419`),
-  which fails a build that treats warnings as errors, in this repository and in an application's doc comments.
+- **A new name, not an overload**, as for every default member added to an existing operation: `IJobStore.StoreTrigger`
+  beside `AddTrigger`, and the `PauseTriggerWith` family beside the reasonless pauses. Their remarks give the reason:
+  the public API generator marks default implementations per method name, so an overload would blur which member
+  carries the default in the baseline. An overload would not have broken `RescheduleJob(key, trigger, default)`: the
+  existing member, with every argument given, wins overload resolution.
 - **The store decides, through `IJobStore.ReplaceTriggerWith`.** Both stores decide under the lock a pause and a resume
   take, so neither is lost. A custom store cannot read an internal instruction on the trigger, so the options travel on
   the store contract. Both new members are default interface members whose default reads the pause, replaces and
