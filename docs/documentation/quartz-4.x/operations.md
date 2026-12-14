@@ -453,7 +453,7 @@ them call. What a difference does, and what Quartz says about it:
 | Setting | When it differs | What Quartz says |
 |---|---|---|
 | Clustering, on a node | A node that is not clustered writes no check-in row and locks in process. Its start-up resets the clustered nodes' acquired triggers and deletes their in-flight firings; a clustered node's first check-in recovers its firings as orphaned | Its start refuses while a clustered node checks in under its name (event `3527`). Running, it logs `3529` once per such node (4.11) |
-| Clustering, on an admin process with `UseClusterObserver()` | An observer that is not clustered locks in process, so its writes are not serialized with the clustered nodes' | — |
+| Clustering, on an admin process with `UseClusterObserver()` | Nothing, since 4.11: an observer locks with the database whether or not it is clustered. Before, an observer that was not clustered locked in process, and its writes were not serialized with the nodes' | — |
 | Scheduler name | Every statement is scoped to the name. A process under another name reads an empty schedule, and what it schedules runs nowhere | An observer with nothing under its name, while the database holds other names, logs `3531` naming them (4.11) |
 | `StoreJobDataAsStrings` | A process with it on, reading a map written with it off, drops number and boolean entries without a word, and cannot read a map holding a `Dictionary<string, string>`: the trigger is stored `ERROR` | `3026` or `3064`, which do not name the setting |
 | Serializer: System.Text.Json or Newtonsoft | Both write the same JSON for a job data map. A number Newtonsoft reads back is a `long` | — |

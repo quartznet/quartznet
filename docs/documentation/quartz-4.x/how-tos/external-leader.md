@@ -169,7 +169,7 @@ builder.Services.AddQuartz(q =>
 | Call | What it does |
 |---|---|
 | `UseThreadPool<ZeroSizeThreadPool>()` | Creates no threads. The pool type is public for this |
-| `UseClusterObserver()` | Refuses `Start()`, and keeps this process out of `QueryClusterNodes()`. Added in 4.9.2 |
+| `UseClusterObserver()` | Refuses `Start()`, keeps this process out of `QueryClusterNodes()`, and locks with the database. Added in 4.9.2 |
 
 * **`ZeroSizeThreadPool` alone does not stop a start.** `Start()` runs the store's start-up before it asks
   the pool for anything. A store that is not clustered, as under an external election, puts the nodes'
@@ -188,6 +188,8 @@ builder.Services.AddQuartz(q =>
   the switch they answer `false`. Interrupt through the leader itself: its HTTP API or its agent.
 * **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
   reference your job assemblies.
+* **It locks with the database**, clustered or not (4.11). Beside clustered nodes its writes are serialized
+  with theirs; beside a leader that is not clustered, which locks in process, nothing serializes them.
 * **With `UseExecutionHistory()`, it shows the history the nodes keep.** It never writes or sweeps the history, so
   it applies only the retention it states, from 4.11; its unstated 24 hours hides nothing. Its history store
   refuses `AddExecution` and `AddMisfire` with `NotSupportedException`. See

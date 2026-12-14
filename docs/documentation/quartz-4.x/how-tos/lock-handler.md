@@ -250,7 +250,7 @@ the key the 4.x property name suggests.
 | Situation | Handler |
 |---|---|
 | You registered one | yours, and `SelectWithLockSql` is ignored with a warning |
-| `UseDbLocks = true` (forced on by clustering and by `AcceptEnlistedTransactions`) | `SelectForUpdateLockHandler`, or the PostgreSQL variant |
+| `UseDbLocks = true` (forced on by clustering, by `AcceptEnlistedTransactions` and by `UseClusterObserver()`) | `SelectForUpdateLockHandler`, or the PostgreSQL variant |
 | Otherwise | `InProcessLockHandler` — an in-process monitor |
 
 A non-clustered scheduler locks in memory, which is correct for a single node.

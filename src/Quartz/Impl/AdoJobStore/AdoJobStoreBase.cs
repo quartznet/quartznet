@@ -344,7 +344,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// <remarks>
     /// Configured through <see cref="AdoJobStoreOptions.UseDbLocks" />, and turned on by
     /// <see cref="Initialize" /> for a configuration that cannot work without it - clustering,
-    /// enlisted transactions, and container-managed transactions.
+    /// enlisted transactions, container-managed transactions, and a cluster observer.
     /// </remarks>
     internal bool UseDbLocks { get; set; }
 
@@ -827,6 +827,16 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
             // in-process lock as soon as our work is done, which is before the application has
             // committed, so another caller could act on scheduling data that is not visible yet.
             if (AcceptEnlistedTransactions)
+            {
+                UseDbLocks = true;
+            }
+
+            // And for a cluster observer, clustered or not (#4582): its writes are to a schedule other
+            // processes run, and an in-process lock excludes none of them. Beside clustered nodes the row
+            // lock is theirs, so an admin process that left clustering off is serialized with them all the
+            // same; beside nodes that are not clustered it takes a lock nobody else does, as it costs
+            // nothing to.
+            if (ClusterObserver)
             {
                 UseDbLocks = true;
             }

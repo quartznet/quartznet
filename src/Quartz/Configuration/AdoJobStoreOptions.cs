@@ -222,6 +222,10 @@ public sealed class AdoJobStoreOptions
     /// <summary>
     /// Whether database row locks are used for synchronization. Required for clustering.
     /// </summary>
+    /// <remarks>
+    /// Turned on whatever it says, unless a lock handler was supplied, for a clustered store, for one that
+    /// accepts enlisted transactions, and for a <see cref="ClusterObserver" />.
+    /// </remarks>
     public bool UseDbLocks { get; set; }
 
     /// <summary>
@@ -478,6 +482,12 @@ public sealed class AdoJobStoreOptions
     /// on any scheduler that has not started. An interrupt is recorded for a firing on another node whose
     /// check-in row is live and stamped 4.6 or later, clustered or not, and refused for any other,
     /// since no other node reads a request.
+    /// </para>
+    /// <para>
+    /// <strong>It locks with the database</strong>, clustered or not, as <see cref="UseDbLocks" /> does,
+    /// unless a lock handler was supplied. Its writes are then serialized with those of clustered nodes,
+    /// which take the same row lock; nodes that are not clustered lock in process, and nothing serializes
+    /// with them. Before 4.11 an observer that was not clustered locked in process.
     /// </para>
     /// <para>
     /// <strong>With <c>UseExecutionHistory()</c>, its history only reads</strong> (4.11). It shows every row
