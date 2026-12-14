@@ -413,6 +413,57 @@ public class TriggerDetailPageTest
     }
 
     /// <summary>
+    /// The dialog's line reads as a sentence whatever the pause records, and says a trigger whose group is paused is
+    /// paused by its group rather than that it has a pause of its own. Wording only: every reschedule keeps the pause.
+    /// </summary>
+    [TestCase("vendor outage", "alice", false, "It is paused, and stays paused with its reason (vendor outage) and who asked (alice).")]
+    [TestCase("vendor outage", null, false, "It is paused, and stays paused with its reason (vendor outage).")]
+    [TestCase(null, "bob", false, "It is paused, and stays paused, as bob asked.")]
+    [TestCase(null, null, false, "It is paused, and stays paused.")]
+    [TestCase("group freeze", "carol", true, "It is paused by its group (group freeze, as carol asked), and stays paused.")]
+    [TestCase("group freeze", null, true, "It is paused by its group (group freeze), and stays paused.")]
+    [TestCase(null, "carol", true, "It is paused by its group, as carol asked, and stays paused.")]
+    [TestCase(null, null, true, "It is paused by its group, and stays paused.")]
+    public void TheDialogSaysWhatPauseIsKeptInASentence(string? reason, string? requestedBy, bool groupPaused, string expected)
+    {
+        GivenTrigger(TriggerOfKind("Simple"));
+        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
+            .Returns(TriggerState.Paused);
+        A.CallTo(() => context.Api.GetTriggerPause(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
+            .Returns(reason is null && requestedBy is null ? null : new PauseInfo(reason, requestedBy, new DateTimeOffset(2026, 10, 5, 8, 0, 0, TimeSpan.Zero)));
+        if (groupPaused)
+        {
+            A.CallTo(() => context.Api.QueryTriggerGroups(TestData.SchedulerName, A<DashboardGroupQuery>._, A<CancellationToken>._))
+                .Returns(new PagedResult<TriggerGroupDto>([new TriggerGroupDto(TriggerGroup, Paused: true)], HasMore: false, TotalCount: 1));
+        }
+
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.Find("#trigger-simple-interval").Input("30");
+        page.Find("button.qz-schedule-save").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=reschedule-keeps-pause]").TextContent.Trim().Should().Be(expected));
+    }
+
+    [Test]
+    public void ATriggerWhoseJobsGroupIsPausedIsSaidToBePausedByIt()
+    {
+        GivenTrigger(TriggerOfKind("Simple"));
+        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
+            .Returns(TriggerState.Paused);
+        A.CallTo(() => context.Api.GetTriggerPause(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
+            .Returns(new PauseInfo("month end", null, new DateTimeOffset(2026, 10, 5, 8, 0, 0, TimeSpan.Zero)));
+        A.CallTo(() => context.Api.QueryJobGroups(TestData.SchedulerName, A<DashboardGroupQuery>._, A<CancellationToken>._))
+            .Returns(new PagedResult<JobGroupDto>([new JobGroupDto("CronJobGroup", Paused: true)], HasMore: false, TotalCount: 1));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.Find("#trigger-simple-interval").Input("30");
+        page.Find("button.qz-schedule-save").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=reschedule-keeps-pause]").TextContent.Trim().Should()
+            .Be("It is paused by its job's group (month end), and stays paused."));
+    }
+
+    /// <summary>
     /// A trigger the page read as not paused is rescheduled keeping its pause all the same: one another operator
     /// paused while the dialog was open stays paused, because the store decides from the trigger as it is then.
     /// </summary>

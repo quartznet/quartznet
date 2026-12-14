@@ -255,6 +255,8 @@
                             DeclaredAtStartup="@_declaredAtStartup"
                             State="@_triggerState"
                             Pause="@_pause"
+                            TriggerGroupPaused="@TriggerGroupPaused"
+                            JobGroupPaused="@JobGroupPaused"
                             OnSaved="OnRescheduledAsync" />
         }
     }
@@ -425,6 +427,17 @@
     }
 
     private bool CanReschedule => Can(Routes.RescheduleJob);
+
+    /// <summary>
+    /// Whether the trigger's group is paused, as the diagnosis read it: the reschedule dialog then says the trigger is
+    /// paused by its group. Wording only; the reschedule keeps the pause whatever paused it.
+    /// </summary>
+    private bool TriggerGroupPaused => _trigger is { } trigger
+        && _diagnosisFacts?.PausedTriggerGroups.Value?.Names.Contains(trigger.Key.Group) == true;
+
+    /// <summary>Whether its job's group is paused, as the diagnosis read it, for the same wording.</summary>
+    private bool JobGroupPaused => _trigger is { } trigger
+        && _diagnosisFacts?.PausedJobGroups.Value?.Names.Contains(trigger.JobKey.Group) == true;
 
     private TriggerKeyDto TriggerKey => new(Group, Name);
 

@@ -82,7 +82,7 @@
             @if (State == TriggerState.Paused)
             {
                 @* Only the line that applies: a trigger that is not paused stays as it is. *@
-                <li data-testid="reschedule-keeps-pause">It is paused, and stays paused@(PauseKept).</li>
+                <li data-testid="reschedule-keeps-pause">@KeepsPauseLine</li>
             }
         </ul>
         <DeclaredAtStartupNote Declared="@DeclaredAtStartup" />
@@ -163,14 +163,50 @@
 
     private TimeProvider Clock => Services.GetService<TimeProvider>() ?? TimeProvider.System;
 
-    /// <summary>What the kept pause records: its reason and who asked.</summary>
-    private string PauseKept => (Pause?.Reason, Pause?.RequestedBy) switch
+    /// <summary>
+    /// Whether the trigger's own group is paused as the page read it. Said in the dialog only: the reschedule keeps the
+    /// pause whatever paused it.
+    /// </summary>
+    [Parameter]
+    public bool TriggerGroupPaused { get; set; }
+
+    /// <summary>Whether its job's group is paused as the page read it, said in the dialog as the trigger group is.</summary>
+    [Parameter]
+    public bool JobGroupPaused { get; set; }
+
+    /// <summary>
+    /// The dialog's line for a paused trigger, with what the kept pause records: the record the trigger answers, which is
+    /// its group's when it has none of its own. A trigger whose group is paused is said to be paused by it, rather than
+    /// to have a pause of its own, since the group keeps it paused whatever else does.
+    /// </summary>
+    private string KeepsPauseLine
     {
-        ({ Length: > 0 } reason, { Length: > 0 } who) => " with its reason (" + reason + ") and who asked (" + who + ")",
-        ({ Length: > 0 } reason, _) => " with its reason (" + reason + ")",
-        (_, { Length: > 0 } who) => " with who asked (" + who + ")",
-        _ => string.Empty,
-    };
+        get
+        {
+            string? reason = Pause?.Reason is { Length: > 0 } r ? r : null;
+            string? who = Pause?.RequestedBy is { Length: > 0 } w ? w : null;
+
+            string? group = TriggerGroupPaused ? "its group" : JobGroupPaused ? "its job's group" : null;
+            if (group is not null)
+            {
+                return (reason, who) switch
+                {
+                    ({ } because, { } asker) => $"It is paused by {group} ({because}, as {asker} asked), and stays paused.",
+                    ({ } because, null) => $"It is paused by {group} ({because}), and stays paused.",
+                    (null, { } asker) => $"It is paused by {group}, as {asker} asked, and stays paused.",
+                    _ => $"It is paused by {group}, and stays paused.",
+                };
+            }
+
+            return (reason, who) switch
+            {
+                ({ } because, { } asker) => $"It is paused, and stays paused with its reason ({because}) and who asked ({asker}).",
+                ({ } because, null) => $"It is paused, and stays paused with its reason ({because}).",
+                (null, { } asker) => $"It is paused, and stays paused, as {asker} asked.",
+                _ => "It is paused, and stays paused.",
+            };
+        }
+    }
 
     /// <summary>The first fire in the zone the schedule is read in, with its offset, as the preview lists it.</summary>
     private string FirstFireText(ITrigger trigger)
