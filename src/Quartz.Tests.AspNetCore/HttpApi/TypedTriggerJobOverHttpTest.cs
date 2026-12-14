@@ -65,6 +65,38 @@ public class TypedTriggerJobOverHttpTest
     }
 
     /// <summary>
+    /// A trigger crosses the wire with its own data, so a queued manual run read through the client answers its
+    /// origin and requester as one read on the host does (#4586).
+    /// </summary>
+    [Test]
+    public async Task AQueuedManualRunReadThroughTheClientNamesItsOriginAndRequester()
+    {
+        (IScheduler scheduler, HttpScheduler client) = await CreateScheduler();
+
+        try
+        {
+            TriggerKey key = new("queued-run", jobKey.Group);
+            await client.TriggerJob(jobKey, new TriggerJobOptions { RequestedBy = "alice", TriggerKey = key });
+
+            ITrigger? read = await client.GetTrigger(key);
+            List<ITrigger> ofJob = await client.GetTriggersOfJob(jobKey);
+
+            using (new AssertionScope())
+            {
+                read.Should().NotBeNull("the premise: the run is still queued");
+                read!.GetFiringOrigin().Should().Be(FiringOrigin.Manual);
+                read.GetRequestedBy().Should().Be("alice");
+                ofJob.Should().ContainSingle().Which.GetRequestedBy().Should().Be("alice",
+                    "a job's triggers listed through the client read the same");
+            }
+        }
+        finally
+        {
+            await scheduler.Shutdown();
+        }
+    }
+
+    /// <summary>
     /// A structured input is a job data value no reader can produce, so the client's serializer refuses it
     /// before anything is sent: the limit the remarks document.
     /// </summary>

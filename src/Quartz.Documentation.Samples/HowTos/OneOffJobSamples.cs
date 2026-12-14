@@ -244,6 +244,29 @@ public sealed class AuditedExportJob(ILogger<AuditedExportJob> logger) : IJob
 
 #endregion
 
+public sealed class QueuedRuns
+{
+    #region sample_one_off_job_requested_by_queued
+
+    public static async ValueTask<List<string>> Describe(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken)
+    {
+        List<string> queued = [];
+        foreach (ITrigger trigger in await scheduler.GetTriggersOfJob(jobKey, cancellationToken))
+        {
+            FiringOrigin origin = trigger.GetFiringOrigin();
+            if (origin != FiringOrigin.Schedule)
+            {
+                // A manual run or a backfill slot not yet fired: who asked for it, or null when nobody was named.
+                queued.Add($"{trigger.Key}: {origin}, asked for by {trigger.GetRequestedBy() ?? "(nobody named)"}");
+            }
+        }
+
+        return queued;
+    }
+
+    #endregion
+}
+
 public sealed class RecoverableInvoicing
 {
     #region sample_one_off_job_request_recovery

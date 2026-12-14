@@ -91,35 +91,18 @@ public static class JobExecutionContextOccurrenceExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        FiringOrigin origin;
-        DateTimeOffset occurrence;
-        string? requestedBy = null;
-        if (context.GetBackfillSlot() is { } slot)
-        {
-            origin = FiringOrigin.Backfill;
-            occurrence = slot;
-            requestedBy = ManualFiring.RequesterOf(context.Trigger);
-        }
-        else
-        {
-            occurrence = context.ScheduledFireTimeUtc ?? context.FireTimeUtc;
-            if (ManualFiring.IsMarked(context.Trigger))
-            {
-                origin = FiringOrigin.Manual;
-                requestedBy = ManualFiring.RequesterOf(context.Trigger);
-            }
-            else
-            {
-                // A scheduled firing has nobody to name, and pays no lookup for one.
-                origin = FiringOrigin.Schedule;
-            }
-        }
+        // The reading a stored trigger's GetFiringOrigin and GetRequestedBy make, so the two cannot drift apart.
+        ITrigger trigger = context.Trigger;
+        FiringOrigin origin = TriggerFiringOriginExtensions.OriginOf(trigger, out DateTimeOffset slot);
+        DateTimeOffset occurrence = origin == FiringOrigin.Backfill
+            ? slot
+            : context.ScheduledFireTimeUtc ?? context.FireTimeUtc;
 
         return new FiringOccurrence(occurrence.ToUniversalTime(), origin)
         {
             RetryAttempt = context.RetryAttempt,
             Recovering = context.Recovering,
-            RequestedBy = requestedBy
+            RequestedBy = TriggerFiringOriginExtensions.RequesterOf(trigger, origin)
         };
     }
 }

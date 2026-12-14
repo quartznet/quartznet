@@ -48,8 +48,18 @@ public static class JobExecutionContextBackfillExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        return SlotOf(context.Trigger);
+    }
+
+    /// <summary>
+    /// The slot <paramref name="trigger" />'s own map names, or <see langword="null" /> when it names none:
+    /// the one reading of <see cref="SchedulerConstants.BackfillOriginalFireTime" />, for a firing and for a
+    /// stored trigger alike.
+    /// </summary>
+    internal static DateTimeOffset? SlotOf(ITrigger trigger)
+    {
         // Without creating a map on a trigger that has none: telemetry asks this of every firing (#3802).
-        return JobDataMaps.OrNull(context.Trigger) is { } map
+        return JobDataMaps.OrNull(trigger) is { } map
                && map.TryGetDateTimeOffset(SchedulerConstants.BackfillOriginalFireTime, out DateTimeOffset slot)
             ? slot
             : null;

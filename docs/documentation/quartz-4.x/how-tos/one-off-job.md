@@ -344,6 +344,28 @@ public sealed class AuditedExportJob(ILogger<AuditedExportJob> logger) : IJob
 ```
 <!-- endSnippet -->
 
+A page listing the runs still queued reads them from the stored triggers:
+
+<!-- snippet: sample_one_off_job_requested_by_queued -->
+```csharp
+public static async ValueTask<List<string>> Describe(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken)
+{
+    List<string> queued = [];
+    foreach (ITrigger trigger in await scheduler.GetTriggersOfJob(jobKey, cancellationToken))
+    {
+        FiringOrigin origin = trigger.GetFiringOrigin();
+        if (origin != FiringOrigin.Schedule)
+        {
+            // A manual run or a backfill slot not yet fired: who asked for it, or null when nobody was named.
+            queued.Add($"{trigger.Key}: {origin}, asked for by {trigger.GetRequestedBy() ?? "(nobody named)"}");
+        }
+    }
+
+    return queued;
+}
+```
+<!-- endSnippet -->
+
 | `TriggerJobOptions` | Meaning |
 |---|---|
 | `RequestedBy` | a user name, or your application's own audit entry id: opaque to Quartz, cut to 200 characters. Blank records nobody |
@@ -357,6 +379,9 @@ public sealed class AuditedExportJob(ILogger<AuditedExportJob> logger) : IJob
   and every retry and recovery of the run names the same requester. `MergedJobDataMap` shows it.
 * **`FiringOccurrence.RequestedBy`** names it for a manual run and a backfill, and is `null` for a scheduled
   firing. It takes no part in the occurrence's equality: who asked is not which occurrence it is.
+* **A stored trigger says the same before it fires**, from 4.11: `trigger.GetFiringOrigin()` and
+  `trigger.GetRequestedBy()` answer what the firing's occurrence will. A trigger read through `HttpScheduler`
+  carries its data, so they read the same there.
 * **The HTTP API, MCP and the dashboard fill it in.** The HTTP API records the body's `requestedBy`, else the
   authenticated user; MCP its caller, as `<name> via MCP`; the dashboard its visitor. It is not job data, so a
   run that names a requester and carries no data stays at the `Operate` role.

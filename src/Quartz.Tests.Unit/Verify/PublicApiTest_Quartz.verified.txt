@@ -2471,6 +2471,11 @@ namespace Quartz
         public Quartz.TriggerDetailsUpdate WithPriority(int priority) { }
         public Quartz.TriggerDetailsUpdate WithRetryPolicy(Quartz.RetryPolicy? retryPolicy) { }
     }
+    public static class TriggerFiringOriginExtensions
+    {
+        public static Quartz.FiringOrigin GetFiringOrigin(this Quartz.ITrigger trigger) { }
+        public static string? GetRequestedBy(this Quartz.ITrigger trigger) { }
+    }
     public sealed record TriggerGroup : System.IEquatable<Quartz.TriggerGroup>
     {
         public TriggerGroup(string Name, bool Paused) { }

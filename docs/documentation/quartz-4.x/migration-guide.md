@@ -18,6 +18,7 @@ If you are a new user starting with the latest version, you don't need to follow
 | An application's code from 3.x | [Package Changes](#package-changes): the first error a mixed 3.x/4.x project shows is a package problem. Then [The road from 3.x, phase by phase](#the-road-from-3-x-phase-by-phase) |
 | An F# application | [Upgrading an F# project](#upgrading-an-f-project) first. F# reports the same upgrade as more errors than it has causes |
 | From a 4.0 alpha or beta | [Appendix: if you ran a 4.0 pre-release](#appendix-if-you-ran-a-4-0-pre-release) |
+| From 4.10 | [Upgrading from 4.10 to 4.11](#upgrading-from-4-10-to-4-11). No database migration |
 | From 4.9 | [Upgrading from 4.9 to 4.10](#upgrading-from-4-9-to-4-10). A job that reports `JobRunReport.Failed` now fails to the scheduler too, and cron no longer drops what follows a month name: `JAN/2` steps, and `JANUARY-JUNE` is refused. Its database migration is needed only with the database execution history |
 | From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the others only with the database execution history. Then 4.9 to 4.10 |
 | From 4.7 | [Upgrading from 4.7 to 4.8](#upgrading-from-4-7-to-4-8). Then 4.8 to 4.9 |
@@ -31,6 +32,14 @@ If you are a new user starting with the latest version, you don't need to follow
 | Nothing: you are starting a new project | The [quick start](quick-start.md), then [the tutorial](tutorial/) |
 
 The compiler finds most of the 3.x → 4.0 work.
+
+## Upgrading from 4.10 to 4.11
+
+An application on 4.10 compiles on 4.11 unchanged.
+
+| Added | What it is |
+|---|---|
+| `TriggerFiringOriginExtensions.GetFiringOrigin(this ITrigger)`, `GetRequestedBy(this ITrigger)` | Why a stored trigger's firing runs, `Schedule`, `Manual` or `Backfill`, and who asked for a manual or backfill one, before it fires: what its `FiringOccurrence` will say (#4586). Read from the trigger's own data, so a trigger from `GetTriggersOfJob`, a store or `HttpScheduler` answers. See [Who asked for the run](how-tos/one-off-job.md#who-asked-for-the-run) |
 
 ## Upgrading from 4.9 to 4.10
 
