@@ -434,6 +434,7 @@ public class HistoryPageTest
 
         page.Markup.Should().Contain("history-unavailable");
         page.Markup.Should().Contain("runs in another process");
+        page.MainContent().GetAttribute("data-testid").Should().Be("history-unavailable", "what stands in for the listing is the page's main content");
         page.Markup.Should().NotContain("No execution history yet",
             "a scheduler that keeps a history this page cannot read has not been shown to have run nothing");
         page.Markup.Should().NotContain("qz-alert-error",
@@ -1463,6 +1464,7 @@ public class HistoryPageTest
         IRenderedComponent<History> page = context.Render<History>();
 
         page.Find("[data-testid=history-filter-unsupported]").TextContent.Should().Contain("4.9.1");
+        page.MainContent().GetAttribute("data-testid").Should().Be("history-filter-unsupported", "the refusal stands in for the listing");
         page.Find("#history-items-filter").Should().NotBeNull("the filter stays there to be cleared");
     }
 

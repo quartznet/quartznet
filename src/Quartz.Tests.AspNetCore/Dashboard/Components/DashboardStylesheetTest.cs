@@ -539,6 +539,53 @@ public class DashboardStylesheetTest
     }
 
     /// <summary>
+    /// A column a grouped listing gives up is collapsed, never <c>display: none</c> (maintainers/dashboard-ui.md): a
+    /// group's heading row spans every column, and a cell that spans a column whose cells are taken out keeps that
+    /// column in a fixed layout, empty, at the key's expense. Collapsed, it has no width, no padding and nothing drawn
+    /// or read, and its cells no text height, so they do not hold a row open.
+    /// </summary>
+    [Test]
+    public void AGroupedListingCollapsesTheColumnsItGivesUp()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        List<string> takenOut = [];
+        List<string> collapsed = [];
+        foreach (Match rule in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
+        {
+            foreach (string selector in rule.Groups[1].Value.Split(',').Select(static part => Regex.Replace(part.Trim(), @"\s+", " ")))
+            {
+                if (!Regex.IsMatch(selector, @"\.qz-(jobs|triggers)-table(\.[\w-]+)? (th|td)?\.qz-col-[\w-]+$"))
+                {
+                    continue;
+                }
+
+                if (Regex.IsMatch(rule.Groups[2].Value, @"display:\s*none"))
+                {
+                    takenOut.Add(selector);
+                }
+
+                if (Regex.IsMatch(rule.Groups[2].Value, @"visibility:\s*hidden"))
+                {
+                    collapsed.Add(selector);
+                    rule.Groups[2].Value.Should().Contain("width: 0;").And.Contain("padding: 0;").And.Contain("overflow: hidden;",
+                        $"{selector} takes no room once it is collapsed");
+                }
+            }
+        }
+
+        takenOut.Should().BeEmpty("a column of a grouped listing is collapsed, not taken out of the table");
+        collapsed.Should().Contain(".qz-triggers-table td.qz-col-execution-group").And.Contain(".qz-jobs-table td.qz-col-last-success",
+            "both listings give columns up in a narrow window");
+        foreach (string cell in collapsed.Where(static selector => selector.Contains(" td.", StringComparison.Ordinal)))
+        {
+            css.Should().MatchRegex(Regex.Escape(cell) + @"(,[^{}]*)? \{\s*font-size: 0;\s*line-height: 0;",
+                $"{cell} has no text height, so it does not hold its row open");
+            css.Should().MatchRegex(Regex.Escape(cell) + @" > \*(,[^{}]*)? \{\s*display: none;", $"what {cell} holds is not laid out");
+        }
+    }
+
+    /// <summary>
     /// A control and a piece of code draw in the browser's own faces unless they are told: Arial in a button and an
     /// input, its default monospace in a code. Each class that names a control sets its font; these two rules are for
     /// the element no class names, and at no specificity, so any class still wins.

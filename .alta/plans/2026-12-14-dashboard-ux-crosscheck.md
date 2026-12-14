@@ -185,14 +185,26 @@ One pull request each, ranked by what a visitor gains. Each gets its `quartz-rev
 
 **After step 5: one question back to the owner**
 
-- [ ] 7. Report the row heights and rows per screen that steps 4 and 5 reached, and ask whether the plain tables' 41 px rows should go denser. No change is made in this step.
+- [x] 7. Report the row heights and rows per screen that steps 4 and 5 reached, and ask whether the plain tables' 41 px rows should go denser. No change is made in this step. Reported with the question in the session's closing answer. Measured at 1440×900 after the review round: Jobs rows 45 to 58 px, 7 of the sample's 10 on the first screen; Triggers rows 64 to 104 px, 7 of 16 (8 at 1920, where the schedule is a column and rows are 51 to 94 px); History rows 60 px, 8 of 25; a group's heading row 45 px. The plain tables are unchanged: key-value tables and the Agenda 41 px, Calendars 53 px, Executing 67 to 85 px.
+
+**The review round, after step 6**
+
+`quartz-reviewer` (Opus) read the whole branch and answered CHANGES NEEDED; `quartz-ui-verifier` (Sonnet) drove the example host and confirmed every measured number. Acted on, in one review commit:
+
+- Focus no longer falls to the page's body when an action takes its own button away: Job Detail's `Pause` and `Resume` hand it to the other, Trigger Detail's `Reset error state` to `Pause`, and to the heading where nothing takes the button's place. Guards: `JobDetailPageTest.FocusGoesOnToTheButtonThatTakesThePlaceOfTheOnePressed`, `TriggerDetailPageTest.AResetThatWorksMovesFocusToPauseBesideIt`.
+- Step 6's missing guards: each stand-in asserted as the page's one main content (History, Timeline, Execution, Overview, Agenda; `PageAnatomyTest.AThingThatIsNotThereIsSaidByThePagesOneMainContent` for a job and an execution, the two reads that can answer nothing), and the Agenda's zone in the header before its filters.
+- A group's heading row is a header cell with the group's name and state, and a cell beside it with the group's actions; on Triggers the box that selects the group stands in the selection column. `DashboardStylesheetTest.AGroupedListingCollapsesTheColumnsItGivesUp` holds "collapsed, never `display: none`".
+- Jobs fits a 768 px window again: *Last success* and *Succeeds within* give way from 768 to 939 px. Triggers fits it too (its floor went from 748 to 648 px, the actions column being narrower now), and *Last run* stays a column down to an 880 px listing, 216 px wide below 1080, so a 1024 px window's rows are 72 to 141 px with most at 83, where every row was 125 to 140.
+- Stray comment lines and two misplaced doc comments.
+
+Left as proposed tasks, each older than this branch or larger than it: `h3tv` (an unknown address is an empty 404, and a missing job, trigger or calendar is a red alert with nothing to press), `z8vv` (`history#misfires` does not scroll to the section), `p6wc` (a key that is a link holds the copy button inside the link), `c5cq` (the Timeline's own row menu). Not changed, for the owner: a click on another row that closes a menu also opens that row (the browser's light dismiss); Triggers' menu holds one item, `Unschedule`.
 
 ## How it is verified
 
-- [ ] `dotnet test --project src/Quartz.Tests.AspNetCore/Quartz.Tests.AspNetCore.csproj` passes after each step, with the new assertions named above.
-- [ ] After each step `quartz-ui-verifier` reports the step's acceptance numbers at 1440×900, and the page at 1280, 1024 and 768 in both themes, with no console error.
-- [ ] After step 6, the measurement of this plan is run again on all 16 pages (`scripts\probe.mjs` and `audit.mjs` in the scratch folder): every main content within its budget, 0 contrast failures, 0 elements in a browser default font.
-- [ ] No notice lost: the reviewer checks each step against the list under step 6.
+- [x] `dotnet test --project src/Quartz.Tests.AspNetCore/Quartz.Tests.AspNetCore.csproj` passes after each step, with the new assertions named above. 2,779 tests before step 1, 2,863 after the review round: 2,862 passed, 1 skipped as before, 0 failed.
+- [x] After each step `quartz-ui-verifier` reports the step's acceptance numbers at 1440×900, and the page at 1280, 1024 and 768 in both themes, with no console error. As done: each step was measured in a browser by the session itself with the plan's Playwright scripts, and `quartz-ui-verifier` ran once, over the whole branch after step 6, and confirmed the numbers. The widths it found wanting (Triggers at 768 and 1024) were fixed in the review round and measured again.
+- [x] After step 6, the measurement of this plan is run again on all 16 pages (`scripts\probe.mjs` and `audit.mjs` in the scratch folder): every main content within its budget, 0 contrast failures, 0 elements in a browser default font. One main content on each of the 16 pages; the Agenda is the one page over its number (416 px, see step 6).
+- [x] No notice lost: the reviewer checks each step against the list under step 6. Checked once, over the whole branch: every notice of the list is still drawn, whole.
 
 ## Decisions
 

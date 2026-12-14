@@ -496,6 +496,7 @@ public class DashboardPageTest
         IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
 
         page.Markup.Should().Contain("registered but has not been created");
+        page.MainContent().ClassList.Should().Contain("qz-empty-state", "what stands in for the overview is its main content");
         page.FindAll(".qz-stat-card").Should().BeEmpty("there is nothing to count");
         A.CallTo(() => context.Api.GetScheduler("acme", A<CancellationToken>._)).MustNotHaveHappened();
     }

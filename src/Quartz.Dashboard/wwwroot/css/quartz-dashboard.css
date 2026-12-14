@@ -2764,8 +2764,9 @@
 /* The Jobs listing: one table, whose groups are heading rows of it. The key takes what five fixed columns leave, over
    400px of a 1440px window, so a key as long as a group and a GUID keeps one line there. The last run is its result
    over its time and the last success its date over its time, two lines each, and the actions are one button and the
-   row's menu, so a row is two lines tall where four buttons two by two made it four. No column is hidden at any
-   width: a group's heading spans them all, and a cell spanning a hidden column would keep it in the layout, empty. */
+   row's menu, so a row is two lines tall where four buttons two by two made it four. A column that gives way is
+   collapsed, as on the Triggers listing, never display: none: a group's row spans every column, and a cell
+   spanning a column whose cells are taken out would keep it in the layout, empty. */
 .qz-jobs-table td {
     padding-top: 6px;
     padding-bottom: 6px;
@@ -2845,24 +2846,68 @@
     }
 }
 
-/* A group of a listing: a heading row of the one table, on the table's alternate surface, with the group's name, its
-   state, what its pause recorded, and at the right its own actions. It is the group's header for a screen reader, as
-   an hour's row is on the Agenda. The key-value tables' label rule gives every body heading a width and a floor,
-   which a row that spans the table has no use for. */
+/* From a 768px window until the 872px table fits its card, Last success and Succeeds within give way, which the
+   job's own page shows: the fixed columns then take 456px, the key about 200px, and the table fits its card with
+   nothing to scroll. Below 768px it scrolls in its card. The upper bound leaves room for a classic scrollbar. */
+@media (min-width: 768px) and (max-width: 939px) {
+    .qz-jobs-table {
+        min-width: 0;
+    }
+
+    .qz-jobs-table th.qz-col-last-success,
+    .qz-jobs-table td.qz-col-last-success,
+    .qz-jobs-table th.qz-col-succeeds-within,
+    .qz-jobs-table td.qz-col-succeeds-within {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-jobs-table td.qz-col-last-success,
+    .qz-jobs-table td.qz-col-succeeds-within {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-jobs-table td.qz-col-last-success > *,
+    .qz-jobs-table td.qz-col-succeeds-within > * {
+        display: none;
+    }
+}
+
+/* A group of a listing: a heading row of the one table, on the table's alternate surface. Its header cell, under the
+   key's column, holds the group's name, its state and what its pause recorded: that is what a screen reader says for
+   a cell of the group, as it says an hour for a fire on the Agenda. The group's own actions are a cell beside it that
+   spans the rest and ends where a row's actions do, and on Triggers the box that selects the group's rows stands in
+   the rows' selection column. The key-value tables' label rule gives every body heading a width and a floor, which
+   this one has no use for. */
+.qz-entity-table tbody tr.qz-group-row > * {
+    background-color: var(--qz-color-surface-alt);
+    vertical-align: middle;
+}
+
+.qz-entity-table tbody tr.qz-group-row > th,
+.qz-entity-table tbody tr.qz-group-row > td:last-child {
+    padding: 6px var(--qz-space-md);
+}
+
 .qz-entity-table tbody tr.qz-group-row > th {
     width: auto;
     min-width: 0;
-    padding: 6px var(--qz-space-md);
-    background-color: var(--qz-color-surface-alt);
+    border-right: 0;
     color: var(--qz-color-text);
     font-size: var(--qz-font-size-base);
     font-weight: var(--qz-font-weight-normal);
-    vertical-align: middle;
     white-space: normal;
 }
 
+.qz-entity-table tbody tr.qz-group-row > td:last-child {
+    text-align: right;
+}
+
 /* The last row of a group has no rule under it, as the last row of a table has none: the next group's heading draws it. */
-.qz-entity-table tbody + tbody > tr.qz-group-row > th {
+.qz-entity-table tbody + tbody > tr.qz-group-row > * {
     border-top: 1px solid var(--qz-color-border);
 }
 
@@ -2881,8 +2926,9 @@
     overflow-wrap: anywhere;
 }
 
-.qz-group-heading > .qz-group-actions {
-    margin: 0 0 0 auto;
+.qz-group-row .qz-group-actions {
+    justify-content: flex-end;
+    margin: 0;
 }
 
 /* The Triggers listing adds a schedule and two fire times to the key, state, execution group and actions.
@@ -3093,9 +3139,17 @@
     }
 }
 
-/* The last run never goes: it is what says whether the schedule still works. It moves under the state, where the key
-   would otherwise drop under about 200px beside it. */
-@container qz-triggers-listing (max-width: 919px) {
+/* The last run never goes: it is what says whether the schedule still works. Under 1080px it narrows, its pieces
+   taking a second line, which keeps it a column in a 1024px window. It moves under the state where the key would
+   otherwise drop under about 200px beside it. */
+@container qz-triggers-listing (max-width: 1079px) {
+    .qz-triggers-table.qz-with-last-run th.qz-col-last-run,
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
+        width: 216px;
+    }
+}
+
+@container qz-triggers-listing (max-width: 879px) {
     .qz-triggers-table.qz-with-last-run th.qz-col-last-run,
     .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
         width: 0;
@@ -3140,8 +3194,9 @@
         display: block;
     }
 
+    /* The fixed columns and about 190px of key: a 768px window shows the whole table, its actions included. */
     .qz-triggers-table {
-        min-width: 748px;
+        min-width: 648px;
     }
 }
 

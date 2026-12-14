@@ -432,8 +432,8 @@ public class SharedComponentsTest
         // Failing 112, Succeeds within 96, actions 176), and below 1440px History 604px.
         NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(660 + 212,
             "the job's key and its Copy button keep their width and the table scrolls instead");
-        css.Should().NotMatchRegex(@"\.qz-jobs-table \.qz-col-[\w-]+(,\s*\.qz-jobs-table \.qz-col-[\w-]+)* \{\s*display: none;",
-            "no column of the Jobs listing is hidden at any width: a group's heading row spans them all, and a cell spanning a hidden column would keep it in the layout");
+        css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{\s*\.qz-jobs-table \{\s*min-width: 0;",
+            "from a 768px window the table fits its card rather than scrolling in it: Last success and Succeeds within give way there");
         NarrowMinWidth(css, 1439, ".qz-history-table").Should().BeGreaterThanOrEqualTo(604 + 2 * 184,
             "the job's and the trigger's keys keep 11.5rem each and the table scrolls instead; HistoryPageTest holds every step");
 

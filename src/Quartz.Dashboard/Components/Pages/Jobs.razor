@@ -63,8 +63,8 @@
     {
         @* One table for the listing (maintainers/dashboard-ui.md): a group is a heading row of it, with the group's state
            and actions, where it was a card with a heading, a row of buttons and a table of its own, which spent a
-           screen on three jobs. No column is hidden at any width, so the heading spans them all: narrower than its
-           columns, the table scrolls inside its card. *@
+           screen on three jobs. A column a narrow listing gives up is collapsed by the stylesheet, not taken out of
+           the table, so the row's two cells span every column at every width. *@
         <div class="qz-table-scroll">
             <table class="qz-table qz-entity-table qz-jobs-table">
                 <thead>
@@ -92,12 +92,19 @@
                        moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
                        another job would send focus back to the wrong row. *@
                     <tbody @key="group.Key" data-testid="job-group">
+                        @* The group's header, for a screen reader, is its name and its state: its actions are a cell of
+                           their own beside it, so a cell of the group is not announced with three buttons' names. *@
                         <tr class="qz-group-row">
-                            <th colspan="@ColumnCount" scope="rowgroup">
+                            <th scope="rowgroup">
                                 <div class="qz-group-heading">
                                     <h2>@group.Key</h2>
                                     <StateIndicator State="@GetGroupState(group.Key)" />
                                     <PauseNote Pause="@_groupPauses.GetValueOrDefault(group.Key)" />
+                                </div>
+                            </th>
+                            @if (ColumnCount > 1)
+                            {
+                                <td colspan="@(ColumnCount - 1)">
                                     @if (CanPauseGroup || CanResumeGroup || CanTrigger)
                                     {
                                         <div class="qz-actions qz-group-actions">
@@ -115,8 +122,8 @@
                                             }
                                         </div>
                                     }
-                                </div>
-                            </th>
+                                </td>
+                            }
                         </tr>
                         @foreach (JobKeyDto job in group)
                         {
@@ -386,7 +393,10 @@
 
     private bool HasRowActions => CanPause || CanResume || CanTrigger || CanDelete;
 
-    /// <summary>How many columns the listing has, which a group's heading row spans: none is hidden at any width.</summary>
+    /// <summary>
+    /// How many columns the listing has, which a group's heading row spans. A column a narrow listing gives up is
+    /// collapsed by the stylesheet, not taken out of the table, so the count holds at every width.
+    /// </summary>
     private int ColumnCount => 1 + (_statusesShown ? 3 : 0) + (_healthShown ? 1 : 0) + (HasRowActions ? 1 : 0);
 
     private bool HasFilters => _filter.Length > 0 || _nameFilter.Length > 0;

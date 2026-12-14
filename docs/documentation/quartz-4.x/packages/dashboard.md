@@ -326,7 +326,8 @@ detail page.
 - From 4.11, a row has one line of actions. A job's row offers *Trigger now* and a *⋯* menu with *Pause*,
   *Resume* and *Delete*. A trigger's row offers *Pause* or *Resume*, whichever applies, and a *⋯* menu with
   *Unschedule*. *⋯* opens on a click or *Enter*, and *Escape* closes it.
-- On Jobs no column is hidden at any width: below 1024 px the table scrolls inside its card.
+- On Jobs, *Last success* and *Succeeds within* give way in a window 768 to 939 px wide, so the table fits its
+  card there; the job's own page shows both. Below 768 px the table scrolls inside its card.
 - From 4.9, a listing never cuts a key short. One too long for its column wraps, first after the group's dot, then
   inside the name, and *Copy* stays beside it.
 - From 4.3, *Pause*, *Pause group* and *Pause all* ask for an optional reason, recorded with the signed-in
@@ -375,8 +376,10 @@ open gives the listing about 1120 px. The trigger's page shows everything a step
 | 1440 px | | Execution group is hidden; the trigger's key keeps 18rem |
 | 1300 px | Execution group is hidden | |
 | 1200 px | | The schedule moves under the trigger's key |
-| 1080 px | Previous fire is hidden | The next fire's date and time take a line each |
-| 920 px | The schedule moves under the trigger's key; below 748 px the table scrolls inside its card | *Last run* moves under the state, captioned; below 748 px the table scrolls inside its card |
+| 1080 px | Previous fire is hidden | The next fire's date and time take a line each, and *Last run* narrows |
+| 920 px | The schedule moves under the trigger's key | |
+| 880 px | | *Last run* moves under the state, captioned |
+| 648 px | The table scrolls inside its card | The table scrolls inside its card |
 
 *Last run* takes width, which the trigger's key, the one column that cannot wrap, would otherwise give. So with it
 there is no Previous fire, and the width that leaves keeps the key at 18rem or more. *Last run* never goes: it says

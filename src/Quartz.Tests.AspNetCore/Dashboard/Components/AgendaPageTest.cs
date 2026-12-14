@@ -57,6 +57,12 @@ public sealed class AgendaPageTest
                 A<CancellationToken>._))
             .MustHaveHappenedOnceExactly());
         page.Find("[data-testid=agenda-zone]").TextContent.Trim().Should().Be("Times in Europe/Helsinki (UTC+03:00)");
+        page.Find("[data-testid=page-header] .qz-page-header-title [data-testid=agenda-zone]").Should().NotBeNull(
+            "the zone is a tag beside the title, so the header is one row and the fires start a row sooner");
+        page.FindAll("[data-testid=page-header] .qz-page-header-below").Should().BeEmpty("nothing stands under the title");
+        string markup = page.Markup;
+        markup.IndexOf("data-testid=\"agenda-zone\"", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("data-testid=\"agenda-filters\"", StringComparison.Ordinal), "the zone is said before the window is chosen in it");
         page.Find("[data-preset=next-24-hours]").GetAttribute("aria-pressed").Should().Be("true");
         page.FindAll("[aria-pressed=true]").Should().ContainSingle();
     }
@@ -463,6 +469,7 @@ public sealed class AgendaPageTest
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
 
         page.WaitForAssertion(() => page.Find("[data-testid=agenda-unavailable]").TextContent.Should().Contain("cannot list what fires between two times"));
+        page.MainContent().GetAttribute("data-testid").Should().Be("agenda-unavailable", "it stands in for the listing");
         page.FindAll("table").Should().BeEmpty();
     }
 
@@ -532,6 +539,7 @@ public sealed class AgendaPageTest
         page.FindAll("[data-testid=agenda-listing]").Should().BeEmpty("what was listed for the last window would read as the refused one's");
         page.FindAll("[data-testid=agenda-bulk-actions]").Should().BeEmpty();
         page.Find("[data-testid=agenda-invalid]").TextContent.Should().Contain("Nothing is listed");
+        page.MainContent().GetAttribute("data-testid").Should().Be("agenda-invalid", "it stands in for the listing");
         page.FindAll("[aria-pressed=true]").Should().BeEmpty("no preset is what the inputs say");
 
         page.Find("[data-preset=next-hour]").Click();

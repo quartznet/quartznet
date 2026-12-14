@@ -26,6 +26,7 @@ using Microsoft.AspNetCore.Components;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
+using Quartz.Dashboard.Services;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
@@ -114,6 +115,25 @@ public class PageAnatomyTest
 
         rendered.FindAll(Main).Should().HaveCount(readsOnOpen ? 0 : 1,
             "a loading line is not a main content: the marker is what says the page has settled");
+    }
+
+    /// <summary>
+    /// A thing that is not there, answered as nothing and not as an error, is said by an empty state, which is then the
+    /// page's one main content: a bare sentence under the title was not one. A trigger or a calendar that is not there
+    /// is always an error, which <see cref="APageWhoseReadsFailHasOneMainContent" /> covers.
+    /// </summary>
+    [TestCase(typeof(JobDetail), "Job not found")]
+    [TestCase(typeof(ExecutionDetail), "Execution not found")]
+    public void AThingThatIsNotThereIsSaidByThePagesOneMainContent(Type page, string title)
+    {
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).Returns((JobDetailDto) null!);
+        A.CallTo(() => context.Api.GetExecution(A<string>._, A<string>._, A<CancellationToken>._)).Returns((DashboardHistoryEntry?) null);
+        (string Name, string Value)[] route = page == typeof(ExecutionDetail) ? [("EntryId", "run-1")] : [("Group", "reports"), ("Name", "nightly")];
+
+        IRenderedComponent<ContainerFragment> rendered = Render(page, route);
+
+        rendered.WaitForAssertion(() => rendered.FindAll(Main).Should().ContainSingle()
+            .Which.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be(title));
     }
 
     /// <summary>The refusal the layout draws in a page's place, and the router's "not found", are main contents too.</summary>

@@ -411,6 +411,7 @@ public class TimelinePageTest
             string text = page.Find("[data-testid=timeline-history-unavailable]").TextContent;
             string collapsed = string.Join(' ', text.Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries));
             collapsed.Should().Contain("does not serve execution history");
+            page.MainContent().GetAttribute("data-testid").Should().Be("timeline-history-unavailable", "it stands in for the chart");
         });
     }
 

@@ -58,7 +58,7 @@
                 }
                 @if (ShowsResume)
                 {
-                    <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
+                    <button type="button" class="qz-button" @ref="_resumeButton" @onclick="ResumeAsync">Resume</button>
                 }
                 @if (CanTrigger)
                 {
@@ -417,20 +417,30 @@
     // The controls that open a dialog, which focus goes back to as it closes, and the heading, where it goes when a read
     // has taken the control away by then: the job read as gone, or a read that failed, leaves no actions.
     private ElementReference _pauseButton;
+    private ElementReference _resumeButton;
     private ElementReference _deleteButton;
     private ElementReference _heading;
 
     /// <summary>The trigger just added, whose link takes focus once the job's triggers are drawn again.</summary>
     private TriggerKeyDto? _focusTrigger;
 
-    /// <summary>Where focus goes after the next render, once the form that had it has closed.</summary>
-    private FocusAfterAdd _pendingFocus;
+    /// <summary>Where focus goes after the next render, once the form or the button that had it has gone.</summary>
+    private PageFocus _pendingFocus;
 
-    private enum FocusAfterAdd
+    private enum PageFocus
     {
         None,
         Opener,
         AddedTrigger,
+
+        /// <summary>Pause, which took Resume's place once no trigger of the job was paused.</summary>
+        Pause,
+
+        /// <summary>Resume, which took Pause's place once every trigger of the job was paused.</summary>
+        Resume,
+
+        /// <summary>The heading, where the button that had focus has gone and nothing took its place.</summary>
+        Heading,
     }
 
     private JobKeyDto JobKey => new(Group, Name);
@@ -740,27 +750,41 @@
         return Task.CompletedTask;
     }
 
-    private Task PauseAsync(string? reason)
+    /// <remarks>
+    /// The read after the action can take Pause away: every trigger of the job is paused now, so the page offers Resume
+    /// in its place. The dialog gave focus back to Pause before the call, so focus then goes on to Resume, or to the
+    /// heading where there is none, and never falls to the page's body.
+    /// </remarks>
+    private async Task PauseAsync(string? reason)
     {
         _showPausePrompt = false;
         PauseDetails details = ActionLog.PauseDetailsFor(reason);
-        return ExecuteMutatingActionAsync(
+        await ExecuteMutatingActionAsync(
             () => Api.PauseJobWith(Scheduler.ActiveSchedulerName!, JobKey, details),
             "Paused job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
             "Job " + DisplayValueHelper.FormatKey(Group, Name) + " was not paused - it no longer exists.",
             actionName: "PauseJob",
             target: DisplayValueHelper.FormatKey(Group, Name),
             note: DashboardActionLog.PauseNote(details));
+        if (!ShowsPause)
+        {
+            _pendingFocus = ShowsResume ? PageFocus.Resume : PageFocus.Heading;
+        }
     }
 
-    private Task ResumeAsync()
+    /// <remarks>As <see cref="PauseAsync" />, the other way: Resume goes once no trigger of the job is paused.</remarks>
+    private async Task ResumeAsync()
     {
-        return ExecuteMutatingActionAsync(
+        await ExecuteMutatingActionAsync(
             () => Api.ResumeJob(Scheduler.ActiveSchedulerName!, JobKey),
             "Resumed job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
             "Job " + DisplayValueHelper.FormatKey(Group, Name) + " was not resumed - it no longer exists.",
             actionName: "ResumeJob",
             target: DisplayValueHelper.FormatKey(Group, Name));
+        if (!ShowsResume)
+        {
+            _pendingFocus = ShowsPause ? PageFocus.Pause : PageFocus.Heading;
+        }
     }
 
     private Task TriggerAsync()
@@ -932,7 +956,7 @@
     private void CancelAdding()
     {
         _adding = false;
-        _pendingFocus = FocusAfterAdd.Opener;
+        _pendingFocus = PageFocus.Opener;
     }
 
     /// <summary>
@@ -948,22 +972,30 @@
         }
 
         _focusTrigger = _triggers.Any(trigger => trigger.Group == key.Group && trigger.Name == key.Name) ? key : null;
-        _pendingFocus = _focusTrigger is null ? FocusAfterAdd.Opener : FocusAfterAdd.AddedTrigger;
+        _pendingFocus = _focusTrigger is null ? PageFocus.Opener : PageFocus.AddedTrigger;
     }
 
-    /// <summary>Focus never falls to the page's body when the form that had it closes.</summary>
+    /// <summary>Focus never falls to the page's body when the form or the button that had it goes.</summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        FocusAfterAdd pending = _pendingFocus;
-        if (pending == FocusAfterAdd.None)
+        PageFocus pending = _pendingFocus;
+        if (pending == PageFocus.None)
         {
             return;
         }
 
-        _pendingFocus = FocusAfterAdd.None;
+        _pendingFocus = PageFocus.None;
         try
         {
-            await (pending == FocusAfterAdd.AddedTrigger ? _addedTriggerLink : _addOpener).FocusAsync();
+            ElementReference target = pending switch
+            {
+                PageFocus.AddedTrigger => _addedTriggerLink,
+                PageFocus.Pause => _pauseButton,
+                PageFocus.Resume => _resumeButton,
+                PageFocus.Heading => _heading,
+                _ => _addOpener,
+            };
+            await target.FocusAsync();
         }
         catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
         {

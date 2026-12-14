@@ -208,6 +208,37 @@ public class JobDetailPageTest
         actions.Should().Contain("Trigger now").And.Contain("Delete", "which apply whatever the triggers' states");
     }
 
+    /// <summary>
+    /// Pausing the job takes Pause away once every trigger is paused, and resuming it takes Resume away: focus goes on
+    /// to the button that took its place rather than fall to the page's body, where the next Tab starts the page again.
+    /// </summary>
+    [TestCase("Pause", "Resume", TriggerState.Normal, TriggerState.Paused)]
+    [TestCase("Resume", "Pause", TriggerState.Paused, TriggerState.Normal)]
+    public void FocusGoesOnToTheButtonThatTakesThePlaceOfTheOnePressed(string pressed, string takesItsPlace, TriggerState before, TriggerState after)
+    {
+        List<TriggerHeaderDto> triggers = TestData.Dashboard.TriggerHeaders("billing", 2, before);
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .ReturnsLazily(() => triggers);
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+        page.WaitForAssertion(() => page.TextOfAll(".qz-detail-actions button").Should().Contain(pressed).And.NotContain(takesItsPlace));
+        string heading = page.Find("h1").ReferenceOf();
+        string pressedButton = Button(page, pressed).ReferenceOf();
+        int focusedSoFar = context.Focused().Count;
+
+        triggers = TestData.Dashboard.TriggerHeaders("billing", 2, after);
+        Button(page, pressed).Click();
+        if (pressed == "Pause")
+        {
+            page.ConfirmPause();
+        }
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-detail-actions button").Should().Contain(takesItsPlace).And.NotContain(pressed));
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1, "the page moves focus once, when the button that had it has gone"));
+        context.LastFocused().Should().NotBe(pressedButton, "that button is gone").And.NotBe(heading, "the button that took its place is there to take it");
+    }
+
     /// <summary>A job with no trigger, or a source that does not say their states, is offered both, as before.</summary>
     [Test]
     public void AJobWhoseTriggersStatesAreNotKnownIsOfferedPauseAndResume()

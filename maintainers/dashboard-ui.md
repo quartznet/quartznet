@@ -36,6 +36,10 @@ under its notes, its tiles and its rare actions: the History listing once starte
 - **An action sits on the thing it acts on, once.** A row that is a link has no "View details" beside it.
 - **Red is the confirming button's.** On a detail page the destructive action is outlined, never filled. In a
   listing it is an item of the row's menu, and the dialog it opens has the red button.
+- **A button that goes hands its focus on.** Where an action takes its own button away (Job Detail's *Pause*
+  once every trigger is paused, Trigger Detail's *Reset error state* once it worked), the page focuses the
+  button that took its place or stands beside it, else the heading: focus never falls to the page's body.
+  Where one element can be both, as a trigger's *Pause* and *Resume* are, it is one element.
 - **`MenuButton` holds a row's rare actions**, so a row keeps one line of them. It is a native popover: the
   browser draws it over a table that scrolls inside its card, closes it on Escape and on a click beside it,
   and gives focus back to the button. The stylesheet places it by anchor positioning; a browser without that
@@ -53,10 +57,14 @@ A page is one of three. A new page takes the shape of its kind, built from the s
 | Detail | Job, Trigger, Calendar, Execution | `PageHeader`, the summary line with the key, the actions, then the thing itself, its status before what it is. A job's blocks are one `qz-detail-body`; a trigger's upcoming fires stand beside its properties (`qz-detail-columns`) |
 | Monitor | Overview, Currently Executing, Cluster, Timeline, Live Logs | `PageHeader`, what needs attention, then the rest |
 
-**A column a grouped listing gives up is collapsed, never `display: none`.** A group's heading row spans every
-column, and a cell that spans a column whose cells are `display: none` keeps that column in a fixed layout,
-empty, at the key's expense. The Triggers listing's steps show the declarations: no width, no padding,
-`visibility: hidden`, and no text height in its cells. The Jobs listing hides no column.
+**A group's heading row has a header cell for its name**, and cells of their own for its actions and, on
+Triggers, the box that selects its rows: a screen reader says the header for every cell of the group, so it
+holds no control.
+
+**A column a grouped listing gives up is collapsed, never `display: none`.** A group's row spans every column,
+and a cell that spans a column whose cells are `display: none` keeps that column in a fixed layout, empty, at
+the key's expense. The steps of both listings show the declarations: no width, no padding,
+`visibility: hidden`, and no text height in its cells. `AGroupedListingCollapsesTheColumnsItGivesUp` holds it.
 
 ## Notices that stay visible
 

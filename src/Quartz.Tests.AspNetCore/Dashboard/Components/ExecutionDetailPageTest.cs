@@ -739,6 +739,7 @@ public class ExecutionDetailPageTest
         page.WaitForAssertion(() =>
         {
             page.Find("[data-testid=execution-unavailable]").TextContent.Should().Contain("does not serve single executions");
+            page.MainContent().GetAttribute("data-testid").Should().Be("execution-unavailable", "it stands in for the run");
             page.FindAll("button").Should().BeEmpty("asking again will not make an older host serve the route");
         });
     }

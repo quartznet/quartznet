@@ -171,8 +171,9 @@
     {
         @* One table for the listing (maintainers/dashboard-ui.md): a group is a heading row of it, with the group's
            selection box and its own actions, where it was a card with a heading, a row of buttons and a table head of
-           its own. The listing's own scroll container, whose width the columns answer to: a narrow one collapses the
-           lower-priority columns and then scrolls the table inside itself, never the page. *@
+           its own. The row's cells span every column between them. The listing's own scroll container, whose width the
+           columns answer to: a narrow one collapses the lower-priority columns and then scrolls the table inside
+           itself, never the page. *@
         <div class="qz-triggers-listing" data-testid="triggers-listing">
         <table class="@(_runStatusesShown ? "qz-table qz-entity-table qz-triggers-table qz-with-last-run" : "qz-table qz-entity-table qz-triggers-table")">
             <thead>
@@ -208,33 +209,40 @@
                    moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
                    another trigger would send focus back to the wrong row. *@
                 <tbody @key="group.Key" data-testid="trigger-group">
+                    @* The group's header, for a screen reader, is its name: the box that selects its rows stands in the
+                       rows' own selection column, and its actions are a cell of their own, so a cell of the group is not
+                       announced with a checkbox and two buttons' names. *@
                     <tr class="qz-group-row">
-                        <th colspan="@ColumnCount" scope="rowgroup">
+                        @if (CanSelect)
+                        {
+                            <td class="qz-col-select">
+                                <input type="checkbox"
+                                       class="qz-select-group"
+                                       aria-label="@("Select every trigger of " + group.Key + " on this page")"
+                                       checked="@AllSelected(groupRows)"
+                                       @onchange="args => ToggleGroupSelection(groupRows, args)" />
+                            </td>
+                        }
+                        <th scope="rowgroup">
                             <div class="qz-group-heading">
-                                @if (CanSelect)
-                                {
-                                    <input type="checkbox"
-                                           class="qz-select-group"
-                                           aria-label="@("Select every trigger of " + group.Key + " on this page")"
-                                           checked="@AllSelected(groupRows)"
-                                           @onchange="args => ToggleGroupSelection(groupRows, args)" />
-                                }
                                 <h2>@group.Key</h2>
-                                @if (CanPauseGroup || CanResumeGroup)
-                                {
-                                    <div class="qz-actions qz-group-actions">
-                                        @if (CanPauseGroup)
-                                        {
-                                            <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
-                                        }
-                                        @if (CanResumeGroup)
-                                        {
-                                            <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
-                                        }
-                                    </div>
-                                }
                             </div>
                         </th>
+                        <td colspan="@(ColumnCount - (CanSelect ? 2 : 1))">
+                            @if (CanPauseGroup || CanResumeGroup)
+                            {
+                                <div class="qz-actions qz-group-actions">
+                                    @if (CanPauseGroup)
+                                    {
+                                        <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
+                                    }
+                                    @if (CanResumeGroup)
+                                    {
+                                        <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
+                                    }
+                                </div>
+                            }
+                        </td>
                     </tr>
                     @foreach (TriggerHeaderDto trigger in groupRows)
                     {

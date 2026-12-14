@@ -78,13 +78,15 @@ public class JobsPageTest
         groups.Should().HaveCount(2);
         foreach (IElement group in groups)
         {
-            IElement heading = group.QuerySelector("tr.qz-group-row > th")!;
+            IElement row = group.QuerySelector("tr.qz-group-row")!;
+            IElement heading = row.QuerySelector(":scope > th")!;
             heading.GetAttribute("scope").Should().Be("rowgroup", "it is the group's header for a screen reader");
-            heading.GetAttribute("colspan").Should().Be(columns.ToString(CultureInfo.InvariantCulture),
-                "it spans every column, and no column is hidden at any width");
             heading.QuerySelectorAll("h2").Should().ContainSingle();
-            heading.QuerySelectorAll(".qz-group-actions button").Select(button => button.TextContent.Trim())
+            heading.QuerySelectorAll("button, input").Should().BeEmpty("a cell of the group is announced with its name and state, not with its buttons' names");
+            IElement actions = row.QuerySelector(":scope > td")!;
+            actions.QuerySelectorAll(".qz-group-actions button").Select(button => button.TextContent.Trim())
                 .Should().Equal("Pause group", "Resume group", "Trigger group");
+            Span(row).Should().Be(columns, "the row's cells span every column: one a narrow listing gives up is collapsed, not taken out of the table");
         }
 
         groups[0].QuerySelectorAll("tr.qz-row-link").Should().HaveCount(2);
@@ -1007,6 +1009,12 @@ public class JobsPageTest
         return page.FindAll("tr.qz-row-link")
             .Single(row => row.QuerySelector(".qz-key-badge-value")?.TextContent.Trim() == job)
             .QuerySelector("td.qz-col-actions button.qz-menu-button")!;
+    }
+
+    /// <summary>How many columns a row's cells take between them.</summary>
+    private static int Span(IElement row)
+    {
+        return row.Children.Sum(cell => int.Parse(cell.GetAttribute("colspan") ?? "1", CultureInfo.InvariantCulture));
     }
 
     private static IElement Button(IRenderedComponent<Jobs> page, string label)

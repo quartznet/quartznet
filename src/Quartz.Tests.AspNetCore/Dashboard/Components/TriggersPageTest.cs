@@ -1041,14 +1041,17 @@ public class TriggersPageTest
         groups.Should().HaveCount(2);
         foreach (IElement group in groups)
         {
-            IElement heading = group.QuerySelector("tr.qz-group-row > th")!;
+            IElement row = group.QuerySelector("tr.qz-group-row")!;
+            IElement heading = row.QuerySelector(":scope > th")!;
             heading.GetAttribute("scope").Should().Be("rowgroup", "it is the group's header for a screen reader");
-            heading.GetAttribute("colspan").Should().Be(columns.ToString(CultureInfo.InvariantCulture),
-                "it spans every column: one a narrow listing gives up is collapsed, not taken out of the table");
             heading.QuerySelectorAll("h2").Should().ContainSingle();
-            heading.QuerySelectorAll("input.qz-select-group").Should().ContainSingle("the box that selects the group's rows is the group's");
-            heading.QuerySelectorAll(".qz-group-actions button").Select(button => button.TextContent.Trim())
+            heading.QuerySelectorAll("button, input").Should().BeEmpty("a cell of the group is announced with its name, not with a checkbox and its buttons' names");
+            row.Children[0].ClassList.Should().Contain("qz-col-select", "the box that selects the group's rows stands in the rows' own selection column");
+            row.Children[0].QuerySelectorAll("input.qz-select-group").Should().ContainSingle();
+            row.Children[^1].QuerySelectorAll(".qz-group-actions button").Select(button => button.TextContent.Trim())
                 .Should().Equal("Pause group", "Resume group");
+            row.Children.Sum(cell => int.Parse(cell.GetAttribute("colspan") ?? "1", CultureInfo.InvariantCulture)).Should().Be(columns,
+                "the row's cells span every column: one a narrow listing gives up is collapsed, not taken out of the table");
         }
 
         page.FindAll("thead input").Should().BeEmpty("the column headings are the listing's, not one group's");

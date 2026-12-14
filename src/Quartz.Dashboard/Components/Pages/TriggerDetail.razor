@@ -447,6 +447,9 @@
 
         /// <summary>Duplicate, enabled again once its form has been cancelled.</summary>
         DuplicateOpener,
+
+        /// <summary>Pause or Resume, once a reset has taken Reset error state away from beside it.</summary>
+        PauseButton,
     }
 
     private bool CanReschedule => Can(Routes.RescheduleJob);
@@ -854,14 +857,22 @@
         };
     }
 
-    private Task ResetFromErrorAsync()
+    /// <remarks>
+    /// A reset that works takes its own button away: the trigger is no longer in error. Focus then goes to the Pause
+    /// or Resume button beside it, or to the heading where there is none, and never falls to the page's body.
+    /// </remarks>
+    private async Task ResetFromErrorAsync()
     {
-        return ExecuteMutatingActionAsync(
+        await ExecuteMutatingActionAsync(
             () => Api.ResetTriggerFromErrorState(Scheduler.ActiveSchedulerName!, TriggerKey),
             "Reset error state for trigger " + DisplayValueHelper.FormatKey(Group, Name) + ".",
             "Trigger " + DisplayValueHelper.FormatKey(Group, Name) + " was not reset - it no longer exists or is not in the error state.",
             actionName: "ResetTriggerFromErrorState",
             target: DisplayValueHelper.FormatKey(Group, Name));
+        if (!ShowsReset)
+        {
+            _pendingFocus = ShowsPause || ShowsResume ? PageFocus.PauseButton : PageFocus.Heading;
+        }
     }
 
     /// <summary>The schedule editor has rescheduled the trigger, keeping its pause.</summary>
@@ -916,6 +927,7 @@
             {
                 PageFocus.Heading => _heading,
                 PageFocus.EditOpener => _editOpener,
+                PageFocus.PauseButton => _pauseButton,
                 _ => _duplicateOpener,
             };
             await target.FocusAsync();

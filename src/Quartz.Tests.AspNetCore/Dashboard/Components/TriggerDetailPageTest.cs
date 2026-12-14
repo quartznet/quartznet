@@ -1254,6 +1254,30 @@ public class TriggerDetailPageTest
         }
     }
 
+    /// <summary>
+    /// A reset that works takes Reset error state away, the trigger being in error no longer: focus goes on to Pause
+    /// beside it rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void AResetThatWorksMovesFocusToPauseBesideIt()
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+        TriggerState state = TriggerState.Error;
+        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).ReturnsLazily(() => state);
+        A.CallTo(() => context.Api.ResetTriggerFromErrorState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).Returns(true);
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.WaitForAssertion(() => page.HasButton("Reset error state").Should().BeTrue());
+        string pause = Button(page, "Pause").ReferenceOf();
+        int focusedSoFar = context.Focused().Count;
+
+        state = TriggerState.Normal;
+        page.Find(".qz-detail-actions").QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Reset error state").Click();
+
+        page.WaitForAssertion(() => page.HasButton("Reset error state").Should().BeFalse());
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(pause);
+    }
+
     private void GivenTrigger(ITrigger trigger)
     {
         A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))

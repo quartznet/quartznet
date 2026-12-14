@@ -22,6 +22,16 @@ internal static class DashboardMarkup
     }
 
     /// <summary>
+    /// The page's main content (maintainers/dashboard-ui.md), which a settled page has exactly one of: the content, or
+    /// the empty state, the error or the refusal that stands in for it.
+    /// </summary>
+    public static IElement MainContent<TComponent>(this IRenderedComponent<TComponent> component)
+        where TComponent : IComponent
+    {
+        return component.FindAll("[data-qz-main]").Should().ContainSingle("a settled page has exactly one main content").Subject;
+    }
+
+    /// <summary>
     /// The value of the figure with the given label in a listing's line of figures, as the History page's
     /// <c>126 runs · 20.6 % succeeded</c>: labelled rather than positional, since the line's figures differ with what
     /// the source can count.
