@@ -438,7 +438,12 @@ public class QuartzHostedServiceTests
 
         appliationLifetime.SetStarted();
 
-        if (quartzHostedService.startupTask is not null)
+        if (withStartDelay)
+        {
+            // The hosted service waits the delay out itself, so its start task is still running.
+            quartzHostedService.startupTask.IsCompleted.Should().BeFalse("the one-minute delay is not over");
+        }
+        else if (quartzHostedService.startupTask is not null)
         {
             await quartzHostedService.startupTask
                 .ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default); // Wait for the hosted service to respond to the ApplicationStarted token

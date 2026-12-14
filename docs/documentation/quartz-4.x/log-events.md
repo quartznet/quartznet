@@ -305,6 +305,8 @@ matching on its text is not.
 | 4035 | Warning | `Quartz` | `"Scheduler '{SchedulerName}' unscheduled trigger '{TriggerKey}' of job '{JobKey}': no declaration names it, and PruneUndeclaredInGroups lists the group '{OwnedGroup}'"` |
 | 4036 | Error | `Quartz` | `"Scheduler '{SchedulerName}' did not finish pruning the jobs and triggers no declaration names in the groups {OwnedGroups}; nothing else is deleted at this start, and the start goes on"` |
 | 4037 | Warning | `Quartz` | `"The health check of scheduler '{SchedulerName}' leaves out the success windows its jobs declare with RequireSuccessWithin, because it cannot judge them: {Reason}"` |
+| 4038 | Error | `Quartz` | `"Scheduler '{SchedulerName}' failed to start after the host had started, and nothing will start it again"` |
+| 4039 | Critical | `Quartz` | `"Stopping the application: scheduler '{SchedulerName}' failed to start, and its StartFailureBehavior is StopHost"` |
 | 5000 | Information | `Quartz` | `"Parsing XML file: {FileName} with systemId: {SystemId}"` |
 | 5001 | Information | `Quartz` | `"Parsing XML from stream with systemId: {SystemId}"` |
 | 5002 | Debug | `Quartz` | `"Found {JobGroupCount} delete job group commands."` |
