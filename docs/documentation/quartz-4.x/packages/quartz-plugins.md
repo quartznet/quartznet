@@ -434,6 +434,16 @@ fires for your scheduler's options only.
 nothing, for a plugin that does all its work at initialization (attaching a listener, registering a resolver).
 Implement them for work that needs a running scheduler, or resources to release on stop.
 
+| Member | Called |
+|---|---|
+| `Initialize` | Once, as the scheduler is built |
+| `Start` | On the first start, after the store's start-up, in the order the plugins were added. **Again after it threw**, by the next start; the plugins before it are not started again (4.11) |
+| `Shutdown` | Once, on every plugin, whether its `Start` completed, threw or never ran. Never while `Start` runs |
+
+A `Start` that throws must leave nothing a second call would duplicate, such as a second timer or a job
+scheduled under a second name, or release it before it throws. A shutdown cancels `Start`'s token and waits
+for it to return.
+
 Give your plugin an extension method on `IQuartzBuilder`, like the built-in ones: take an options object, apply
 it to the plugin, and register the plugin under its conventional name.
 

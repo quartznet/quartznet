@@ -1494,33 +1494,139 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         // started - keeps those loops from ever seeing an enlistment either.
         using var suppression = AmbientConnection.Suppress();
 
-        if (Clustered)
+        try
         {
-            clusterManager = new ClusterManager(this, LoggerFactory.CreateLogger<ClusterManager>());
-            await clusterManager.Initialize().ConfigureAwait(false);
+            if (Clustered)
+            {
+                await StartClusterManager().ConfigureAwait(false);
+            }
+            else
+            {
+                await RecoverOnce(cancellationToken).ConfigureAwait(false);
+            }
+
+            StartDueTriggerBacklog();
+            StartMisfireHandler();
+            schedulerRunning = true;
         }
-        else
+        catch
         {
-            // Before recovery, which would reset a live clustered node's acquired triggers and delete its
-            // in-flight firings: a store that is not clustered writes no check-in row, so a row advancing
-            // under this name is a clustered node's (#4582). Refused, the scheduler stays startable.
-            await RefuseStartBesideClusteredNode(cancellationToken).ConfigureAwait(false);
+            // The scheduler runs this again on its next start (QuartzScheduler.Start), so nothing of this
+            // attempt may be left running for that one to duplicate or orphan.
+            await StopWhatTheStartStarted().ConfigureAwait(false);
+            throw;
+        }
+    }
 
-            try
-            {
-                await RecoverJobs(cancellationToken).ConfigureAwait(false);
-            }
-            catch (SchedulerException se)
-            {
-                Logger.JobRecoveryFailed(se.Message, se);
-                Throw.SchedulerConfigException("Failure occurred during job recovery.", se);
-            }
+    /// <summary>
+    /// Whether the start-up recovery of a store that is not clustered has committed, so that a start that
+    /// failed after it does not run it again.
+    /// </summary>
+    private bool recoveredAtStart;
+
+    /// <summary>
+    /// The start-up recovery of a store that is not clustered, once: the check for a clustered node under
+    /// this name, then <see cref="RecoverJobs(CancellationToken)" />.
+    /// </summary>
+    /// <remarks>
+    /// A start that failed later, at the misfire handler, has already recovered, in a transaction that
+    /// committed, and this scheduler has fired nothing since: its loop starts only once the whole start has
+    /// completed. The check guards that recovery, so it is passed over with it; a clustered node that starts
+    /// under this name meanwhile is reported by the misfire handler once it runs, as event 3529. A failed
+    /// recovery rolled back, and runs in full again.
+    /// </remarks>
+    private async ValueTask RecoverOnce(CancellationToken cancellationToken)
+    {
+        if (recoveredAtStart)
+        {
+            return;
         }
 
-        StartDueTriggerBacklog();
+        // Before recovery, which would reset a live clustered node's acquired triggers and delete its
+        // in-flight firings: a store that is not clustered writes no check-in row, so a row advancing
+        // under this name is a clustered node's (#4582). Refused, the scheduler stays startable.
+        await RefuseStartBesideClusteredNode(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await RecoverJobs(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SchedulerException se)
+        {
+            Logger.JobRecoveryFailed(se.Message, se);
+            Throw.SchedulerConfigException("Failure occurred during job recovery.", se);
+        }
+
+        recoveredAtStart = true;
+    }
+
+    /// <summary>
+    /// Creates the check-in loop of a clustered store, and runs its first check-in.
+    /// </summary>
+    /// <remarks>
+    /// Internal and virtual so that a test can fail a start once the loop has started, a failure no
+    /// database fault reaches: the first check-in reports its own failures and goes on.
+    /// </remarks>
+    internal virtual async ValueTask StartClusterManager()
+    {
+        clusterManager = new ClusterManager(this, LoggerFactory.CreateLogger<ClusterManager>());
+        await clusterManager.Initialize().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Creates the misfire handler and starts its loop.
+    /// </summary>
+    /// <remarks>Internal and virtual for the same reason as <see cref="StartClusterManager" />.</remarks>
+    internal virtual void StartMisfireHandler()
+    {
         misfireHandler = new MisfireHandler(this, LoggerFactory.CreateLogger<MisfireHandler>());
         misfireHandler.Initialize();
-        schedulerRunning = true;
+    }
+
+    /// <summary>The misfire handler a start created and nothing has stopped, if any.</summary>
+    internal MisfireHandler? RunningMisfireHandler => misfireHandler;
+
+    /// <summary>The cluster manager a start created and nothing has stopped, if any.</summary>
+    internal ClusterManager? RunningClusterManager => clusterManager;
+
+    /// <summary>
+    /// Stops what a <see cref="SchedulerStarted" /> that threw had started, so that the next one starts from
+    /// nothing: the misfire handler, the due-trigger backlog and the cluster manager, each whether it started
+    /// in full or part-way.
+    /// </summary>
+    /// <remarks>
+    /// A node that checked in leaves the cluster, as a shutdown does, so that its peers do not count a node
+    /// that is not running and later recover it as failed. The next start's check-in is then a first
+    /// check-in again, as a node joining makes. One whose check-in may still be writing keeps its row, as a
+    /// shutdown does, and checks in as the node it was.
+    /// </remarks>
+    private async ValueTask StopWhatTheStartStarted()
+    {
+        if (misfireHandler is { } handler)
+        {
+            misfireHandler = null;
+            await handler.Shutdown().ConfigureAwait(false);
+        }
+
+        if (dueTriggerBacklog is { } backlog)
+        {
+            dueTriggerBacklog = null;
+            Meters.UnregisterDueTriggers(backlog);
+        }
+
+        if (clusterManager is not { } manager)
+        {
+            return;
+        }
+
+        clusterManager = null;
+        await manager.Shutdown().ConfigureAwait(false);
+        bool checkInsEnded = manager.CheckInsEnded;
+        await LeaveCluster(checkInsEnded, CancellationToken.None).ConfigureAwait(false);
+        if (checkInsEnded)
+        {
+            firstCheckIn = true;
+        }
     }
 
     /// <summary>

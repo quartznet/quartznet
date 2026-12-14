@@ -164,7 +164,9 @@ public sealed class JsonSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileS
                 {
                     if (ScanInterval > TimeSpan.Zero)
                     {
-                        var jobTriggerName = BuildJobTriggerName(jobFile.FileBasename);
+                        // Named once per file: a start that threw is started again (ISchedulerPlugin.Start),
+                        // and that start replaces the scan job the one before it stored rather than adding one.
+                        var jobTriggerName = jobFile.ScanJobName ??= BuildJobTriggerName(jobFile.FileBasename);
                         var tKey = new TriggerKey(jobTriggerName, PluginName);
 
                         await Scheduler.UnscheduleJob(tKey, cancellationToken).ConfigureAwait(false);
@@ -281,9 +283,6 @@ public sealed class JsonSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileS
             var message = "Could not schedule jobs and triggers from JSON file " + jobFile.FileName + ": " + e.Message;
             var schedulerException = new SchedulerException(message, e);
 
-            // What the file declares is not known, so the first start must not prune against it.
-            Configuration.DeclaredContent.Of(Scheduler)?.CouldNotRead($"'{jobFile.FileName}'");
-
             logger.FileProcessingFailed(jobFile.FileName, e);
 
             // No keys: the file names many jobs and triggers, and the failure is the file rather than
@@ -307,7 +306,15 @@ public sealed class JsonSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileS
                 }
             }
 
-            if (FailOnSchedulingError) throw schedulerException;
+            if (FailOnSchedulingError)
+            {
+                // Fails the start, which then prunes nothing, and the next start reads the file again: it is
+                // not recorded as unread, or that start, having read it, would still not prune.
+                throw schedulerException;
+            }
+
+            // What the file declares is not known, so the first start must not prune against it.
+            Configuration.DeclaredContent.Of(Scheduler)?.CouldNotRead($"'{jobFile.FileName}'");
         }
     }
 
@@ -334,6 +341,11 @@ public sealed class JsonSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileS
         public bool FileFound { get; private set; }
         public string FilePath { get; private set; } = null!;
         public string FileBasename { get; private set; } = null!;
+
+        /// <summary>
+        /// The name of the file's scan job and trigger, given by the first start that scheduled them.
+        /// </summary>
+        public string? ScanJobName { get; set; }
 
         public async ValueTask Initialize(CancellationToken cancellationToken = default)
         {

@@ -76,10 +76,28 @@ public interface ISchedulerPlugin
     /// needs to.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Does nothing unless the plugin says otherwise. Most plugins do all their work in
     /// <see cref="Initialize" /> — attaching a listener, registering a resolver — and have nothing to say
     /// at the two lifecycle moments; implement this only when there is something that cannot happen until
     /// the scheduler is running.
+    /// </para>
+    /// <para>
+    /// Called on the scheduler's first start, after the job store's <see cref="IJobStore.SchedulerStarted" />,
+    /// in the order the plugins were added, and before the scheduler fires anything. Once it has returned it
+    /// is not called again: not after <c>Standby</c>, and not when another plugin's start fails.
+    /// </para>
+    /// <para>
+    /// <b>It is called again after it threw.</b> A first start that fails leaves the scheduler
+    /// <see cref="SchedulerStatus.Created" />, and the next start goes on from the plugin that threw: the
+    /// plugins before it are not started again, and this one is. So a start that throws leaves nothing that a
+    /// second one would duplicate — a second timer, a job scheduled under a second name — or releases it
+    /// before it throws.
+    /// </para>
+    /// <para>
+    /// <see cref="Shutdown" /> is called whether or not this ran, or completed, and never beside it: a
+    /// shutdown cancels <paramref name="cancellationToken" /> and waits for this to return.
+    /// </para>
     /// </remarks>
     ValueTask Start(CancellationToken cancellationToken = default) => default;
 
@@ -88,6 +106,15 @@ public interface ISchedulerPlugin
     /// should free up all of it's resources because the scheduler is shutting
     /// down.
     /// </summary>
-    /// <inheritdoc cref="Start" path="/remarks" />
+    /// <remarks>
+    /// <para>
+    /// Does nothing unless the plugin says otherwise, as <see cref="Start" />.
+    /// </para>
+    /// <para>
+    /// Called on every plugin the scheduler initialized, whether its <see cref="Start" /> completed, threw or
+    /// never ran, so it releases what <see cref="Initialize" /> set up as well as what a start did. Never
+    /// called while <see cref="Start" /> is running.
+    /// </para>
+    /// </remarks>
     ValueTask Shutdown(CancellationToken cancellationToken = default) => default;
 }

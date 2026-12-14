@@ -28,7 +28,9 @@ internal sealed class MisfireHandler
     private int shutdownEntered;
 
     private readonly QueuedTaskScheduler taskScheduler;
-    private Task task = null!;
+
+    /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
+    private Task? task;
 
     // Timeout for waiting for the misfire handler task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
@@ -56,6 +58,14 @@ internal sealed class MisfireHandler
     {
         task = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
     }
+
+    /// <summary>
+    /// Whether the scan loop has ended, or never started, so that no scan of this handler runs any more.
+    /// </summary>
+    /// <remarks>
+    /// Asked once <see cref="Shutdown" /> has returned, as <see cref="ClusterManager.CheckInsEnded" /> is.
+    /// </remarks>
+    public bool ScansEnded => task is null || task.IsCompleted;
 
     private async Task Run()
     {
@@ -136,7 +146,8 @@ internal sealed class MisfireHandler
 
     /// <remarks>
     /// One-shot: the token source is released at the end, and a source that has been released answers
-    /// Cancel with an ObjectDisposedException rather than doing nothing.
+    /// Cancel with an ObjectDisposedException rather than doing nothing. Safe on a handler whose
+    /// <see cref="Initialize" /> threw, or never ran: its thread is released, and there is no loop to wait for.
     /// </remarks>
     public async ValueTask Shutdown()
     {
@@ -150,6 +161,11 @@ internal sealed class MisfireHandler
             cancellationTokenSource.Cancel();
 
             taskScheduler.Dispose();
+
+            if (task is null)
+            {
+                return;
+            }
 
             // Wait for the task to complete, but with a timeout to handle the race condition where
             // the scheduler was disposed before it could schedule the task.

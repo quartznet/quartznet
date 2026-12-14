@@ -284,18 +284,34 @@ public interface IScheduler : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The misfire/recovery process will be started, if it is the initial call
-    /// to this method on this scheduler instance.
+    /// The first start is a sequence of steps, each of which completes once: the job store's
+    /// <see cref="IJobStore.SchedulerStarted" />, which starts recovery, the misfire handler and, clustered,
+    /// the check-in; each plugin's <see cref="ISchedulerPlugin.Start" />, in the order they were added; and
+    /// the prune of what no declaration names, when <see cref="SchedulingOptions.PruneUndeclaredInGroups" />
+    /// asks for one. The scheduler is <see cref="SchedulerStatus.Running" /> only once every step has
+    /// completed, and <see cref="SchedulerMetadata.RunningSince" /> is when that happened.
+    /// </para>
+    /// <para>
+    /// A first start that throws leaves the scheduler <see cref="SchedulerStatus.Created" />, and a later
+    /// call continues it from the step that failed: the steps that completed are not run again, and the one
+    /// that failed is. Listeners hear <see cref="ISchedulerListener.SchedulerStarting" /> on every call that
+    /// starts, and <see cref="ISchedulerListener.SchedulerStarted" /> once the start has completed. A start
+    /// after <see cref="Standby" /> runs none of the steps.
     /// </para>
     /// <para>
     /// Starting a scheduler that is already <see cref="SchedulerStatus.Running" /> does nothing at all:
     /// no listener is told the scheduler started, and the job store is not told it resumed, because
-    /// neither happened.
+    /// neither happened. A start called while another is in progress waits for it, then goes on from where
+    /// it stopped. <see cref="Shutdown(bool, CancellationToken)" /> cancels a start in progress and waits for
+    /// it to end.
     /// </para>
     /// </remarks>
     /// <exception cref="SchedulerException">
     /// The scheduler has been shut down, or is shutting down. That is terminal, so there is nothing to
-    /// start.
+    /// start. Also whatever a step of the first start failed with, the job store's or a plugin's.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// The start was cancelled, or a shutdown ended it, before it completed.
     /// </exception>
     /// <seealso cref="StartDelayed(TimeSpan, CancellationToken)"/>
     /// <seealso cref="Standby"/>

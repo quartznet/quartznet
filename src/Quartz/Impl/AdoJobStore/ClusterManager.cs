@@ -15,7 +15,11 @@ internal sealed class ClusterManager
 
     private readonly AdoJobStoreBase jobStoreSupport;
 
-    private QueuedTaskScheduler taskScheduler = null!;
+    /// <summary>
+    /// The loop's thread, created by <see cref="Initialize" /> once the first check-in has run; <see langword="null" />
+    /// until then, and for good when a start failed before it got there.
+    /// </summary>
+    private QueuedTaskScheduler? taskScheduler;
     private readonly CancellationTokenSource cancellationTokenSource;
 
     /// <summary>
@@ -28,7 +32,8 @@ internal sealed class ClusterManager
     /// <summary>Whether <see cref="Shutdown" /> has already run, so that it runs exactly once.</summary>
     private int shutdownEntered;
 
-    private Task task = null!;
+    /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
+    private Task? task;
 
     // Timeout for waiting for the cluster manager task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
@@ -92,7 +97,8 @@ internal sealed class ClusterManager
 
     /// <remarks>
     /// One-shot: the token source is released at the end, and a source that has been released answers
-    /// Cancel with an ObjectDisposedException rather than doing nothing.
+    /// Cancel with an ObjectDisposedException rather than doing nothing. Safe on a manager whose
+    /// <see cref="Initialize" /> threw, or never ran: there is no thread or loop to stop then.
     /// </remarks>
     public async Task Shutdown()
     {
@@ -105,7 +111,12 @@ internal sealed class ClusterManager
         {
             cancellationTokenSource.Cancel();
 
-            taskScheduler.Dispose();
+            taskScheduler?.Dispose();
+
+            if (task is null)
+            {
+                return;
+            }
 
             // Wait for the task to complete, but with a timeout to handle the race condition where
             // the scheduler was disposed before it could schedule the task.

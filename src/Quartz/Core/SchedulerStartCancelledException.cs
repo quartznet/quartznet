@@ -23,9 +23,9 @@ namespace Quartz.Core;
 
 /// <summary>
 /// Thrown by a job store whose start was cancelled, or ended by a shutdown, before it created anything. It
-/// is an <see cref="OperationCanceledException" /> to the caller, so a cancelled start stays a cancellation;
-/// the distinct type only tells <see cref="QuartzScheduler.Start" /> that nothing was set up, so the start
-/// marker can be released and a later start runs the full start-up sequence, as it does after a
+/// is an <see cref="OperationCanceledException" /> to the caller, so a cancelled start stays a cancellation,
+/// and it fails the job store's step of the first start as any other failure does:
+/// <see cref="QuartzScheduler.Start" /> runs that step again on the next start, as after a
 /// <see cref="SchedulerStartRefusedException" />.
 /// </summary>
 internal sealed class SchedulerStartCancelledException : OperationCanceledException

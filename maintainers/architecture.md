@@ -66,8 +66,17 @@ them; `LegacyPropertyKeys` holds the key strings and rejects a misspelled one. A
 a typed option plus a bridge entry, never a string read somewhere else.
 
 With `SchedulingOptions.PruneUndeclaredInGroups` set on a persistent store, the first `Start` prunes what
-no declaration names, after `StartPlugins` and before the loop is unpaused, against the keys
+no declaration names, after the plugins have started and before the loop is unpaused, against the keys
 `DeclaredContent` recorded as each processor applied its declarations (#4415).
+
+The first `Start` is a sequence of steps, each completed once (`QuartzScheduler.ContinueFirstStart`): the
+store's `SchedulerStarted`, each plugin's `Start`, then the declared content. A start after one that failed
+continues from the step that failed; the scheduler is `Running`, and `RunningSince` set, only once all have
+completed. So a step that throws must leave nothing a second run would duplicate: the ADO store stops its
+misfire handler and check-in loop, and leaves the cluster. Starts run one at a time under `startGate`;
+`Shutdown` cancels a start in progress and waits for it, so a store's or plugin's start never runs beside its
+shutdown. A call from inside the start (a plugin, a listener) is told apart through an `AsyncLocal` and does
+not wait. Do not add a step that cannot be run again after it threw.
 
 A scheduler the application does not shut down itself is shut down by Quartz. The hosted service does it
 inside the host's shutdown window, and `StandaloneSchedulerFactory` before it disposes its container.
