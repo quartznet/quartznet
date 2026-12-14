@@ -4,10 +4,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
-using Quartz.Impl;
-using Quartz.Logging;
-using Quartz.Util;
-
 #if NETCOREAPP3_1_OR_GREATER
 using Lifetime = Microsoft.Extensions.Hosting.IHostApplicationLifetime;
 #else
@@ -47,15 +43,8 @@ public sealed class QuartzHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        // Read where the host can still hear about it. The delay is waited out after StartAsync has
-        // returned, where one no timer will take can only be logged; left to StartDelayed, it used to
-        // leave a scheduler that was created, bound and reported healthy and simply never started.
-        if (options.Value.StartDelay is TimeSpan startDelay)
-        {
-            TimerLimits.EnsureWaitable(startDelay, nameof(QuartzHostedServiceOptions) + "." + nameof(QuartzHostedServiceOptions.StartDelay),
-                "The hosted service waits it out before starting the scheduler. Leave it unset and start "
-                + "the scheduler yourself if it has to wait longer than that.");
-        }
+        // Read where the host can still hear about it, before the scheduler is built.
+        HostedSchedulerStart.EnsureWaitable(options.Value.StartDelay);
 
         try
         {
@@ -131,89 +120,17 @@ public sealed class QuartzHostedService : IHostedService
     /// <summary>
     /// Starts the <see cref="IScheduler"/> after the delay configured in the <see cref="options"/>, if any,
     /// on a task the host does not wait for, and logs a start that fails rather than letting it fault that
-    /// task unobserved.
+    /// task unobserved: see <see cref="HostedSchedulerStart.StartObserved" />.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The delay is waited out here, on the same timer <see cref="IScheduler.StartDelayed" /> used, rather
-    /// than by <c>StartDelayed</c>, whose start runs on a task nobody can observe. The scheduler stays in
-    /// standby until the delay is over, as it did.
-    /// </para>
-    /// <para>
-    /// A start that <c>ApplicationStopping</c>, a stop of this service or <paramref name="cancellationToken" />
-    /// cancels is not a failure, even when a store wraps the cancellation, and nor is the start of a
-    /// scheduler the application has shut down itself. A failure is logged once, at error level, and leaves
-    /// the scheduler in standby while the application runs on: nothing starts it again.
-    /// </para>
+    /// <c>ApplicationStopping</c>, a stop of this service and <paramref name="cancellationToken" /> each
+    /// cancel the start, which is then not a failure.
     /// </remarks>
     private async Task StartSchedulerObservedAsync(IScheduler scheduler, CancellationToken cancellationToken)
     {
         using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, applicationLifetime.ApplicationStopping, stopRequested.Token);
-        CancellationToken stopping = stoppingSource.Token;
 
-        // Avoid potential race conditions between ourselves and StopAsync, in case it has already made its attempt to stop the scheduler
-        if (stopping.IsCancellationRequested)
-        {
-            return;
-        }
-
-        try
-        {
-            if (options.Value.StartDelay is TimeSpan delay)
-            {
-                await Task.Delay(delay, stopping).ConfigureAwait(false);
-            }
-
-            // Shut down by the application while it waited for the application to start or for its delay:
-            // there is nothing left to start, and nothing failed.
-            if (IsShutDown(scheduler))
-            {
-                return;
-            }
-
-            await scheduler.Start(stopping).ConfigureAwait(false);
-        }
-        catch (Exception e) when (stopping.IsCancellationRequested && IsCancellation(e))
-        {
-            // The host is stopping, and cancelled the start on the way: nothing failed.
-        }
-        catch (Exception) when (IsShutDown(scheduler))
-        {
-            // Shut down by the application while it was starting, which the start then refused.
-        }
-        catch (Exception e)
-        {
-            // Taken here rather than kept: the log provider is set when the scheduler factory first builds
-            // a scheduler, after this service is constructed.
-            LogProvider.GetLogger(typeof(QuartzHostedService)).ErrorException(
-                $"Scheduler '{scheduler.SchedulerName}' failed to start after the host had started, and nothing will start it again",
-                e);
-        }
-    }
-
-    /// <summary>
-    /// Whether the scheduler is shut down, or shutting down: the application stopped it, and no start of it
-    /// can succeed.
-    /// </summary>
-    private static bool IsShutDown(IScheduler scheduler)
-    {
-        return scheduler.IsShutdown || scheduler is StdScheduler { sched.IsShuttingDown: true };
-    }
-
-    /// <summary>
-    /// Whether an exception is, or wraps, a cancellation: a store wraps what its database call threw.
-    /// </summary>
-    private static bool IsCancellation(Exception exception)
-    {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is OperationCanceledException)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        await HostedSchedulerStart.StartObserved(scheduler, options.Value.StartDelay, typeof(QuartzHostedService), stoppingSource.Token).ConfigureAwait(false);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

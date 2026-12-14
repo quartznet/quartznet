@@ -26,7 +26,18 @@ internal sealed class NamedSchedulerHostedService : IHostedService
     private readonly IOptionsMonitor<QuartzOptions> optionsMonitor;
     private readonly IOptions<QuartzHostedServiceOptions> hostedServiceOptions;
     private readonly List<IScheduler> schedulers = new();
-    private Task? startupTask;
+
+    /// <summary>
+    /// Cancelled by <see cref="StopAsync" />, so a start still to come, or one waiting out its delay, ends
+    /// rather than holding the stop up, also when the stop comes without <c>ApplicationStopping</c>.
+    /// </summary>
+    /// <remarks>
+    /// Never disposed: a deferred start may still link to it after the stop, and it holds no timer, so the
+    /// collector takes it with the service.
+    /// </remarks>
+    private readonly CancellationTokenSource stopRequested = new CancellationTokenSource();
+
+    internal Task? startupTask;
 
     public NamedSchedulerHostedService(
         Lifetime applicationLifetime,
@@ -48,6 +59,9 @@ internal sealed class NamedSchedulerHostedService : IHostedService
             return;
         }
 
+        // Read where the host can still hear about it, before any scheduler is built.
+        HostedSchedulerStart.EnsureWaitable(hostedServiceOptions.Value.StartDelay);
+
         try
         {
             // Create all named schedulers (requires successful initialization for app startup)
@@ -61,15 +75,23 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
             if (hostedServiceOptions.Value.AwaitApplicationStarted)
             {
-                startupTask = AwaitStartupCompletionAndStartSchedulersAsync(cancellationToken);
+                startupTask = AwaitStartupCompletionAndStartSchedulersAsync(schedulers.ToArray(), cancellationToken);
 
                 if (startupTask.IsCompleted)
                 {
                     await startupTask.ConfigureAwait(false);
                 }
             }
+            else if (hostedServiceOptions.Value.StartDelay.HasValue)
+            {
+                // Not inline either: the host's start must not wait out the delay, which is counted from
+                // now. The host's start token still cancels it, as it cancelled StartDelayed's.
+                startupTask = StartSchedulersObservedAsync(schedulers.ToArray(), cancellationToken);
+            }
             else
             {
+                // Inline: the first failure fails the host's start, leaves the rest unstarted, and the catch
+                // below shuts every created scheduler down.
                 startupTask = StartSchedulersAsync(cancellationToken);
                 await startupTask.ConfigureAwait(false);
             }
@@ -87,9 +109,10 @@ internal sealed class NamedSchedulerHostedService : IHostedService
         }
     }
 
-    private async Task AwaitStartupCompletionAndStartSchedulersAsync(CancellationToken startupCancellationToken)
+    private async Task AwaitStartupCompletionAndStartSchedulersAsync(IReadOnlyList<IScheduler> toStart, CancellationToken startupCancellationToken)
     {
-        using CancellationTokenSource combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted);
+        // A stop before the application has started ends the wait too; the starts then start nothing.
+        using CancellationTokenSource combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stopRequested.Token);
 
         await Task.Delay(Timeout.InfiniteTimeSpan, combinedCancellationSource.Token)
             .ContinueWith(_ => { }, TaskContinuationOptions.OnlyOnCanceled)
@@ -97,10 +120,15 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
         if (!startupCancellationToken.IsCancellationRequested)
         {
-            await StartSchedulersAsync(applicationLifetime.ApplicationStopping).ConfigureAwait(false);
+            // Startup has finished, but ApplicationStopping may still interrupt starting of the schedulers
+            await StartSchedulersObservedAsync(toStart, applicationLifetime.ApplicationStopping).ConfigureAwait(false);
         }
     }
 
+    /// <summary>
+    /// Starts the schedulers inline, inside <see cref="StartAsync" />, in registration order, so the first
+    /// failure fails the host's start.
+    /// </summary>
     private async Task StartSchedulersAsync(CancellationToken cancellationToken)
     {
         if (applicationLifetime.ApplicationStopping.IsCancellationRequested)
@@ -110,19 +138,58 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
         foreach (IScheduler scheduler in schedulers)
         {
-            if (hostedServiceOptions.Value.StartDelay.HasValue)
+            await scheduler.Start(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Starts the schedulers on a task the host does not wait for, each after the delay, if there is one,
+    /// and logs each start that fails: see <see cref="HostedSchedulerStart.StartObserved" />.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each start is observed on its own, so one scheduler's failure does not keep the others from
+    /// starting. They are separate schedulers, and the host is running either way. Before, the first
+    /// failure without a delay faulted this task, unobserved, and left every later scheduler unstarted.
+    /// </para>
+    /// <para>
+    /// Without a delay they start one after another, in registration order. With one, each waits it out on
+    /// its own, as each <see cref="IScheduler.StartDelayed" /> did. <c>ApplicationStopping</c>, a stop of
+    /// this service and <paramref name="cancellationToken" /> each cancel the starts still under way.
+    /// </para>
+    /// </remarks>
+    /// <param name="toStart">The schedulers, taken when <see cref="StartAsync" /> ran, which a stop clears.</param>
+    /// <param name="cancellationToken">The host's start token, or <c>ApplicationStopping</c>.</param>
+    private async Task StartSchedulersObservedAsync(IReadOnlyList<IScheduler> toStart, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, applicationLifetime.ApplicationStopping, stopRequested.Token);
+        CancellationToken stopping = stoppingSource.Token;
+
+        TimeSpan? delay = hostedServiceOptions.Value.StartDelay;
+        if (delay.HasValue)
+        {
+            List<Task> delayed = new List<Task>(toStart.Count);
+            foreach (IScheduler scheduler in toStart)
             {
-                await scheduler.StartDelayed(hostedServiceOptions.Value.StartDelay.Value, cancellationToken).ConfigureAwait(false);
+                delayed.Add(HostedSchedulerStart.StartObserved(scheduler, delay, typeof(NamedSchedulerHostedService), stopping));
             }
-            else
+
+            await Task.WhenAll(delayed).ConfigureAwait(false);
+        }
+        else
+        {
+            foreach (IScheduler scheduler in toStart)
             {
-                await scheduler.Start(cancellationToken).ConfigureAwait(false);
+                await HostedSchedulerStart.StartObserved(scheduler, delay: null, typeof(NamedSchedulerHostedService), stopping).ConfigureAwait(false);
             }
         }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        // A start still to come, or still waiting out its delay, ends now rather than when the delay is over.
+        stopRequested.Cancel();
+
         if (schedulers.Count == 0)
         {
             return;
@@ -130,7 +197,9 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
         try
         {
-            // Wait for any ongoing startup logic to finish (if it was started)
+            // Wait for any ongoing startup logic to finish (if it was started). A start that does not run
+            // inline observes its own failure, so this task does not fault; an inline one that failed threw
+            // from StartAsync already.
             if (startupTask is not null)
             {
                 await Task.WhenAny(startupTask, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
