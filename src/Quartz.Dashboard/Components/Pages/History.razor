@@ -403,7 +403,8 @@
 
     @if (!_isLoading && string.IsNullOrWhiteSpace(_error) && !_misfiresUnavailable)
     {
-        @* The overview's misfire tile links here by fragment, so the id is part of that contract. *@
+        @* The overview's misfire tile links here by fragment, so the id is part of that contract: the page scrolls to
+           it once it has drawn it (OnAfterRenderAsync). *@
         <section id="misfires" class="qz-section qz-misfires">
             <h2>Misfires</h2>
             <p class="qz-muted">
@@ -801,6 +802,40 @@
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
+        _revealFragment = FragmentOf(Navigation.Uri);
+    }
+
+    /// <summary>
+    /// The section the address names by its fragment, <c>misfires</c> from the Overview's tile, which the page scrolls
+    /// to once it has drawn it. The browser's own jump to a fragment finds nothing, since the page draws its sections
+    /// after its reads, and the layout puts the content back at the top as a page opens. Once: a refresh, or a filter
+    /// applied later, leaves the reader where they are.
+    /// </summary>
+    private string? _revealFragment;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealFragment is not { } fragment || _isLoading)
+        {
+            return;
+        }
+
+        _revealFragment = null;
+        try
+        {
+            await Script.InvokeVoidAsync("quartzDashboardDom.revealById", fragment, "start");
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // A circuit that has gone has nothing to scroll.
+        }
+    }
+
+    /// <summary>The address's fragment without its <c>#</c>, or <see langword="null" /> where it has none.</summary>
+    private static string? FragmentOf(string uri)
+    {
+        int hash = uri.IndexOf('#', StringComparison.Ordinal);
+        return hash < 0 || hash == uri.Length - 1 ? null : Uri.UnescapeDataString(uri[(hash + 1)..]);
     }
 
     protected override async Task OnParametersSetAsync()

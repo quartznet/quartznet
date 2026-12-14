@@ -533,13 +533,14 @@
         },
 
         /**
-         * Scrolls the element with this id to the middle of the window, clear of the toasts at its foot, and never
-         * sideways: the row a save just added.
+         * Scrolls the element with this id into view, never sideways: to the middle of the window by default, clear of
+         * the toasts at its foot, as the row a save just added is; or with block "start" to the top, as a section the
+         * address names by its fragment is. Nothing happens when no element has the id.
          */
-        revealById: function (id) {
+        revealById: function (id, block) {
             const element = id ? document.getElementById(id) : null;
             if (element && typeof element.scrollIntoView === "function") {
-                element.scrollIntoView({ block: "center", inline: "nearest" });
+                element.scrollIntoView({ block: block || "center", inline: "nearest" });
             }
         },
 

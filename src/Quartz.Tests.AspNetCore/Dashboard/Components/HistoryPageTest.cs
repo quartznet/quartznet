@@ -387,6 +387,38 @@ public class HistoryPageTest
             "a skip is the trigger doing what it was told, and a reader chasing a slow scheduler needs to tell it from one");
     }
 
+    /// <summary>
+    /// The Overview's Misfires tile links to <c>history#misfires</c>. The page draws the section after its reads, where
+    /// the browser's own jump to the fragment found nothing, so once it has drawn it the page scrolls it to the top of
+    /// the content, and only once: a later render, as a refresh's, leaves the reader where they are. An address without
+    /// a fragment scrolls nowhere.
+    /// </summary>
+    [TestCase("quartz/history#misfires", "misfires")]
+    [TestCase("quartz/history", null)]
+    public void TheSectionTheAddressNamesIsScrolledToOnceThePageHasDrawnIt(string address, string? section)
+    {
+        GivenHistory(Entry(100));
+        GivenMisfires(TestData.Dashboard.MisfireEntry("nightly"));
+        context.Navigate(address);
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Find("#misfires").Should().NotBeNull());
+        page.Render();
+        List<JSRuntimeInvocation> reveals = context.JSInterop.Invocations
+            .Where(invocation => invocation.Identifier == "quartzDashboardDom.revealById")
+            .ToList();
+        if (section is null)
+        {
+            reveals.Should().BeEmpty("the address names no section");
+        }
+        else
+        {
+            reveals.Should().ContainSingle("the page scrolls once, after it has drawn the section")
+                .Which.Arguments.Should().Equal(section, "start");
+        }
+    }
+
     [Test]
     public void ASchedulerWithNoMisfiresSaysSoRatherThanShowingNothing()
     {
