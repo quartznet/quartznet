@@ -1209,6 +1209,25 @@ public class TriggerDetailPageTest
     }
 
     /// <summary>
+    /// The upcoming fires stand beside the properties, in the same element, where they stood under the table's fifteen
+    /// rows and started a screen down; the stylesheet puts them side by side from a 1280 px window.
+    /// </summary>
+    [Test]
+    public void TheUpcomingFiresStandBesideTheProperties()
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=upcoming-fires]"));
+        AngleSharp.Dom.IElement columns = page.Find(".qz-detail-columns");
+        columns.Children.Select(child => child.ClassName).Should().Equal("qz-table-scroll", "qz-detail-aside");
+        columns.Children[0].QuerySelectorAll("table.qz-properties-table").Should().ContainSingle();
+        columns.Children[1].QuerySelector("h2")!.TextContent.Should().Be("Upcoming fires");
+        columns.Children[1].QuerySelectorAll("[data-testid=upcoming-fires]").Should().ContainSingle();
+    }
+
+    /// <summary>
     /// The page offers the actions the trigger's state allows (maintainers/dashboard-ui.md): Pause or Resume,
     /// whichever applies and never both, and Reset error state only for a trigger in error. A normal trigger's row of
     /// actions is five buttons, where it was seven.

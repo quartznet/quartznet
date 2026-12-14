@@ -828,6 +828,27 @@ public class DashboardPageTest
     }
 
     /// <summary>
+    /// What needs attention leads the Overview (maintainers/dashboard-ui.md), over the counts that stood before it, and
+    /// a count that a page lists is the link to that page: a number is a tile where it leads somewhere.
+    /// </summary>
+    [Test]
+    public void NeedsAttentionLeadsAndACountLinksToWhatItCounts()
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=overview-stats]"));
+        page.Find("[data-qz-main]").GetAttribute("data-testid").Should().Be("needs-attention");
+        string markup = page.Markup;
+        markup.IndexOf("data-testid=\"needs-attention\"", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("data-testid=\"overview-stats\"", StringComparison.Ordinal));
+        page.StatCardLinkHref("Total Jobs").Should().Be("quartz/jobs");
+        page.StatCardLinkHref("Total Triggers").Should().Be("quartz/triggers");
+        page.StatCardLinkHref("Currently Executing").Should().Be("quartz/executing");
+        page.StatCardLinkHref("Error Triggers").Should().Be("quartz/triggers?state=Error");
+        page.StatCardLinkHref("Paused Groups").Should().BeNull("paused groups have no listing of their own");
+    }
+
+    /// <summary>
     /// The seven cards are one grid, which the stylesheet lays out four over three, both rows full.
     /// </summary>
     [Test]

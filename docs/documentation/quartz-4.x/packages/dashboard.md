@@ -245,8 +245,10 @@ cannot bring it back.
 ### Overview
 
 `/quartz` opens on the scheduler's controls, outside read-only mode: start, stand-by, pause all, resume all and
-shutdown. The scheduler's status is in the header, beside the picker. Under the controls are the totals (jobs,
-triggers, firings in flight, triggers in error, nodes) and four breakdowns:
+shutdown. The scheduler's status is in the header, beside the picker. Under the controls, from 4.11, is
+[Needs attention](#needs-attention), which the totals stood over before. Then come the totals (jobs, triggers,
+firings in flight, triggers in error, nodes), each from 4.11 a link to the page that lists what it counts, and
+four breakdowns:
 
 - **Trigger-state histogram**: counts of `Normal`, `Paused`, `Blocked`, `Error` and `Complete` triggers. Each
   links to the Triggers page filtered to that state, as `/quartz/triggers?state=Paused` does for any state. The
@@ -335,6 +337,9 @@ detail page.
   group* lifts a group pause however it was made. *Trigger group* still fires each job: a scheduler has no
   group-level trigger.
 - *Reset error state* clears an `ERROR` trigger once its cause is fixed.
+- From 4.11, a job's page leads with its health and its runs, then its triggers, the chart, and last its
+  definition and its `JobDataMap`. A trigger's page shows its upcoming fires beside its properties in a window
+  1280 px wide or more.
 - From 4.11, a detail page offers the actions the state allows. A trigger's page shows *Pause* or *Resume*,
   whichever applies, and *Reset error state* only for a trigger in `ERROR`. A job's page shows *Pause* while one of
   its triggers is not paused and *Resume* while one is; a job with no trigger, or a source that does not say the
@@ -860,7 +865,7 @@ selection of them: *what fires tonight between 02:00 and 04:00, and should I pau
 | Filter | **Trigger group**, contains |
 | Address | A preset is `preset=` in the URL (`next-hour`, `rest-of-today`, `next-24-hours`, `next-7-days`), computed again from now on a reload or a shared link. A typed window is `from` and `to`, kept as they are. `group` is kept with either |
 | Reads | On load, on a change and on **Refresh**. Never on a timer: one read computes over every due trigger |
-| Hours | The header's zone, as the header says: *Times in Europe/Helsinki (UTC+02:00)*. A repeated autumn hour is two hours, each labelled with its offset; a skipped spring hour has none |
+| Hours | The header's zone, as the tag beside the page's title says: *Times in Europe/Helsinki (UTC+02:00)*. A repeated autumn hour is two hours, each labelled with its offset; a skipped spring hour has none |
 | Rows | Time, trigger, job, the schedule in words, state, execution group |
 | States | Every trigger due in the window is listed in any state. A paused, blocked or error trigger's fires are listed and say so |
 | Measured from completion | Only the trigger's next fire, which the row says |

@@ -34,10 +34,11 @@
     }
     else if (_historyUnavailable)
     {
-        <p class="qz-muted" data-testid="execution-unavailable" data-qz-main>
-            This scheduler runs in another process and its Quartz HTTP API does not serve single executions.
-            Upgrade that host to read an execution's captured log here.
-        </p>
+        <EmptyState Main="true"
+                    Icon="server"
+                    Title="This scheduler's host serves no single executions"
+                    Text="This scheduler runs in another process and its Quartz HTTP API does not serve single executions. Upgrade that host to read an execution's captured log here."
+                    TestId="execution-unavailable" />
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
@@ -45,9 +46,11 @@
     }
     else if (_entry is null)
     {
-        <p class="qz-muted" data-testid="execution-not-found" data-qz-main>
-            Execution not found. It may have been trimmed from the history since the listing was read.
-        </p>
+        <EmptyState Main="true"
+                    Icon="search-x"
+                    Title="Execution not found"
+                    Text="It may have been trimmed from the history since the listing was read."
+                    TestId="execution-not-found" />
     }
     else
     {
@@ -80,8 +83,10 @@
             <p class="qz-muted" data-testid="execution-run-again-withheld">@RunAgainInput.InputNeedsAccess</p>
         }
 
-        @* Every value here can be a caller's or a job's text with no break point, so the cells wrap (qz-execution-table). *@
-        <table class="qz-table qz-execution-table" data-qz-main>
+        @* Every value here can be a caller's or a job's text with no break point, so the cells wrap (qz-execution-table);
+           in a window narrower than its label column and a value, the table scrolls inside this box, not the page. *@
+        <div class="qz-table-scroll" data-qz-main>
+        <table class="qz-table qz-execution-table">
             <tbody>
                 <tr><th>Job</th><td><KeyBadge GroupName="@_entry.JobGroup" ItemName="@_entry.JobName" /></td></tr>
                 <tr><th>Trigger</th><td><KeyBadge GroupName="@_entry.TriggerGroup" ItemName="@_entry.TriggerName" /></td></tr>
@@ -148,6 +153,7 @@
                 <tr><th>Input</th><td data-testid="execution-input-state">@RunAgainInput.State(_entry)</td></tr>
             </tbody>
         </table>
+        </div>
 
         @* What the run achieved for each thing it worked through (#4520), only for a run that reported items: most jobs
            never do, so unlike Metrics a run without them gets no hint. The row keeps the failed items first. The list

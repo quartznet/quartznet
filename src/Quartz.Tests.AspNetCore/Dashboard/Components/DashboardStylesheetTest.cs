@@ -538,6 +538,39 @@ public class DashboardStylesheetTest
             .Which.Should().Contain("overflow-wrap: anywhere;");
     }
 
+    /// <summary>
+    /// A control and a piece of code draw in the browser's own faces unless they are told: Arial in a button and an
+    /// input, its default monospace in a code. Each class that names a control sets its font; these two rules are for
+    /// the element no class names, and at no specificity, so any class still wins.
+    /// </summary>
+    [Test]
+    public void AControlAndACodeNeverDrawInTheBrowsersOwnFace()
+    {
+        string css = Stylesheet();
+
+        css.Should().MatchRegex(@"(?m)^:where\(\.qz-dashboard\) :where\(button, input, select, textarea\) \{\s*font-family: inherit;\s*\}");
+        css.Should().MatchRegex(@"(?m)^:where\(\.qz-dashboard\) :where\(code, kbd, samp, pre\) \{\s*font-family: var\(--qz-font-mono\);\s*\}");
+    }
+
+    /// <summary>
+    /// A detail page's main content lays its blocks out as the page lays out its own children, with the same gap and
+    /// the same headings, so gathering them in one element moved nothing; and a trigger's upcoming fires stand beside
+    /// its properties only where the window has room for both.
+    /// </summary>
+    [Test]
+    public void ADetailPagesMainContentIsLaidOutAsThePageIs()
+    {
+        string css = Stylesheet();
+
+        string page = Rules(css, ".qz-page").Should().ContainSingle().Subject;
+        string body = Rules(css, ".qz-detail-body").Should().ContainSingle().Subject;
+        body.Should().Contain("display: flex;").And.Contain("flex-direction: column;").And.Contain("gap: var(--qz-space-md);");
+        page.Should().Contain("gap: var(--qz-space-md);", "the gap the body repeats");
+        css.Should().MatchRegex(@"\.qz-page > h2,\s*\.qz-detail-body > h2,\s*\.qz-detail-aside > h2 \{", "a heading reads the same in the body as on the page");
+        Rules(css, ".qz-detail-columns").Should().ContainSingle().Which.Should().Contain("grid-template-columns: minmax(0, 1fr);", "stacked until there is room");
+        css.Should().MatchRegex(@"@media \(min-width: 1280px\) \{\s*\.qz-detail-columns \{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(18rem, 22rem\);");
+    }
+
     /// <summary>One rule for each selector the detail pages' summary uses, and never two blank lines in a row.</summary>
     [Test]
     public void TheStylesheetSaysEachThingOnce()

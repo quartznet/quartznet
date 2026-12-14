@@ -187,17 +187,18 @@
     {
         @* The target serves history, just not these filters: an older host would answer with rows they
            exclude, so the read is refused rather than shown as though it were filtered. *@
-        <p class="qz-muted" data-testid="history-filter-unsupported" data-qz-main>@_filterUnsupported</p>
+        <EmptyState Main="true" Icon="search-x" Title="These filters cannot be applied here" Text="@_filterUnsupported" TestId="history-filter-unsupported" />
     }
     else if (_historyUnavailable)
     {
         @* Not an error: the scheduler is answering, and what it is saying is that it keeps no history a
            reader here can ask for. A retry button would invite a reader to try again for something that
            will not arrive. *@
-        <p class="qz-muted" data-testid="history-unavailable" data-qz-main>
-            This scheduler runs in another process and its Quartz HTTP API does not serve execution
-            history. Upgrade that host to read what it has run here.
-        </p>
+        <EmptyState Main="true"
+                    Icon="server"
+                    Title="This scheduler's host serves no execution history"
+                    Text="This scheduler runs in another process and its Quartz HTTP API does not serve execution history. Upgrade that host to read what it has run here."
+                    TestId="history-unavailable" />
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {

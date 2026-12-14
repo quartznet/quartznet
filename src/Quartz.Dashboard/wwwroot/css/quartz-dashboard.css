@@ -408,6 +408,17 @@
     color: var(--qz-color-link-hover);
 }
 
+/* A control and a piece of code draw in the browser's own faces unless they are told: Arial in a button and an
+   input, and its default monospace in a code. Each class that names a control sets its font; these two are for the
+   element no class names yet, and at no specificity, so any class still wins. */
+:where(.qz-dashboard) :where(button, input, select, textarea) {
+    font-family: inherit;
+}
+
+:where(.qz-dashboard) :where(code, kbd, samp, pre) {
+    font-family: var(--qz-font-mono);
+}
+
 :where(.qz-dashboard) :where(input[type="checkbox"], input[type="radio"], progress) {
     accent-color: var(--qz-color-primary);
 }
@@ -908,11 +919,49 @@
     letter-spacing: var(--qz-tracking-tight);
 }
 
-.qz-page > h2 {
+/* A detail page's main content: the blocks a visitor comes for, in one element that lays them out as the page
+   lays out its own children, with the same gap and the same headings. */
+.qz-detail-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-md);
+    min-width: 0;
+}
+
+/* A detail page's properties and, beside them from a 1280px window, what a visitor reads with them, such as a
+   trigger's upcoming fires. Narrower, the two stack, the properties first. */
+.qz-detail-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--qz-space-md);
+    align-items: start;
+}
+
+@media (min-width: 1280px) {
+    .qz-detail-columns {
+        grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+    }
+}
+
+.qz-detail-aside {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-md);
+    min-width: 0;
+}
+
+.qz-page > h2,
+.qz-detail-body > h2,
+.qz-detail-aside > h2 {
     margin: var(--qz-space-sm) 0 0;
     font-size: var(--qz-font-size-lg);
     font-weight: var(--qz-font-weight-semibold);
     letter-spacing: var(--qz-tracking-tight);
+}
+
+/* Beside the properties, the aside's first heading starts level with the table's first row. */
+.qz-detail-aside > h2:first-child {
+    margin-top: 0;
 }
 
 .qz-grid {
@@ -5609,7 +5658,6 @@
 
 /* The Agenda: one table for the whole window, an hour of the header's zone to a row group, so every hour's columns
    line up. It scrolls inside its card, in .qz-table-scroll, never the page. */
-.qz-agenda-zone,
 .qz-agenda-fidelity {
     margin: 0 0 var(--qz-space-sm);
     font-size: var(--qz-font-size-sm);

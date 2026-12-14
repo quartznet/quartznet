@@ -49,9 +49,14 @@ A page is one of three. A new page takes the shape of its kind, built from the s
 
 | Shape | Pages | Layout |
 |---|---|---|
-| List | Jobs, Triggers, Calendars, Schedulers, History, Agenda, Action Log | `PageHeader`, a `FilterCard`, then the listing |
-| Detail | Job, Trigger, Calendar, Execution | `PageHeader`, the summary line with the key, the actions, then the thing itself |
+| List | Jobs, Triggers, Calendars, Schedulers, History, Agenda, Action Log | `PageHeader`, a `FilterCard`, then the listing: one table, and where it has groups, each a heading row of it (`qz-group-row`) |
+| Detail | Job, Trigger, Calendar, Execution | `PageHeader`, the summary line with the key, the actions, then the thing itself, its status before what it is. A job's blocks are one `qz-detail-body`; a trigger's upcoming fires stand beside its properties (`qz-detail-columns`) |
 | Monitor | Overview, Currently Executing, Cluster, Timeline, Live Logs | `PageHeader`, what needs attention, then the rest |
+
+**A column a grouped listing gives up is collapsed, never `display: none`.** A group's heading row spans every
+column, and a cell that spans a column whose cells are `display: none` keeps that column in a fixed layout,
+empty, at the key's expense. The Triggers listing's steps show the declarations: no width, no padding,
+`visibility: hidden`, and no text height in its cells. The Jobs listing hides no column.
 
 ## Notices that stay visible
 
@@ -78,5 +83,7 @@ nothing is designed, measured or reported for them.
 | `PageAnatomyTest` | Each of the sixteen pages has one `[data-qz-main]` once it has read, one when its reads fail, and none while it reads |
 | `DashboardStylesheetTest.EveryPageDrawsItsTitleWithThePageHeader` | Every page draws its title with `PageHeader` and marks a main content |
 | `DashboardStylesheetTest.ThemeTokensPassAA` | Every colour pair a page draws passes WCAG AA in the four theme blocks |
+| `DashboardStylesheetTest.AControlAndACodeNeverDrawInTheBrowsersOwnFace` | The two zero-specificity rules that give a bare `button`, `input` or `code` the dashboard's fonts |
+| `MenuButtonTest` | The markup the browser opens, closes and returns focus from, and a refused item |
 | A page's own bunit test | What precedes the main content in document order |
 | `quartz-ui-verifier` | Where `[data-qz-main]` starts in a real browser. bunit sees order, not pixels |

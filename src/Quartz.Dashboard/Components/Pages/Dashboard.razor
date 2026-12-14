@@ -38,10 +38,12 @@
     }
     else if (_schedulerIsNotCreated)
     {
-        <p class="qz-muted" data-qz-main>
-            This scheduler is registered but has not been created, so there is nothing to show for it yet.
-            <a href="@DashboardLink.To(Options.Value, "schedulers")">See every scheduler this process knows about</a>.
-        </p>
+        <EmptyState Main="true"
+                    Icon="server"
+                    Title="Not created yet"
+                    Text="This scheduler is registered but has not been created, so there is nothing to show for it yet.">
+            <a class="qz-button" href="@DashboardLink.To(Options.Value, "schedulers")">See every scheduler this process knows about</a>
+        </EmptyState>
     }
     else
     {
@@ -108,12 +110,26 @@
             </div>
         }
 
-        @* Seven cards in two full rows, four over three, rather than four over three and an empty slot. *@
+        @* What needs attention leads the page (maintainers/dashboard-ui.md): the counts stood over it, and it started
+           halfway down a 1440×900 window. *@
+        <NeedsAttention SchedulerName="@Scheduler.ActiveSchedulerName" />
+
+        @* Seven cards in two full rows, four over three, rather than four over three and an empty slot. A card that
+           counts something a page lists is the link to that page: a number is a tile where it leads somewhere. Paused
+           groups have no listing of their own. *@
         <div class="qz-grid qz-grid-4 qz-stat-grid-overview" data-testid="overview-stats">
-            <StatCard Title="Total Jobs" Value="@_totalJobs.ToString()" Icon="package" Color="info" />
-            <StatCard Title="Total Triggers" Value="@_totalTriggers.ToString()" Icon="zap" Color="info" />
-            <StatCard Title="Currently Executing" Value="@_currentlyExecuting.ToString()" Icon="circle-play" Color="success" />
-            <StatCard Title="Error Triggers" Value="@_errorTriggers.ToString()" Icon="triangle-alert" Color="error" />
+            <a class="qz-stat-card-link" href="@DashboardLink.To(Options.Value, "jobs")">
+                <StatCard Title="Total Jobs" Value="@_totalJobs.ToString()" Icon="package" Color="info" />
+            </a>
+            <a class="qz-stat-card-link" href="@DashboardLink.To(Options.Value, "triggers")">
+                <StatCard Title="Total Triggers" Value="@_totalTriggers.ToString()" Icon="zap" Color="info" />
+            </a>
+            <a class="qz-stat-card-link" href="@DashboardLink.To(Options.Value, "executing")">
+                <StatCard Title="Currently Executing" Value="@_currentlyExecuting.ToString()" Icon="circle-play" Color="success" />
+            </a>
+            <a class="qz-stat-card-link" href="@TriggersInStateLink(TriggerState.Error)">
+                <StatCard Title="Error Triggers" Value="@_errorTriggers.ToString()" Icon="triangle-alert" Color="error" />
+            </a>
             <a class="qz-stat-card-link" href="@DashboardLink.To(Options.Value, "cluster")">
                 <StatCard Title="Nodes" Value="@NodesStatValue" Icon="network" Color="@NodesStatColor" />
             </a>
@@ -122,8 +138,6 @@
                 <StatCard Title="@MisfiresStatTitle" Value="@MisfiresStatValue" Icon="alarm-clock-off" Color="@MisfiresStatColor" />
             </a>
         </div>
-
-        <NeedsAttention SchedulerName="@Scheduler.ActiveSchedulerName" />
 
         <section class="qz-section">
             <h2>Trigger states</h2>

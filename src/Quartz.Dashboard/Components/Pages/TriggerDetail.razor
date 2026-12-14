@@ -37,7 +37,7 @@
     }
     else if (_trigger is null)
     {
-        <p class="qz-muted" data-qz-main>Trigger not found.</p>
+        <EmptyState Main="true" Icon="search-x" Title="Trigger not found" />
     }
     else
     {
@@ -178,71 +178,76 @@
             </section>
         }
 
-        <div class="qz-table-scroll" data-qz-main="@(_diagnosisFacts is null)">
-        <table class="qz-table qz-properties-table">
-            <tbody>
-                <tr><th>Type</th><td>@TriggerDisplay.TypeName(_trigger)</td></tr>
-                <tr><th>Execution group</th><td>@(_trigger.ExecutionGroup is { Length: > 0 } executionGroup ? executionGroup : "\u2014")</td></tr>
-                <tr><th>Description</th><td>@_trigger.Description</td></tr>
-                <tr><th>Priority</th><td>@_trigger.Priority</td></tr>
-                <tr><th>Calendar</th><td>@(_trigger.CalendarName is { Length: > 0 } calendarName ? calendarName : "\u2014")</td></tr>
-                <tr><th>Preferred node</th><td>@DisplayPreferredNode(_trigger.PreferredNode)</td></tr>
-                <tr><th>Misfire instruction</th><td>@_misfireName</td></tr>
-                <tr><th>Misfire threshold</th><td>@TriggerDetailsForm.MisfireThresholdOf(_trigger)</td></tr>
-                <tr>
-                    <th>Schedule</th>
-                    <td data-testid="trigger-schedule">
-                        <span class="qz-schedule-description">@BuildScheduleDescription()</span>
-                        @if (ScheduleExpressionBeside() is { } scheduleExpression)
-                        {
-                            <span class="qz-table-cell-mono qz-muted qz-schedule-expression">@scheduleExpression</span>
-                        }
-                    </td>
-                </tr>
-                <tr><th>Next fire</th><td>@FormatDate(_trigger.NextFireTimeUtc)</td></tr>
-                <tr><th>Previous fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
-                <tr><th>Retry policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
-                <tr><th>Retry attempt</th><td>@_trigger.RetryAttempt</td></tr>
-                <tr><th>Job timeout</th><td data-testid="trigger-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_trigger.JobDataMap)</td></tr>
-                <tr><th>Overlap policy</th><td>@_trigger.OverlapPolicy</td></tr>
-                @if (_trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true })
-                {
-                    <tr><th>Interval</th><td>Measured from completion</td></tr>
-                }
-                @if (_trigger.Continuation.Parent is { } continuationParent)
-                {
+        @* The properties and, beside them where the page is wide enough, the upcoming fires: under the fifteen rows
+           they started a screen down (maintainers/dashboard-ui.md). *@
+        <div class="qz-detail-columns">
+            <div class="qz-table-scroll" data-qz-main="@(_diagnosisFacts is null)">
+            <table class="qz-table qz-properties-table">
+                <tbody>
+                    <tr><th>Type</th><td>@TriggerDisplay.TypeName(_trigger)</td></tr>
+                    <tr><th>Execution group</th><td>@(_trigger.ExecutionGroup is { Length: > 0 } executionGroup ? executionGroup : "\u2014")</td></tr>
+                    <tr><th>Description</th><td>@_trigger.Description</td></tr>
+                    <tr><th>Priority</th><td>@_trigger.Priority</td></tr>
+                    <tr><th>Calendar</th><td>@(_trigger.CalendarName is { Length: > 0 } calendarName ? calendarName : "\u2014")</td></tr>
+                    <tr><th>Preferred node</th><td>@DisplayPreferredNode(_trigger.PreferredNode)</td></tr>
+                    <tr><th>Misfire instruction</th><td>@_misfireName</td></tr>
+                    <tr><th>Misfire threshold</th><td>@TriggerDetailsForm.MisfireThresholdOf(_trigger)</td></tr>
                     <tr>
-                        <th>Continues after</th>
-                        <td>
-                            @if (_continuationParentExists)
+                        <th>Schedule</th>
+                        <td data-testid="trigger-schedule">
+                            <span class="qz-schedule-description">@BuildScheduleDescription()</span>
+                            @if (ScheduleExpressionBeside() is { } scheduleExpression)
                             {
-                                <a class="qz-details-link" href="@GetTriggerPath(continuationParent.Group, continuationParent.Name)">@DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)</a>
-                            }
-                            else
-                            {
-                                @DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)
-                                <span class="qz-muted">&mdash; no longer scheduled</span>
+                                <span class="qz-table-cell-mono qz-muted qz-schedule-expression">@scheduleExpression</span>
                             }
                         </td>
                     </tr>
-                    <tr><th>When</th><td>@DisplayValueHelper.FormatContinuationCondition(_trigger.Continuation.When)</td></tr>
+                    <tr><th>Next fire</th><td>@FormatDate(_trigger.NextFireTimeUtc)</td></tr>
+                    <tr><th>Previous fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
+                    <tr><th>Retry policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
+                    <tr><th>Retry attempt</th><td>@_trigger.RetryAttempt</td></tr>
+                    <tr><th>Job timeout</th><td data-testid="trigger-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_trigger.JobDataMap)</td></tr>
+                    <tr><th>Overlap policy</th><td>@_trigger.OverlapPolicy</td></tr>
+                    @if (_trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true })
+                    {
+                        <tr><th>Interval</th><td>Measured from completion</td></tr>
+                    }
+                    @if (_trigger.Continuation.Parent is { } continuationParent)
+                    {
+                        <tr>
+                            <th>Continues after</th>
+                            <td>
+                                @if (_continuationParentExists)
+                                {
+                                    <a class="qz-details-link" href="@GetTriggerPath(continuationParent.Group, continuationParent.Name)">@DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)</a>
+                                }
+                                else
+                                {
+                                    @DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)
+                                    <span class="qz-muted">&mdash; no longer scheduled</span>
+                                }
+                            </td>
+                        </tr>
+                        <tr><th>When</th><td>@DisplayValueHelper.FormatContinuationCondition(_trigger.Continuation.When)</td></tr>
+                    }
+                </tbody>
+            </table>
+            </div>
+            <div class="qz-detail-aside">
+                @* Every trigger type's, computed by its scheduler and read through the client, so a scheduler reached
+                   over HTTP or through an agent shows the same panel. *@
+                <h2>Upcoming fires</h2>
+                @if (_triggerState == TriggerState.Paused)
+                {
+                    @* A paused trigger keeps its schedule, so the list below is still its schedule's times: it fires none of
+                       them until it is resumed, and its misfire instruction then decides what it missed. *@
+                    <p class="qz-muted" data-testid="upcoming-fires-paused">
+                        Paused: these are its schedule's times, and it fires none of them until it is resumed.
+                    </p>
                 }
-            </tbody>
-        </table>
+                <UpcomingFires TriggerKey="@TriggerKey" Trigger="@_trigger" Count="10" />
+            </div>
         </div>
-
-        @* Every trigger type's, computed by its scheduler and read through the client, so a scheduler reached
-           over HTTP or through an agent shows the same panel. *@
-        <h2>Upcoming fires</h2>
-        @if (_triggerState == TriggerState.Paused)
-        {
-            @* A paused trigger keeps its schedule, so the list below is still its schedule's times: it fires none of
-               them until it is resumed, and its misfire instruction then decides what it missed. *@
-            <p class="qz-muted" data-testid="upcoming-fires-paused">
-                Paused: these are its schedule's times, and it fires none of them until it is resumed.
-            </p>
-        }
-        <UpcomingFires TriggerKey="@TriggerKey" Trigger="@_trigger" Count="10" />
 
         <h2>JobDataMap</h2>
         <JobDataMapEditor DataMap="@TriggerDataMap" ReadOnly="true" />

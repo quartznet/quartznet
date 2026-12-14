@@ -160,6 +160,32 @@ public class JobDetailPageTest
     }
 
     /// <summary>
+    /// The page leads with what a visitor comes for (maintainers/dashboard-ui.md): the job's triggers stand before its
+    /// definition and its data map, where they were the last thing on the page, 1,858 px down. One element holds the
+    /// blocks, and it is the page's main content.
+    /// </summary>
+    [Test]
+    public void ThePageLeadsWithTheJobsTriggersBeforeItsDefinition()
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(TestData.Dashboard.TriggerHeaders("billing", 1));
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-job-triggers-table tbody tr").Should().ContainSingle());
+        AngleSharp.Dom.IElement main = page.Find("[data-qz-main]");
+        main.ClassList.Should().Contain("qz-detail-body");
+        main.Children.Where(child => child.TagName == "H2").Select(heading => heading.TextContent.Trim())
+            .Should().ContainInOrder("Associated triggers", "Definition", "JobDataMap", "Trigger with JobDataMap overrides");
+        main.PreviousElementSibling!.ClassList.Should().Contain("qz-detail-actions", "the actions come after what they act on, and before the thing itself");
+        string markup = page.Markup;
+        markup.IndexOf("qz-job-triggers-table", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("<h2>Definition</h2>", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The page offers Pause while a trigger of the job is not paused and Resume while one is
     /// (maintainers/dashboard-ui.md), so both only for a job with some of each.
     /// </summary>

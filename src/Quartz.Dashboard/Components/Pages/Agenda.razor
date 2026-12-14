@@ -21,12 +21,13 @@
    on load, on a change and on Refresh, never on a timer: one read can compute over thousands of triggers. *@
 <div class="qz-page qz-agenda">
     <PageHeader Title="Agenda">
+        <TitleAside>
+            @* Beside the title, as the Timeline's live badge is, so the header is one row and the fires start a row sooner. *@
+            <span class="qz-tag qz-agenda-zone" data-testid="agenda-zone">Times in @ZoneLabel</span>
+        </TitleAside>
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
         </Actions>
-        <ChildContent>
-            <p class="qz-page-description qz-agenda-zone" data-testid="agenda-zone">Times in @ZoneLabel</p>
-        </ChildContent>
     </PageHeader>
 
     @* The windows most asked for are one press each; a window of its own and a group are the fields, applied together. *@
@@ -119,7 +120,7 @@
     @if (_invalid)
     {
         @* The inputs say a window the page refused, so what was listed for the last one would read as theirs. *@
-        <p class="qz-muted" data-testid="agenda-invalid" data-qz-main>Nothing is listed until the window is one the agenda can show.</p>
+        <EmptyState Main="true" Icon="calendar-clock" Title="No window to list" Text="Nothing is listed until the window is one the agenda can show." TestId="agenda-invalid" />
     }
     else if (_isLoading)
     {
@@ -127,7 +128,7 @@
     }
     else if (_unavailable is { } unavailable)
     {
-        <p class="qz-muted" role="status" data-testid="agenda-unavailable" data-qz-main>@unavailable</p>
+        <EmptyState Main="true" Icon="calendar-clock" Title="No agenda for this scheduler" Text="@unavailable" TestId="agenda-unavailable" />
     }
     else if (_refusal is { } refusal)
     {

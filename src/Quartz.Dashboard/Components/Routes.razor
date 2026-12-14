@@ -1,4 +1,5 @@
 @using Microsoft.Extensions.Options
+@using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Components.Layout
 @implements IDisposable
 @inject NavigationManager Navigation
@@ -16,8 +17,9 @@ else
     <LayoutView Layout="typeof(DashboardLayout)">
         <div class="qz-page">
             <h1>Not Found</h1>
-            <p class="qz-muted" data-qz-main>The requested page was not found.</p>
-            <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Return to Dashboard</a>
+            <EmptyState Main="true" Icon="search-x" Title="Page not found" Text="The requested page was not found.">
+                <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Return to Dashboard</a>
+            </EmptyState>
         </div>
     </LayoutView>
 }
