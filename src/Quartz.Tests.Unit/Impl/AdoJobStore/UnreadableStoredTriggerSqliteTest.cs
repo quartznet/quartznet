@@ -21,6 +21,8 @@
 
 #nullable enable
 
+using AwesomeAssertions.Execution;
+
 using FakeItEasy;
 
 using Microsoft.Data.Sqlite;
@@ -83,6 +85,25 @@ public sealed class UnreadableStoredTriggerSqliteTest : UnreadableStoredTriggerS
         await Store.ReleaseAcquiredTrigger(acquired[0]);
         (await Store.AcquireNextTriggers(Request())).Select(x => x.Key.Name).Should().Equal(["healthy"],
             "the next round meets no unreadable row at all");
+    }
+
+    /// <summary>
+    /// A trigger whose row in its type table is missing cannot be read either, and is parked the same way, with
+    /// a reason that names the trigger, its type and the table (#4603).
+    /// </summary>
+    [Test]
+    public async Task AnAcquisitionRoundStoresATriggerWithoutItsTypeRowErrorAndAcquiresTheOthers()
+    {
+        await ScheduleOneOff("orphaned", Epoch.AddSeconds(1));
+        await ScheduleOneOff("healthy", Epoch.AddSeconds(2));
+        await DeleteTypeRow("QRTZ_SIMPLE_TRIGGERS", "orphaned");
+
+        List<IOperableTrigger> acquired = await Store.AcquireNextTriggers(Request());
+
+        acquired.Select(x => x.Key.Name).Should().Equal(["healthy"]);
+        (await StateOf("orphaned")).Should().Be("ERROR");
+        Logs.Entries.Single(x => x.EventId.Id == UnreadableTriggerParkedInError).Exception!.Message
+            .Should().Contain($"'{Group}.orphaned'").And.Contain("SIMPLE").And.Contain("QRTZ_SIMPLE_TRIGGERS");
     }
 
     [Test]
@@ -149,6 +170,83 @@ public sealed class UnreadableMisfiredTriggerSqliteTest : UnreadableStoredTrigge
         (await StateOf("spoiled")).Should().Be("ERROR", "the earliest misfire, which led every pass, no longer does");
         Logs.Entries.Should().ContainSingle(x => x.EventId.Id == UnreadableTriggerParkedInError);
     }
+
+    /// <summary>
+    /// A late trigger whose row in its type table is missing, of a type read apart from its trigger row, is stored
+    /// <c>ERROR</c> and the others are recovered (#4603). The pass left it out with event 3154 on every pass, and it
+    /// stayed <c>WAITING</c>.
+    /// </summary>
+    [Test]
+    public async Task TheMisfirePassStoresALateTriggerWithoutItsTypeRowErrorAndRecoversTheOthers()
+    {
+        await ScheduleCalendarInterval("orphaned", Epoch.AddMinutes(-10));
+        await ScheduleRepeating("healthy", Epoch.AddMinutes(-5));
+        await DeleteTypeRow("QRTZ_SIMPROP_TRIGGERS", "orphaned");
+
+        RecoverMisfiredJobsResult pass = await Store.RecoverMisfires(Guid.NewGuid());
+
+        pass.ProcessedMisfiredTriggerCount.Should().Be(1, "the healthy late trigger is recovered");
+        A.CallTo(() => Signaler.NotifyTriggerListenersMisfired(A<ITrigger>.That.Matches(x => x.Key.Name == "healthy"), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+        string? state = await StateOf("orphaned");
+        using (new AssertionScope())
+        {
+            state.Should().Be("ERROR", "the pass meets it no more, where it skipped it on every pass");
+            Logs.Entries.Should().NotContain(x => x.EventId.Id == MisfiredTriggerHasNoTypeRow, "it is not taken for a trigger deleted meanwhile");
+        }
+
+        Logs.Entries.Single(x => x.EventId.Id == UnreadableTriggerParkedInError).Exception!.Message
+            .Should().Contain($"'{Group}.orphaned'").And.Contain("CAL_INT").And.Contain("QRTZ_SIMPROP_TRIGGERS");
+    }
+}
+
+/// <summary>
+/// A driver delegate of someone's own has no misfire fallback (#4550): a late trigger whose row in its type table is
+/// missing fails the whole misfire pass, and with it the recovery a scheduler that is not clustered runs as it starts
+/// (#4603).
+/// </summary>
+/// <remarks>
+/// What the migration guide says of such a delegate. Before #4603 the pass left a trigger of a type read apart from
+/// its trigger row out, with event 3154, and recovered the others.
+/// </remarks>
+public sealed class UnreadableMisfiredTriggerOwnDelegateSqliteTest : UnreadableStoredTriggerSqliteTestBase
+{
+    public UnreadableMisfiredTriggerOwnDelegateSqliteTest() : base(shippedDelegate: false)
+    {
+    }
+
+    [Test]
+    public async Task TheMisfirePassFailsOnALateTriggerWithoutItsTypeRowAndRecoversNoOther()
+    {
+        await LateTriggerWithoutItsTypeRowBesideAHealthyOne();
+
+        Func<Task> pass = () => Store.RecoverMisfires(Guid.NewGuid()).AsTask();
+
+        // The pass wraps what failed it, which names the trigger.
+        (await pass.Should().ThrowAsync<JobPersistenceException>())
+            .Which.GetBaseException().Message.Should().Contain($"'{Group}.orphaned'").And.Contain("CAL_INT").And.Contain("QRTZ_SIMPROP_TRIGGERS");
+        // The pass fails as a whole, the healthy late trigger beside it included.
+        A.CallTo(() => Signaler.NotifyTriggerListenersMisfired(A<ITrigger>._, A<CancellationToken>._)).MustNotHaveHappened();
+        (await StateOf("orphaned")).Should().Be("WAITING");
+    }
+
+    [Test]
+    public async Task ASchedulerThatIsNotClusteredFailsToStart()
+    {
+        await LateTriggerWithoutItsTypeRowBesideAHealthyOne();
+
+        Func<Task> start = () => Store.SchedulerStarted().AsTask();
+
+        await start.Should().ThrowAsync<SchedulerConfigException>().WithMessage("Failure occurred during job recovery*",
+            "the recovery a start runs reads every late trigger, and fails on this one");
+    }
+
+    private async Task LateTriggerWithoutItsTypeRowBesideAHealthyOne()
+    {
+        await ScheduleCalendarInterval("orphaned", Epoch.AddMinutes(-10));
+        await ScheduleRepeating("healthy", Epoch.AddMinutes(-5));
+        await DeleteTypeRow("QRTZ_SIMPROP_TRIGGERS", "orphaned");
+    }
 }
 
 /// <summary>
@@ -161,6 +259,9 @@ public abstract class UnreadableStoredTriggerSqliteTestBase
 
     /// <summary>Log event <c>AdoJobStoreLog.UnreadableTriggerParkedInError</c>.</summary>
     protected const int UnreadableTriggerParkedInError = 3064;
+
+    /// <summary>Log event <c>AdoJobStoreLog.MisfiredTriggerHasNoTypeRow</c>.</summary>
+    protected const int MisfiredTriggerHasNoTypeRow = 3154;
 
     /// <summary>On the hour, UTC, far from any machine's own clock.</summary>
     protected static readonly DateTimeOffset Epoch = new(2031, 6, 17, 10, 0, 0, TimeSpan.Zero);
@@ -273,6 +374,34 @@ public abstract class UnreadableStoredTriggerSqliteTestBase
         command.Parameters.AddWithValue("@name", name);
         command.Parameters.AddWithValue("@next", nextFireTime.UtcTicks);
         (await command.ExecuteNonQueryAsync()).Should().Be(2, "the premise: both rows of the trigger are rewritten");
+    }
+
+    /// <summary>
+    /// A trigger on a calendar interval, whose schedule is stored in <c>QRTZ_SIMPROP_TRIGGERS</c> and read apart from
+    /// its trigger row.
+    /// </summary>
+    protected async Task ScheduleCalendarInterval(string name, DateTimeOffset at)
+    {
+        IJobDetail job = await JobFor(name, job: null);
+        IOperableTrigger trigger = (IOperableTrigger) TriggerBuilder.Create()
+            .WithIdentity(name, Group)
+            .ForJob(job)
+            .StartAt(at)
+            .WithCalendarIntervalSchedule(x => x.WithInterval(1, IntervalUnit.Day))
+            .Build();
+        trigger.ComputeFirstFireTimeUtc(calendar: null);
+        await Store.AddTrigger(trigger);
+    }
+
+    /// <summary>Takes a trigger's row out of its type table, as a damaged file can (#4603).</summary>
+    protected async Task DeleteTypeRow(string typeTable, string name)
+    {
+        await using SqliteConnection connection = new(database.ConnectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"DELETE FROM {typeTable} WHERE TRIGGER_NAME = @name";
+        command.Parameters.AddWithValue("@name", name);
+        (await command.ExecuteNonQueryAsync()).Should().Be(1, "the premise: the trigger had its type row");
     }
 
     protected async Task<string?> StateOf(string name)
