@@ -1214,8 +1214,10 @@ public partial class StdAdoDelegate
                 startTimeUtc = GetDateTimeFromDbValue(rs[ColumnStartTime]) ?? DateTimeOffset.MinValue;
                 endTimeUtc = GetDateTimeFromDbValue(rs[ColumnEndTime]);
 
-                // check if we access fast path
-                if (triggerType.Equals(TriggerTypeCron) || triggerType.Equals(TriggerTypeSimple))
+                // The fast path: SIMPLE and CRON come back with their type row joined. A type row the join did not
+                // find reads as nulls, and is left to the read of the row from its own table, which says whose row is
+                // missing, as for every other type (#4603).
+                if ((triggerType.Equals(TriggerTypeCron) || triggerType.Equals(TriggerTypeSimple)) && HasJoinedTypeRow(rs, triggerType))
                 {
                     tDel = FindTriggerPersistenceDelegate(triggerType);
                     triggerProps = tDel!.ReadTriggerPropertyBundle(rs);
@@ -1231,26 +1233,36 @@ public partial class StdAdoDelegate
         IOperableTrigger? trigger = null;
         if (triggerType.Equals(TriggerTypeBlob))
         {
-            using var cmd2 = PrepareCommand(conn, ReplaceTablePrefix(SqlSelectBlobTrigger));
-            AddCommandParameter(cmd2, "schedulerName", schedName);
-            AddCommandParameter(cmd2, "triggerName", triggerKey.Name);
-            AddCommandParameter(cmd2, "triggerGroup", triggerKey.Group);
-            using var rs2 = await cmd2.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
-            if (await rs2.ReadAsync(cancellationToken).ConfigureAwait(false))
+            using (var cmd2 = PrepareCommand(conn, ReplaceTablePrefix(SqlSelectBlobTrigger)))
             {
-                trigger = await GetObjectFromBlob<IOperableTrigger>(rs2, 0, cancellationToken).ConfigureAwait(false);
+                AddCommandParameter(cmd2, "schedulerName", schedName);
+                AddCommandParameter(cmd2, "triggerName", triggerKey.Name);
+                AddCommandParameter(cmd2, "triggerGroup", triggerKey.Group);
+                using var rs2 = await cmd2.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
+                if (await rs2.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    trigger = await GetObjectFromBlob<IOperableTrigger>(rs2, 0, cancellationToken).ConfigureAwait(false);
+                }
             }
 
-            if (trigger is not null)
+            if (trigger is null)
             {
-                trigger.MisfireInstruction = misFireInstr;
-                trigger.SetNextFireTimeUtc(nextFireTimeUtc);
-                trigger.SetPreviousFireTimeUtc(previousFireTimeUtc);
-
-                if (misfireOrigFireTime.HasValue && trigger is AbstractTrigger at)
+                if (await IsTriggerStillPresent(conn, triggerKey, cancellationToken).ConfigureAwait(false))
                 {
-                    at.MisfiredFromFireTimeUtc = misfireOrigFireTime;
+                    throw TypeRowMissing(triggerKey, triggerType);
                 }
+
+                // Deleted between the two reads, as below
+                return null;
+            }
+
+            trigger.MisfireInstruction = misFireInstr;
+            trigger.SetNextFireTimeUtc(nextFireTimeUtc);
+            trigger.SetPreviousFireTimeUtc(previousFireTimeUtc);
+
+            if (misfireOrigFireTime.HasValue && trigger is AbstractTrigger at)
+            {
+                at.MisfiredFromFireTimeUtc = misfireOrigFireTime;
             }
         }
         else
@@ -1269,11 +1281,11 @@ public partial class StdAdoDelegate
                 {
                     triggerProps = await tDel.LoadExtendedTriggerProperties(conn, triggerKey, cancellationToken).ConfigureAwait(false);
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException e)
                 {
                     if (await IsTriggerStillPresent(conn, triggerKey, cancellationToken).ConfigureAwait(false))
                     {
-                        throw;
+                        throw TypeRowMissing(triggerKey, triggerType, e);
                     }
 
                     // QTZ-386 Trigger has been deleted
@@ -1350,6 +1362,52 @@ public partial class StdAdoDelegate
         using var rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await rs.ReadAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Whether the fast-path statement found the SIMPLE or CRON row of the trigger it read: a column that type's
+    /// table never leaves null reads null where the join found no row.
+    /// </summary>
+    private static bool HasJoinedTypeRow(DbDataReader rs, string triggerType)
+        => rs[triggerType == TriggerTypeSimple ? ColumnRepeatCount : ColumnCronExpression] is not (null or DBNull);
+
+    /// <summary>
+    /// The failure of a read that found a trigger's row but not its row in its type table, and found the trigger
+    /// still stored: a store left inconsistent, by a damaged file or a hand edit, which no read can turn back into
+    /// a trigger (#4603).
+    /// </summary>
+    /// <remarks>
+    /// Not a <see cref="DbException" />, so a read on the scheduler's own path stores the trigger
+    /// <c>ERROR</c>, as it does any row it cannot read. Deleting the trigger, or its job, deletes by key and reads
+    /// neither row.
+    /// </remarks>
+    /// <param name="triggerKey">The trigger.</param>
+    /// <param name="storedType">The discriminator its row holds.</param>
+    /// <param name="innerException">The type's own failure to find the row, where it had one.</param>
+    private InvalidOperationException TypeRowMissing(TriggerKey triggerKey, string storedType, Exception? innerException = null)
+    {
+        // A blob row that is there but whose data deserializes to no trigger reads as no row at all, so the message
+        // says either.
+        string state = storedType == TriggerTypeBlob ? "is missing or holds no trigger" : "is missing";
+
+        return new InvalidOperationException(
+            $"Trigger '{triggerKey}' is stored as {storedType}, but its row in {TypeTableOf(storedType)} {state}, so it cannot be read. "
+            + "Unschedule the trigger, or restore the row.",
+            innerException);
+    }
+
+    /// <summary>The table the type-specific row of a trigger stored as <paramref name="storedType" /> is in.</summary>
+    private string TypeTableOf(string storedType) => storedType switch
+    {
+        TriggerTypeSimple => tablePrefix + TableSimpleTriggers,
+        TriggerTypeCron => tablePrefix + TableCronTriggers,
+        TriggerTypeBlob => tablePrefix + TableBlobTriggers,
+        _ => FindTriggerPersistenceDelegate(storedType) switch
+        {
+            SimplePropertiesTriggerPersistenceDelegateSupport => tablePrefix + TableSimplePropertiesTriggers,
+            { } own => $"the table {own.GetType().Name} reads",
+            null => "its type table",
+        },
+    };
 
     private static void SetTriggerStateProperties(IOperableTrigger trigger, TriggerPropertyBundle props)
     {

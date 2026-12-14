@@ -3881,6 +3881,33 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     }
 
     /// <inheritdoc />
+    Task<IReadOnlyCollection<TriggerKey>> INextVersionJobStore.GetTriggerKeysForJob(
+        JobKey jobKey,
+        CancellationToken cancellationToken)
+    {
+        // no locks necessary for read, as GetTriggersForJob takes none
+        return ExecuteWithoutLock(conn => GetTriggerKeysForJob(conn, jobKey, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// The keys of the job's triggers, one statement on every delegate, which reads no trigger's type row (#4603).
+    /// </summary>
+    private async Task<IReadOnlyCollection<TriggerKey>> GetTriggerKeysForJob(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Delegate.SelectTriggerNamesForJob(conn, jobKey, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            throw new JobPersistenceException("Couldn't obtain triggers for job: " + e.Message, e);
+        }
+    }
+
+    /// <inheritdoc />
     Task<string?> INextVersionJobStore.GetSharedExecutionGroup(
         JobKey jobKey,
         CancellationToken cancellationToken)

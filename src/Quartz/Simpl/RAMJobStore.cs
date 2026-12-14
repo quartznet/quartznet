@@ -1325,6 +1325,38 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
         }
     }
 
+    /// <inheritdoc />
+    Task<IReadOnlyCollection<TriggerKey>> INextVersionJobStore.GetTriggerKeysForJob(
+        JobKey jobKey,
+        CancellationToken cancellationToken)
+    {
+        return GetTriggerKeysForJob(jobKey, cancellationToken);
+    }
+
+    /// <summary>
+    /// The keys of the job's own triggers, read off the per-job index: nothing is handed out, so nothing is cloned.
+    /// </summary>
+    internal virtual Task<IReadOnlyCollection<TriggerKey>> GetTriggerKeysForJob(
+        JobKey jobKey,
+        CancellationToken cancellationToken)
+    {
+        lock (lockObject)
+        {
+            if (triggersByJob.TryGetValue(jobKey, out List<TriggerWrapper>? jobList))
+            {
+                TriggerKey[] keys = new TriggerKey[jobList.Count];
+                for (int i = 0; i < jobList.Count; i++)
+                {
+                    keys[i] = jobList[i].TriggerKey;
+                }
+
+                return Task.FromResult<IReadOnlyCollection<TriggerKey>>(keys);
+            }
+        }
+
+        return Task.FromResult<IReadOnlyCollection<TriggerKey>>(Array.Empty<TriggerKey>());
+    }
+
     /// <summary>
     /// Gets the trigger wrappers for job.
     /// </summary>
