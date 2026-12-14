@@ -620,6 +620,113 @@ public class DashboardEndpointsTest
         }
     }
 
+    /// <summary>
+    /// An address under the dashboard that names no page is the dashboard's own "Page not found", in its layout,
+    /// with status 404: it was an empty 404 from the host, since no endpoint matched it and the dashboard's router
+    /// never ran. A known page still wins, and so does a deeper address that only looks like one.
+    /// </summary>
+    [TestCase(null, "/quartz/nosuchpage")]
+    [TestCase(null, "/quartz/jobs/reports/nightly/more")]
+    [TestCase("/my-api/quartz", "/my-api/quartz/nosuchpage")]
+    public async Task AnAddressThatNamesNoPageIsTheDashboardsPageNotFound(string? dashboardPath, string address)
+    {
+        await using WebApplication app = CreateApp(
+            options => options.DashboardPath = dashboardPath ?? QuartzDashboardOptions.DefaultDashboardPath,
+            builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage response = await client.GetAsync(address);
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            response.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
+            string body = await response.Content.ReadAsStringAsync();
+            body.Should().Contain("class=\"qz-content\"", "the page is drawn inside the dashboard's layout");
+            body.Should().MatchRegex("data-qz-main[^>]*>[\\s\\S]*Page not found", "the empty state is the page's main content");
+            Regex.Matches(body, "data-qz-main").Should().ContainSingle("it is the page's one main content");
+            body.Should().Contain("Return to Dashboard");
+            body.Should().Contain("_framework/blazor.web.js", "the page starts the circuit, so its sidebar and links work");
+
+            using HttpResponseMessage page = await client.GetAsync((dashboardPath ?? QuartzDashboardOptions.DefaultDashboardPath) + "/jobs");
+            page.StatusCode.Should().Be(HttpStatusCode.OK, "a page the dashboard has is not a 404");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// A file the dashboard does not have stays a plain 404: a script or stylesheet request answered with a page of
+    /// HTML would be read as the file. A file the host serves itself under the dashboard's path is not taken either.
+    /// </summary>
+    [Test]
+    public async Task AFileUnderTheDashboardThatIsNotThereIsAPlainNotFound()
+    {
+        await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
+
+        app.UseAntiforgery();
+        app.MapQuartzDashboard().AllowAnonymous();
+        await app.StartAsync();
+        try
+        {
+            using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage response = await client.GetAsync("/quartz/missing.js");
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// The "Page not found" draws the layout, which names the schedulers, so it is held to what the pages are held
+    /// to: the dashboard's policy, what the map site says, or the host's fallback. In integrated hosting the
+    /// application's own router and pipeline answer an unknown address, so the dashboard maps nothing for it.
+    /// </summary>
+    [Test]
+    public async Task ThePageNotFoundIsAuthorizedAsThePagesAre()
+    {
+        await using (WebApplication withPolicy = CreateApp(options => options.AuthorizationPolicy = "dashboard-policy"))
+        {
+            withPolicy.MapQuartzDashboard();
+            NotFoundEndpoint(withPolicy).Metadata.GetMetadata<IAuthorizeData>()!.Policy.Should().Be("dashboard-policy");
+        }
+
+        await using (WebApplication anonymous = CreateApp())
+        {
+            anonymous.MapQuartzDashboard().AllowAnonymous();
+            NotFoundEndpoint(anonymous).Metadata.GetMetadata<IAllowAnonymous>().Should().NotBeNull("what the map site says reaches it");
+        }
+
+        await using (WebApplication unstated = CreateApp())
+        {
+            unstated.MapQuartzDashboard();
+            RouteEndpoint notFound = NotFoundEndpoint(unstated);
+            notFound.Metadata.GetMetadata<IAuthorizeData>().Should().BeNull("the host's fallback governs it, as it does the pages");
+            notFound.Metadata.GetMetadata<IAllowAnonymous>().Should().BeNull();
+        }
+
+        await using (WebApplication integrated = CreateApp())
+        {
+            var blazor = integrated.MapRazorComponents<TestHostApp>().AddInteractiveServerRenderMode();
+            integrated.MapQuartzDashboard(blazor).AllowAnonymous();
+            GetRouteEndpoints(integrated).Should().NotContain(e => e.RoutePattern.RawText!.Contains("{**path:nonfile}"));
+        }
+
+        static RouteEndpoint NotFoundEndpoint(WebApplication app)
+        {
+            return GetRouteEndpoints(app).Should().ContainSingle(e => e.RoutePattern.RawText == "/quartz/{**path:nonfile}").Subject;
+        }
+    }
+
     [Test]
     public async Task APatternGivenAtTheMapSiteServesTheDashboard()
     {

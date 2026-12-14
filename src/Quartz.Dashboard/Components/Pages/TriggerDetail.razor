@@ -31,13 +31,17 @@
     {
         <LoadingSpinner />
     }
+    else if (_notFound)
+    {
+        <NotFoundState Title="Trigger not found" Text="@_error" ListingPath="triggers" ListingLabel="All triggers" />
+    }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Main="true" Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_trigger is null)
     {
-        <EmptyState Main="true" Icon="search-x" Title="Trigger not found" />
+        <NotFoundState Title="Trigger not found" ListingPath="triggers" ListingLabel="All triggers" />
     }
     else
     {

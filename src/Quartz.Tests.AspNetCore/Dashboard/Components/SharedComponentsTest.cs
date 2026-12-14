@@ -111,12 +111,29 @@ public class SharedComponentsTest
         withRetry.Find("button").ClassList.Should().NotContain("qz-button-danger", "Retry is a way on, not a danger: it is outlined");
         withRetry.Find("button").Click();
         retries.Should().Be(1);
+    }
 
-        IRenderedComponent<ErrorAlert> notFound = context.Render<ErrorAlert>(parameters => parameters
-            .Add(x => x.Message, "Job 'billing.gone' was not found.")
-            .Add(x => x.NotFound, true)
-            .Add(x => x.OnRetry, EventCallback.Factory.Create(this, () => retries++)));
-        notFound.FindAll("button").Should().BeEmpty("a retry cannot bring back what is not there");
+    /// <summary>
+    /// A thing the scheduler does not hold is not a failure: no retry brings it back. The page says so as its main
+    /// content, with the scheduler's words, which name the key it looked for, and the way on, the thing's listing.
+    /// </summary>
+    [Test]
+    public void AThingThatIsNotThereIsSaidWithTheWayToItsListing()
+    {
+        IRenderedComponent<NotFoundState> notFound = context.Render<NotFoundState>(parameters => parameters
+            .Add(x => x.Title, "Job not found")
+            .Add(x => x.Text, "Job 'billing.gone' was not found.")
+            .Add(x => x.ListingPath, "jobs")
+            .Add(x => x.ListingLabel, "All jobs"));
+
+        IElement state = notFound.Find("[data-testid=not-found]");
+        state.HasAttribute("data-qz-main").Should().BeTrue("it stands in for the page's main content");
+        state.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("Job not found");
+        state.QuerySelector(".qz-empty-state-text")!.TextContent.Should().Be("Job 'billing.gone' was not found.");
+        IElement link = state.QuerySelector("a")!;
+        link.GetAttribute("href").Should().Be("quartz/jobs");
+        link.TextContent.Should().Be("All jobs");
+        notFound.FindAll("button").Should().BeEmpty("there is nothing to retry");
     }
 
     [Test]

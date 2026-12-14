@@ -24,13 +24,17 @@
     {
         <LoadingSpinner />
     }
+    else if (_notFound)
+    {
+        <NotFoundState Title="Calendar not found" Text="@_error" ListingPath="calendars" ListingLabel="All calendars" />
+    }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Main="true" Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_calendar is null)
     {
-        <EmptyState Main="true" Icon="search-x" Title="Calendar not found" />
+        <NotFoundState Title="Calendar not found" ListingPath="calendars" ListingLabel="All calendars" />
     }
     else
     {

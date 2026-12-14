@@ -239,8 +239,14 @@ A page reads again on a timer or when you ask it to:
 On the Overview, Jobs, Triggers, Execution History, Calendars, Schedulers, and one job, trigger, calendar or
 execution, a refresh that fails keeps what the page last read and marks it **Stale** beside *Last updated*, with
 the reason on hover. The next refresh that answers clears the mark. Only a page with nothing read yet shows the
-error and *Retry*. A job, trigger or calendar that is not there shows the error without *Retry*: asking again
-cannot bring it back.
+error and *Retry*. From 4.11 a job, trigger or calendar that is not there is said as *Job not found*, with what the
+scheduler said and a link to the listing, and no *Retry*: asking again cannot bring it back.
+
+From 4.11 an address under `{DashboardPath}` that names no page, such as a link to a page an older version had,
+answers 404 with the dashboard's own *Page not found*, in its layout, where it was an empty response. An address
+with a file extension, such as a missing script, stays a plain 404. A dashboard integrated into an application's
+Blazor root ([Integrating with an existing Blazor Server app](#integrating-with-an-existing-blazor-server-app))
+leaves an unknown address to the application's router.
 
 ### Overview
 

@@ -29,6 +29,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.StaticFiles;
@@ -242,6 +243,11 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
 
         MapAgentHub(builder, options, dashboardPath);
 
+        // An address under the dashboard that names no page: without an endpoint for it the host answered an empty
+        // 404, and the dashboard's router, which draws "Page not found" in the layout, never ran. Standalone only: in
+        // integrated hosting the application's router and pipeline own what an unknown address shows.
+        RouteHandlerBuilder? notFound = dashboardOwnsComponents ? MapDashboardNotFound(builder, dashboardPath) : null;
+
         // Serve dashboard static web assets via endpoint routing as a fallback
         // for hosts that don't configure UseStaticFiles() (e.g., API-only projects)
         List<IEndpointConventionBuilder> assetEndpoints =
@@ -268,6 +274,7 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         {
             string policyName = options.AuthorizationPolicy;
             hub.RequireAuthorization(policyName);
+            notFound?.RequireAuthorization(policyName);
 
             // Gate static assets with the same policy as the rest of the dashboard so the endpoints
             // carry explicit authorization metadata and keep working in applications that use a
@@ -335,12 +342,13 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
             // fail-closed FallbackPolicy in that case.
         }
 
-        // Says "Quartz mapped this" on the two endpoint kinds that answer with scheduler data — the
-        // pages and the live-events hub. The static assets have already decided for themselves above,
-        // and the Blazor circuit is plumbing that carries nothing on its own, so neither is the guard's
-        // business.
+        // Says "Quartz mapped this" on the endpoint kinds that answer with scheduler data — the pages, the
+        // "Page not found", whose layout names the schedulers, and the live-events hub. The static assets
+        // have already decided for themselves above, and the Blazor circuit is plumbing that carries
+        // nothing on its own, so neither is the guard's business.
         QuartzEndpointMarker marker = new(DashboardSurface, DashboardRemedies);
         hub.Add(endpointBuilder => endpointBuilder.Metadata.Add(marker));
+        notFound?.Add(endpointBuilder => endpointBuilder.Metadata.Add(marker));
         components.Add(endpointBuilder =>
         {
             if (IsDashboardPage(endpointBuilder))
@@ -352,7 +360,26 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         return new QuartzDashboardConventionBuilder(
             components,
             dashboardOwnsComponents ? null : IsDashboardPage,
-            hub);
+            notFound is null ? [hub] : [hub, notFound]);
+    }
+
+    /// <summary>
+    /// Maps the answer to an address under the dashboard that names no page: the dashboard's own document, whose
+    /// router finds no page for the address and draws "Page not found" in the layout, with status 404.
+    /// </summary>
+    /// <remarks>
+    /// A fallback is tried only when no other endpoint matches, a page or the host's own. It leaves a path with a
+    /// file extension alone, so a missing script or stylesheet stays a plain 404 rather than a page of HTML read as
+    /// the file, and a file the host serves under the dashboard's path stays the host's. A request that is not a
+    /// GET or a HEAD gets a plain 404 too: there is no page to post to.
+    /// </remarks>
+    private static RouteHandlerBuilder MapDashboardNotFound(IEndpointRouteBuilder builder, string dashboardPath)
+    {
+        return builder.MapFallback(dashboardPath + "/{**path:nonfile}", static (HttpContext context) =>
+            HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)
+                ? (IResult) new RazorComponentResult<QuartzDashboardApp> { StatusCode = StatusCodes.Status404NotFound }
+                : Results.NotFound())
+            .ExcludeFromDescription();
     }
 
     private const string DashboardSurface = "The Quartz dashboard";

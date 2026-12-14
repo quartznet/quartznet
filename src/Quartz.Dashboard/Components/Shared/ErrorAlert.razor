@@ -1,12 +1,12 @@
-@* A read that failed, said in place of what it would have shown. Retry is offered when the page passes one and a retry
-   could change the answer: a thing that is not there stays not there, so a "not found" has none. Retry is outlined,
-   not filled red: it is a way on, not a danger. *@
+@* A read that failed, said in place of what it would have shown, with Retry when the page passes one. Retry is
+   outlined, not filled red: it is a way on, not a danger. A thing that is not there is not a failure a retry can
+   change: a detail page says it with NotFoundState, and the way on is the thing's listing. *@
 @if (!string.IsNullOrWhiteSpace(Message))
 {
     <div class="qz-error-alert" role="alert" data-qz-main="@Main">
         <DashboardIcon Name="circle-alert" Class="qz-alert-icon" />
         <span>@Message</span>
-        @if (OnRetry.HasDelegate && !NotFound)
+        @if (OnRetry.HasDelegate)
         {
             <button type="button" class="qz-button qz-error-alert-retry" @onclick="RetryAsync">
                 <DashboardIcon Name="refresh-cw" />
@@ -32,13 +32,6 @@
 
     [Parameter]
     public EventCallback OnRetry { get; set; }
-
-    /// <summary>
-    /// Whether the read failed because what it asked for is not there, a <see cref="KeyNotFoundException" />, which a
-    /// retry cannot change: the alert then offers no Retry.
-    /// </summary>
-    [Parameter]
-    public bool NotFound { get; set; }
 
     private async Task RetryAsync()
     {

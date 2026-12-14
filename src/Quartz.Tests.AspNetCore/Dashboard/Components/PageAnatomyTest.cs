@@ -17,13 +17,20 @@
  */
 #endregion
 
+using System.Reflection;
+
+using AngleSharp.Dom;
+
 using Bunit;
 using Bunit.Rendering;
 
 using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.Dashboard.Components;
+using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
@@ -118,25 +125,94 @@ public class PageAnatomyTest
     }
 
     /// <summary>
-    /// A thing that is not there, answered as nothing and not as an error, is said by an empty state, which is then the
-    /// page's one main content: a bare sentence under the title was not one. A trigger or a calendar that is not there
-    /// is always an error, which <see cref="APageWhoseReadsFailHasOneMainContent" /> covers.
+    /// A thing that is not there is said by an empty state, which is then the page's one main content: a bare sentence
+    /// under the title was not one, and a red alert with nothing to press was not either. The scheduler says so by a
+    /// <see cref="KeyNotFoundException" />, whose words name the key it looked for, or by answering nothing; a detail
+    /// page with a listing offers the way to it.
     /// </summary>
-    [TestCase(typeof(JobDetail), "Job not found")]
-    [TestCase(typeof(ExecutionDetail), "Execution not found")]
-    public void AThingThatIsNotThereIsSaidByThePagesOneMainContent(Type page, string title)
+    [TestCase(typeof(JobDetail), "Job not found", "quartz/jobs", true)]
+    [TestCase(typeof(JobDetail), "Job not found", "quartz/jobs", false)]
+    [TestCase(typeof(TriggerDetail), "Trigger not found", "quartz/triggers", true)]
+    [TestCase(typeof(CalendarDetail), "Calendar not found", "quartz/calendars", true)]
+    [TestCase(typeof(ExecutionDetail), "Execution not found", null, false)]
+    public void AThingThatIsNotThereIsSaidByThePagesOneMainContent(Type page, string title, string? listing, bool asAnError)
     {
-        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).Returns((JobDetailDto) null!);
-        A.CallTo(() => context.Api.GetExecution(A<string>._, A<string>._, A<CancellationToken>._)).Returns((DashboardHistoryEntry?) null);
-        (string Name, string Value)[] route = page == typeof(ExecutionDetail) ? [("EntryId", "run-1")] : [("Group", "reports"), ("Name", "nightly")];
+        KeyNotFoundException gone = new("'reports.nightly' was not found in scheduler 'Test'.");
+        if (asAnError)
+        {
+            A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).Throws(gone);
+            A.CallTo(() => context.Api.GetTrigger(A<string>._, A<TriggerKeyDto>._, A<CancellationToken>._)).Throws(gone);
+            A.CallTo(() => context.Api.GetCalendar(A<string>._, A<string>._, A<CancellationToken>._)).Throws(gone);
+        }
+        else
+        {
+            A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).Returns((JobDetailDto) null!);
+            A.CallTo(() => context.Api.GetExecution(A<string>._, A<string>._, A<CancellationToken>._)).Returns((DashboardHistoryEntry?) null);
+        }
+
+        (string Name, string Value)[] route = page == typeof(CalendarDetail)
+            ? [("CalendarName", "holidays")]
+            : page == typeof(ExecutionDetail) ? [("EntryId", "run-1")] : [("Group", "reports"), ("Name", "nightly")];
 
         IRenderedComponent<ContainerFragment> rendered = Render(page, route);
 
-        rendered.WaitForAssertion(() => rendered.FindAll(Main).Should().ContainSingle()
-            .Which.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be(title));
+        rendered.WaitForAssertion(() => rendered.FindAll(Main).Should().ContainSingle());
+        IElement main = rendered.FindAll(Main).Single();
+        main.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be(title);
+        rendered.FindAll(".qz-error-alert").Should().BeEmpty("a thing that is not there is not a failure a retry can change");
+        if (asAnError)
+        {
+            main.QuerySelector(".qz-empty-state-text")!.TextContent.Should().Be(gone.Message, "the scheduler's words name the key it looked for");
+        }
+
+        if (listing is not null)
+        {
+            main.QuerySelector("a")!.GetAttribute("href").Should().Be(listing, "the way on is the thing's listing");
+        }
     }
 
-    /// <summary>The refusal the layout draws in a page's place, and the router's "not found", are main contents too.</summary>
+    /// <summary>
+    /// An address under the dashboard that names no page is the router's "Page not found", drawn in the layout, and it
+    /// is the page's one main content, with the way to the Overview.
+    /// </summary>
+    [Test]
+    public void AnAddressThatNamesNoPageIsTheRoutersOneMainContent()
+    {
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("quartz/nosuchpage");
+
+        IRenderedComponent<Routes> routes = context.Render<Routes>();
+
+        routes.WaitForAssertion(() => routes.FindAll(Main).Should().ContainSingle()
+            .Which.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("Page not found"));
+        routes.Find(".qz-content").Should().NotBeNull("it is drawn in the layout");
+    }
+
+    /// <summary>
+    /// Going on from "Page not found" to a page keeps the layout it was drawn in. The router swapped one layout for
+    /// another, which disposed the first in the middle of the location change; its header search's handler, already
+    /// called, then cancelled a disposed token and ended the circuit. No page names a layout of its own, which is what
+    /// lets the router hold one for every address.
+    /// </summary>
+    [Test]
+    public void GoingOnFromPageNotFoundKeepsTheLayout()
+    {
+        NavigationManager navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("quartz/nosuchpage");
+        IRenderedComponent<Routes> routes = context.Render<Routes>();
+        routes.WaitForAssertion(() => routes.Find(".qz-empty-state-title").TextContent.Should().Be("Page not found"));
+        DashboardLayout layout = routes.FindComponent<DashboardLayout>().Instance;
+
+        navigation.NavigateTo("quartz/jobs");
+
+        routes.WaitForAssertion(() => routes.FindComponents<Jobs>().Should().ContainSingle());
+        routes.FindComponent<DashboardLayout>().Instance.Should().BeSameAs(layout, "the layout stays from one address to the next");
+        typeof(Routes).Assembly.GetTypes()
+            .Where(type => type.GetCustomAttributes<RouteAttribute>().Any())
+            .Should().OnlyContain(type => type.GetCustomAttribute<LayoutAttribute>() == null,
+                "a page that named its own layout would be drawn inside the router's");
+    }
+
+    /// <summary>The refusal the layout draws in a page's place is a main content too.</summary>
     [Test]
     public void ARefusalStandsInForThePage()
     {

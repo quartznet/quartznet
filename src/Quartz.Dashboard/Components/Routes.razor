@@ -6,23 +6,27 @@
 @inject IOptions<QuartzDashboardOptions> Options
 
 @* The built-in Blazor Router can only match the compile-time "/quartz" page templates, so the
-   standalone dashboard matches routes itself to honor a custom QuartzDashboardOptions.DashboardPath (#3093). *@
-@if (_routeData is not null)
-{
-    <RouteView RouteData="_routeData" DefaultLayout="typeof(DashboardLayout)" />
-    <FocusOnNavigate RouteData="_routeData" Selector="h1" />
-}
-else
-{
-    <LayoutView Layout="typeof(DashboardLayout)">
+   standalone dashboard matches routes itself to honor a custom QuartzDashboardOptions.DashboardPath (#3093).
+   One layout holds a page and "Page not found" alike, so it stays as a visitor goes from one to the other: a
+   RouteView that brought its own layout in place of a LayoutView disposed the first layout in the middle of the
+   location change, whose handlers it had already been handed, and ended the circuit. No page names a layout of
+   its own (PageAnatomyTest), so the RouteView needs none. *@
+<LayoutView Layout="typeof(DashboardLayout)">
+    @if (_routeData is not null)
+    {
+        <RouteView RouteData="_routeData" />
+        <FocusOnNavigate RouteData="_routeData" Selector="h1" />
+    }
+    else
+    {
         <div class="qz-page">
             <h1>Not Found</h1>
             <EmptyState Main="true" Icon="search-x" Title="Page not found" Text="The requested page was not found.">
                 <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Return to Dashboard</a>
             </EmptyState>
         </div>
-    </LayoutView>
-}
+    }
+</LayoutView>
 
 @code
 {

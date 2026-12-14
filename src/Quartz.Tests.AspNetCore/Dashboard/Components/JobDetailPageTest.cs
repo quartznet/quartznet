@@ -271,11 +271,12 @@ public class JobDetailPageTest
     }
 
     /// <summary>
-    /// A job that is not there is said so with no Retry: asking again cannot bring it back, and Refresh is in the header
-    /// for a reader who thinks otherwise. A read that failed for any other reason offers Retry, outlined, not in red.
+    /// A job that is not there is said so with the way to the listing and no Retry: asking again cannot bring it back,
+    /// and Refresh is in the header for a reader who thinks otherwise. A read that failed for any other reason offers
+    /// Retry, outlined, not in red.
     /// </summary>
     [Test]
-    public void AJobThatIsNotThereOffersNoRetry()
+    public void AJobThatIsNotThereOffersTheListingAndNoRetry()
     {
         A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
             .Throws(new KeyNotFoundException("Job 'billing.gone' was not found."));
@@ -284,8 +285,10 @@ public class JobDetailPageTest
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "gone"));
 
-        page.WaitForAssertion(() => page.Find(".qz-error-alert").TextContent.Should().Contain("was not found"));
-        page.Find(".qz-error-alert").QuerySelectorAll("button").Should().BeEmpty("a retry cannot change a not found");
+        page.WaitForAssertion(() => page.Find("[data-testid=not-found]").TextContent.Should().Contain("was not found"));
+        page.Find("[data-testid=not-found] a").GetAttribute("href").Should().Be("quartz/jobs");
+        page.FindAll(".qz-error-alert").Should().BeEmpty("a thing that is not there is not a failure");
+        page.Find("[data-testid=not-found]").QuerySelectorAll("button").Should().BeEmpty("a retry cannot change a not found");
     }
 
     [Test]
@@ -346,7 +349,7 @@ public class JobDetailPageTest
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "gone"));
 
-        gone.WaitForAssertion(() => gone.Find(".qz-error-alert").Should().NotBeNull());
+        gone.WaitForAssertion(() => gone.Find("[data-testid=not-found]").Should().NotBeNull());
         gone.Find(".qz-last-updated").TextContent.Should().NotContain("Last updated", "nothing was read, so there is no time to give");
         gone.Find("[data-testid=refresh]").Should().NotBeNull();
     }
