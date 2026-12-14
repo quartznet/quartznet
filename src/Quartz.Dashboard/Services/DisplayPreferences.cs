@@ -20,11 +20,11 @@
 namespace Quartz.Dashboard.Services;
 
 /// <summary>
-/// How the dashboard looks for this browser: the theme, the time zone times are shown in, and whether the navigation
-/// is folded to its icon rail.
+/// How the dashboard looks for this browser: the theme, the time zone times are shown in, whether the navigation
+/// is folded to its icon rail, and whether the History page's chart is open.
 /// </summary>
 /// <remarks>
 /// The layout carries these from the prerender into the circuit as persisted component state, so the circuit's first
 /// render is the page the browser already shows.
 /// </remarks>
-internal sealed record DisplayPreferences(string Theme, string TimeZoneId, bool SidebarCollapsed);
+internal sealed record DisplayPreferences(string Theme, string TimeZoneId, bool SidebarCollapsed, bool HistoryChartOpen = false);

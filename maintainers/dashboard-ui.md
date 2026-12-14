@@ -1,0 +1,99 @@
+# Dashboard UI
+
+How a page of `Quartz.Dashboard` is laid out, and what holds it. The stylesheet's own comments say why each
+rule of `quartz-dashboard.css` is the way it is; this document is about a page's order and weight.
+
+`AGENTS.md` states each rule here in brief and routes to this document, which holds the full text
+and wins where the two differ.
+
+## Page anatomy
+
+**Every page leads with what the visitor came for.** A page added feature by feature ends with its content
+under its notes, its tiles and its rare actions: the History listing once started 1,023 px down.
+
+1. **One main content.** A page names one: a listing, a chart, the thing a detail page is about. Its element
+   carries `data-qz-main`.
+2. **Every settled state has exactly one.** The content, or what stands in for it: an `EmptyState`, an
+   `ErrorAlert`, a refusal, a "not found". `EmptyState`, `ErrorAlert`, `CalendarExclusions` and `CalendarEditor`
+   take `Main="true"` for that. A loading line carries none: the marker is what says the page has settled.
+   A thing that is not there is not an error: a detail page says it with `NotFoundState`, which offers the
+   thing's listing and no *Retry*, and an address that names no page gets the router's "Page not found".
+3. **It starts on the first screen.** At 1440×900 the main content starts within 300 px of the window's top,
+   or within 340 px under a `FilterCard` of two rows. Only the page's own controls stand above it.
+4. **A notice that stays may push it down.** The budget is measured on the quiet page: the rows of the
+   notices listed below are subtracted.
+5. **A number is said once.** A figure a chart's header already gives is not a tile as well. A listing's
+   figures are one line over it (`qz-figures`, as on History), not a row of tiles.
+6. **An optional panel folds where it stands, closed.** History's chart opens under its figures. What the
+   visitor opens is a display preference, kept as the theme is: in `localStorage` and in a cookie of the
+   same name, which the prerender reads, so the page arrives painted with it and nothing moves afterwards.
+   There is no setting that hides elements.
+
+## Actions
+
+- **One primary per view.** The filled button is the action the page's state calls for: *Start* while the
+  scheduler is stopped, *Trigger now* on a job. A row's actions are tonal.
+- **An action is offered where it applies.** *Pause* or *Resume*, by the state, where the page knows it, and
+  *Reset error state* only for a trigger in error. Where the state is not known, both are offered.
+- **An action sits on the thing it acts on, once.** A row that is a link has no "View details" beside it.
+- **Red is the confirming button's.** On a detail page the destructive action is outlined, never filled. In a
+  listing it is an item of the row's menu, and the dialog it opens has the red button.
+- **A button that goes hands its focus on.** Where an action takes its own button away (Job Detail's *Pause*
+  once every trigger is paused, Trigger Detail's *Reset error state* once it worked), the page focuses the
+  button that took its place or stands beside it, else the heading: focus never falls to the page's body.
+  Where one element can be both, as a trigger's *Pause* and *Resume* are, it is one element.
+- **`MenuButton` holds a row's rare actions**, so a row keeps one line of them. It is a native popover: the
+  browser draws it over a table that scrolls inside its card, closes it on Escape and on a click beside it,
+  and gives focus back to the button. The stylesheet places it by anchor positioning; a browser without that
+  draws it centred. A `MenuItem` that cannot be taken now takes `Refused`, its reason: it is drawn disabled,
+  stays in the Tab order, and is not left out, so the list reads the same from row to row. A dialog an item
+  opens gives focus back to `MenuButton.Button`: the item is gone with the list by then.
+
+## Shapes
+
+A page is one of three. A new page takes the shape of its kind, built from the same parts.
+
+| Shape | Pages | Layout |
+|---|---|---|
+| List | Jobs, Triggers, Calendars, Schedulers, History, Agenda, Action Log | `PageHeader`, a `FilterCard`, then the listing: one table, and where it has groups, each a heading row of it (`qz-group-row`) |
+| Detail | Job, Trigger, Calendar, Execution | `PageHeader`, the summary line with the key, the actions, then the thing itself, its status before what it is. A job's blocks are one `qz-detail-body`; a trigger's upcoming fires stand beside its properties (`qz-detail-columns`) |
+| Monitor | Overview, Currently Executing, Cluster, Timeline, Live Logs | `PageHeader`, what needs attention, then the rest |
+
+**A group's heading row has a header cell for its name**, and cells of their own for its actions and, on
+Triggers, the box that selects its rows: a screen reader says the header for every cell of the group, so it
+holds no control.
+
+**A column a grouped listing gives up is collapsed, never `display: none`.** A group's row spans every column,
+and a cell that spans a column whose cells are `display: none` keeps that column in a fixed layout, empty, at
+the key's expense. The steps of both listings show the declarations: no width, no padding,
+`visibility: hidden`, and no text height in its cells. `AGroupedListingCollapsesTheColumnsItGivesUp` holds it.
+
+## Notices that stay visible
+
+Each changes how to read what is on screen, so it is drawn whole and is never folded, moved behind a
+control or cut:
+
+- The Agenda's fidelity sentence and its "first 1,000 fires" warning.
+- The Cluster page's "not clustered" note, and its mixed-versions warning.
+- The Overview's sentence for a window onto an attached store, and for a cluster.
+- "This node's runs only" (`HistoryScopeNote`) on History and the Timeline.
+- "Declared at start-up" (`DeclaredAtStartupNote`) in every editor of a trigger.
+- A refusal, and the outcome or the error of an action the visitor took.
+
+## Widths
+
+The dashboard is an operator's desktop tool. A change is checked at 1440, 1280, 1024 and 768 px wide, in
+both themes. **Phone widths are not a target**: the stylesheet's phone rules keep a page usable there, and
+nothing is designed, measured or reported for them.
+
+## What holds it
+
+| Guard | Holds |
+|---|---|
+| `PageAnatomyTest` | Each of the sixteen pages has one `[data-qz-main]` once it has read, one when its reads fail, and none while it reads |
+| `DashboardStylesheetTest.EveryPageDrawsItsTitleWithThePageHeader` | Every page draws its title with `PageHeader` and marks a main content |
+| `DashboardStylesheetTest.ThemeTokensPassAA` | Every colour pair a page draws passes WCAG AA in the four theme blocks |
+| `DashboardStylesheetTest.AControlAndACodeNeverDrawInTheBrowsersOwnFace` | The two zero-specificity rules that give a bare `button`, `input` or `code` the dashboard's fonts |
+| `MenuButtonTest` | The markup the browser opens, closes and returns focus from, and a refused item |
+| A page's own bunit test | What precedes the main content in document order |
+| `quartz-ui-verifier` | Where `[data-qz-main]` starts in a real browser. bunit sees order, not pixels |

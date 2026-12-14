@@ -16,7 +16,7 @@
     <section class="qz-run-chart" data-testid="run-statistics" aria-labelledby="@HeadingId">
         <div class="qz-run-chart-header">
             <h2 class="qz-run-chart-title" id="@HeadingId">@Title</h2>
-            @if (_layout.Columns.Count > 0)
+            @if (_layout.Columns.Count > 0 && !HideSummary)
             {
                 <span class="qz-run-chart-summary" data-testid="run-statistics-summary">@Summary()</span>
             }
@@ -246,6 +246,13 @@
     /// <summary>The heading's id, which every title and description of the chart is named from.</summary>
     [Parameter]
     public string HeadingId { get; set; } = "run-statistics";
+
+    /// <summary>
+    /// Whether the header leaves out its line of figures, for a page that says them itself: History's are the line the
+    /// chart opens under, and a number is said once (maintainers/dashboard-ui.md).
+    /// </summary>
+    [Parameter]
+    public bool HideSummary { get; set; }
 
     /// <summary>What the page puts in the chart's header beside its title: Job Detail's window choice.</summary>
     [Parameter]

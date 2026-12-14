@@ -22,6 +22,7 @@
 
 using Microsoft.AspNetCore.Components;
 
+using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Models;
 using Quartz.Dashboard.Services.Timeline;
 
@@ -29,7 +30,8 @@ namespace Quartz.Dashboard.Components.Pages;
 
 public partial class TimelineTrigger
 {
-    private ElementReference _actionsButton;
+    /// <summary>The row's menu, whose button a dialog an item opens gives focus back to.</summary>
+    private MenuButton? _menu;
 
     [Parameter]
     public Timeline Page { get; set; } = null!;
@@ -93,11 +95,6 @@ public partial class TimelineTrigger
 
     private bool Can(Quartz.HttpApiContract.WireRoute route) => Authorization.Allows(Scheduler.ActiveSchedulerName, route);
 
-    private Task OnMenuToggledAsync() =>
-        Target is { } target
-            ? Page.ToggleTriggerMenuAsync(target, _actionsButton)
-            : Task.CompletedTask;
-
     private Task OnRunClickedAsync() => Target is { } target ? Page.RunNowAsync(target) : Task.CompletedTask;
 
     private Task OnResumeClickedAsync() => Target is { } target ? Page.ResumeTriggerAsync(target) : Task.CompletedTask;
@@ -106,7 +103,7 @@ public partial class TimelineTrigger
     {
         if (Target is { } target)
         {
-            Page.PromptPause(target);
+            Page.PromptPause(target, _menu?.Button ?? default);
         }
     }
 
@@ -116,7 +113,7 @@ public partial class TimelineTrigger
     {
         if (Target is { } target)
         {
-            Page.PromptUnschedule(target);
+            Page.PromptUnschedule(target, _menu?.Button ?? default);
         }
     }
 }

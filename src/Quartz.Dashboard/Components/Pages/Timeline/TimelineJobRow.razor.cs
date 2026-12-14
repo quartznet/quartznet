@@ -22,6 +22,7 @@
 
 using Microsoft.AspNetCore.Components;
 
+using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Models;
 using Quartz.Dashboard.Services.Timeline;
 
@@ -29,7 +30,8 @@ namespace Quartz.Dashboard.Components.Pages;
 
 public partial class TimelineJobRow
 {
-    private ElementReference _actionsButton;
+    /// <summary>The row's menu, whose button a dialog an item opens gives focus back to.</summary>
+    private MenuButton? _menu;
 
     [Parameter]
     public Timeline Page { get; set; } = null!;
@@ -57,11 +59,6 @@ public partial class TimelineJobRow
             ? Task.CompletedTask
             : Page.OnJobCollapsedChangedAsync(Row.Key, !State.IsJobCollapsed(Row.Key));
 
-    private Task OnMenuToggledAsync() =>
-        Target is { } target
-            ? Page.ToggleJobMenuAsync(target, _actionsButton)
-            : Task.CompletedTask;
-
     private Task OnRunClickedAsync() => Target is { } target ? Page.RunJobNowAsync(target) : Task.CompletedTask;
 
     private Task OnResumeClickedAsync() => Target is { } target ? Page.ResumeJobAsync(target) : Task.CompletedTask;
@@ -70,7 +67,7 @@ public partial class TimelineJobRow
     {
         if (Target is { } target)
         {
-            Page.PromptPauseJob(target);
+            Page.PromptPauseJob(target, _menu?.Button ?? default);
         }
     }
 
@@ -78,7 +75,7 @@ public partial class TimelineJobRow
     {
         if (Target is { } target)
         {
-            Page.PromptDeleteJob(target);
+            Page.PromptDeleteJob(target, _menu?.Button ?? default);
         }
     }
 }

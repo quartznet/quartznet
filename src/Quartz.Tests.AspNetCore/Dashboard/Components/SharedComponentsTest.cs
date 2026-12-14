@@ -111,12 +111,29 @@ public class SharedComponentsTest
         withRetry.Find("button").ClassList.Should().NotContain("qz-button-danger", "Retry is a way on, not a danger: it is outlined");
         withRetry.Find("button").Click();
         retries.Should().Be(1);
+    }
 
-        IRenderedComponent<ErrorAlert> notFound = context.Render<ErrorAlert>(parameters => parameters
-            .Add(x => x.Message, "Job 'billing.gone' was not found.")
-            .Add(x => x.NotFound, true)
-            .Add(x => x.OnRetry, EventCallback.Factory.Create(this, () => retries++)));
-        notFound.FindAll("button").Should().BeEmpty("a retry cannot bring back what is not there");
+    /// <summary>
+    /// A thing the scheduler does not hold is not a failure: no retry brings it back. The page says so as its main
+    /// content, with the scheduler's words, which name the key it looked for, and the way on, the thing's listing.
+    /// </summary>
+    [Test]
+    public void AThingThatIsNotThereIsSaidWithTheWayToItsListing()
+    {
+        IRenderedComponent<NotFoundState> notFound = context.Render<NotFoundState>(parameters => parameters
+            .Add(x => x.Title, "Job not found")
+            .Add(x => x.Text, "Job 'billing.gone' was not found.")
+            .Add(x => x.ListingPath, "jobs")
+            .Add(x => x.ListingLabel, "All jobs"));
+
+        IElement state = notFound.Find("[data-testid=not-found]");
+        state.HasAttribute("data-qz-main").Should().BeTrue("it stands in for the page's main content");
+        state.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("Job not found");
+        state.QuerySelector(".qz-empty-state-text")!.TextContent.Should().Be("Job 'billing.gone' was not found.");
+        IElement link = state.QuerySelector("a")!;
+        link.GetAttribute("href").Should().Be("quartz/jobs");
+        link.TextContent.Should().Be("All jobs");
+        notFound.FindAll("button").Should().BeEmpty("there is nothing to retry");
     }
 
     [Test]
@@ -262,6 +279,30 @@ public class SharedComponentsTest
         badge.Find(".qz-key-badge-value").TextContent.Should().Be("reports.nightly");
         badge.Find(".qz-key-badge").GetAttribute("title").Should().Be("reports.nightly",
             "the whole key is on hover as well");
+        badge.FindAll("a").Should().BeEmpty("a key given no page to lead to is not a link");
+    }
+
+    /// <summary>
+    /// A key that leads to its page is a link, and its copy button stands beside the link, not inside it: a listing
+    /// wrapped the whole badge in a link, which put a button inside an <c>a</c> and read "Copy key" as part of the
+    /// link's name.
+    /// </summary>
+    [Test]
+    public void AKeyThatLeadsToItsPageIsALinkBesideItsCopyButton()
+    {
+        IRenderedComponent<KeyBadge> badge = context.Render<KeyBadge>(parameters => parameters
+            .Add(x => x.GroupName, "reports")
+            .Add(x => x.ItemName, "nightly")
+            .Add(x => x.Href, "quartz/triggers/reports/nightly")
+            .Add(x => x.LinkTestId, "key-link"));
+
+        IElement link = badge.Find("a");
+        link.GetAttribute("href").Should().Be("quartz/triggers/reports/nightly");
+        link.GetAttribute("data-testid").Should().Be("key-link");
+        link.ClassList.Should().Contain("qz-key-badge-value", "the link is the key's text, which the listings wrap");
+        link.TextContent.Should().Be("reports.nightly", "the link's name is the key alone");
+        badge.ControlsInsideLinks().Should().BeEmpty();
+        badge.Find(".qz-key-badge-copy").ParentElement.Should().BeSameAs(link.ParentElement, "the copy button is the link's sibling");
     }
 
     /// <summary>
@@ -424,22 +465,16 @@ public class SharedComponentsTest
             "the grid column is the viewport's width, not that of the widest thing in it");
         Rule(css, ".qz-section > h2").Should().Contain("overflow-wrap: anywhere;",
             "a long unbroken group name breaks rather than widening the page");
-        Rule(css, ".qz-row > h2").Should().Contain("overflow-wrap: anywhere;",
-            "the Jobs page's group heading shares a row with the group's state, and breaks the same way");
+        Rule(css, ".qz-group-heading > h2").Should().Contain("overflow-wrap: anywhere;",
+            "a listing's group heading shares a row with the group's state and actions, and breaks the same way");
 
         // With the column no wider than the viewport, a fixed-layout table's key columns get what its fixed
-        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 596px (last run 168, Failing 112, Succeeds
-        // within 96, actions 220), and below 1440px History 604px.
-        NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(596 + 276,
+        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 660px (last run 168, last success 108,
+        // Failing 112, Succeeds within 96, actions 176), and below 1440px History 604px.
+        NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(660 + 212,
             "the job's key and its Copy button keep their width and the table scrolls instead");
-        css.Should().MatchRegex(@"@media \(max-width: 1279px\) \{\s*\.qz-jobs-table \.qz-col-details \{\s*display: none;",
-            "below 1280px Details gives the key its width, since the whole row opens the job");
-        css.Should().MatchRegex(@"@media \(max-width: 1439px\) \{\s*\.qz-jobs-table \.qz-col-last-success \{\s*display: none;",
-            "below 1440px Last success does, so the key keeps about 18rem");
         css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{\s*\.qz-jobs-table \{\s*min-width: 0;",
-            "from a 768px window the table fits its card rather than scrolling in it");
-        css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{[^@]*\.qz-jobs-table td\.qz-col-actions \.qz-actions \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);",
-            "there its four action buttons sit two by two: stacked one under another, they made each row about 170px tall");
+            "from a 768px window the table fits its card rather than scrolling in it: Last success and Succeeds within give way there");
         NarrowMinWidth(css, 1439, ".qz-history-table").Should().BeGreaterThanOrEqualTo(604 + 2 * 184,
             "the job's and the trigger's keys keep 11.5rem each and the table scrolls instead; HistoryPageTest holds every step");
 

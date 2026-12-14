@@ -28,7 +28,7 @@
 
     @if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Main="@(_fireInstances.Count == 0)" Message="@_error" OnRetry="LoadDataAsync" />
     }
 
     @if (_fireInstances.Count == 0)
@@ -36,12 +36,12 @@
         @* Nothing to list: the sentence that says so, unless the read is still out or failed, which the lines above say. *@
         @if (!_isLoading && string.IsNullOrWhiteSpace(_error))
         {
-            <EmptyState Icon="circle-play" Title="Nothing is running" Text="No jobs currently executing. A job shows here, with its progress and its log, while it runs." />
+            <EmptyState Main="true" Icon="circle-play" Title="Nothing is running" Text="No jobs currently executing. A job shows here, with its progress and its log, while it runs." />
         }
     }
     else
     {
-    <div class="qz-table-scroll qz-executing-scroll">
+    <div class="qz-table-scroll qz-executing-scroll" data-qz-main>
     @* A fixed layout, every column sized but Job and Trigger, which take the rest and never less than 12rem each:
        below that the table scrolls inside this box, whose width also decides the stylesheet's wider steps. The actions
        column is as wide as its buttons, two of them when Interrupt is offered. *@

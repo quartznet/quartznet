@@ -21,12 +21,13 @@
    on load, on a change and on Refresh, never on a timer: one read can compute over thousands of triggers. *@
 <div class="qz-page qz-agenda">
     <PageHeader Title="Agenda">
+        <TitleAside>
+            @* Beside the title, as the Timeline's live badge is, so the header is one row and the fires start a row sooner. *@
+            <span class="qz-tag qz-agenda-zone" data-testid="agenda-zone">Times in @ZoneLabel</span>
+        </TitleAside>
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
         </Actions>
-        <ChildContent>
-            <p class="qz-page-description qz-agenda-zone" data-testid="agenda-zone">Times in @ZoneLabel</p>
-        </ChildContent>
     </PageHeader>
 
     @* The windows most asked for are one press each; a window of its own and a group are the fields, applied together. *@
@@ -119,7 +120,7 @@
     @if (_invalid)
     {
         @* The inputs say a window the page refused, so what was listed for the last one would read as theirs. *@
-        <p class="qz-muted" data-testid="agenda-invalid">Nothing is listed until the window is one the agenda can show.</p>
+        <EmptyState Main="true" Icon="calendar-clock" Title="No window to list" Text="Nothing is listed until the window is one the agenda can show." TestId="agenda-invalid" />
     }
     else if (_isLoading)
     {
@@ -127,21 +128,22 @@
     }
     else if (_unavailable is { } unavailable)
     {
-        <p class="qz-muted" role="status" data-testid="agenda-unavailable">@unavailable</p>
+        <EmptyState Main="true" Icon="calendar-clock" Title="No agenda for this scheduler" Text="@unavailable" TestId="agenda-unavailable" />
     }
     else if (_refusal is { } refusal)
     {
-        <p class="qz-form-errors" role="alert" data-testid="agenda-refusal">@refusal</p>
+        <p class="qz-form-errors" role="alert" data-testid="agenda-refusal" data-qz-main>@refusal</p>
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_result is { } result)
     {
         @if (result.Fires.Count == 0)
         {
-            <EmptyState Icon="calendar-clock"
+            <EmptyState Main="true"
+                        Icon="calendar-clock"
                         Title="Nothing fires in this window"
                         Text="@("Nothing fires between " + FormatWhen(result.FromUtc) + " and " + FormatWhen(result.ToUtc) + GroupWords + ".")"
                         TestId="agenda-empty">
@@ -179,7 +181,7 @@
             List<AgendaHour> hours = HoursOf(result);
             bool showOffsets = hours.Select(static hour => hour.Start.Offset).Distinct().Skip(1).Any();
             bool canSelect = CanSelect;
-            <div class="qz-table-scroll qz-agenda-listing" data-testid="agenda-listing">
+            <div class="qz-table-scroll qz-agenda-listing" data-testid="agenda-listing" data-qz-main>
                 <table class="@(canSelect ? "qz-table qz-agenda-table qz-agenda-selectable" : "qz-table qz-agenda-table")">
                     <thead>
                         <tr>

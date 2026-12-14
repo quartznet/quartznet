@@ -70,14 +70,10 @@ internal static class DashboardIcons
         ["pause"] = new("""<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>"""),
         // Stat: Misfires
         ["alarm-clock-off"] = new("""<path d="M6.87 6.87a8 8 0 1 0 11.26 11.26"/><path d="M19.9 14.25a8 8 0 0 0-9.15-9.15"/><path d="m22 6-3-3"/><path d="M6.26 18.67 4 21"/><path d="m2 2 20 20"/><path d="M4 4 2 6"/>"""),
-        // Stat: Runs
+        // History: the button that opens its chart
         ["chart-column"] = new("""<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>"""),
-        // Stat: Success rate; success toast
+        // Success toast
         ["circle-check"] = new("""<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>"""),
-        // Stat: Longest run, Avg duration
-        ["timer"] = new("""<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>"""),
-        // Stat: P95 duration
-        ["trending-up"] = new("""<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>"""),
         // Error alert and toast
         ["circle-alert"] = new("""<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>"""),
         // Info toast
@@ -100,6 +96,8 @@ internal static class DashboardIcons
         ["power"] = new("""<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"""),
         // Timeline: an open section, an actions menu
         ["chevron-down"] = new("""<path d="m6 9 6 6 6-6"/>"""),
+        // A row's rare actions: the button of a MenuButton
+        ["ellipsis"] = new("""<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"""),
         // Timeline: a closed section
         ["chevron-right"] = new("""<path d="m9 18 6-6-6-6"/>"""),
         // Header: the display settings (time zone and theme) where the header is too narrow for them

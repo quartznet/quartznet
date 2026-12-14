@@ -1,0 +1,68 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@* A row's or a page's rare actions behind one button, so a listing's row keeps one line of actions and a destructive
+   one is not a red button on every row (maintainers/dashboard-ui.md). The list is a native popover: the browser puts
+   it over everything, so a table that scrolls inside its card cannot clip it, closes it on Escape and on a click
+   beside it, and gives focus back to the button. The stylesheet places it by the button, its anchor; a browser
+   without anchor positioning draws it centred, which still works. The items are buttons in the order they are
+   written, reached with Tab: it is a list of actions, not an ARIA menu, so it owes no arrow keys. *@
+<span class="qz-menu">
+    <button type="button"
+            class="qz-button qz-button-ghost qz-menu-button"
+            popovertarget="@_id"
+            style="anchor-name: @_anchor"
+            aria-label="@Label"
+            title="@Label"
+            data-testid="@TestId"
+            @ref="Button">
+        <DashboardIcon Name="ellipsis" />
+    </button>
+    <div class="qz-menu-popover" id="@_id" popover="auto" style="position-anchor: @_anchor" data-testid="menu-items">
+        <CascadingValue Value="@_id" Name="@MenuItem.MenuIdName" IsFixed="true">@ChildContent</CascadingValue>
+    </div>
+</span>
+
+@code {
+    private static int s_lastId;
+
+    private readonly string _id;
+    private readonly string _anchor;
+
+    public MenuButton()
+    {
+        // Unique in the page: the button names the list it opens by id, and the list its anchor by name.
+        int number = Interlocked.Increment(ref s_lastId);
+        _id = "qz-menu-" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _anchor = "--" + _id;
+    }
+
+    /// <summary>What the button does, for a screen reader and as its tooltip: it shows no words. Names what it acts on, <c>More actions for reports.nightly</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>The <see cref="MenuItem" />s, in the order they are listed.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The button's test id.</summary>
+    [Parameter]
+    public string? TestId { get; set; } = "menu-button";
+
+    /// <summary>
+    /// The button, which a dialog an item opens gives focus back to: the item itself is gone with the list by then.
+    /// </summary>
+    public ElementReference Button { get; private set; }
+}

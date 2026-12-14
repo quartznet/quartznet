@@ -28,13 +28,17 @@
     {
         <LoadingSpinner />
     }
+    else if (_notFound)
+    {
+        <NotFoundState Title="Job not found" Text="@_error" ListingPath="jobs" ListingLabel="All jobs" />
+    }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_job is null)
     {
-        <p class="qz-muted">Job not found.</p>
+        <NotFoundState Title="Job not found" ListingPath="jobs" ListingLabel="All jobs" />
     }
     else
     {
@@ -47,16 +51,18 @@
                 <a class="qz-details-link" href="@GetHistoryPathForJob(Group, Name)">View execution history</a>
             </div>
         </div>
-        @if (CanPause || CanResume || CanTrigger || CanDelete)
+        @* Pause or Resume, whichever the job's triggers allow, and both only while some are paused and some are not
+           or their states are not known (maintainers/dashboard-ui.md). *@
+        @if (ShowsPause || ShowsResume || CanTrigger || CanDelete)
         {
             <div class="qz-actions qz-detail-actions">
-                @if (CanPause)
+                @if (ShowsPause)
                 {
                     <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
                 }
-                @if (CanResume)
+                @if (ShowsResume)
                 {
-                    <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
+                    <button type="button" class="qz-button" @ref="_resumeButton" @onclick="ResumeAsync">Resume</button>
                 }
                 @if (CanTrigger)
                 {
@@ -69,195 +75,201 @@
             </div>
         }
 
-        <div class="qz-table-scroll">
-            <table class="qz-table">
-                <tbody>
-                    <tr><th>Type</th><td>@_job.JobType</td></tr>
-                    <tr><th>Description</th><td>@_job.Description</td></tr>
-                    <tr><th>Durable</th><td>@_job.Durable</td></tr>
-                    <tr><th>Requests recovery</th><td>@_job.RequestsRecovery</td></tr>
-                    <tr><th>Disallow concurrent execution</th><td>@_job.ConcurrentExecutionDisallowed</td></tr>
-                    <tr><th>Persist job data after execution</th><td>@_job.PersistJobDataAfterExecution</td></tr>
-                    <tr><th>Job timeout</th><td data-testid="job-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_job.JobDataMap)</td></tr>
-                </tbody>
-            </table>
-        </div>
-
-        @* Whether the job needs attention, and the window it is held to (#4502): the verdict, so above the runs it is made
-           from. Left out where the source cannot say. *@
-        @if (_health is { } health)
-        {
-            <JobHealthPanel Health="@health" />
-        }
-
-        @if (_statusKept)
-        {
-            <h2>Runs</h2>
-            @if (_status is null)
+        @* The page leads with what a visitor comes for (maintainers/dashboard-ui.md): whether the job needs attention and
+           how its runs went, then its triggers, then the chart, and last what the job is, which changes least. One
+           element holds them, the page's main content, laid out as the page lays out its own children. *@
+        <div class="qz-detail-body" data-qz-main>
+            @* Whether the job needs attention, and the window it is held to (#4502): the verdict, so above the runs it is made
+               from. Left out where the source cannot say. *@
+            @if (_health is { } health)
             {
-                <p class="qz-muted" data-testid="job-run-status-none">No run of this job has been recorded.</p>
+                <JobHealthPanel Health="@health" />
+            }
+
+            @if (_statusKept)
+            {
+                <h2>Runs</h2>
+                @if (_status is null)
+                {
+                    <p class="qz-muted" data-testid="job-run-status-none">No run of this job has been recorded.</p>
+                }
+                else
+                {
+                    <div class="qz-table-scroll">
+                        <table class="qz-table" data-testid="job-run-status">
+                            <tbody>
+                                <tr>
+                                    <th>Last run</th>
+                                    <td class="qz-job-status-last-run">
+                                        <span class="qz-run-summary">
+                                            <StateIndicator State="@RunResultDisplay.Label(_status.LastResult)" />
+                                            @if (_status.LastEntryId is { Length: > 0 } entryId)
+                                            {
+                                                <a class="qz-details-link" href="@GetExecutionPath(entryId)">@Scheduler.FormatInSelectedTimeZone(_status.LastFiredAtUtc)</a>
+                                            }
+                                            else
+                                            {
+                                                <span>@Scheduler.FormatInSelectedTimeZone(_status.LastFiredAtUtc)</span>
+                                            }
+                                            <span class="qz-muted">on @(_status.LastSchedulerInstanceId ?? "—")</span>
+                                        </span>
+                                    </td>
+                                </tr>
+                                <tr><th>Last summary</th><td>@(string.IsNullOrEmpty(_status.LastSummary) ? "—" : _status.LastSummary)</td></tr>
+                                <tr><th>Last success</th><td class="qz-job-status-last-success">@(_status.LastSucceededAtUtc is { } succeeded ? Scheduler.FormatInSelectedTimeZone(succeeded) : "never")</td></tr>
+                                <tr>
+                                    <th>Last failure</th>
+                                    <td class="qz-job-status-last-failure">
+                                        @if (_status.LastFailedAtUtc is { } failed)
+                                        {
+                                            <span class="qz-run-summary">
+                                                <span>@Scheduler.FormatInSelectedTimeZone(failed)</span>
+                                                <span class="qz-muted">@_status.LastFailureMessage</span>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            @("never")
+                                        }
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th>Failing</th>
+                                    <td class="qz-job-status-failing">
+                                        @if (_status.ConsecutiveFailures > 0)
+                                        {
+                                            <span class="qz-failing-badge">@("failing ×" + _status.ConsecutiveFailures.ToString(System.Globalization.CultureInfo.InvariantCulture))</span>
+                                        }
+                                        else
+                                        {
+                                            @("no")
+                                        }
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th>Recorded</th>
+                                    <td class="qz-job-status-counts">@_status.RunCount run(s), @_status.FailureCount failed for good, since @Scheduler.FormatInSelectedTimeZone(_status.FirstFiredAtUtc)</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+
+            <h2>Associated triggers</h2>
+            @if (CanSchedule)
+            {
+                <div class="qz-actions qz-group-actions">
+                    <button type="button" class="qz-button qz-add-trigger-open" disabled="@_adding" @ref="_addOpener" @onclick="StartAdding">Add trigger</button>
+                </div>
+            }
+            @if (_adding && CanSchedule)
+            {
+                <AddTriggerForm Job="@JobKey" OnAdded="OnTriggerAddedAsync" OnCancel="CancelAdding" />
+            }
+            @if (_triggers.Count == 0)
+            {
+                <p class="qz-muted">No associated triggers.</p>
             }
             else
             {
                 <div class="qz-table-scroll">
-                    <table class="qz-table" data-testid="job-run-status">
-                        <tbody>
+                    <table class="qz-table qz-job-triggers-table">
+                        <thead>
                             <tr>
-                                <th>Last run</th>
-                                <td class="qz-job-status-last-run">
-                                    <span class="qz-run-summary">
-                                        <StateIndicator State="@RunResultDisplay.Label(_status.LastResult)" />
-                                        @if (_status.LastEntryId is { Length: > 0 } entryId)
+                                <th>Trigger</th>
+                                <th>Type</th>
+                                <th>Schedule</th>
+                                <th>State</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (TriggerHeaderDto trigger in _triggers)
+                            {
+                                string triggerGroup = trigger.Group;
+                                string triggerName = trigger.Name;
+                                string triggerType = trigger.TriggerType ?? string.Empty;
+                                string triggerState = trigger.State?.ToString() ?? "Unknown";
+                                <tr>
+                                    <td class="qz-col-key">
+                                        @if (_focusTrigger is { } added && added.Group == triggerGroup && added.Name == triggerName)
                                         {
-                                            <a class="qz-details-link" href="@GetExecutionPath(entryId)">@Scheduler.FormatInSelectedTimeZone(_status.LastFiredAtUtc)</a>
+                                            @* The trigger just added, which takes focus from the form that closed. *@
+                                            <KeyBadge GroupName="@triggerGroup"
+                                                      ItemName="@triggerName"
+                                                      Href="@GetTriggerPath(triggerGroup, triggerName)"
+                                                      LinkTestId="added-trigger-link"
+                                                      @ref="_addedTrigger" />
                                         }
                                         else
                                         {
-                                            <span>@Scheduler.FormatInSelectedTimeZone(_status.LastFiredAtUtc)</span>
+                                            <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" Href="@GetTriggerPath(triggerGroup, triggerName)" />
                                         }
-                                        <span class="qz-muted">on @(_status.LastSchedulerInstanceId ?? "—")</span>
-                                    </span>
-                                </td>
-                            </tr>
-                            <tr><th>Last summary</th><td>@(string.IsNullOrEmpty(_status.LastSummary) ? "—" : _status.LastSummary)</td></tr>
-                            <tr><th>Last success</th><td class="qz-job-status-last-success">@(_status.LastSucceededAtUtc is { } succeeded ? Scheduler.FormatInSelectedTimeZone(succeeded) : "never")</td></tr>
-                            <tr>
-                                <th>Last failure</th>
-                                <td class="qz-job-status-last-failure">
-                                    @if (_status.LastFailedAtUtc is { } failed)
-                                    {
-                                        <span class="qz-run-summary">
-                                            <span>@Scheduler.FormatInSelectedTimeZone(failed)</span>
-                                            <span class="qz-muted">@_status.LastFailureMessage</span>
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        @("never")
-                                    }
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Failing</th>
-                                <td class="qz-job-status-failing">
-                                    @if (_status.ConsecutiveFailures > 0)
-                                    {
-                                        <span class="qz-failing-badge">@("failing ×" + _status.ConsecutiveFailures.ToString(System.Globalization.CultureInfo.InvariantCulture))</span>
-                                    }
-                                    else
-                                    {
-                                        @("no")
-                                    }
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Recorded</th>
-                                <td class="qz-job-status-counts">@_status.RunCount run(s), @_status.FailureCount failed for good, since @Scheduler.FormatInSelectedTimeZone(_status.FirstFiredAtUtc)</td>
-                            </tr>
+                                    </td>
+                                    <td>@(triggerType is { Length: > 0 } ? triggerType : "—")</td>
+                                    <td class="qz-col-schedule"><ScheduleCell Trigger="@trigger" /></td>
+                                    <td>
+                                        <StateIndicator State="@triggerState" />
+                                        <PauseNote Pause="@trigger.Pause" />
+                                    </td>
+                                </tr>
+                            }
                         </tbody>
                     </table>
                 </div>
             }
-        }
 
-        @* The job's runs over time, read with the window chosen here; left out where the source cannot count. *@
-        <RunStatisticsChart Statistics="@_statistics?.Statistics"
-                            From="@_statistics?.From"
-                            Before="@(_statistics?.Before ?? default)"
-                            Scope="@_window.Scope"
-                            HeadingId="job-run-statistics">
-            <Controls>
-                <span class="qz-run-window">
-                    <label class="qz-form-label" for="job-run-window">Window</label>
-                    <select id="job-run-window"
-                            class="qz-select"
-                            data-testid="job-run-window"
-                            value="@_window.Key"
-                            @onchange="OnWindowChangedAsync">
-                        @foreach (RunStatisticsWindow window in RunStatisticsWindow.Offered)
-                        {
-                            <option value="@window.Key">@window.Label</option>
-                        }
-                    </select>
-                </span>
-            </Controls>
-        </RunStatisticsChart>
+            @* The job's runs over time, read with the window chosen here; left out where the source cannot count. *@
+            <RunStatisticsChart Statistics="@_statistics?.Statistics"
+                                From="@_statistics?.From"
+                                Before="@(_statistics?.Before ?? default)"
+                                Scope="@_window.Scope"
+                                HeadingId="job-run-statistics">
+                <Controls>
+                    <span class="qz-run-window">
+                        <label class="qz-form-label" for="job-run-window">Window</label>
+                        <select id="job-run-window"
+                                class="qz-select"
+                                data-testid="job-run-window"
+                                value="@_window.Key"
+                                @onchange="OnWindowChangedAsync">
+                            @foreach (RunStatisticsWindow window in RunStatisticsWindow.Offered)
+                            {
+                                <option value="@window.Key">@window.Label</option>
+                            }
+                        </select>
+                    </span>
+                </Controls>
+            </RunStatisticsChart>
 
-        <h2>JobDataMap</h2>
-        <JobDataMapEditor DataMap="@JobDataMap" ReadOnly="true" />
-        @if (CanTriggerWithData)
-        {
-            <h2>Trigger with JobDataMap overrides</h2>
-            <p class="qz-muted">Provide optional override values that will be merged for this trigger run.</p>
-            <JobDataMapEditor DataMap="@_triggerDataMap" ReadOnly="false" />
-            <div class="qz-actions qz-group-actions">
-                <button type="button" class="qz-button qz-button-primary" disabled="@_triggering" @onclick="TriggerWithDataAsync">Trigger with overrides</button>
-                <button type="button" class="qz-button" @onclick="ResetTriggerDataMapAsync">Reset</button>
-            </div>
-        }
-
-        <h2>Associated triggers</h2>
-        @if (CanSchedule)
-        {
-            <div class="qz-actions qz-group-actions">
-                <button type="button" class="qz-button qz-add-trigger-open" disabled="@_adding" @ref="_addOpener" @onclick="StartAdding">Add trigger</button>
-            </div>
-        }
-        @if (_adding && CanSchedule)
-        {
-            <AddTriggerForm Job="@JobKey" OnAdded="OnTriggerAddedAsync" OnCancel="CancelAdding" />
-        }
-        @if (_triggers.Count == 0)
-        {
-            <p class="qz-muted">No associated triggers.</p>
-        }
-        else
-        {
+            <h2>Definition</h2>
             <div class="qz-table-scroll">
-                <table class="qz-table qz-job-triggers-table">
-                    <thead>
-                        <tr>
-                            <th>Trigger</th>
-                            <th>Type</th>
-                            <th>Schedule</th>
-                            <th>State</th>
-                        </tr>
-                    </thead>
+                <table class="qz-table">
                     <tbody>
-                        @foreach (TriggerHeaderDto trigger in _triggers)
-                        {
-                            string triggerGroup = trigger.Group;
-                            string triggerName = trigger.Name;
-                            string triggerType = trigger.TriggerType ?? string.Empty;
-                            string triggerState = trigger.State?.ToString() ?? "Unknown";
-                            <tr>
-                                <td class="qz-col-key">
-                                    @if (_focusTrigger is { } added && added.Group == triggerGroup && added.Name == triggerName)
-                                    {
-                                        @* The trigger just added, which takes focus from the form that closed. *@
-                                        <a href="@GetTriggerPath(triggerGroup, triggerName)" data-testid="added-trigger-link" @ref="_addedTriggerLink">
-                                            <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
-                                        </a>
-                                    }
-                                    else
-                                    {
-                                        <a href="@GetTriggerPath(triggerGroup, triggerName)">
-                                            <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
-                                        </a>
-                                    }
-                                </td>
-                                <td>@(triggerType is { Length: > 0 } ? triggerType : "—")</td>
-                                <td class="qz-col-schedule"><ScheduleCell Trigger="@trigger" /></td>
-                                <td>
-                                    <StateIndicator State="@triggerState" />
-                                    <PauseNote Pause="@trigger.Pause" />
-                                </td>
-                            </tr>
-                        }
+                        <tr><th>Type</th><td>@_job.JobType</td></tr>
+                        <tr><th>Description</th><td>@_job.Description</td></tr>
+                        <tr><th>Durable</th><td>@_job.Durable</td></tr>
+                        <tr><th>Requests recovery</th><td>@_job.RequestsRecovery</td></tr>
+                        <tr><th>Disallow concurrent execution</th><td>@_job.ConcurrentExecutionDisallowed</td></tr>
+                        <tr><th>Persist job data after execution</th><td>@_job.PersistJobDataAfterExecution</td></tr>
+                        <tr><th>Job timeout</th><td data-testid="job-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_job.JobDataMap)</td></tr>
                     </tbody>
                 </table>
             </div>
-        }
+
+            <h2>JobDataMap</h2>
+            <JobDataMapEditor DataMap="@JobDataMap" ReadOnly="true" />
+            @if (CanTriggerWithData)
+            {
+                <h2>Trigger with JobDataMap overrides</h2>
+                <p class="qz-muted">Provide optional override values that will be merged for this trigger run.</p>
+                <JobDataMapEditor DataMap="@_triggerDataMap" ReadOnly="false" />
+                <div class="qz-actions qz-group-actions">
+                    <button type="button" class="qz-button qz-button-primary" disabled="@_triggering" @onclick="TriggerWithDataAsync">Trigger with overrides</button>
+                    <button type="button" class="qz-button" @onclick="ResetTriggerDataMapAsync">Reset</button>
+                </div>
+            }
+        </div>
     }
 </div>
 
@@ -379,6 +391,17 @@
     private bool CanTrigger => Can(Quartz.HttpApiContract.SchedulerRoutes.TriggerJob);
 
     /// <summary>
+    /// Whether the page knows what pausing or resuming the job would change: it has triggers, and every one says its
+    /// state. A job with none, or a source that does not say, is offered both, as before.
+    /// </summary>
+    private bool TriggerStatesKnown => _triggers.Count > 0 && _triggers.All(static trigger => trigger.State is not null);
+
+    /// <summary>Pause is offered while a trigger of the job is not paused, and Resume while one is.</summary>
+    private bool ShowsPause => CanPause && (!TriggerStatesKnown || _triggers.Any(static trigger => trigger.State != TriggerState.Paused));
+
+    private bool ShowsResume => CanResume && (!TriggerStatesKnown || _triggers.Any(static trigger => trigger.State == TriggerState.Paused));
+
+    /// <summary>
     /// Triggering with job data, which an operation policy asks at Administer: a stored <c>NativeJob</c>
     /// runs the command its job data names.
     /// </summary>
@@ -393,25 +416,37 @@
     private bool _adding;
 
     private ElementReference _addOpener;
-    private ElementReference _addedTriggerLink;
+
+    /// <summary>The key of the trigger just added, whose link takes focus.</summary>
+    private KeyBadge? _addedTrigger;
 
     // The controls that open a dialog, which focus goes back to as it closes, and the heading, where it goes when a read
     // has taken the control away by then: the job read as gone, or a read that failed, leaves no actions.
     private ElementReference _pauseButton;
+    private ElementReference _resumeButton;
     private ElementReference _deleteButton;
     private ElementReference _heading;
 
     /// <summary>The trigger just added, whose link takes focus once the job's triggers are drawn again.</summary>
     private TriggerKeyDto? _focusTrigger;
 
-    /// <summary>Where focus goes after the next render, once the form that had it has closed.</summary>
-    private FocusAfterAdd _pendingFocus;
+    /// <summary>Where focus goes after the next render, once the form or the button that had it has gone.</summary>
+    private PageFocus _pendingFocus;
 
-    private enum FocusAfterAdd
+    private enum PageFocus
     {
         None,
         Opener,
         AddedTrigger,
+
+        /// <summary>Pause, which took Resume's place once no trigger of the job was paused.</summary>
+        Pause,
+
+        /// <summary>Resume, which took Pause's place once every trigger of the job was paused.</summary>
+        Resume,
+
+        /// <summary>The heading, where the button that had focus has gone and nothing took its place.</summary>
+        Heading,
     }
 
     private JobKeyDto JobKey => new(Group, Name);
@@ -721,27 +756,41 @@
         return Task.CompletedTask;
     }
 
-    private Task PauseAsync(string? reason)
+    /// <remarks>
+    /// The read after the action can take Pause away: every trigger of the job is paused now, so the page offers Resume
+    /// in its place. The dialog gave focus back to Pause before the call, so focus then goes on to Resume, or to the
+    /// heading where there is none, and never falls to the page's body.
+    /// </remarks>
+    private async Task PauseAsync(string? reason)
     {
         _showPausePrompt = false;
         PauseDetails details = ActionLog.PauseDetailsFor(reason);
-        return ExecuteMutatingActionAsync(
+        await ExecuteMutatingActionAsync(
             () => Api.PauseJobWith(Scheduler.ActiveSchedulerName!, JobKey, details),
             "Paused job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
             "Job " + DisplayValueHelper.FormatKey(Group, Name) + " was not paused - it no longer exists.",
             actionName: "PauseJob",
             target: DisplayValueHelper.FormatKey(Group, Name),
             note: DashboardActionLog.PauseNote(details));
+        if (!ShowsPause)
+        {
+            _pendingFocus = ShowsResume ? PageFocus.Resume : PageFocus.Heading;
+        }
     }
 
-    private Task ResumeAsync()
+    /// <remarks>As <see cref="PauseAsync" />, the other way: Resume goes once no trigger of the job is paused.</remarks>
+    private async Task ResumeAsync()
     {
-        return ExecuteMutatingActionAsync(
+        await ExecuteMutatingActionAsync(
             () => Api.ResumeJob(Scheduler.ActiveSchedulerName!, JobKey),
             "Resumed job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
             "Job " + DisplayValueHelper.FormatKey(Group, Name) + " was not resumed - it no longer exists.",
             actionName: "ResumeJob",
             target: DisplayValueHelper.FormatKey(Group, Name));
+        if (!ShowsResume)
+        {
+            _pendingFocus = ShowsPause ? PageFocus.Pause : PageFocus.Heading;
+        }
     }
 
     private Task TriggerAsync()
@@ -913,7 +962,7 @@
     private void CancelAdding()
     {
         _adding = false;
-        _pendingFocus = FocusAfterAdd.Opener;
+        _pendingFocus = PageFocus.Opener;
     }
 
     /// <summary>
@@ -929,22 +978,30 @@
         }
 
         _focusTrigger = _triggers.Any(trigger => trigger.Group == key.Group && trigger.Name == key.Name) ? key : null;
-        _pendingFocus = _focusTrigger is null ? FocusAfterAdd.Opener : FocusAfterAdd.AddedTrigger;
+        _pendingFocus = _focusTrigger is null ? PageFocus.Opener : PageFocus.AddedTrigger;
     }
 
-    /// <summary>Focus never falls to the page's body when the form that had it closes.</summary>
+    /// <summary>Focus never falls to the page's body when the form or the button that had it goes.</summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        FocusAfterAdd pending = _pendingFocus;
-        if (pending == FocusAfterAdd.None)
+        PageFocus pending = _pendingFocus;
+        if (pending == PageFocus.None)
         {
             return;
         }
 
-        _pendingFocus = FocusAfterAdd.None;
+        _pendingFocus = PageFocus.None;
         try
         {
-            await (pending == FocusAfterAdd.AddedTrigger ? _addedTriggerLink : _addOpener).FocusAsync();
+            ElementReference target = pending switch
+            {
+                PageFocus.AddedTrigger => _addedTrigger?.Link ?? default,
+                PageFocus.Pause => _pauseButton,
+                PageFocus.Resume => _resumeButton,
+                PageFocus.Heading => _heading,
+                _ => _addOpener,
+            };
+            await target.FocusAsync();
         }
         catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
         {

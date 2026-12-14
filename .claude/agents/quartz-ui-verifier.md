@@ -34,7 +34,9 @@ repository. Scripts, screenshots and logs go in the scratchpad directory, or whe
 3. **Capture each page on the checklist** at 1440×900 and at 1024×768, in both themes if the page has a
    toggle.
 4. **Collect per page:** every `console.error` and `console.warn`, every response of 400 or above, every
-   error region the page renders, and what the checklist says should be there but is not.
+   error region the page renders, and what the checklist says should be there but is not. At 1440×900,
+   report where the page's `[data-qz-main]` starts, in pixels from the window's top, and how many there are:
+   `maintainers/dashboard-ui.md` gives the budget, and a settled page has exactly one.
 5. **Judge the look and feel and the UX** of every page the change touches, as a careful operator would:
    - **Consistency:** the change uses the dashboard's existing components, spacing, typography, colours and
      icons (`quartz-dashboard.css`); nothing looks bolted on.

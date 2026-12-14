@@ -496,6 +496,7 @@ public class DashboardPageTest
         IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
 
         page.Markup.Should().Contain("registered but has not been created");
+        page.MainContent().ClassList.Should().Contain("qz-empty-state", "what stands in for the overview is its main content");
         page.FindAll(".qz-stat-card").Should().BeEmpty("there is nothing to count");
         A.CallTo(() => context.Api.GetScheduler("acme", A<CancellationToken>._)).MustNotHaveHappened();
     }
@@ -825,6 +826,27 @@ public class DashboardPageTest
                 ("Resume all", "qz-button"),
                 ("Shutdown", "qz-button qz-button-danger-outline")
             ]));
+    }
+
+    /// <summary>
+    /// What needs attention leads the Overview (maintainers/dashboard-ui.md), over the counts that stood before it, and
+    /// a count that a page lists is the link to that page: a number is a tile where it leads somewhere.
+    /// </summary>
+    [Test]
+    public void NeedsAttentionLeadsAndACountLinksToWhatItCounts()
+    {
+        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=overview-stats]"));
+        page.Find("[data-qz-main]").GetAttribute("data-testid").Should().Be("needs-attention");
+        string markup = page.Markup;
+        markup.IndexOf("data-testid=\"needs-attention\"", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("data-testid=\"overview-stats\"", StringComparison.Ordinal));
+        page.StatCardLinkHref("Total Jobs").Should().Be("quartz/jobs");
+        page.StatCardLinkHref("Total Triggers").Should().Be("quartz/triggers");
+        page.StatCardLinkHref("Currently Executing").Should().Be("quartz/executing");
+        page.StatCardLinkHref("Error Triggers").Should().Be("quartz/triggers?state=Error");
+        page.StatCardLinkHref("Paused Groups").Should().BeNull("paused groups have no listing of their own");
     }
 
     /// <summary>

@@ -85,6 +85,27 @@ internal sealed class DashboardScript
         return await jsRuntime.InvokeAsync<TValue>(identifier, args).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// Stores a display preference in the browser: local storage, and the cookie the next prerender reads. A browser
+    /// that cannot be reached, as during a prerender, keeps what it had: the choice still holds for this circuit.
+    /// </summary>
+    public async ValueTask SetPreference(string key, string value)
+    {
+        try
+        {
+            await InvokeVoidAsync("quartzDashboardPrefs.set", key, value).ConfigureAwait(true);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
     private Task LoadAsync()
     {
         if (loading is null || loading.IsFaulted || loading.IsCanceled)

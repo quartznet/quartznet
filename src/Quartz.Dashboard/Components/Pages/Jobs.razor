@@ -39,7 +39,7 @@
 
     @* Where focus goes when the control that had it is gone: a row's Delete takes its row away, and focus must not
        fall to the page's body. *@
-    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed jobs" data-testid="job-results" @ref="_results">
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed jobs" data-testid="job-results" data-qz-main="@(!_isLoading)" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />
@@ -61,164 +61,182 @@
     }
     else
     {
-        @foreach (IGrouping<string, JobKeyDto> group in GroupedJobs)
-        {
-            @* Keyed, as each row is, so the elements stay with their group and job when a read adds, takes away or
-               moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
-               another job would send focus back to the wrong row. *@
-            <section class="qz-section" @key="group.Key">
-                <div class="qz-row">
-                    <h2>@group.Key</h2>
-                    <StateIndicator State="@GetGroupState(group.Key)" />
-                    <PauseNote Pause="@_groupPauses.GetValueOrDefault(group.Key)" />
-                </div>
-                @if (CanPauseGroup || CanResumeGroup || CanTrigger)
+        @* One table for the listing (maintainers/dashboard-ui.md): a group is a heading row of it, with the group's state
+           and actions, where it was a card with a heading, a row of buttons and a table of its own, which spent a
+           screen on three jobs. A column a narrow listing gives up is collapsed by the stylesheet, not taken out of
+           the table, so the row's two cells span every column at every width. *@
+        <div class="qz-table-scroll">
+            <table class="qz-table qz-entity-table qz-jobs-table">
+                <thead>
+                    <tr>
+                        <th class="qz-col-key">Job</th>
+                        @if (_statusesShown)
+                        {
+                            <th class="qz-col-run">Last run</th>
+                            <th class="qz-col-run qz-col-last-success">Last success</th>
+                            <th class="qz-col-failing">Failing</th>
+                        }
+                        @if (_healthShown)
+                        {
+                            <th class="qz-col-succeeds-within">Succeeds within</th>
+                        }
+                        @if (HasActions)
+                        {
+                            <th class="qz-col-actions">Actions</th>
+                        }
+                    </tr>
+                </thead>
+                @foreach (IGrouping<string, JobKeyDto> group in GroupedJobs)
                 {
-                    <div class="qz-actions qz-group-actions">
-                        @if (CanPauseGroup)
+                    @* Keyed, as each row is, so the elements stay with their group and job when a read adds, takes away or
+                       moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
+                       another job would send focus back to the wrong row. *@
+                    <tbody @key="group.Key" data-testid="job-group">
+                        @* The group's header, for a screen reader, is its name and its state: its actions are a cell of
+                           their own beside it, so a cell of the group is not announced with three buttons' names. *@
+                        <tr class="qz-group-row">
+                            <th scope="rowgroup">
+                                <div class="qz-group-heading">
+                                    <h2>@group.Key</h2>
+                                    <StateIndicator State="@GetGroupState(group.Key)" />
+                                    <PauseNote Pause="@_groupPauses.GetValueOrDefault(group.Key)" />
+                                </div>
+                            </th>
+                            @if (ColumnCount > 1)
+                            {
+                                <td colspan="@(ColumnCount - 1)">
+                                    @if (CanPauseGroup || CanResumeGroup || CanTrigger)
+                                    {
+                                        <div class="qz-actions qz-group-actions">
+                                            @if (CanPauseGroup)
+                                            {
+                                                <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
+                                            }
+                                            @if (CanResumeGroup)
+                                            {
+                                                <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
+                                            }
+                                            @if (CanTrigger)
+                                            {
+                                                <button type="button" class="qz-button qz-button-primary" disabled="@(_triggering.Contains((group.Key, null)))" @onclick="() => TriggerGroup(group.Key)">Trigger group</button>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                        @foreach (JobKeyDto job in group)
                         {
-                            <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
-                        }
-                        @if (CanResumeGroup)
-                        {
-                            <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
-                        }
-                        @if (CanTrigger)
-                        {
-                            <button type="button" class="qz-button qz-button-primary" disabled="@(_triggering.Contains((group.Key, null)))" @onclick="() => TriggerGroup(group.Key)">Trigger group</button>
-                        }
-                    </div>
-                }
-                <div class="qz-table-scroll">
-                    <table class="qz-table qz-entity-table qz-jobs-table">
-                        <thead>
-                            <tr>
-                                <th class="qz-col-key">Job</th>
-                                <th class="qz-col-details">Details</th>
+                            string jobGroup = job.Group;
+                            string jobName = job.Name;
+                            JobKeyDto jobKey = new(jobGroup, jobName);
+                            <tr @key="jobKey"
+                                class="qz-row-link"
+                                tabindex="0"
+                                role="link"
+                                @onclick="() => NavigateToJob(jobGroup, jobName)"
+                                @onkeydown="args => OnJobRowKeyDown(args, jobGroup, jobName)">
+                                @* A key pressed on a control in the row is that control's: Enter on Trigger now triggers, it does
+                                   not also open the job. Only a key pressed on the row itself navigates. The key is the link to the
+                                   job's page: a column that said "View details" on every row said it twice, the row being one. *@
+                                <td class="qz-col-key" @onkeydown:stopPropagation="true">
+                                    <KeyBadge GroupName="@jobGroup" ItemName="@jobName" Href="@GetJobDetailPath(jobGroup, jobName)" />
+                                </td>
                                 @if (_statusesShown)
                                 {
-                                    <th class="qz-col-run">Last run</th>
-                                    <th class="qz-col-run qz-col-last-success">Last success</th>
-                                    <th class="qz-col-failing">Failing</th>
+                                    JobRunStatus? status = _statuses.GetValueOrDefault(job);
+                                    <td class="qz-col-run qz-job-last-run">
+                                        @if (status is not null)
+                                        {
+                                            <span class="qz-run-summary">
+                                                <StateIndicator State="@RunResultDisplay.Label(status.LastResult)" />
+                                                <span class="qz-muted">@Scheduler.FormatInSelectedTimeZone(status.LastFiredAtUtc)</span>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="qz-muted" title="No run of this job has been recorded">&#8212;</span>
+                                        }
+                                    </td>
+                                    <td class="qz-col-run qz-col-last-success qz-job-last-success">
+                                        @if (status?.LastSucceededAtUtc is { } lastSuccess)
+                                        {
+                                            @Scheduler.FormatInSelectedTimeZone(lastSuccess)
+                                        }
+                                        else
+                                        {
+                                            <span class="qz-muted">&#8212;</span>
+                                        }
+                                    </td>
+                                    <td class="qz-col-failing qz-job-failing" @onkeydown:stopPropagation="true">
+                                        @* The badge and the chip stacked, one under the other, so the cell is as wide as the wider of
+                                           them rather than both side by side, which ran into the next column. *@
+                                        <span class="qz-job-failing-stack">
+                                        @if (status is { ConsecutiveFailures: > 0 })
+                                        {
+                                            <a class="qz-failing-badge"
+                                               href="@GetFailuresPath(jobGroup, jobName)"
+                                               title="@status.LastFailureMessage"
+                                               aria-label="@DisplayValueHelper.FormatFailingLinkLabel(status.ConsecutiveFailures, DisplayValueHelper.FormatKey(jobGroup, jobName))"
+                                               @onclick:stopPropagation="true">@DisplayValueHelper.FormatFailing(status.ConsecutiveFailures)</a>
+                                        }
+                                        @if (_health.GetValueOrDefault(job) is { } attention && LateOrInError(attention) is { } why)
+                                        {
+                                            <span class="qz-job-health-chip" title="@why" data-testid="job-health-chip"><StateIndicator State="@attention.Status.ToString()" /></span>
+                                        }
+                                        </span>
+                                    </td>
                                 }
                                 @if (_healthShown)
                                 {
-                                    <th class="qz-col-succeeds-within">Succeeds within</th>
+                                    <td class="qz-col-succeeds-within qz-job-succeeds-within">
+                                        @if (_health.GetValueOrDefault(job)?.Requirement is { } requirement)
+                                        {
+                                            <span title="@(JobHealthReasons.Exact(requirement.Within) + "; " + requirement.Status + " when late")">@JobHealthReasons.Span(requirement.Within)</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="qz-muted" title="No success window">&#8212;</span>
+                                        }
+                                    </td>
                                 }
-                                @if (HasRowActions)
+                                @if (HasActions)
                                 {
-                                    <th class="qz-col-actions">Actions</th>
+                                    @* One line of actions: the one used most is a button, and the rest are in the row's menu. Delete
+                                       is an item like the others, and red only where it is confirmed. A row the policy allows
+                                       nothing leaves its cell empty, where its group's heading row has actions. *@
+                                    <td class="qz-col-actions" @onkeydown:stopPropagation="true">
+                                        <div class="qz-actions" @onclick:stopPropagation="true">
+                                            @if (CanTrigger)
+                                            {
+                                                <button type="button" class="qz-button qz-button-primary" disabled="@(_triggering.Contains((jobGroup, jobName)))" @onclick="() => TriggerJob(jobGroup, jobName)">Trigger now</button>
+                                            }
+                                            @if (CanPause || CanResume || CanDelete)
+                                            {
+                                                <MenuButton Label="@("More actions for " + DisplayValueHelper.FormatKey(jobGroup, jobName))" @ref="_rowMenus[jobKey]">
+                                                    @if (CanPause)
+                                                    {
+                                                        <MenuItem OnClick="() => PromptPauseJob(jobGroup, jobName)">Pause</MenuItem>
+                                                    }
+                                                    @if (CanResume)
+                                                    {
+                                                        <MenuItem OnClick="() => ResumeJob(jobGroup, jobName)">Resume</MenuItem>
+                                                    }
+                                                    @if (CanDelete)
+                                                    {
+                                                        <MenuItem OnClick="() => PromptDelete(jobGroup, jobName)">Delete</MenuItem>
+                                                    }
+                                                </MenuButton>
+                                            }
+                                        </div>
+                                    </td>
                                 }
                             </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (JobKeyDto job in group)
-                            {
-                                string jobGroup = job.Group;
-                                string jobName = job.Name;
-                                JobKeyDto jobKey = new(jobGroup, jobName);
-                                <tr @key="jobKey"
-                                    class="qz-row-link"
-                                    tabindex="0"
-                                    role="link"
-                                    @onclick="() => NavigateToJob(jobGroup, jobName)"
-                                    @onkeydown="args => OnJobRowKeyDown(args, jobGroup, jobName)">
-                                    @* A key pressed on a control in the row is that control's: Enter on Delete deletes, it does not
-                                       also open the job. Only a key pressed on the row itself navigates. *@
-                                    <td class="qz-col-key" @onkeydown:stopPropagation="true">
-                                        <KeyBadge GroupName="@jobGroup" ItemName="@jobName" />
-                                    </td>
-                                    <td class="qz-col-details" @onkeydown:stopPropagation="true">
-                                        <a class="qz-details-link" href="@GetJobDetailPath(jobGroup, jobName)" @onclick:stopPropagation="true">View details</a>
-                                    </td>
-                                    @if (_statusesShown)
-                                    {
-                                        JobRunStatus? status = _statuses.GetValueOrDefault(job);
-                                        <td class="qz-col-run qz-job-last-run">
-                                            @if (status is not null)
-                                            {
-                                                <span class="qz-run-summary">
-                                                    <StateIndicator State="@RunResultDisplay.Label(status.LastResult)" />
-                                                    <span class="qz-muted">@Scheduler.FormatInSelectedTimeZone(status.LastFiredAtUtc)</span>
-                                                </span>
-                                            }
-                                            else
-                                            {
-                                                <span class="qz-muted" title="No run of this job has been recorded">&#8212;</span>
-                                            }
-                                        </td>
-                                        <td class="qz-col-run qz-col-last-success qz-job-last-success">
-                                            @if (status?.LastSucceededAtUtc is { } lastSuccess)
-                                            {
-                                                @Scheduler.FormatInSelectedTimeZone(lastSuccess)
-                                            }
-                                            else
-                                            {
-                                                <span class="qz-muted">&#8212;</span>
-                                            }
-                                        </td>
-                                        <td class="qz-col-failing qz-job-failing" @onkeydown:stopPropagation="true">
-                                            @* The badge and the chip stacked, one under the other, so the cell is as wide as the wider of
-                                               them rather than both side by side, which ran into the next column. *@
-                                            <span class="qz-job-failing-stack">
-                                            @if (status is { ConsecutiveFailures: > 0 })
-                                            {
-                                                <a class="qz-failing-badge"
-                                                   href="@GetFailuresPath(jobGroup, jobName)"
-                                                   title="@status.LastFailureMessage"
-                                                   aria-label="@DisplayValueHelper.FormatFailingLinkLabel(status.ConsecutiveFailures, DisplayValueHelper.FormatKey(jobGroup, jobName))"
-                                                   @onclick:stopPropagation="true">@DisplayValueHelper.FormatFailing(status.ConsecutiveFailures)</a>
-                                            }
-                                            @if (_health.GetValueOrDefault(job) is { } attention && LateOrInError(attention) is { } why)
-                                            {
-                                                <span class="qz-job-health-chip" title="@why" data-testid="job-health-chip"><StateIndicator State="@attention.Status.ToString()" /></span>
-                                            }
-                                            </span>
-                                        </td>
-                                    }
-                                    @if (_healthShown)
-                                    {
-                                        <td class="qz-col-succeeds-within qz-job-succeeds-within">
-                                            @if (_health.GetValueOrDefault(job)?.Requirement is { } requirement)
-                                            {
-                                                <span title="@(JobHealthReasons.Exact(requirement.Within) + "; " + requirement.Status + " when late")">@JobHealthReasons.Span(requirement.Within)</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="qz-muted" title="No success window">&#8212;</span>
-                                            }
-                                        </td>
-                                    }
-                                    @if (HasRowActions)
-                                    {
-                                        <td class="qz-col-actions" @onkeydown:stopPropagation="true">
-                                            <div class="qz-actions" @onclick:stopPropagation="true">
-                                                @if (CanPause)
-                                                {
-                                                    <button type="button" class="qz-button" @ref="_rowPauseButtons[jobKey]" @onclick="() => PromptPauseJob(jobGroup, jobName)">Pause</button>
-                                                }
-                                                @if (CanResume)
-                                                {
-                                                    <button type="button" class="qz-button" @onclick="() => ResumeJob(jobGroup, jobName)">Resume</button>
-                                                }
-                                                @if (CanTrigger)
-                                                {
-                                                    <button type="button" class="qz-button qz-button-primary" disabled="@(_triggering.Contains((jobGroup, jobName)))" @onclick="() => TriggerJob(jobGroup, jobName)">Trigger now</button>
-                                                }
-                                                @if (CanDelete)
-                                                {
-                                                    <button type="button" class="qz-button qz-button-danger" @ref="_rowDeleteButtons[jobKey]" @onclick="() => PromptDelete(jobGroup, jobName)">Delete</button>
-                                                }
-                                            </div>
-                                        </td>
-                                    }
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-        }
+                        }
+                    </tbody>
+                }
+            </table>
+        </div>
 
         <Pagination TotalItems="@_totalJobs"
                     PageSize="@_pageSize"
@@ -281,8 +299,7 @@
     // The controls that open a dialog, which focus goes back to as it closes. Without one, focus goes back to whatever
     // had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
     // heading or its body.
-    private readonly Dictionary<JobKeyDto, ElementReference> _rowPauseButtons = [];
-    private readonly Dictionary<JobKeyDto, ElementReference> _rowDeleteButtons = [];
+    private readonly Dictionary<JobKeyDto, MenuButton> _rowMenus = [];
     private readonly Dictionary<string, ElementReference> _groupPauseButtons = new(StringComparer.Ordinal);
 
     /// <summary>The control that opened the pause dialog: a row's Pause or Pause group.</summary>
@@ -376,6 +393,18 @@
     private bool CanDelete => Can(Routes.DeleteJob);
 
     private bool HasRowActions => CanPause || CanResume || CanTrigger || CanDelete;
+
+    /// <summary>
+    /// Whether the listing has an Actions column: for a row's actions, or a group's alone, which a policy can leave
+    /// when it takes every single-key one. The group's heading row draws its actions in that column's cell.
+    /// </summary>
+    private bool HasActions => HasRowActions || CanPauseGroup || CanResumeGroup;
+
+    /// <summary>
+    /// How many columns the listing has, which a group's heading row spans. A column a narrow listing gives up is
+    /// collapsed by the stylesheet, not taken out of the table, so the count holds at every width.
+    /// </summary>
+    private int ColumnCount => 1 + (_statusesShown ? 3 : 0) + (_healthShown ? 1 : 0) + (HasActions ? 1 : 0);
 
     private bool HasFilters => _filter.Length > 0 || _nameFilter.Length > 0;
 
@@ -788,9 +817,18 @@
         DashboardLink.NavigateTo(Navigation, Options.Value, JobDetailAddress(group, name));
     }
 
+    /// <summary>
+    /// The button of a row's menu, which a dialog one of its items opens gives focus back to: the item is gone with the
+    /// list by then.
+    /// </summary>
+    private ElementReference? RowMenuButton(string group, string name)
+    {
+        return _rowMenus.TryGetValue(new JobKeyDto(group, name), out MenuButton? menu) ? menu.Button : null;
+    }
+
     private void PromptPauseJob(string group, string name)
     {
-        _pauseOpener = _rowPauseButtons.TryGetValue(new JobKeyDto(group, name), out ElementReference opener) ? opener : null;
+        _pauseOpener = RowMenuButton(group, name);
         _pauseTitle = "Pause job";
         _pauseMessage = "Pause every trigger of " + DisplayValueHelper.FormatKey(group, name) + "?";
         _pauseAction = reason => PauseJob(group, name, reason);
@@ -913,7 +951,7 @@
 
     private void PromptDelete(string group, string name)
     {
-        _deleteOpener = _rowDeleteButtons.TryGetValue(new JobKeyDto(group, name), out ElementReference opener) ? opener : null;
+        _deleteOpener = RowMenuButton(group, name);
         _pendingDeleteGroup = group;
         _pendingDeleteName = name;
         _pendingDeleteKey = DisplayValueHelper.FormatKey(group, name);

@@ -46,13 +46,14 @@
 
     @if (_entries.Count == 0 && _via is null)
     {
-        <EmptyState Icon="scroll-text"
+        <EmptyState Main="true"
+                    Icon="scroll-text"
                     Title="No actions yet"
                     Text="No recorded admin actions yet. What is paused, triggered or deleted here, through the HTTP API or over MCP is listed here." />
     }
     else if (_entries.Count == 0)
     {
-        <EmptyState Icon="search-x" Title="No matching actions" Text="@($"No recorded actions through {ViaLabel(_via!.Value)} yet.")" />
+        <EmptyState Main="true" Icon="search-x" Title="No matching actions" Text="@($"No recorded actions through {ViaLabel(_via!.Value)} yet.")" />
     }
     else
     {
@@ -61,6 +62,7 @@
            Tab stop, so it is a region with a name, which a keyboard reaches to scroll it. *@
         <div class="qz-table-scroll qz-action-log-scroll"
              data-testid="action-log-scroll"
+             data-qz-main
              role="region"
              aria-label="Action log"
              tabindex="0">

@@ -1,0 +1,43 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@using Microsoft.Extensions.Options
+@using Quartz.Dashboard.Components
+@inject IOptions<QuartzDashboardOptions> Options
+
+@* What a detail page says for a thing the scheduler does not hold: the page's main content, with what the scheduler
+   said and the way on, the thing's listing. It is not an error: no retry brings the thing back, and Refresh stays in
+   the header for a reader who thinks otherwise. *@
+<EmptyState Main="true" Icon="search-x" Title="@Title" Text="@Text" TestId="not-found">
+    <a href="@DashboardLink.To(Options.Value, ListingPath)" class="qz-button">@ListingLabel</a>
+</EmptyState>
+
+@code {
+    /// <summary>What is not there: <c>Job not found</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>What the scheduler said, which names the key it looked for, if it said anything.</summary>
+    [Parameter]
+    public string? Text { get; set; }
+
+    /// <summary>The listing's path under the dashboard: <c>jobs</c>.</summary>
+    [Parameter, EditorRequired]
+    public string ListingPath { get; set; } = string.Empty;
+
+    /// <summary>The link's words: <c>All jobs</c>.</summary>
+    [Parameter, EditorRequired]
+    public string ListingLabel { get; set; } = string.Empty;
+}

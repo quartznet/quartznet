@@ -57,6 +57,12 @@ public sealed class AgendaPageTest
                 A<CancellationToken>._))
             .MustHaveHappenedOnceExactly());
         page.Find("[data-testid=agenda-zone]").TextContent.Trim().Should().Be("Times in Europe/Helsinki (UTC+03:00)");
+        page.Find("[data-testid=page-header] .qz-page-header-title [data-testid=agenda-zone]").Should().NotBeNull(
+            "the zone is a tag beside the title, so the header is one row and the fires start a row sooner");
+        page.FindAll("[data-testid=page-header] .qz-page-header-below").Should().BeEmpty("nothing stands under the title");
+        string markup = page.Markup;
+        markup.IndexOf("data-testid=\"agenda-zone\"", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("data-testid=\"agenda-filters\"", StringComparison.Ordinal), "the zone is said before the window is chosen in it");
         page.Find("[data-preset=next-24-hours]").GetAttribute("aria-pressed").Should().Be("true");
         page.FindAll("[aria-pressed=true]").Should().ContainSingle();
     }
@@ -104,8 +110,9 @@ public sealed class AgendaPageTest
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=agenda-fire]").Should().HaveCount(2));
         IElement paused = page.FindAll("[data-testid=agenda-fire]")[0];
-        paused.QuerySelectorAll("td.qz-agenda-col-key > a").Select(link => link.GetAttribute("href")).Should().Equal(
+        paused.QuerySelectorAll("td.qz-agenda-col-key a").Select(link => link.GetAttribute("href")).Should().Equal(
             ["quartz/triggers/reports/nightly", "quartz/jobs/reports/export"]);
+        page.ControlsInsideLinks().Should().BeEmpty("a key's copy button stands beside its link");
         paused.QuerySelector("td.qz-agenda-col-state")!.TextContent.Trim().Should().Be("Paused", "a state is said in words, not by colour alone");
         paused.QuerySelector("td.qz-agenda-col-schedule")!.TextContent.Trim().Should().Be("Every day at 02:15 (UTC)");
         paused.QuerySelector("td.qz-agenda-col-execution-group")!.TextContent.Trim().Should().Be("batch");
@@ -463,6 +470,7 @@ public sealed class AgendaPageTest
         IRenderedComponent<Agenda> page = context.Render<Agenda>();
 
         page.WaitForAssertion(() => page.Find("[data-testid=agenda-unavailable]").TextContent.Should().Contain("cannot list what fires between two times"));
+        page.MainContent().GetAttribute("data-testid").Should().Be("agenda-unavailable", "it stands in for the listing");
         page.FindAll("table").Should().BeEmpty();
     }
 
@@ -532,6 +540,7 @@ public sealed class AgendaPageTest
         page.FindAll("[data-testid=agenda-listing]").Should().BeEmpty("what was listed for the last window would read as the refused one's");
         page.FindAll("[data-testid=agenda-bulk-actions]").Should().BeEmpty();
         page.Find("[data-testid=agenda-invalid]").TextContent.Should().Contain("Nothing is listed");
+        page.MainContent().GetAttribute("data-testid").Should().Be("agenda-invalid", "it stands in for the listing");
         page.FindAll("[aria-pressed=true]").Should().BeEmpty("no preset is what the inputs say");
 
         page.Find("[data-preset=next-hour]").Click();

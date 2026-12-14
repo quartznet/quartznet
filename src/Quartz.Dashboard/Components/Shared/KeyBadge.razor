@@ -1,16 +1,23 @@
 @inject Quartz.Dashboard.Services.DashboardScript Script
 
+@* A key, and a button that copies it. A key that leads to a page is a link, and the button stands beside the link,
+   never inside it: a control inside a link is invalid HTML, and a screen reader read the button's name and its
+   status as part of the link's name. *@
 <span class="qz-key-badge" title="@FullKey">
-    @* A break opportunity between each two of the key's words, so a listing that wraps a long key breaks it there
-       rather than wherever the line runs out. The text is the key exactly. *@
-    <span class="qz-key-badge-value">@for (int i = 0; i < _segments.Count; i++)
-        {
-            if (i > 0)
-            {
-                <wbr />
-            }
-            @_segments[i]
-        }</span>
+    @if (Href is null)
+    {
+        <span class="qz-key-badge-value">@Value</span>
+    }
+    else
+    {
+        @* A click on the link is the link's: a listing's row, which opens the same page on a click, does not open it a
+           second time. *@
+        <a class="qz-key-badge-value qz-key-badge-link"
+           href="@Href"
+           data-testid="@LinkTestId"
+           @ref="Link"
+           @onclick:stopPropagation="true">@Value</a>
+    }
     @* An icon, with its words in its name and title, the same words in both: the key column is the narrowest place a
        listing has, and the button says it copied by its name as well as by its check mark. A changed name is not
        announced while focus stays on the button, so a polite status beside it says it too. *@
@@ -19,8 +26,7 @@
             aria-label="@CopyLabel"
             title="@CopyLabel"
             @onclick="CopyAsync"
-            @onclick:stopPropagation="true"
-            @onclick:preventDefault="true">
+            @onclick:stopPropagation="true">
         <DashboardIcon Name="@(_copied ? "check" : "copy")" />
     </button>
     <span class="qz-sr-only" aria-live="polite" data-testid="key-copied-status">@(_copied ? "Key copied" : null)</span>
@@ -43,7 +49,34 @@
     [Parameter]
     public string? Key { get; set; }
 
+    /// <summary>The page the key leads to, if any: the key's text is then a link to it, and the copy button its sibling.</summary>
+    [Parameter]
+    public string? Href { get; set; }
+
+    /// <summary>The link's test id, where <see cref="Href" /> makes one.</summary>
+    [Parameter]
+    public string? LinkTestId { get; set; }
+
+    /// <summary>The link, which a page gives focus to: Job Detail's trigger just added. Unset without <see cref="Href" />.</summary>
+    public ElementReference Link { get; private set; }
+
     private string FullKey => Key ?? DisplayValueHelper.FormatKey(GroupName, ItemName);
+
+    /// <summary>
+    /// The key with a break opportunity between each two of its words, so a listing that wraps a long key breaks it
+    /// there rather than wherever the line runs out. The text is the key exactly.
+    /// </summary>
+    private RenderFragment Value => __builder =>
+    {
+        for (int i = 0; i < _segments.Count; i++)
+        {
+            if (i > 0)
+            {
+                <wbr />
+            }
+            @_segments[i]
+        }
+    };
 
     private string CopyLabel => _copied ? "Key copied" : "Copy key";
 

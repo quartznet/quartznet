@@ -31,13 +31,17 @@
     {
         <LoadingSpinner />
     }
+    else if (_notFound)
+    {
+        <NotFoundState Title="Trigger not found" Text="@_error" ListingPath="triggers" ListingLabel="All triggers" />
+    }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_trigger is null)
     {
-        <p class="qz-muted">Trigger not found.</p>
+        <NotFoundState Title="Trigger not found" ListingPath="triggers" ListingLabel="All triggers" />
     }
     else
     {
@@ -52,18 +56,17 @@
             </div>
         </div>
 
-        @if (CanPause || CanResume || CanReset || CanEdit || CanBackfill || CanSchedule || CanUnschedule)
+        @* The actions the trigger's state allows (maintainers/dashboard-ui.md): Pause or Resume, whichever applies, and
+           Reset error state only for a trigger in error. The others apply in every state. Pause and Resume are one
+           button, so focus that the pause's dialog gives back finds the button it left, now Resume. *@
+        @if (ShowsPause || ShowsResume || ShowsReset || CanEdit || CanBackfill || CanSchedule || CanUnschedule)
         {
             <div class="qz-actions qz-detail-actions">
-                @if (CanPause)
+                @if (ShowsPause || ShowsResume)
                 {
-                    <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
+                    <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PauseOrResumeAsync">@(ShowsResume ? "Resume" : "Pause")</button>
                 }
-                @if (CanResume)
-                {
-                    <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
-                }
-                @if (CanReset)
+                @if (ShowsReset)
                 {
                     <button type="button" class="qz-button" @onclick="ResetFromErrorAsync">Reset error state</button>
                 }
@@ -140,7 +143,7 @@
                 .OrderBy(static check => check.Verdict == DiagnosisVerdict.Problem ? 0 : 1)
                 .ToList();
             List<DiagnosisCheck> others = checks.Where(static check => !check.HoldsBack).ToList();
-            <section class="qz-section qz-diagnosis" data-testid="trigger-diagnosis">
+            <section class="qz-section qz-diagnosis" data-testid="trigger-diagnosis" data-qz-main>
                 <h2>Why isn't it firing?</h2>
                 @if (findings.Count == 0)
                 {
@@ -179,71 +182,76 @@
             </section>
         }
 
-        <div class="qz-table-scroll">
-        <table class="qz-table qz-properties-table">
-            <tbody>
-                <tr><th>Type</th><td>@TriggerDisplay.TypeName(_trigger)</td></tr>
-                <tr><th>Execution group</th><td>@(_trigger.ExecutionGroup is { Length: > 0 } executionGroup ? executionGroup : "\u2014")</td></tr>
-                <tr><th>Description</th><td>@_trigger.Description</td></tr>
-                <tr><th>Priority</th><td>@_trigger.Priority</td></tr>
-                <tr><th>Calendar</th><td>@(_trigger.CalendarName is { Length: > 0 } calendarName ? calendarName : "\u2014")</td></tr>
-                <tr><th>Preferred node</th><td>@DisplayPreferredNode(_trigger.PreferredNode)</td></tr>
-                <tr><th>Misfire instruction</th><td>@_misfireName</td></tr>
-                <tr><th>Misfire threshold</th><td>@TriggerDetailsForm.MisfireThresholdOf(_trigger)</td></tr>
-                <tr>
-                    <th>Schedule</th>
-                    <td data-testid="trigger-schedule">
-                        <span class="qz-schedule-description">@BuildScheduleDescription()</span>
-                        @if (ScheduleExpressionBeside() is { } scheduleExpression)
-                        {
-                            <span class="qz-table-cell-mono qz-muted qz-schedule-expression">@scheduleExpression</span>
-                        }
-                    </td>
-                </tr>
-                <tr><th>Next fire</th><td>@FormatDate(_trigger.NextFireTimeUtc)</td></tr>
-                <tr><th>Previous fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
-                <tr><th>Retry policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
-                <tr><th>Retry attempt</th><td>@_trigger.RetryAttempt</td></tr>
-                <tr><th>Job timeout</th><td data-testid="trigger-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_trigger.JobDataMap)</td></tr>
-                <tr><th>Overlap policy</th><td>@_trigger.OverlapPolicy</td></tr>
-                @if (_trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true })
-                {
-                    <tr><th>Interval</th><td>Measured from completion</td></tr>
-                }
-                @if (_trigger.Continuation.Parent is { } continuationParent)
-                {
+        @* The properties and, beside them where the page is wide enough, the upcoming fires: under the fifteen rows
+           they started a screen down (maintainers/dashboard-ui.md). *@
+        <div class="qz-detail-columns">
+            <div class="qz-table-scroll" data-qz-main="@(_diagnosisFacts is null)">
+            <table class="qz-table qz-properties-table">
+                <tbody>
+                    <tr><th>Type</th><td>@TriggerDisplay.TypeName(_trigger)</td></tr>
+                    <tr><th>Execution group</th><td>@(_trigger.ExecutionGroup is { Length: > 0 } executionGroup ? executionGroup : "\u2014")</td></tr>
+                    <tr><th>Description</th><td>@_trigger.Description</td></tr>
+                    <tr><th>Priority</th><td>@_trigger.Priority</td></tr>
+                    <tr><th>Calendar</th><td>@(_trigger.CalendarName is { Length: > 0 } calendarName ? calendarName : "\u2014")</td></tr>
+                    <tr><th>Preferred node</th><td>@DisplayPreferredNode(_trigger.PreferredNode)</td></tr>
+                    <tr><th>Misfire instruction</th><td>@_misfireName</td></tr>
+                    <tr><th>Misfire threshold</th><td>@TriggerDetailsForm.MisfireThresholdOf(_trigger)</td></tr>
                     <tr>
-                        <th>Continues after</th>
-                        <td>
-                            @if (_continuationParentExists)
+                        <th>Schedule</th>
+                        <td data-testid="trigger-schedule">
+                            <span class="qz-schedule-description">@BuildScheduleDescription()</span>
+                            @if (ScheduleExpressionBeside() is { } scheduleExpression)
                             {
-                                <a class="qz-details-link" href="@GetTriggerPath(continuationParent.Group, continuationParent.Name)">@DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)</a>
-                            }
-                            else
-                            {
-                                @DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)
-                                <span class="qz-muted">&mdash; no longer scheduled</span>
+                                <span class="qz-table-cell-mono qz-muted qz-schedule-expression">@scheduleExpression</span>
                             }
                         </td>
                     </tr>
-                    <tr><th>When</th><td>@DisplayValueHelper.FormatContinuationCondition(_trigger.Continuation.When)</td></tr>
+                    <tr><th>Next fire</th><td>@FormatDate(_trigger.NextFireTimeUtc)</td></tr>
+                    <tr><th>Previous fire</th><td>@FormatDate(_trigger.PreviousFireTimeUtc)</td></tr>
+                    <tr><th>Retry policy</th><td>@(_trigger.RetryPolicy is { } retryPolicy ? retryPolicy.ToStoredString() : "—")</td></tr>
+                    <tr><th>Retry attempt</th><td>@_trigger.RetryAttempt</td></tr>
+                    <tr><th>Job timeout</th><td data-testid="trigger-job-timeout">@TriggerDetailsForm.JobTimeoutOf(_trigger.JobDataMap)</td></tr>
+                    <tr><th>Overlap policy</th><td>@_trigger.OverlapPolicy</td></tr>
+                    @if (_trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true })
+                    {
+                        <tr><th>Interval</th><td>Measured from completion</td></tr>
+                    }
+                    @if (_trigger.Continuation.Parent is { } continuationParent)
+                    {
+                        <tr>
+                            <th>Continues after</th>
+                            <td>
+                                @if (_continuationParentExists)
+                                {
+                                    <a class="qz-details-link" href="@GetTriggerPath(continuationParent.Group, continuationParent.Name)">@DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)</a>
+                                }
+                                else
+                                {
+                                    @DisplayValueHelper.FormatKey(continuationParent.Group, continuationParent.Name)
+                                    <span class="qz-muted">&mdash; no longer scheduled</span>
+                                }
+                            </td>
+                        </tr>
+                        <tr><th>When</th><td>@DisplayValueHelper.FormatContinuationCondition(_trigger.Continuation.When)</td></tr>
+                    }
+                </tbody>
+            </table>
+            </div>
+            <div class="qz-detail-aside">
+                @* Every trigger type's, computed by its scheduler and read through the client, so a scheduler reached
+                   over HTTP or through an agent shows the same panel. *@
+                <h2>Upcoming fires</h2>
+                @if (_triggerState == TriggerState.Paused)
+                {
+                    @* A paused trigger keeps its schedule, so the list below is still its schedule's times: it fires none of
+                       them until it is resumed, and its misfire instruction then decides what it missed. *@
+                    <p class="qz-muted" data-testid="upcoming-fires-paused">
+                        Paused: these are its schedule's times, and it fires none of them until it is resumed.
+                    </p>
                 }
-            </tbody>
-        </table>
+                <UpcomingFires TriggerKey="@TriggerKey" Trigger="@_trigger" Count="10" />
+            </div>
         </div>
-
-        @* Every trigger type's, computed by its scheduler and read through the client, so a scheduler reached
-           over HTTP or through an agent shows the same panel. *@
-        <h2>Upcoming fires</h2>
-        @if (_triggerState == TriggerState.Paused)
-        {
-            @* A paused trigger keeps its schedule, so the list below is still its schedule's times: it fires none of
-               them until it is resumed, and its misfire instruction then decides what it missed. *@
-            <p class="qz-muted" data-testid="upcoming-fires-paused">
-                Paused: these are its schedule's times, and it fires none of them until it is resumed.
-            </p>
-        }
-        <UpcomingFires TriggerKey="@TriggerKey" Trigger="@_trigger" Count="10" />
 
         <h2>JobDataMap</h2>
         <JobDataMapEditor DataMap="@TriggerDataMap" ReadOnly="true" />
@@ -378,6 +386,25 @@
 
     private bool CanReset => Can(Routes.ResetTriggerFromErrorState);
 
+    /// <summary>Pause is offered to a trigger that is not paused, and Resume to one that is: never both.</summary>
+    private bool ShowsPause => CanPause && _triggerState != TriggerState.Paused;
+
+    private bool ShowsResume => CanResume && _triggerState == TriggerState.Paused;
+
+    private Task PauseOrResumeAsync()
+    {
+        if (ShowsResume)
+        {
+            return ResumeAsync();
+        }
+
+        PromptPause();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Only a trigger in error has an error state to reset.</summary>
+    private bool ShowsReset => CanReset && _triggerState == TriggerState.Error;
+
     private bool CanInterrupt => Can(Routes.InterruptJobInstance);
 
     /// <summary>
@@ -424,6 +451,9 @@
 
         /// <summary>Duplicate, enabled again once its form has been cancelled.</summary>
         DuplicateOpener,
+
+        /// <summary>Pause or Resume, once a reset has taken Reset error state away from beside it.</summary>
+        PauseButton,
     }
 
     private bool CanReschedule => Can(Routes.RescheduleJob);
@@ -831,14 +861,22 @@
         };
     }
 
-    private Task ResetFromErrorAsync()
+    /// <remarks>
+    /// A reset that works takes its own button away: the trigger is no longer in error. Focus then goes to the Pause
+    /// or Resume button beside it, or to the heading where there is none, and never falls to the page's body.
+    /// </remarks>
+    private async Task ResetFromErrorAsync()
     {
-        return ExecuteMutatingActionAsync(
+        await ExecuteMutatingActionAsync(
             () => Api.ResetTriggerFromErrorState(Scheduler.ActiveSchedulerName!, TriggerKey),
             "Reset error state for trigger " + DisplayValueHelper.FormatKey(Group, Name) + ".",
             "Trigger " + DisplayValueHelper.FormatKey(Group, Name) + " was not reset - it no longer exists or is not in the error state.",
             actionName: "ResetTriggerFromErrorState",
             target: DisplayValueHelper.FormatKey(Group, Name));
+        if (!ShowsReset)
+        {
+            _pendingFocus = ShowsPause || ShowsResume ? PageFocus.PauseButton : PageFocus.Heading;
+        }
     }
 
     /// <summary>The schedule editor has rescheduled the trigger, keeping its pause.</summary>
@@ -893,6 +931,7 @@
             {
                 PageFocus.Heading => _heading,
                 PageFocus.EditOpener => _editOpener,
+                PageFocus.PauseButton => _pauseButton,
                 _ => _duplicateOpener,
             };
             await target.FocusAsync();

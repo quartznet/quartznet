@@ -286,7 +286,7 @@ public class DashboardStylesheetTest
 
     /// <summary>
     /// Every page of the dashboard draws its title with PageHeader, so the title, the description and the actions are in
-    /// the same places on all of them.
+    /// the same places on all of them, and marks its main content, which <see cref="PageAnatomyTest" /> counts.
     /// </summary>
     [Test]
     public void EveryPageDrawsItsTitleWithThePageHeader()
@@ -301,6 +301,8 @@ public class DashboardStylesheetTest
             .Select(Path.GetFileName).Should().BeEmpty("each page's title is the PageHeader's");
         files.Where(static file => Regex.IsMatch(File.ReadAllText(file), @"<h1[\s>]"))
             .Select(Path.GetFileName).Should().BeEmpty("no page draws a title of its own");
+        files.Where(static file => !Regex.IsMatch(File.ReadAllText(file), @"data-qz-main|\bMain=""true"""))
+            .Select(Path.GetFileName).Should().BeEmpty("each page marks its main content, or what stands in for it (maintainers/dashboard-ui.md)");
     }
 
     /// <summary>
@@ -351,8 +353,9 @@ public class DashboardStylesheetTest
 
     /// <summary>
     /// A key-value table's label sits on its value's first line, a key badge's included, where a label at the top of a
-    /// row a badge made taller sat above the badge's text. A key badge that is a link, as the Agenda's are, is underlined
-    /// on hover only.
+    /// row a badge made taller sat above the badge's text. A key that is a link, as a listing's are, is underlined on
+    /// hover only, and its focus ring is drawn inside it, where the badge, which clips what overflows it, would cut one
+    /// drawn outside.
     /// </summary>
     [Test]
     public void KeysLineUpAndUnderlineOnlyOnHover()
@@ -361,9 +364,10 @@ public class DashboardStylesheetTest
 
         css.Should().MatchRegex(@"\.qz-table:not\(:has\(> thead\)\) > tbody > tr > th,\s*\.qz-table:not\(:has\(> thead\)\) > tbody > tr > td \{\s*vertical-align: baseline;",
             "a label and its value share a baseline in every table that has no head");
-        Rules(css, ".qz-table td a:has(> .qz-key-badge)").Should().ContainSingle().Which.Should().Contain("text-decoration: none;");
-        Rules(css, ".qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value").Should().ContainSingle().Which.Should()
-            .Contain("text-decoration: underline;");
+        Rules(css, ".qz-key-badge-link").Should().ContainSingle().Which.Should().Contain("text-decoration: none;");
+        Rules(css, ".qz-key-badge-link:hover").Should().ContainSingle().Which.Should().Contain("text-decoration: underline;");
+        Rules(css, ".qz-key-badge").Should().ContainSingle().Which.Should().Contain("overflow: hidden;");
+        Rules(css, ".qz-key-badge-link:focus-visible").Should().ContainSingle().Which.Should().Contain("outline-offset: -2px;");
         Rules(css, ".qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value").Should().ContainSingle().Which.Should()
             .NotContain("text-decoration", "the Agenda's keys were underlined all the time");
     }
@@ -513,15 +517,14 @@ public class DashboardStylesheetTest
     }
 
     /// <summary>
-    /// A listing's key link is a box no wider than its cell, so the key inside it wraps instead of widening the table: Job
+    /// A listing's key is a box no wider than its cell, so the key inside it wraps instead of widening the table: Job
     /// Detail's table of triggers was 1073 px in a 910 px area at 1024 and 1280 once a key kept one line, and Schedule and
-    /// State scrolled off sideways.
+    /// State scrolled off sideways. The badge is the cell's child, its link inside it, so the badge's own width holds it.
     /// </summary>
-    [TestCase(".qz-entity-table td.qz-col-key > a")]
-    [TestCase(".qz-job-triggers-table td.qz-col-key > a")]
-    public void AListingsKeyLinkStaysInsideItsCell(string selector)
+    [Test]
+    public void AListingsKeyStaysInsideItsCell()
     {
-        Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should().Contain("display: inline-block;").And.Contain("max-width: 100%;");
+        Rules(Stylesheet(), ".qz-key-badge").Should().ContainSingle().Which.Should().Contain("max-width: min(100%, 520px);");
     }
 
     /// <summary>
@@ -534,6 +537,86 @@ public class DashboardStylesheetTest
     {
         Rules(Stylesheet(), ".qz-execution-table td").Should().ContainSingle()
             .Which.Should().Contain("overflow-wrap: anywhere;");
+    }
+
+    /// <summary>
+    /// A column a grouped listing gives up is collapsed, never <c>display: none</c> (maintainers/dashboard-ui.md): a
+    /// group's heading row spans every column, and a cell that spans a column whose cells are taken out keeps that
+    /// column in a fixed layout, empty, at the key's expense. Collapsed, it has no width, no padding and nothing drawn
+    /// or read, and its cells no text height, so they do not hold a row open.
+    /// </summary>
+    [Test]
+    public void AGroupedListingCollapsesTheColumnsItGivesUp()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        List<string> takenOut = [];
+        List<string> collapsed = [];
+        foreach (Match rule in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
+        {
+            foreach (string selector in rule.Groups[1].Value.Split(',').Select(static part => Regex.Replace(part.Trim(), @"\s+", " ")))
+            {
+                if (!Regex.IsMatch(selector, @"\.qz-(jobs|triggers)-table(\.[\w-]+)? (th|td)?\.qz-col-[\w-]+$"))
+                {
+                    continue;
+                }
+
+                if (Regex.IsMatch(rule.Groups[2].Value, @"display:\s*none"))
+                {
+                    takenOut.Add(selector);
+                }
+
+                if (Regex.IsMatch(rule.Groups[2].Value, @"visibility:\s*hidden"))
+                {
+                    collapsed.Add(selector);
+                    rule.Groups[2].Value.Should().Contain("width: 0;").And.Contain("padding: 0;").And.Contain("overflow: hidden;",
+                        $"{selector} takes no room once it is collapsed");
+                }
+            }
+        }
+
+        takenOut.Should().BeEmpty("a column of a grouped listing is collapsed, not taken out of the table");
+        collapsed.Should().Contain(".qz-triggers-table td.qz-col-execution-group").And.Contain(".qz-jobs-table td.qz-col-last-success",
+            "both listings give columns up in a narrow window");
+        foreach (string cell in collapsed.Where(static selector => selector.Contains(" td.", StringComparison.Ordinal)))
+        {
+            css.Should().MatchRegex(Regex.Escape(cell) + @"(,[^{}]*)? \{\s*font-size: 0;\s*line-height: 0;",
+                $"{cell} has no text height, so it does not hold its row open");
+            css.Should().MatchRegex(Regex.Escape(cell) + @" > \*(,[^{}]*)? \{\s*display: none;", $"what {cell} holds is not laid out");
+        }
+    }
+
+    /// <summary>
+    /// A control and a piece of code draw in the browser's own faces unless they are told: Arial in a button and an
+    /// input, its default monospace in a code. Each class that names a control sets its font; these two rules are for
+    /// the element no class names, and at no specificity, so any class still wins.
+    /// </summary>
+    [Test]
+    public void AControlAndACodeNeverDrawInTheBrowsersOwnFace()
+    {
+        string css = Stylesheet();
+
+        css.Should().MatchRegex(@"(?m)^:where\(\.qz-dashboard\) :where\(button, input, select, textarea\) \{\s*font-family: inherit;\s*\}");
+        css.Should().MatchRegex(@"(?m)^:where\(\.qz-dashboard\) :where\(code, kbd, samp, pre\) \{\s*font-family: var\(--qz-font-mono\);\s*\}");
+    }
+
+    /// <summary>
+    /// A detail page's main content lays its blocks out as the page lays out its own children, with the same gap and
+    /// the same headings, so gathering them in one element moved nothing; and a trigger's upcoming fires stand beside
+    /// its properties only where the window has room for both.
+    /// </summary>
+    [Test]
+    public void ADetailPagesMainContentIsLaidOutAsThePageIs()
+    {
+        string css = Stylesheet();
+
+        string page = Rules(css, ".qz-page").Should().ContainSingle().Subject;
+        string body = Rules(css, ".qz-detail-body").Should().ContainSingle().Subject;
+        body.Should().Contain("display: flex;").And.Contain("flex-direction: column;").And.Contain("gap: var(--qz-space-md);");
+        page.Should().Contain("gap: var(--qz-space-md);", "the gap the body repeats");
+        css.Should().MatchRegex(@"\.qz-page > h2,\s*\.qz-detail-body > h2,\s*\.qz-detail-aside > h2 \{", "a heading reads the same in the body as on the page");
+        Rules(css, ".qz-detail-columns").Should().ContainSingle().Which.Should().Contain("grid-template-columns: minmax(0, 1fr);", "stacked until there is room");
+        css.Should().MatchRegex(@"@media \(min-width: 1280px\) \{\s*\.qz-detail-columns \{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(18rem, 22rem\);");
     }
 
     /// <summary>One rule for each selector the detail pages' summary uses, and never two blank lines in a row.</summary>

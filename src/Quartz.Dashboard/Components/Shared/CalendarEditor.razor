@@ -13,7 +13,7 @@
    first whether the triggers that use it have their next fire times recomputed, which is what
    AddCalendarRequest.UpdateTriggers does: without it, a trigger keeps the next fire time it has, even one the
    new calendar excludes. *@
-<section class="qz-section qz-calendar-editor" data-testid="calendar-editor">
+<section class="qz-section qz-calendar-editor" data-testid="calendar-editor" data-qz-main="@Main">
     <h2>@(IsNew ? "New calendar" : "Edit calendar")</h2>
 
     @* What the scheduler refused. What is wrong with a field is said beside that field, which it marks invalid. *@
@@ -332,6 +332,13 @@
 
     /// <summary>Cancelled when the editor goes with its page, which stops the trigger count in flight.</summary>
     private readonly CancellationTokenSource _cancellation = new();
+
+    /// <summary>
+    /// Whether the editor is the page's main content, as it is while Calendar Detail edits
+    /// (maintainers/dashboard-ui.md): it then carries the <c>data-qz-main</c> marker.
+    /// </summary>
+    [Parameter]
+    public bool Main { get; set; }
 
     /// <summary>
     /// The calendar to edit, as the page last read it, or <see langword="null" /> to create one. A different

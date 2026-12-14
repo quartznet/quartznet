@@ -46,7 +46,7 @@
         <ChildContent>
             <div class="qz-form-group">
                 <label class="qz-form-label" for="history-window-filter">Window</label>
-                @* Applies on its own, as the node dropdown does, to the chart, the stat cards and the listing. *@
+                @* Applies on its own, as the node dropdown does, to the figures, the chart and the listing. *@
                 <select id="history-window-filter"
                         class="qz-select"
                         data-testid="history-window-filter"
@@ -173,14 +173,10 @@
         </Footer>
     </FilterCard>
 
-    @if (!_isLoading && string.IsNullOrWhiteSpace(_error) && !_historyUnavailable && _filterUnsupported is null)
+    @if (!_isLoading && string.IsNullOrWhiteSpace(_error) && !_historyUnavailable && _filterUnsupported is null && HasFilters)
     {
-        @* With no rows the empty state says so, and a count of none would say it twice. *@
-        @if (!PageSummaryAboveTable && _totalCount > 0)
-        {
-            @PageSummary
-        }
-        <p class="qz-muted">@BuildFilterSummary()</p>
+        @* What narrows the listing, said while something does: with nothing applied the line listed eight defaults. *@
+        <p class="qz-muted" data-testid="history-filter-summary">@BuildFilterSummary()</p>
     }
 
     @if (_isLoading)
@@ -191,69 +187,90 @@
     {
         @* The target serves history, just not these filters: an older host would answer with rows they
            exclude, so the read is refused rather than shown as though it were filtered. *@
-        <p class="qz-muted" data-testid="history-filter-unsupported">@_filterUnsupported</p>
+        <EmptyState Main="true" Icon="search-x" Title="These filters cannot be applied here" Text="@_filterUnsupported" TestId="history-filter-unsupported" />
     }
     else if (_historyUnavailable)
     {
         @* Not an error: the scheduler is answering, and what it is saying is that it keeps no history a
            reader here can ask for. A retry button would invite a reader to try again for something that
            will not arrive. *@
-        <p class="qz-muted" data-testid="history-unavailable">
-            This scheduler runs in another process and its Quartz HTTP API does not serve execution
-            history. Upgrade that host to read what it has run here.
-        </p>
+        <EmptyState Main="true"
+                    Icon="server"
+                    Title="This scheduler's host serves no execution history"
+                    Text="This scheduler runs in another process and its Quartz HTTP API does not serve execution history. Upgrade that host to read what it has run here."
+                    TestId="history-unavailable" />
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="LoadDataAsync" />
     }
     else if (_totalCount == 0 && HasFilters)
     {
-        <EmptyState Icon="search-x" Title="No matching runs" Text="No execution history matched the current filters.">
+        <EmptyState Main="true" Icon="search-x" Title="No matching runs" Text="No execution history matched the current filters.">
             <button type="button" class="qz-button" @onclick="ClearFiltersAsync">Clear filters</button>
         </EmptyState>
     }
     else if (_totalCount == 0)
     {
-        <EmptyState Icon="history" Title="No runs yet" Text="No execution history yet. Run a job to populate history." />
+        <EmptyState Main="true" Icon="history" Title="No runs yet" Text="No execution history yet. Run a job to populate history." />
     }
     else
     {
+        @* The figures over the listing they summarise, in one line: the tiles and the chart that stood here put the
+           listing a screen down (maintainers/dashboard-ui.md). Over every run the filters and the window match, they
+           are read with the chart and less often than the rows, so the line says when; a source that cannot count
+           runs over time gets them over the rows on this page, and says so. *@
         @if (_statistics is { } windowed)
         {
-            @* Over every run the filters and the window match, read with the chart: the page's own rows are a
-               page, not the history. They are read less often than the rows, so they say when. *@
-            <p class="qz-muted" data-testid="history-statistics-read-at">Statistics read at @Scheduler.FormatInSelectedTimeZone(windowed.Before, "HH:mm:ss") · read again every @StatisticsRefreshInterval.TotalSeconds.ToString(CultureInfo.InvariantCulture) s and when a filter changes</p>
-            <div class="qz-grid qz-grid-4" data-testid="history-window-stats">
-                <StatCard Title="@WindowStatTitle("Runs")" Value="@WindowRunCount(windowed).ToString("N0", CultureInfo.InvariantCulture)" Icon="chart-column" Color="info" />
-                <StatCard Title="@WindowStatTitle("Success rate")" Value="@WindowSuccessRate(windowed)" Icon="circle-check" Color="success" />
-                <StatCard Title="@WindowStatTitle("Failed")" Value="@WindowFailed(windowed)" Icon="triangle-alert" Color="error" />
-                <StatCard Title="@WindowStatTitle("Longest run")" Value="@WindowLongestRun(windowed)" Icon="timer" Color="info" />
+            <div class="qz-figures-bar" data-testid="history-figures">
+                <p class="qz-figures">
+                    @Figure("runs", WindowRunCount(windowed).ToString("N0", CultureInfo.InvariantCulture))
+                    @Figure("succeeded", WindowSuccessRate(windowed))
+                    @Figure("failed", WindowFailed(windowed))
+                    @Figure("longest", WindowLongestRun(windowed), labelFirst: true)
+                    <span class="qz-figures-scope" data-testid="history-figures-scope">@FiguresScope(_appliedWindow.Scope)</span>
+                    <span class="qz-figures-scope" data-testid="history-statistics-read-at">read @Scheduler.FormatInSelectedTimeZone(windowed.Before, "HH:mm:ss")</span>
+                </p>
+                <button type="button"
+                        class="qz-button qz-button-ghost qz-figures-toggle"
+                        data-testid="history-chart-toggle"
+                        aria-expanded="@(Scheduler.HistoryChartOpen ? "true" : "false")"
+                        aria-controls="history-chart"
+                        @onclick="ToggleChartAsync">
+                    <DashboardIcon Name="chart-column" />
+                    <span>Chart</span>
+                    <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
+                </button>
             </div>
-
-            <RunStatisticsChart Statistics="@windowed.Statistics" From="@windowed.From" Before="@windowed.Before" Scope="@windowed.Window.Scope" />
-
-            @* The rows' own count, over the table it counts rather than over the cards and the chart. *@
-            @PageSummary
+            @* Kept in the page while closed, so the button always names what it opens, and empty, so nothing is drawn. *@
+            <div class="qz-history-chart" id="history-chart" hidden="@(!Scheduler.HistoryChartOpen)">
+                @if (Scheduler.HistoryChartOpen)
+                {
+                    <RunStatisticsChart Statistics="@windowed.Statistics" From="@windowed.From" Before="@windowed.Before" Scope="@windowed.Window.Scope" HideSummary="true" />
+                    <p class="qz-muted" data-testid="history-statistics-cadence">The figures and the chart are read again every @StatisticsRefreshInterval.TotalSeconds.ToString(CultureInfo.InvariantCulture) s and when a filter changes.</p>
+                }
+            </div>
         }
         else
         {
-            @* A source that cannot count runs over time: the figures are over the rows on this page, and say so. *@
+            <div class="qz-figures-bar" data-testid="history-figures">
+                <p class="qz-figures">
+                    @Figure("succeeded", GetSuccessRateText())
+                    @Figure("failed", _pageFailureCount.ToString(CultureInfo.InvariantCulture))
+                    @Figure("average", FormatDurationValue(_pageAverageDuration), labelFirst: true)
+                    @Figure("95th percentile", FormatDurationValue(_pageP95Duration), labelFirst: true)
+                    <span class="qz-figures-scope" data-testid="history-figures-scope">@FiguresScope("the rows on this page")</span>
+                </p>
+            </div>
             @if (HasItemsFilter)
             {
                 <p class="qz-muted" data-testid="history-items-statistics-note">The chart counts runs by result, not by their items, so with the Items filter the figures are over the rows on this page.</p>
             }
-            <div class="qz-grid qz-grid-4">
-                <StatCard Title="@ScopedStatTitle("Success rate")" Value="@GetSuccessRateText()" Icon="circle-check" Color="success" />
-                <StatCard Title="@ScopedStatTitle("Failures")" Value="@_pageFailureCount.ToString()" Icon="triangle-alert" Color="error" />
-                <StatCard Title="@ScopedStatTitle("Avg duration")" Value="@FormatDurationValue(_pageAverageDuration)" Icon="timer" Color="info" />
-                <StatCard Title="@ScopedStatTitle("P95 duration")" Value="@FormatDurationValue(_pageP95Duration)" Icon="trending-up" Color="info" />
-            </div>
         }
 
         @* qz-history-table fixes every column's width but the two keys', which share the rest and wrap a long key
            rather than cut it. Below the width that gives each key its floor, the table scrolls inside its card. *@
-        <div class="qz-table-scroll qz-history-scroll">
+        <div class="qz-table-scroll qz-history-scroll" data-qz-main>
         <table class="qz-table qz-history-table">
             <thead>
                 <tr>
@@ -376,6 +393,8 @@
         </table>
         </div>
 
+        @* The rows' own count, with the pager that walks them. *@
+        @PageSummary
         <Pagination TotalItems="@_totalCount"
                     PageSize="@_currentPageSize"
                     CurrentPage="@_page"
@@ -384,7 +403,8 @@
 
     @if (!_isLoading && string.IsNullOrWhiteSpace(_error) && !_misfiresUnavailable)
     {
-        @* The overview's misfire tile links here by fragment, so the id is part of that contract. *@
+        @* The overview's misfire tile links here by fragment, so the id is part of that contract: the page scrolls to
+           it once it has drawn it (OnAfterRenderAsync). *@
         <section id="misfires" class="qz-section qz-misfires">
             <h2>Misfires</h2>
             <p class="qz-muted">
@@ -742,12 +762,6 @@
 
     private bool HasWindow => !ReferenceEquals(_appliedWindow, RunStatisticsWindow.All);
 
-    /// <summary>
-    /// Whether the page's row count sits over the table rather than at the top: when the window's cards and
-    /// chart are between them. Over the page's own cards, or with no table, the top is where it belongs.
-    /// </summary>
-    private bool PageSummaryAboveTable => _statistics is not null && _totalCount > 0;
-
     private RenderFragment PageSummary =>
         @<p class="qz-muted" data-testid="history-page-summary">Showing @_entries.Count row(s) · Total @_totalCount row(s)</p>;
 
@@ -788,6 +802,40 @@
     {
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
+        _revealFragment = FragmentOf(Navigation.Uri);
+    }
+
+    /// <summary>
+    /// The section the address names by its fragment, <c>misfires</c> from the Overview's tile, which the page scrolls
+    /// to once it has drawn it. The browser's own jump to a fragment finds nothing, since the page draws its sections
+    /// after its reads, and the layout puts the content back at the top as a page opens. Once: a refresh, or a filter
+    /// applied later, leaves the reader where they are.
+    /// </summary>
+    private string? _revealFragment;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealFragment is not { } fragment || _isLoading)
+        {
+            return;
+        }
+
+        _revealFragment = null;
+        try
+        {
+            await Script.InvokeVoidAsync("quartzDashboardDom.revealById", fragment, "start");
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // A circuit that has gone has nothing to scroll.
+        }
+    }
+
+    /// <summary>The address's fragment without its <c>#</c>, or <see langword="null" /> where it has none.</summary>
+    private static string? FragmentOf(string uri)
+    {
+        int hash = uri.IndexOf('#', StringComparison.Ordinal);
+        return hash < 0 || hash == uri.Length - 1 ? null : Uri.UnescapeDataString(uri[(hash + 1)..]);
     }
 
     protected override async Task OnParametersSetAsync()
@@ -1571,32 +1619,42 @@
     }
 
     /// <summary>
-    /// What the listing is narrowed to by node, in the words the stat cards and the summary both use.
+    /// What the listing is narrowed to by node, in the words the filter summary uses.
     /// </summary>
     private string NodeScopeLabel() => HasNodeFilter ? _appliedNodeFilter : _thisNodeOnly ? "this node" : "all nodes";
 
     /// <summary>
-    /// A stat card's title, carrying the scope the figure covers.
+    /// What the figures are over, the last words of their line: the window or the page's rows, and the node when the
+    /// filter names one.
     /// </summary>
-    /// <remarks>
-    /// The figures are over the rows on the page — never over the whole history — and now over one node
-    /// as well when the filter names one, so the title has to say which.
-    /// </remarks>
-    private string ScopedStatTitle(string measure)
+    private string FiguresScope(string scope)
     {
-        return HasNodeFilter
-            ? measure + " (page, " + _appliedNodeFilter + ")"
-            : measure + " (page)";
+        return HasNodeFilter ? scope + ", " + _appliedNodeFilter : scope;
     }
 
     /// <summary>
-    /// A stat card's title over the window, carrying the window and the node when the filter names one.
+    /// One figure of the line over the listing: its value, which is what the eye looks for, and the word that says
+    /// what it counts, before or after it as it reads.
     /// </summary>
-    private string WindowStatTitle(string measure)
+    private static RenderFragment Figure(string label, string value, bool labelFirst = false) => __builder =>
     {
-        return HasNodeFilter
-            ? measure + " (" + _appliedWindow.Scope + ", " + _appliedNodeFilter + ")"
-            : measure + " (" + _appliedWindow.Scope + ")";
+        <span class="qz-figure" data-figure="@label">
+            @if (labelFirst)
+            {
+                @(label + " ")<strong>@value</strong>
+            }
+            else
+            {
+                <strong>@value</strong>@(" " + label)
+            }
+        </span>
+    };
+
+    /// <summary>Opens or closes the chart under the figures, and has the browser remember which.</summary>
+    private async Task ToggleChartAsync()
+    {
+        Scheduler.HistoryChartOpen = !Scheduler.HistoryChartOpen;
+        await Script.SetPreference(SchedulerState.HistoryChartOpenPreferenceKey, Scheduler.HistoryChartOpen ? "1" : "0");
     }
 
     private static long WindowRunCount(RunStatisticsView view) => view.Statistics.Buckets.Sum(static bucket => bucket.RunCount);

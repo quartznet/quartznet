@@ -18,12 +18,12 @@
     }
     <th scope="row" class="qz-agenda-col-time qz-table-cell-mono"><span class="qz-sr-only">@Day, </span><span class="qz-agenda-time">@Time</span></th>
     <td class="qz-agenda-col-key">
-        <a href="@TriggerHref"><KeyBadge GroupName="@Fire.Trigger.Group" ItemName="@Fire.Trigger.Name" /></a>
+        <KeyBadge GroupName="@Fire.Trigger.Group" ItemName="@Fire.Trigger.Name" Href="@TriggerHref" />
         @* Shown in place of the Schedule column on a listing too narrow for both. *@
         <div class="qz-agenda-schedule-inline">@(string.IsNullOrEmpty(Fire.ScheduleDescription) ? "—" : Fire.ScheduleDescription)</div>
     </td>
     <td class="qz-agenda-col-key">
-        <a href="@JobHref"><KeyBadge GroupName="@Fire.Job.Group" ItemName="@Fire.Job.Name" /></a>
+        <KeyBadge GroupName="@Fire.Job.Group" ItemName="@Fire.Job.Name" Href="@JobHref" />
     </td>
     <td class="qz-agenda-col-schedule">
         @if (string.IsNullOrEmpty(Fire.ScheduleDescription))

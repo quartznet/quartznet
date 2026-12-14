@@ -159,6 +159,101 @@ public class JobDetailPageTest
         page.FindAll(".qz-loading-spinner").Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The page leads with what a visitor comes for (maintainers/dashboard-ui.md): the job's triggers stand before its
+    /// definition and its data map, where they were the last thing on the page, 1,858 px down. One element holds the
+    /// blocks, and it is the page's main content.
+    /// </summary>
+    [Test]
+    public void ThePageLeadsWithTheJobsTriggersBeforeItsDefinition()
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(TestData.Dashboard.TriggerHeaders("billing", 1));
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-job-triggers-table tbody tr").Should().ContainSingle());
+        AngleSharp.Dom.IElement main = page.Find("[data-qz-main]");
+        main.ClassList.Should().Contain("qz-detail-body");
+        main.Children.Where(child => child.TagName == "H2").Select(heading => heading.TextContent.Trim())
+            .Should().ContainInOrder("Associated triggers", "Definition", "JobDataMap", "Trigger with JobDataMap overrides");
+        main.PreviousElementSibling!.ClassList.Should().Contain("qz-detail-actions", "the actions come after what they act on, and before the thing itself");
+        string markup = page.Markup;
+        markup.IndexOf("qz-job-triggers-table", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("<h2>Definition</h2>", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The page offers Pause while a trigger of the job is not paused and Resume while one is
+    /// (maintainers/dashboard-ui.md), so both only for a job with some of each.
+    /// </summary>
+    [TestCase(TriggerState.Normal, TriggerState.Normal, true, false)]
+    [TestCase(TriggerState.Paused, TriggerState.Paused, false, true)]
+    [TestCase(TriggerState.Normal, TriggerState.Paused, true, true)]
+    public void PauseAndResumeFollowTheJobsTriggers(TriggerState first, TriggerState second, bool pause, bool resume)
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns([.. TestData.Dashboard.TriggerHeaders("billing", 1, first), .. TestData.Dashboard.TriggerHeaders("billing", 1, second, firstIndex: 2)]);
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-job-triggers-table tbody tr").Should().HaveCount(2));
+        List<string> actions = page.TextOfAll(".qz-detail-actions button");
+        actions.Contains("Pause").Should().Be(pause);
+        actions.Contains("Resume").Should().Be(resume);
+        actions.Should().Contain("Trigger now").And.Contain("Delete", "which apply whatever the triggers' states");
+    }
+
+    /// <summary>
+    /// Pausing the job takes Pause away once every trigger is paused, and resuming it takes Resume away: focus goes on
+    /// to the button that took its place rather than fall to the page's body, where the next Tab starts the page again.
+    /// </summary>
+    [TestCase("Pause", "Resume", TriggerState.Normal, TriggerState.Paused)]
+    [TestCase("Resume", "Pause", TriggerState.Paused, TriggerState.Normal)]
+    public void FocusGoesOnToTheButtonThatTakesThePlaceOfTheOnePressed(string pressed, string takesItsPlace, TriggerState before, TriggerState after)
+    {
+        List<TriggerHeaderDto> triggers = TestData.Dashboard.TriggerHeaders("billing", 2, before);
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .ReturnsLazily(() => triggers);
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+        page.WaitForAssertion(() => page.TextOfAll(".qz-detail-actions button").Should().Contain(pressed).And.NotContain(takesItsPlace));
+        string heading = page.Find("h1").ReferenceOf();
+        string pressedButton = Button(page, pressed).ReferenceOf();
+        int focusedSoFar = context.Focused().Count;
+
+        triggers = TestData.Dashboard.TriggerHeaders("billing", 2, after);
+        Button(page, pressed).Click();
+        if (pressed == "Pause")
+        {
+            page.ConfirmPause();
+        }
+
+        page.WaitForAssertion(() => page.TextOfAll(".qz-detail-actions button").Should().Contain(takesItsPlace).And.NotContain(pressed));
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1, "the page moves focus once, when the button that had it has gone"));
+        context.LastFocused().Should().NotBe(pressedButton, "that button is gone").And.NotBe(heading, "the button that took its place is there to take it");
+    }
+
+    /// <summary>A job with no trigger, or a source that does not say their states, is offered both, as before.</summary>
+    [Test]
+    public void AJobWhoseTriggersStatesAreNotKnownIsOfferedPauseAndResume()
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns([new TriggerHeaderDto("billing", "trigger-1", "Cron", "0/5 * * * * ?", State: null, ExecutionGroup: null)]);
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-job-triggers-table tbody tr").Should().ContainSingle());
+        page.TextOfAll(".qz-detail-actions button").Should().Contain("Pause").And.Contain("Resume");
+    }
+
     private static JobDetailDto Job() => new(
         "release-stale",
         "billing",
@@ -176,11 +271,12 @@ public class JobDetailPageTest
     }
 
     /// <summary>
-    /// A job that is not there is said so with no Retry: asking again cannot bring it back, and Refresh is in the header
-    /// for a reader who thinks otherwise. A read that failed for any other reason offers Retry, outlined, not in red.
+    /// A job that is not there is said so with the way to the listing and no Retry: asking again cannot bring it back,
+    /// and Refresh is in the header for a reader who thinks otherwise. A read that failed for any other reason offers
+    /// Retry, outlined, not in red.
     /// </summary>
     [Test]
-    public void AJobThatIsNotThereOffersNoRetry()
+    public void AJobThatIsNotThereOffersTheListingAndNoRetry()
     {
         A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
             .Throws(new KeyNotFoundException("Job 'billing.gone' was not found."));
@@ -189,8 +285,10 @@ public class JobDetailPageTest
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "gone"));
 
-        page.WaitForAssertion(() => page.Find(".qz-error-alert").TextContent.Should().Contain("was not found"));
-        page.Find(".qz-error-alert").QuerySelectorAll("button").Should().BeEmpty("a retry cannot change a not found");
+        page.WaitForAssertion(() => page.Find("[data-testid=not-found]").TextContent.Should().Contain("was not found"));
+        page.Find("[data-testid=not-found] a").GetAttribute("href").Should().Be("quartz/jobs");
+        page.FindAll(".qz-error-alert").Should().BeEmpty("a thing that is not there is not a failure");
+        page.Find("[data-testid=not-found]").QuerySelectorAll("button").Should().BeEmpty("a retry cannot change a not found");
     }
 
     [Test]
@@ -251,7 +349,7 @@ public class JobDetailPageTest
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "gone"));
 
-        gone.WaitForAssertion(() => gone.Find(".qz-error-alert").Should().NotBeNull());
+        gone.WaitForAssertion(() => gone.Find("[data-testid=not-found]").Should().NotBeNull());
         gone.Find(".qz-last-updated").TextContent.Should().NotContain("Last updated", "nothing was read, so there is no time to give");
         gone.Find("[data-testid=refresh]").Should().NotBeNull();
     }

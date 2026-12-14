@@ -408,6 +408,17 @@
     color: var(--qz-color-link-hover);
 }
 
+/* A control and a piece of code draw in the browser's own faces unless they are told: Arial in a button and an
+   input, and its default monospace in a code. Each class that names a control sets its font; these two are for the
+   element no class names yet, and at no specificity, so any class still wins. */
+:where(.qz-dashboard) :where(button, input, select, textarea) {
+    font-family: inherit;
+}
+
+:where(.qz-dashboard) :where(code, kbd, samp, pre) {
+    font-family: var(--qz-font-mono);
+}
+
 :where(.qz-dashboard) :where(input[type="checkbox"], input[type="radio"], progress) {
     accent-color: var(--qz-color-primary);
 }
@@ -908,27 +919,49 @@
     letter-spacing: var(--qz-tracking-tight);
 }
 
-.qz-page > h2 {
+/* A detail page's main content: the blocks a visitor comes for, in one element that lays them out as the page
+   lays out its own children, with the same gap and the same headings. */
+.qz-detail-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-md);
+    min-width: 0;
+}
+
+/* A detail page's properties and, beside them from a 1280px window, what a visitor reads with them, such as a
+   trigger's upcoming fires. Narrower, the two stack, the properties first. */
+.qz-detail-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--qz-space-md);
+    align-items: start;
+}
+
+@media (min-width: 1280px) {
+    .qz-detail-columns {
+        grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+    }
+}
+
+.qz-detail-aside {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-md);
+    min-width: 0;
+}
+
+.qz-page > h2,
+.qz-detail-body > h2,
+.qz-detail-aside > h2 {
     margin: var(--qz-space-sm) 0 0;
     font-size: var(--qz-font-size-lg);
     font-weight: var(--qz-font-weight-semibold);
     letter-spacing: var(--qz-tracking-tight);
 }
 
-.qz-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--qz-space-md);
-    flex-wrap: wrap;
-}
-
-.qz-row > h2 {
-    margin: 0;
-    overflow-wrap: anywhere;
-    font-size: var(--qz-font-size-lg);
-    font-weight: var(--qz-font-weight-semibold);
-    letter-spacing: var(--qz-tracking-tight);
+/* Beside the properties, the aside's first heading starts level with the table's first row. */
+.qz-detail-aside > h2:first-child {
+    margin-top: 0;
 }
 
 .qz-grid {
@@ -1400,6 +1433,23 @@
     outline-offset: -2px;
 }
 
+/* A key that leads to its page, beside its copy button: underlined on hover only, where an underline on every mono key
+   in a listing was busy. A link in running prose keeps its underline. Its focus ring is drawn inside it, as the copy
+   button's is, where the badge would clip one drawn outside. */
+.qz-key-badge-link {
+    text-decoration: none;
+}
+
+.qz-key-badge-link:hover {
+    text-decoration: underline;
+}
+
+.qz-key-badge-link:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: -2px;
+    border-radius: 0;
+}
+
 /* ==========================================================================
    9. STATE DOT (status indicator)
    ========================================================================== */
@@ -1705,16 +1755,6 @@
 .qz-table td > a {
     color: var(--qz-color-link);
     text-decoration: none;
-}
-
-/* A key badge that is a link, as the Agenda's are: underlined on hover only, where an underline on every mono key in
-   a listing was busy. A link in running prose keeps its underline. */
-.qz-table td a:has(> .qz-key-badge) {
-    text-decoration: none;
-}
-
-.qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value {
-    text-decoration: underline;
 }
 
 .qz-table td > a:hover {
@@ -2525,6 +2565,83 @@
     border-radius: var(--qz-radius-md);
 }
 
+/* MenuButton: the three dots that hold a row's rare actions, as wide as it is tall. */
+.qz-menu {
+    display: inline-flex;
+}
+
+.qz-menu-button {
+    width: 32px;
+    padding: 0;
+}
+
+/* Its list is a popover, drawn by the browser over everything, so the card a table scrolls in does not clip it.
+   Open, it is a column of the items; closed, the browser's own rule hides it, which a display set here for both
+   states would undo. The colours are set: a popover's own are the system's canvas, black on white in both themes. */
+.qz-menu-popover {
+    min-width: 11rem;
+    max-width: min(22rem, calc(100vw - 2 * var(--qz-space-md)));
+    padding: 4px;
+    border: 1px solid var(--qz-color-border-strong);
+    border-radius: var(--qz-radius-md);
+    background-color: var(--qz-color-surface);
+    color: var(--qz-color-text);
+    box-shadow: var(--qz-shadow-md);
+}
+
+.qz-menu-popover:popover-open {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Under its button and ending where the button ends, or over it where there is no room below. A browser without
+   anchor positioning keeps its own placement of a popover, the middle of the window. */
+@supports (position-area: block-end) {
+    .qz-menu-popover {
+        inset: auto;
+        margin: 4px 0;
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block;
+    }
+}
+
+/* An item: its words, and under them, for one that cannot be taken now, why. A button draws in the system's font and
+   its text colour unless it is told, as the popover is. */
+.qz-menu-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--qz-radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: var(--qz-font-size-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.qz-menu-item:hover:not([aria-disabled="true"]) {
+    background-color: var(--qz-color-surface-hover);
+}
+
+.qz-menu-item:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: -2px;
+}
+
+/* Told apart by more than its colour: its second line says why. */
+.qz-menu-item-refused {
+    color: var(--qz-color-text-muted);
+    cursor: default;
+}
+
+.qz-menu-item-reason {
+    font-size: var(--qz-font-size-xs);
+    white-space: normal;
+}
+
 /* ==========================================================================
    14. SEARCH / FILTER INPUT
    ========================================================================== */
@@ -2590,12 +2707,6 @@
     white-space: nowrap;
 }
 
-.qz-entity-table th.qz-col-details,
-.qz-entity-table td.qz-col-details {
-    width: 140px;
-    white-space: nowrap;
-}
-
 .qz-entity-table th.qz-col-actions,
 .qz-entity-table td.qz-col-actions {
     width: 340px;
@@ -2614,11 +2725,6 @@
     white-space: nowrap;
 }
 
-.qz-entity-table td.qz-col-key > a {
-    display: inline-block;
-    max-width: 100%;
-}
-
 /* A listing never cuts a key short: one too long for its column wraps, first after the group's dot, then inside the
    name, so two keys that differ only at the end are never read as one. The copy button stays beside it, and the
    badge's title still holds the whole key. A key on a page of its own keeps one line; a listing on one, such as Job
@@ -2631,11 +2737,6 @@
 
 .qz-entity-table td.qz-col-key .qz-key-badge-value wbr {
     display: inline;
-}
-
-.qz-job-triggers-table td.qz-col-key > a {
-    display: inline-block;
-    max-width: 100%;
 }
 
 .qz-job-triggers-table td.qz-col-key .qz-key-badge-value {
@@ -2657,23 +2758,28 @@
     white-space: nowrap;
 }
 
-/* The Jobs listing carries three run-status columns beside four actions, which the widths above - sized
-   for the Triggers listing - cannot hold at 1280px: the key took what was left, which was nothing, and
-   the actions ran off the edge. Here the status columns are narrower and wrap, the actions take two rows
-   until the key keeps 18rem beside one, and each narrower step gives the key a column's width again: Last
-   success below 1440px, Details below 1280px, since the whole row opens the job. The key never has much under
-   18rem, and a key longer than that wraps rather than being cut. */
-.qz-jobs-table th.qz-col-details,
-.qz-jobs-table td.qz-col-details {
-    width: 116px;
+/* The Jobs listing: one table, whose groups are heading rows of it. The key takes what five fixed columns leave, over
+   400px of a 1440px window, so a key as long as a group and a GUID keeps one line there. The last run is its result
+   over its time and the last success its date over its time, two lines each, and the actions are one button and the
+   row's menu, so a row is two lines tall where four buttons two by two made it four. A column that gives way is
+   collapsed, as on the Triggers listing, never display: none: a group's row spans every column, and a cell
+   spanning a column whose cells are taken out would keep it in the layout, empty. */
+.qz-jobs-table td {
+    padding-top: 6px;
+    padding-bottom: 6px;
 }
 
 .qz-jobs-table th.qz-col-run,
 .qz-jobs-table td.qz-col-run {
-    width: 168px;
+    width: 208px;
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
     white-space: normal;
+}
+
+.qz-jobs-table th.qz-col-last-success,
+.qz-jobs-table td.qz-col-last-success {
+    width: 132px;
 }
 
 /* A column's smaller text is for its cells: every heading of a table is the size the head rule gives it. */
@@ -2711,85 +2817,129 @@
 
 .qz-jobs-table th.qz-col-actions,
 .qz-jobs-table td.qz-col-actions {
-    width: 220px;
-    white-space: normal;
+    width: 176px;
+    white-space: nowrap;
 }
 
-@media (min-width: 1600px) {
-    .qz-jobs-table th.qz-col-actions,
-    .qz-jobs-table td.qz-col-actions {
-        width: 400px;
-    }
-}
-
-/* The job's own page shows what these steps hide. */
-@media (max-width: 1439px) {
-    .qz-jobs-table .qz-col-last-success {
-        display: none;
-    }
-}
-
+/* Below 1280px the two times give the key their width back and take a third line. */
 @media (max-width: 1279px) {
-    .qz-jobs-table .qz-col-details {
-        display: none;
+    .qz-jobs-table th.qz-col-run,
+    .qz-jobs-table td.qz-col-run {
+        width: 168px;
+    }
+
+    .qz-jobs-table th.qz-col-last-success,
+    .qz-jobs-table td.qz-col-last-success {
+        width: 108px;
     }
 }
 
-/* With the sidebar a rail, the fixed columns take 596px with Failing and Succeeds within, and the key would get what is
-   left, which on a phone is nothing. The key keeps 276px and the table scrolls inside its card, in .qz-table-scroll,
-   rather than take the content panel sideways with it. */
+/* With the sidebar a rail, the fixed columns take 660px, and the key would get what is left, which on a phone is
+   nothing. The key keeps 212px and the table scrolls inside its card, in .qz-table-scroll, rather than take the
+   content panel sideways with it. */
 @media (max-width: 1024px) {
     .qz-jobs-table {
         min-width: 872px;
     }
 }
 
-/* From a 768px window until the 760px table fits its card, the four action buttons sit two by two in a 180px column,
-   in a smaller size, and the last run takes 140px, so the table fits with every column, the key at about 200px. Four
-   buttons stacked one under another made each row about 170px tall. Below 768px it scrolls in its card. The upper
-   bound leaves room for a classic scrollbar. */
+/* From a 768px window until the 872px table fits its card, Last success and Succeeds within give way, which the
+   job's own page shows: the fixed columns then take 456px, the key about 200px, and the table fits its card with
+   nothing to scroll. Below 768px it scrolls in its card. The upper bound leaves room for a classic scrollbar. */
 @media (min-width: 768px) and (max-width: 939px) {
     .qz-jobs-table {
         min-width: 0;
     }
 
-    /* The window is on the job's own page; here the key needs the room. */
-    .qz-jobs-table .qz-col-succeeds-within {
+    .qz-jobs-table th.qz-col-last-success,
+    .qz-jobs-table td.qz-col-last-success,
+    .qz-jobs-table th.qz-col-succeeds-within,
+    .qz-jobs-table td.qz-col-succeeds-within {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-jobs-table td.qz-col-last-success,
+    .qz-jobs-table td.qz-col-succeeds-within {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-jobs-table td.qz-col-last-success > *,
+    .qz-jobs-table td.qz-col-succeeds-within > * {
         display: none;
     }
+}
 
-    .qz-jobs-table th.qz-col-run,
-    .qz-jobs-table td.qz-col-run {
-        width: 140px;
-    }
+/* A group of a listing: a heading row of the one table, on the table's alternate surface. Its header cell, under the
+   key's column, holds the group's name, its state and what its pause recorded: that is what a screen reader says for
+   a cell of the group, as it says an hour for a fire on the Agenda. The group's own actions are a cell beside it that
+   spans the rest and ends where a row's actions do, and on Triggers the box that selects the group's rows stands in
+   the rows' selection column. The key-value tables' label rule gives every body heading a width and a floor, which
+   this one has no use for. */
+.qz-entity-table tbody tr.qz-group-row > * {
+    background-color: var(--qz-color-surface-alt);
+    vertical-align: middle;
+}
 
-    .qz-jobs-table th.qz-col-actions,
-    .qz-jobs-table td.qz-col-actions {
-        width: 180px;
-        padding-left: var(--qz-space-sm);
-        padding-right: var(--qz-space-sm);
-    }
+.qz-entity-table tbody tr.qz-group-row > th,
+.qz-entity-table tbody tr.qz-group-row > td:last-child {
+    padding: 6px var(--qz-space-md);
+}
 
-    .qz-jobs-table td.qz-col-actions .qz-actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--qz-space-xs);
-    }
+.qz-entity-table tbody tr.qz-group-row > th {
+    width: auto;
+    min-width: 0;
+    border-right: 0;
+    color: var(--qz-color-text);
+    font-size: var(--qz-font-size-base);
+    font-weight: var(--qz-font-weight-normal);
+    white-space: normal;
+}
 
-    .qz-jobs-table td.qz-col-actions .qz-button {
-        min-height: var(--qz-control-height-sm);
-        padding: 3px 6px;
-        font-size: var(--qz-font-size-xs);
-    }
+.qz-entity-table tbody tr.qz-group-row > td:last-child {
+    text-align: right;
+}
+
+/* The last row of a group has no rule under it, as the last row of a table has none: the next group's heading draws it. */
+.qz-entity-table tbody + tbody > tr.qz-group-row > * {
+    border-top: 1px solid var(--qz-color-border);
+}
+
+.qz-group-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--qz-space-xs) var(--qz-space-sm);
+}
+
+.qz-group-heading > h2 {
+    margin: 0;
+    font-size: var(--qz-font-size-base);
+    font-weight: var(--qz-font-weight-semibold);
+    line-height: var(--qz-line-height-tight);
+    overflow-wrap: anywhere;
+}
+
+.qz-group-row .qz-group-actions {
+    justify-content: flex-end;
+    margin: 0;
 }
 
 /* The Triggers listing adds a schedule and two fire times to the key, state, execution group and actions.
    The key and the schedule share what the fixed columns leave, and the columns answer to the listing's own
    width, not the window's, so a collapsed sidebar counts. Each step below gives way before the key or the
-   schedule drops under about 200px: Details and Execution group first, then Previous fire; then the schedule
-   moves under the key; and past that the table scrolls inside its card rather than the page sideways. The
-   schedule wraps between words, a fire time between its date, its time and how far off it is, and the
-   actions take two rows until there is room for one. */
+   schedule drops under about 200px: Execution group first, then Previous fire; then the schedule moves under
+   the key; and past that the table scrolls inside its card rather than the page sideways. The schedule wraps
+   between words and a fire time between its date, its time and how far off it is. The actions are one button
+   and the row's menu, on one line at every width.
+
+   A column that gives way is collapsed, not taken out: no width, no padding, nothing drawn or read, and its
+   cells no text height, so they do not hold a row open. A group's heading row spans every column, and a cell
+   that spans a column whose cells are display: none keeps that column in a fixed layout, empty, at the key's
+   expense. Collapsed, the column is still there to span and takes nothing. */
 .qz-triggers-listing {
     position: relative;
     container: qz-triggers-listing / inline-size;
@@ -2837,15 +2987,16 @@
     overflow-wrap: anywhere;
 }
 
-.qz-triggers-table th.qz-col-details,
-.qz-triggers-table td.qz-col-details {
-    width: 104px;
-}
-
 .qz-triggers-table th.qz-col-actions,
 .qz-triggers-table td.qz-col-actions {
-    width: 220px;
-    white-space: normal;
+    width: 152px;
+    white-space: nowrap;
+}
+
+/* A row is as tall as its tallest cell and no taller: the key over its schedule, or a time over how far off it is. */
+.qz-triggers-table td {
+    padding-top: 6px;
+    padding-bottom: 6px;
 }
 
 .qz-fire-time {
@@ -2854,9 +3005,9 @@
     column-gap: var(--qz-space-xs);
 }
 
-/* The last run, as wide as a fire time and wrapping as one does: the result, the duration and how long ago each a
-   piece of its own, and the failing badge on a line under them. Under the state instead once the listing is too
-   narrow for both columns, as the schedule goes under the key. */
+/* The last run: the result, the duration and how long ago on one line, each a piece of its own that wraps where it
+   must, and the failing badge on a line under them, so a failing trigger's row is two lines tall, not four. Under the
+   state instead once the listing is too narrow for both columns, as the schedule goes under the key. */
 .qz-triggers-table td.qz-col-last-run,
 .qz-triggers-table .qz-last-run-inline {
     font-size: var(--qz-font-size-sm);
@@ -2865,7 +3016,7 @@
 
 .qz-triggers-table th.qz-col-last-run,
 .qz-triggers-table td.qz-col-last-run {
-    width: 132px;
+    width: 264px;
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
 }
@@ -2886,49 +3037,54 @@
     margin-top: 2px;
 }
 
-@container qz-triggers-listing (min-width: 1440px) {
-    .qz-triggers-table th.qz-col-actions,
-    .qz-triggers-table td.qz-col-actions {
-        width: 340px;
-    }
-}
-
-/* Every column needs 1272px with the key and the schedule at their floors. The trigger's own page shows what each
-   step hides. */
+/* The trigger's own page shows what each step collapses. */
 @container qz-triggers-listing (max-width: 1299px) {
-    .qz-triggers-table .qz-col-details,
-    .qz-triggers-table .qz-col-execution-group {
+    .qz-triggers-table th.qz-col-execution-group,
+    .qz-triggers-table td.qz-col-execution-group {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table td.qz-col-execution-group {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table td.qz-col-execution-group > * {
         display: none;
     }
 }
 
 @container qz-triggers-listing (max-width: 1079px) {
-    .qz-triggers-table .qz-col-previous-fire {
+    .qz-triggers-table th.qz-col-previous-fire,
+    .qz-triggers-table td.qz-col-previous-fire {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table td.qz-col-previous-fire {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table td.qz-col-previous-fire > * {
         display: none;
     }
 }
 
 /* A listing with a last-run column lays out its own way; one whose history keeps no trigger status lays out as 4.8
-   did. The last run dates the trigger's latest firing, as Previous fire did, and the whole row opens the trigger, as
-   Details did, so both go at every width. The width they leave goes to the key, the one column that cannot wrap, and
-   to the actions, which keep one row (300px) down to an 860px listing: the key has 18rem beside them from 1200px, and
-   below that the schedule moves under the key and leaves it the schedule's width as well. */
-.qz-triggers-table.qz-with-last-run .qz-col-details,
-.qz-triggers-table.qz-with-last-run .qz-col-previous-fire {
-    display: none;
-}
-
-@container qz-triggers-listing (min-width: 860px) {
-    .qz-triggers-table.qz-with-last-run th.qz-col-actions,
-    .qz-triggers-table.qz-with-last-run td.qz-col-actions {
-        width: 300px;
-    }
-}
-
-@container qz-triggers-listing (min-width: 1440px) {
-    .qz-triggers-table.qz-with-last-run th.qz-col-actions,
-    .qz-triggers-table.qz-with-last-run td.qz-col-actions {
-        width: 340px;
+   did. The last run dates the trigger's latest firing, as Previous fire did, so the page draws no Previous fire
+   column beside it. The width that leaves goes to the key, the one column that cannot wrap, and to the next fire,
+   whose date and time then share a line: the key has 18rem from 1200px, and below that the schedule moves under the
+   key and leaves it the schedule's width as well. */
+@container qz-triggers-listing (min-width: 1080px) {
+    .qz-triggers-table.qz-with-last-run th.qz-col-next-fire,
+    .qz-triggers-table.qz-with-last-run td.qz-col-next-fire {
+        width: 204px;
     }
 }
 
@@ -2939,13 +3095,39 @@
 }
 
 @container qz-triggers-listing (max-width: 1439px) {
-    .qz-triggers-table.qz-with-last-run .qz-col-execution-group {
+    .qz-triggers-table.qz-with-last-run th.qz-col-execution-group,
+    .qz-triggers-table.qz-with-last-run td.qz-col-execution-group {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-execution-group {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-execution-group > * {
         display: none;
     }
 }
 
 @container qz-triggers-listing (max-width: 1199px) {
-    .qz-triggers-table.qz-with-last-run .qz-col-schedule {
+    .qz-triggers-table.qz-with-last-run th.qz-col-schedule,
+    .qz-triggers-table.qz-with-last-run td.qz-col-schedule {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-schedule {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-schedule > * {
         display: none;
     }
 
@@ -2954,9 +3136,31 @@
     }
 }
 
-/* The last run never goes: it is what says whether the schedule still works. It moves under the state. */
+/* The last run never goes: it is what says whether the schedule still works. Under 1080px it narrows, its pieces
+   taking a second line, which keeps it a column in a 1024px window. It moves under the state where the key would
+   otherwise drop under about 200px beside it. */
 @container qz-triggers-listing (max-width: 1079px) {
-    .qz-triggers-table.qz-with-last-run .qz-col-last-run {
+    .qz-triggers-table.qz-with-last-run th.qz-col-last-run,
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
+        width: 216px;
+    }
+}
+
+@container qz-triggers-listing (max-width: 879px) {
+    .qz-triggers-table.qz-with-last-run th.qz-col-last-run,
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run > * {
         display: none;
     }
 
@@ -2966,7 +3170,20 @@
 }
 
 @container qz-triggers-listing (max-width: 919px) {
-    .qz-triggers-table .qz-col-schedule {
+    .qz-triggers-table th.qz-col-schedule,
+    .qz-triggers-table td.qz-col-schedule {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table td.qz-col-schedule {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table td.qz-col-schedule > * {
         display: none;
     }
 
@@ -2974,8 +3191,9 @@
         display: block;
     }
 
+    /* The fixed columns and about 190px of key: a 768px window shows the whole table, its actions included. */
     .qz-triggers-table {
-        min-width: 748px;
+        min-width: 648px;
     }
 }
 
@@ -4660,6 +4878,65 @@
     transform: rotate(180deg);
 }
 
+/* A listing's figures: one line over it, the values in the text colour and the words that say what they count
+   muted, a middle dot between each two, wrapping between figures and never inside one. At its right, on History,
+   the button that opens the chart under the line; the listing follows, on the first screen. */
+.qz-figures-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--qz-space-xs) var(--qz-space-md);
+    min-height: 28px;
+}
+
+.qz-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--qz-space-sm);
+    margin: 0;
+    color: var(--qz-color-text-secondary);
+}
+
+.qz-figures > * {
+    white-space: nowrap;
+}
+
+.qz-figures > * + *::before {
+    content: "\00B7";
+    margin-right: var(--qz-space-sm);
+    color: var(--qz-color-text-muted);
+}
+
+.qz-figure > strong {
+    color: var(--qz-color-text);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+/* A line's own control is as tall as the line, not as a page's button: the listing starts four pixels sooner. */
+.qz-figures-toggle {
+    min-height: 28px;
+    padding-block: 3px;
+}
+
+.qz-figures-toggle-chevron {
+    transition: transform var(--qz-transition-fast);
+}
+
+.qz-figures-toggle[aria-expanded="true"] .qz-figures-toggle-chevron {
+    transform: rotate(180deg);
+}
+
+/* The chart under History's figures stands in the page's own gap: its card needs no margin of its own there. */
+.qz-history-chart > .qz-run-chart {
+    margin: 0 0 var(--qz-space-sm);
+}
+
+.qz-history-chart > p {
+    margin: 0;
+}
+
 /* How many of the filters behind the button narrow the listing, so one applied by a link is never out of sight. */
 .qz-filter-more-count {
     display: inline-flex;
@@ -5433,7 +5710,6 @@
 
 /* The Agenda: one table for the whole window, an hour of the header's zone to a row group, so every hour's columns
    line up. It scrolls inside its card, in .qz-table-scroll, never the page. */
-.qz-agenda-zone,
 .qz-agenda-fidelity {
     margin: 0 0 var(--qz-space-sm);
     font-size: var(--qz-font-size-sm);
@@ -5639,11 +5915,6 @@
     font-size: var(--qz-font-size-sm);
 }
 
-.qz-agenda-table td.qz-agenda-col-key > a {
-    display: inline-block;
-    max-width: 100%;
-}
-
 /* Below a 1000px listing three shares would leave a key too little room: the schedule moves under the trigger's key,
    and the two keys share what the fixed columns leave, down to their floor. */
 @container qz-agenda-listing (max-width: 999px) {
@@ -5781,16 +6052,6 @@
 /* How often the triggers read again, a tag beside the title; its figures tick, so they keep their width. */
 .qz-timeline-live {
     font-variant-numeric: tabular-nums;
-}
-
-.qz-timeline-menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 5;
-    padding: 0;
-    border: none;
-    background: transparent;
-    cursor: default;
 }
 
 /* The Timeline's controls are the shared filter card's; its summary's figures tick, so they keep their width. */
@@ -6152,84 +6413,26 @@ a.qz-timeline-chip:hover {
     overflow: visible;
 }
 
-.qz-timeline-actions {
-    position: relative;
+/* A job's or a trigger's MenuButton, beside its name: no taller than the name's chip, so the row keeps its height.
+   Its list is the shared popover, which the Timeline's sticky header and scroll box do not clip. */
+.qz-timeline-job-heading .qz-menu,
+.qz-timeline-field-name .qz-menu {
     flex: 0 0 auto;
 }
 
-.qz-timeline-actions-open {
-    z-index: 6;
-}
-
-.qz-timeline-actions-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.15rem;
-    height: 1.15rem;
+.qz-timeline-job-heading .qz-menu-button,
+.qz-timeline-field-name .qz-menu-button {
+    width: 1.5rem;
+    height: 1.5rem;
     min-height: 0;
     padding: 0;
-    border: none;
     border-radius: var(--qz-radius-sm);
-    background: transparent;
-    color: var(--qz-color-text-muted);
-    box-shadow: none;
-    cursor: pointer;
-    line-height: 0;
 }
 
-.qz-timeline-actions-btn .qz-icon {
+.qz-timeline-job-heading .qz-menu-button .qz-icon,
+.qz-timeline-field-name .qz-menu-button .qz-icon {
     width: 14px;
     height: 14px;
-}
-
-.qz-timeline-actions-btn:hover,
-.qz-timeline-actions-open .qz-timeline-actions-btn {
-    background: var(--qz-color-surface-hover);
-    border-color: var(--qz-color-border-strong);
-    color: var(--qz-color-text);
-    transform: none;
-    box-shadow: none;
-}
-
-.qz-timeline-actions-menu {
-    position: absolute;
-    top: calc(100% + 0.2rem);
-    right: 0;
-    z-index: 6;
-    min-width: 9rem;
-    display: flex;
-    flex-direction: column;
-    padding: 0.25rem;
-    background: var(--qz-color-surface);
-    border: 1px solid var(--qz-color-border-strong);
-    border-radius: var(--qz-radius-md);
-    box-shadow: var(--qz-shadow-md);
-}
-
-/* Opens above the chevron when the page measured no room below (last rows). */
-.qz-timeline-actions-up .qz-timeline-actions-menu {
-    top: auto;
-    bottom: calc(100% + 0.2rem);
-}
-
-.qz-timeline-actions-menu button {
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: var(--qz-radius-sm);
-    padding: 0.35rem 0.5rem;
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-}
-
-.qz-timeline-actions-menu button:hover {
-    background: var(--qz-color-surface-hover);
-}
-
-.qz-timeline-actions-danger {
-    color: var(--qz-color-danger);
 }
 
 .qz-timeline-field-name ::deep .qz-state-indicator {

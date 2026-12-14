@@ -7,6 +7,7 @@ using FakeItEasy;
 using Microsoft.AspNetCore.Components;
 
 using Quartz.Dashboard.Components.Pages;
+using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 using Quartz.Dashboard.Services.Timeline;
 using Quartz.Tests.AspNetCore.Support;
@@ -96,7 +97,7 @@ public class TimelinePageTest
             // Trigger row, schedule text, and actions button must all survive a Triggers-only refresh.
             page.Find("[data-testid=timeline-trigger-row]").Should().NotBeNull();
             page.Find("[data-testid=timeline-trigger-row]").TextContent.Should().Contain("every 30s");
-            page.FindAll(".qz-timeline-actions-btn").Should().NotBeEmpty(
+            page.FindAll("[data-testid=timeline-trigger-actions]").Should().NotBeEmpty(
                 "operator access allows mutations so the actions button must remain visible after a Triggers refresh");
         });
     }
@@ -163,8 +164,15 @@ public class TimelinePageTest
         });
     }
 
+    /// <summary>
+    /// A trigger's actions are the shared MenuButton, as a row's rare actions are on Jobs and Triggers: a button that
+    /// names the trigger and opens its list as a popover, which the browser closes on Escape and on a click beside it
+    /// and gives focus back from. The list is in the top layer, so the Timeline's sticky header and scroll box do not
+    /// clip it, and the stylesheet places it: nothing is measured before it opens. Unschedule is drawn as the other
+    /// items are: red is the confirming button's.
+    /// </summary>
     [Test]
-    public void TriggerActionsButtonExposesTrueFalseAriaExpanded()
+    public void ATriggersActionsAreTheSharedMenu()
     {
         DateTimeOffset now = context.Clock.GetUtcNow();
         GivenHistory(now.AddMinutes(-10));
@@ -174,40 +182,11 @@ public class TimelinePageTest
         page.WaitForAssertion(() => page.Find("[data-testid=timeline-trigger-actions]").Should().NotBeNull());
 
         IElement button = page.Find("[data-testid=timeline-trigger-actions]");
-        button.GetAttribute("aria-expanded").Should().Be("false");
-
-        button.Click();
-
-        page.WaitForAssertion(() =>
-            page.Find("[data-testid=timeline-trigger-actions]").GetAttribute("aria-expanded").Should().Be("true",
-                "ARIA expanded must be the strings true/false, not an empty attribute"));
-    }
-
-    [Test]
-    public void TriggerActionsMenuFlipsUpWhenThereIsNoRoomBelow()
-    {
-        context.JSInterop
-            .Setup<TimelineService.ActionsMenuSpace>(invocation => invocation.Identifier == "quartzDashboardDom.actionsMenuSpace")
-            .SetResult(new TimelineService.ActionsMenuSpace(SpaceBelow: 40, SpaceAbove: 400));
-
-        DateTimeOffset now = context.Clock.GetUtcNow();
-        GivenHistory(now.AddMinutes(-10));
-        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
-
-        IRenderedComponent<Timeline> page = context.Render<Timeline>();
-        page.WaitForAssertion(() => page.Find("[data-testid=timeline-trigger-actions]").Should().NotBeNull());
-
-        page.WaitForElement("[data-testid=timeline-trigger-actions]").Click();
-
-        page.WaitForAssertion(() =>
-        {
-            context.JSInterop.Invocations
-                .Should().Contain(invocation => invocation.Identifier == "quartzDashboardDom.actionsMenuSpace",
-                    "opening the menu measures space; C# decides whether to flip");
-            IElement actions = page.Find(".qz-timeline-actions-open");
-            actions.ClassList.Should().Contain("qz-timeline-actions-up",
-                "the last-row menu must open above the chevron when the page measured no room below");
-        });
+        button.ClassList.Should().Contain("qz-menu-button");
+        button.GetAttribute("aria-label").Should().Be("Actions for demo.demo-trigger", "the button names what it acts on");
+        IElement list = page.Find("#" + button.GetAttribute("popovertarget"));
+        list.GetAttribute("popover").Should().Be("auto");
+        list.QuerySelectorAll(".qz-menu-item").Select(item => item.TextContent.Trim()).Should().Contain(["Pause", "Unschedule"]);
     }
 
     [Test]
@@ -305,10 +284,9 @@ public class TimelinePageTest
         IRenderedComponent<Timeline> page = context.Render<Timeline>();
         page.WaitForAssertion(() => page.Find("[data-testid=timeline-job-actions]").Should().NotBeNull());
 
-        page.Find("[data-testid=timeline-job-actions]").Click();
         page.WaitForAssertion(() =>
         {
-            IElement menu = page.Find(".qz-timeline-job .qz-timeline-actions-menu");
+            IElement menu = page.Find(".qz-timeline-job .qz-menu-popover");
             menu.TextContent.Should().Contain("Pause");
             menu.TextContent.Should().NotContain("Resume");
             menu.TextContent.Should().Contain("Trigger now");
@@ -329,10 +307,9 @@ public class TimelinePageTest
         IRenderedComponent<Timeline> page = context.Render<Timeline>();
         page.WaitForAssertion(() => page.Find("[data-testid=timeline-job-actions]").Should().NotBeNull());
 
-        page.Find("[data-testid=timeline-job-actions]").Click();
         page.WaitForAssertion(() =>
         {
-            IElement menu = page.Find(".qz-timeline-job .qz-timeline-actions-menu");
+            IElement menu = page.Find(".qz-timeline-job .qz-menu-popover");
             menu.TextContent.Should().Contain("Resume");
             menu.TextContent.Should().NotContain("Pause");
         });
@@ -387,12 +364,12 @@ public class TimelinePageTest
                 "the trigger row is drawn for both Operate and View");
             if (actionsVisible)
             {
-                page.FindAll(".qz-timeline-actions-btn").Should().NotBeEmpty(
+                page.FindAll(".qz-menu-button").Should().NotBeEmpty(
                     "Operate may mutate, so the actions button is drawn");
             }
             else
             {
-                page.FindAll(".qz-timeline-actions-btn").Should().BeEmpty(
+                page.FindAll(".qz-menu-button").Should().BeEmpty(
                     "View may not mutate, so the actions control is not drawn");
             }
         });
@@ -411,6 +388,7 @@ public class TimelinePageTest
             string text = page.Find("[data-testid=timeline-history-unavailable]").TextContent;
             string collapsed = string.Join(' ', text.Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries));
             collapsed.Should().Contain("does not serve execution history");
+            page.MainContent().GetAttribute("data-testid").Should().Be("timeline-history-unavailable", "it stands in for the chart");
         });
     }
 
@@ -616,7 +594,7 @@ public class TimelinePageTest
     /// <summary>
     /// Each dialog is handed the actions button whose menu opened it, which focus goes back to as it closes, and the
     /// heading, which focus goes to instead when a refresh has taken the button's row away by then. The menu, and the
-    /// item pressed in it, are gone as the dialog opens, so without the button focus would fall to the page's body.
+    /// item pressed in it, are hidden as the dialog opens, so without the button focus would fall to the page's body.
     /// </summary>
     [TestCase("timeline-trigger-actions", "Pause")]
     [TestCase("timeline-trigger-actions", "Unschedule")]
@@ -629,11 +607,13 @@ public class TimelinePageTest
         GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
         IRenderedComponent<Timeline> page = RenderHoldingPreferences(out string heading);
 
-        page.WaitForElement("[data-testid=" + menu + "]").Click();
-        page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == item).Click());
+        page.WaitForElement("[data-testid=" + menu + "]");
+        string opener = page.FindComponents<MenuButton>().Single(button => button.Instance.TestId == menu).Instance.Button.Id;
+
+        page.WaitForAssertion(() => ItemOf(page, menu, item).Click());
 
         page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
-        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(MeasuredAnchor(), heading));
+        context.LastDialogOpened().Should().Be(new DashboardComponentContext.DialogFocus(opener, heading));
     }
 
     /// <summary>
@@ -654,8 +634,7 @@ public class TimelinePageTest
                 return new ValueTask<bool>(true);
             });
         IRenderedComponent<Timeline> page = RenderHoldingPreferences(out string heading);
-        page.WaitForElement("[data-testid=timeline-trigger-actions]").Click();
-        page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == "Unschedule").Click());
+        page.WaitForAssertion(() => ItemOf(page, "timeline-trigger-actions", "Unschedule").Click());
 
         page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
@@ -682,8 +661,7 @@ public class TimelinePageTest
                 return new ValueTask<bool>(true);
             });
         IRenderedComponent<Timeline> page = RenderHoldingPreferences(out string heading);
-        page.WaitForElement("[data-testid=timeline-job-actions]").Click();
-        page.WaitForAssertion(() => page.FindAll(".qz-timeline-actions-menu button").Single(button => button.TextContent.Trim() == "Delete").Click());
+        page.WaitForAssertion(() => ItemOf(page, "timeline-job-actions", "Delete").Click());
 
         page.WaitForElement(".qz-confirm-dialog button.qz-button-danger").Click();
 
@@ -703,10 +681,11 @@ public class TimelinePageTest
         return page;
     }
 
-    /// <summary>The actions button the open menu was measured from, the anchor the page holds as the menu's.</summary>
-    private string MeasuredAnchor()
+    /// <summary>The item with these words in the list of the menu with this test id.</summary>
+    private static IElement ItemOf(IRenderedComponent<Timeline> page, string menu, string item)
     {
-        return ((ElementReference) context.Invoked("quartzDashboardDom.actionsMenuSpace").Should().NotBeEmpty().And.Subject.Last().Arguments[0]!).Id;
+        return page.Find("[data-testid=" + menu + "] + .qz-menu-popover").QuerySelectorAll(".qz-menu-item")
+            .Single(button => button.TextContent.Trim() == item);
     }
 
     private void GivenHistory(

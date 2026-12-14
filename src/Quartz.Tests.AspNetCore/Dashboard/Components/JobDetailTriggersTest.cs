@@ -91,7 +91,8 @@ public class JobDetailTriggersTest
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "release-stale"));
 
-        page.WaitForAssertion(() => page.Find("table.qz-job-triggers-table td.qz-col-key > a .qz-key-badge-value").TextContent
+        page.WaitForAssertion(() => page.Find("table.qz-job-triggers-table td.qz-col-key a.qz-key-badge-value").TextContent
             .Should().Be("billing.XMLSchedulingDataProcessorPluginTrigger"));
+        page.ControlsInsideLinks().Should().BeEmpty("the key's copy button stands beside its link");
     }
 }

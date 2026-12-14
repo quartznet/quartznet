@@ -38,8 +38,8 @@
     };
 
     // The dashboard's preferences, each kept in localStorage and in a cookie of the same name: qz_theme (system, light
-    // or dark), qz_tz (a time zone id), qz_sidebar_collapsed (1 or 0) and qz_scheduler (the picked scheduler's key),
-    // each value URI-encoded. localStorage is the record of the choice. The cookie is its copy for the server, which
+    // or dark), qz_tz (a time zone id), qz_sidebar_collapsed and qz_history_chart (1 or 0) and qz_scheduler (the picked
+    // scheduler's key), each value URI-encoded. localStorage is the record of the choice. The cookie is its copy for the server, which
     // reads it while it prerenders the page, so the page arrives painted with the choice.
     window.quartzDashboardPrefs = window.quartzDashboardPrefs || {
         get: function (key) {
@@ -533,13 +533,14 @@
         },
 
         /**
-         * Scrolls the element with this id to the middle of the window, clear of the toasts at its foot, and never
-         * sideways: the row a save just added.
+         * Scrolls the element with this id into view, never sideways: to the middle of the window by default, clear of
+         * the toasts at its foot, as the row a save just added is; or with block "start" to the top, as a section the
+         * address names by its fragment is. Nothing happens when no element has the id.
          */
-        revealById: function (id) {
+        revealById: function (id, block) {
             const element = id ? document.getElementById(id) : null;
             if (element && typeof element.scrollIntoView === "function") {
-                element.scrollIntoView({ block: "center", inline: "nearest" });
+                element.scrollIntoView({ block: block || "center", inline: "nearest" });
             }
         },
 
@@ -596,22 +597,6 @@
             observer.disconnect();
             stickyElement.classList.remove("qz-timeline-sticky-pinned");
             delete stickyElement.__qzTimelineStickyPin;
-        },
-
-        /**
-         * Space below and above a chevron for the Timeline actions menu. C# decides whether to flip
-         * (TimelineService.ActionsMenuOpensUp); the default menu height lives only there.
-         */
-        actionsMenuSpace: function (anchorElement) {
-            if (!anchorElement || typeof anchorElement.getBoundingClientRect !== "function") {
-                return { spaceBelow: 0, spaceAbove: 0 };
-            }
-
-            const rect = anchorElement.getBoundingClientRect();
-            return {
-                spaceBelow: window.innerHeight - rect.bottom,
-                spaceAbove: rect.top
-            };
         }
     };
 })();

@@ -101,6 +101,28 @@ public class OperatorRolesPagesTest
         triggers.HasButton("Resume group").Should().BeFalse();
     }
 
+    /// <summary>
+    /// The other way round: a policy that leaves the group operations and moves every single-key one keeps the group
+    /// buttons, in the Actions column, whose cell each row leaves empty. A table of the key alone had no cell for them.
+    /// </summary>
+    [Test]
+    public void TheGroupButtonsStayWhenOnlyTheGroupOperationsAreAllowed()
+    {
+        context.WithOperatorRole(SchedulerAccess.Operate);
+        foreach (string operation in new[] { "PauseJob", "ResumeJob", "TriggerJob", "DeleteJob" })
+        {
+            context.AuthorizationService.Operations[operation] = SchedulerAccess.Administer;
+        }
+
+        IRenderedComponent<Jobs> jobs = context.Render<Jobs>();
+
+        jobs.WaitForAssertion(() => jobs.HasButton("Pause group").Should().BeTrue("Pause group is PauseJobs, which is still Operate"));
+        jobs.HasButton("Resume group").Should().BeTrue();
+        jobs.HasButton("Trigger now").Should().BeFalse("triggering one job is TriggerJob, which the policy moved");
+        jobs.FindAll(".qz-menu-button").Should().BeEmpty("no single-key action is left for a row's menu");
+        jobs.TextOfAll("thead th").Should().Contain("Actions", "the group's actions stand in the Actions column");
+    }
+
     [TestCase(SchedulerAccess.View, new string[0], new[] { "Start", "Standby", "Pause all", "Resume all", "Shutdown" })]
     [TestCase(SchedulerAccess.Operate, new[] { "Start", "Standby", "Pause all", "Resume all" }, new[] { "Shutdown" })]
     [TestCase(SchedulerAccess.Administer, new[] { "Start", "Standby", "Pause all", "Resume all", "Shutdown" }, new string[0])]

@@ -239,14 +239,22 @@ A page reads again on a timer or when you ask it to:
 On the Overview, Jobs, Triggers, Execution History, Calendars, Schedulers, and one job, trigger, calendar or
 execution, a refresh that fails keeps what the page last read and marks it **Stale** beside *Last updated*, with
 the reason on hover. The next refresh that answers clears the mark. Only a page with nothing read yet shows the
-error and *Retry*. A job, trigger or calendar that is not there shows the error without *Retry*: asking again
-cannot bring it back.
+error and *Retry*. From 4.11 a job, trigger or calendar that is not there is said as *Job not found*, with what the
+scheduler said and a link to the listing, and no *Retry*: asking again cannot bring it back.
+
+From 4.11 an address under `{DashboardPath}` that names no page, such as a link to a page an older version had,
+answers 404 with the dashboard's own *Page not found*, in its layout, where it was an empty response. An address
+with a file extension, such as a missing script, stays a plain 404. A dashboard integrated into an application's
+Blazor root ([Integrating with an existing Blazor Server app](#integrating-with-an-existing-blazor-server-app))
+leaves an unknown address to the application's router.
 
 ### Overview
 
 `/quartz` opens on the scheduler's controls, outside read-only mode: start, stand-by, pause all, resume all and
-shutdown. The scheduler's status is in the header, beside the picker. Under the controls are the totals (jobs,
-triggers, firings in flight, triggers in error, nodes) and four breakdowns:
+shutdown. The scheduler's status is in the header, beside the picker. Under the controls, from 4.11, is
+[Needs attention](#needs-attention), which the totals stood over before. Then come the totals (jobs, triggers,
+firings in flight, triggers in error, nodes), each from 4.11 a link to the page that lists what it counts, and
+four breakdowns:
 
 - **Trigger-state histogram**: counts of `Normal`, `Paused`, `Blocked`, `Error` and `Complete` triggers. Each
   links to the Triggers page filtered to that state, as `/quartz/triggers?state=Paused` does for any state. The
@@ -317,6 +325,15 @@ detail page.
 
 - `?state=` opens the trigger listing filtered, as the overview's histogram links do. Every other filter is a
   query parameter too; see [Filtering the listings](#filtering-the-listings).
+- From 4.11, the Jobs and Triggers listings are each one table. A group is a heading row of it, with its own
+  actions (*Pause group*, *Resume group* and, on Jobs, *Trigger group*), the group's state on Jobs and its
+  selection box on Triggers. A key links to the detail page, as the whole row does, and there is no *Details*
+  column.
+- From 4.11, a row has one line of actions. A job's row offers *Trigger now* and a *⋯* menu with *Pause*,
+  *Resume* and *Delete*. A trigger's row offers *Pause* or *Resume*, whichever applies, and a *⋯* menu with
+  *Unschedule*. *⋯* opens on a click or *Enter*, and *Escape* closes it.
+- On Jobs, *Last success* and *Succeeds within* give way in a window 768 to 939 px wide, so the table fits its
+  card there; the job's own page shows both. Below 768 px the table scrolls inside its card.
 - From 4.9, a listing never cuts a key short. One too long for its column wraps, first after the group's dot, then
   inside the name, and *Copy* stays beside it.
 - From 4.3, *Pause*, *Pause group* and *Pause all* ask for an optional reason, recorded with the signed-in
@@ -327,6 +344,13 @@ detail page.
   group* lifts a group pause however it was made. *Trigger group* still fires each job: a scheduler has no
   group-level trigger.
 - *Reset error state* clears an `ERROR` trigger once its cause is fixed.
+- From 4.11, a job's page leads with its health and its runs, then its triggers, the chart, and last its
+  definition and its `JobDataMap`. A trigger's page shows its upcoming fires beside its properties in a window
+  1280 px wide or more.
+- From 4.11, a detail page offers the actions the state allows. A trigger's page shows *Pause* or *Resume*,
+  whichever applies, and *Reset error state* only for a trigger in `ERROR`. A job's page shows *Pause* while one of
+  its triggers is not paused and *Resume* while one is; a job with no trigger, or a source that does not say the
+  states, gets both.
 - The schedule editor previews the next five fires of the edited schedule before it is saved. See
   [Rescheduling a trigger](#rescheduling-a-trigger).
 
@@ -354,17 +378,19 @@ open gives the listing about 1120 px. The trigger's page shows everything a step
 
 | Listing narrower than | Without [*Last run*](#trigger-run-status) | With it |
 |---|---|---|
-| any width | | Details and Previous fire are hidden: the whole row opens the trigger, and the last run dates its latest firing |
-| 1440 px | The actions take two rows | Execution group is hidden; the trigger's key keeps 18rem |
-| 1300 px | Execution group and Details are hidden | |
+| any width | | There is no Previous fire: the last run dates the trigger's latest firing |
+| 1440 px | | Execution group is hidden; the trigger's key keeps 18rem |
+| 1300 px | Execution group is hidden | |
 | 1200 px | | The schedule moves under the trigger's key |
-| 1080 px | Previous fire is hidden | *Last run* moves under the state, captioned |
-| 920 px | The schedule moves under the trigger's key; below 748 px the table scrolls inside its card | Below 748 px the table scrolls inside its card |
-| 860 px | | The actions take two rows |
+| 1080 px | Previous fire is hidden | The next fire's date and time take a line each, and *Last run* narrows |
+| 920 px | The schedule moves under the trigger's key | |
+| 880 px | | *Last run* moves under the state, captioned |
+| 648 px | The table scrolls inside its card | The table scrolls inside its card |
 
-*Last run* adds 132 px, which the trigger's key, the one column that cannot wrap, would otherwise give. So with it
-Details and Previous fire go at every width, and the width they leave keeps the actions on one row and the key at
-18rem or more. *Last run* never goes: it says whether the schedule still works.
+*Last run* takes width, which the trigger's key, the one column that cannot wrap, would otherwise give. So with it
+there is no Previous fire, and the width that leaves keeps the key at 18rem or more. *Last run* never goes: it says
+whether the schedule still works. Before 4.11 a *Details* column and three action buttons took width as well, the
+actions wrapped onto two rows in a narrow listing, and *Last run* moved under the state from 1080 px.
 
 ### Upcoming fires
 
@@ -600,7 +626,8 @@ name, exactly), calendar, state, and *next fire before*. *Apply* reads them; pag
   *Error*, *Executing* and *Awaiting*, applied on a press. The fields used most are under them, and the rest
   are behind **More filters**, which opens by itself when one of them is applied, as a calendar's *Used by*
   link does:
-  - Triggers: job, calendar and *next fire before*.
+  - Triggers: job, calendar and *next fire before*; from 4.11 also *State*, with every state, which opens when a
+    state the quick filters do not offer is applied.
   - Execution History: exception type, outcome and origin.
   - Timeline: rows per page, *Jobs refresh* and *Triggers refresh*.
 
@@ -767,7 +794,7 @@ the last refresh time in the header so a stalled page is visible.
 ### Execution History
 
 `/quartz/history`: one row per execution with the node that ran it, how late it started, a node filter, a
-window, four stat cards whose titles name their scope, a chart of runs over time, and a misfires section.
+window, a line of figures that opens a chart of runs over time, and a misfires section.
 Details under [Execution history and misfires](#execution-history-and-misfires).
 
 From 4.10, when the history is kept in this process's memory and the scheduler is clustered, the page says it shows
@@ -818,7 +845,9 @@ expanded again; the job heading and its status square stay visible.
 not paused; Resume when every live trigger is paused; neither when the row has only orphan bars. Each
 trigger's row carries **Run now**, **Pause**, **Resume**, **Reset error**, **Unschedule**, following the
 same authorization rules as the Triggers listing. A pause asks for an optional reason. Orphan bars from
-deleted triggers do not offer Pause, Unschedule, or Run now.
+deleted triggers do not offer Pause, Unschedule, or Run now. From 4.11 the menu is the **⋯** button the Jobs and
+Triggers rows have: it closes on Escape or on a click beside it, and the Timeline's header and scroll box no longer
+cut it short.
 
 **Job status.** Each job row carries a square status mark (trigger rows use circles): green when any
 live trigger is scheduled (Normal), amber when every pauseable trigger is paused, violet when any is
@@ -847,7 +876,7 @@ selection of them: *what fires tonight between 02:00 and 04:00, and should I pau
 | Filter | **Trigger group**, contains |
 | Address | A preset is `preset=` in the URL (`next-hour`, `rest-of-today`, `next-24-hours`, `next-7-days`), computed again from now on a reload or a shared link. A typed window is `from` and `to`, kept as they are. `group` is kept with either |
 | Reads | On load, on a change and on **Refresh**. Never on a timer: one read computes over every due trigger |
-| Hours | The header's zone, as the header says: *Times in Europe/Helsinki (UTC+02:00)*. A repeated autumn hour is two hours, each labelled with its offset; a skipped spring hour has none |
+| Hours | The header's zone, as the tag beside the page's title says: *Times in Europe/Helsinki (UTC+02:00)*. A repeated autumn hour is two hours, each labelled with its offset; a skipped spring hour has none |
 | Rows | Time, trigger, job, the schedule in words, state, execution group |
 | States | Every trigger due in the window is listed in any state. A paused, blocked or error trigger's fires are listed and say so |
 | Measured from completion | Only the trigger's next fire, which the row says |
@@ -1542,16 +1571,19 @@ job's summary and metrics, and the error if any.
   Blank when under a second, and a dash on a row written before 4.9.
 - **Error**: the short name of the type of what the job threw, on one line, with the full type and the message
   in the title; it links to the listing narrowed to that type. The message alone on a row written before 4.9.
-- **Stat cards** over every run the filters and the window match: runs, success rate, failed, longest run. A
-  source that cannot count runs over time shows the page's success rate, failures, average and P95 duration,
-  titled *(page)*.
+- **Figures**, one line over the listing, over every run the filters and the window match: runs, the share
+  that succeeded, failed, the longest run, what they cover and when they were read. A source that cannot count
+  runs over time shows the share that succeeded, the failures, and the average and 95th percentile duration of
+  *the rows on this page*. Before 4.11 they were four stat cards.
 - **The chart**, from 4.4: runs per bucket stacked by result, and beneath it the median and 95th percentile
-  duration. It follows every filter and the window. Hover a column for its figures, or, from 4.9, *Tab* to the
+  duration. From 4.11 it is closed, so the listing starts on the first screen: *Chart*, at the right of the
+  figures, opens it under them, and the browser remembers that.
+  It follows every filter and the window. Hover a column for its figures, or, from 4.9, *Tab* to the
   chart and move along it with the arrow keys, *Home* and *End*; *Escape* puts the figures away, and a screen
   reader reads each column's. *Show as a table* lists them. See [Run statistics](#run-statistics).
 - **Filters**: window, job, trigger, node, outcome and, from 4.4, results and one job exactly, from 4.9,
   origin and exception type, and from 4.10, items.
-- **The node filter** narrows to one machine, and the stat card titles then say so, so one node's success rate
+- **The node filter** narrows to one machine, and the figures then name it, so one node's success rate
   is not read as the fleet's.
 - **The outcome filter** handles retries. A job with a retry policy of three writes four failed rows for one bad
   night. A failure followed by another attempt shows *Failed (retrying)*; **Failed after retries** shows only
@@ -1560,11 +1592,11 @@ job's summary and metrics, and the error if any.
   process whose host is older than 4.4 cannot filter by result or by one job, and the page says so.
 - **The origin filter**, from 4.9, lists the runs of one origin: scheduled, manual or backfill. **The
   exception-type filter** lists the failures of one exception type, matched exactly by its full name, which an
-  Error cell's link fills in. With either applied the stat cards count the rows on the page, as they do for a
+  Error cell's link fills in. With either applied the figures count the rows on the page, as they do for a
   source that cannot count at all, because the run statistics know no origin or exception type. A scheduler in
   another process whose host is older than 4.9 cannot filter by either, and the page says so.
 - **The items filter**, from 4.10, under *More filters*: *With failed items* lists the runs with at least one
-  failed item, whatever their result, as `?items=failed`. With it applied the stat cards count the rows on the
+  failed item, whatever their result, as `?items=failed`. With it applied the figures count the rows on the
   page, and a note says why: the run statistics count runs, not items. A scheduler in another process whose host
   is older than 4.10 cannot filter by items, and the page says so.
 - **The execution page** names the occurrence the run serves by what it is, so that wherever it says *Due*,
@@ -1711,14 +1743,14 @@ From 4.4, the History page charts what its filters list, and the Job Detail page
   time zone.
 - Counts and durations are two panels over one time axis, never one chart with two scales.
 - The History page reads the statistics when a filter changes and every 30 seconds; the rows refresh every second.
-  Above the cards it says when it last read them, in the selected time zone, so the cards and the chart can lag
-  the rows without seeming to contradict them. The page's row count sits over the table, under the chart.
+  Its line of figures says when it last read them, in the selected time zone, so the figures and the chart can
+  lag the rows without seeming to contradict them. The page's row count sits under the table, with the pager.
 - An empty stretch is a gap. A store that stopped counting at its row limit says so under the chart.
 - A source that cannot count (an `IQuartzApiClient` of your own, a scheduler in another process whose host is older
   than 4.4) leaves the chart out.
 - With the [database history](../tutorial/job-stores.md#execution-history-in-the-database), the chart needs
   PostgreSQL, Oracle, SQL Server 2012+, MySQL 8.0+, SQLite 3.25+ or Firebird 3+. On an older server the read
-  fails and the chart is left out; the stat cards count the page.
+  fails and the chart is left out; the figures count the page.
 
 The history belongs to Quartz: `AddQuartzExecutionHistory()`'s recorder writes it, the container's
 `IExecutionHistoryStore` holds it, and the [HTTP API](http-api.md#execution-history) serves the same rows. The

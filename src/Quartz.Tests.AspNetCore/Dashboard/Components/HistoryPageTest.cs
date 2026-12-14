@@ -58,7 +58,6 @@ public class HistoryPageTest
         page.WaitForAssertion(() => Regex.Replace(page.Find("[data-testid=history-node-scope]").TextContent, @"\s+", " ").Trim().Should().Be(
             "This node's runs only: the history is kept in this process's memory. Add UseExecutionHistory() to the persistent store to see every node's."));
         page.Find("#history-node-filter option").TextContent.Should().Be("This node");
-        page.Markup.Should().Contain("Node: this node");
     }
 
     /// <summary>
@@ -126,9 +125,8 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.WaitForAssertion(() => page.Markup.Should().Contain("Node: all nodes"));
+        page.WaitForAssertion(() => page.Find("#history-node-filter option").TextContent.Should().Be("All nodes"));
         page.FindAll("[data-testid=history-node-scope]").Should().BeEmpty();
-        page.Find("#history-node-filter option").TextContent.Should().Be("All nodes");
     }
 
     [Test]
@@ -142,10 +140,10 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.StatCardValue("Avg duration (page)").Should().Be("250 ms",
+        page.Figure("average").Should().Be("250 ms",
             "the average of 100, 200, 300 and 400 milliseconds is 250, and a sub-second duration is "
             + "unreadable in any larger unit");
-        page.StatCardValue("P95 duration (page)").Should().Be("400 ms",
+        page.Figure("95th percentile").Should().Be("400 ms",
             "the p95 of four values is the fourth: ceil(4 * 0.95) - 1 indexes the last one");
     }
 
@@ -161,9 +159,9 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.StatCardValue("Avg duration (page)").Should().Be("250 ms",
+        page.Figure("average").Should().Be("250 ms",
             "a run the store recorded no duration for would otherwise drag every average toward zero");
-        page.StatCardValue("Success rate (page)").Should().Be("100.0 %",
+        page.Figure("succeeded").Should().Be("100.0 %",
             "it is still a run that succeeded, so it counts toward the success rate");
     }
 
@@ -177,9 +175,9 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.StatCardValue("Avg duration (page)").Should().Be("31.17 s",
+        page.Figure("average").Should().Be("31.17 s",
             "the average of 1.5, 2 and 90 seconds is 31.166…, and anything under a minute reads in seconds");
-        page.StatCardValue("P95 duration (page)").Should().Be("0:01:30",
+        page.Figure("95th percentile").Should().Be("0:01:30",
             "a minute or more is spelled out rather than shown as 90 s");
     }
 
@@ -194,8 +192,8 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.StatCardValue("Failures (page)").Should().Be("1");
-        page.StatCardValue("Success rate (page)").Should().Be("75.0 %",
+        page.Figure("failed").Should().Be("1");
+        page.Figure("succeeded").Should().Be("75.0 %",
             "three of four succeeded, and the rate is written as a percentage rather than a ratio");
         page.Markup.Should().Contain("job blew up",
             "the failure's message is the reason a reader opened the page");
@@ -208,9 +206,9 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.StatCardValue("Avg duration (page)").Should().Be("n/a",
+        page.Figure("average").Should().Be("n/a",
             "there is nothing to average, and 0 ms would read as an execution that took no time");
-        page.StatCardValue("P95 duration (page)").Should().Be("n/a");
+        page.Figure("95th percentile").Should().Be("n/a");
     }
 
     [Test]
@@ -295,7 +293,7 @@ public class HistoryPageTest
     }
 
     [Test]
-    public void TheNodeFilterNarrowsTheListingAndTheStatCardsSaySo()
+    public void TheNodeFilterNarrowsTheListingAndTheFiguresSaySo()
     {
         GivenHistory(Entry(100, node: "node-b"));
 
@@ -308,8 +306,9 @@ public class HistoryPageTest
                 A<CancellationToken>._))
             .MustHaveHappened();
 
-        page.StatCardValue("Success rate (page, node-b)").Should().Be("100.0 %",
-            "the figures are over one node's rows now, so the card has to say which node they cover");
+        page.Figure("succeeded").Should().Be("100.0 %");
+        page.Find("[data-testid=history-figures-scope]").TextContent.Should().Be("the rows on this page, node-b",
+            "the figures are over one node's rows now, so their line has to say which node they cover");
         page.Markup.Should().Contain("Node: node-b",
             "the summary above the table says what the listing is narrowed to");
     }
@@ -321,9 +320,11 @@ public class HistoryPageTest
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.Markup.Should().Contain("Node: all nodes",
+        page.Find("#history-node-filter option").TextContent.Should().Be("All nodes",
             "a reader has to be able to tell 'every node' from 'the one node this page happens to show'");
-        page.StatCardValue("Success rate (page)").Should().Be("100.0 %");
+        page.Figure("succeeded").Should().Be("100.0 %");
+        page.Find("[data-testid=history-figures-scope]").TextContent.Should().Be("the rows on this page", "and the figures name no node");
+        page.FindAll("[data-testid=history-filter-summary]").Should().BeEmpty("nothing narrows the listing, so no line lists the defaults");
     }
 
     [Test]
@@ -386,6 +387,38 @@ public class HistoryPageTest
             "a skip is the trigger doing what it was told, and a reader chasing a slow scheduler needs to tell it from one");
     }
 
+    /// <summary>
+    /// The Overview's Misfires tile links to <c>history#misfires</c>. The page draws the section after its reads, where
+    /// the browser's own jump to the fragment found nothing, so once it has drawn it the page scrolls it to the top of
+    /// the content, and only once: a later render, as a refresh's, leaves the reader where they are. An address without
+    /// a fragment scrolls nowhere.
+    /// </summary>
+    [TestCase("quartz/history#misfires", "misfires")]
+    [TestCase("quartz/history", null)]
+    public void TheSectionTheAddressNamesIsScrolledToOnceThePageHasDrawnIt(string address, string? section)
+    {
+        GivenHistory(Entry(100));
+        GivenMisfires(TestData.Dashboard.MisfireEntry("nightly"));
+        context.Navigate(address);
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Find("#misfires").Should().NotBeNull());
+        page.Render();
+        List<JSRuntimeInvocation> reveals = context.JSInterop.Invocations
+            .Where(invocation => invocation.Identifier == "quartzDashboardDom.revealById")
+            .ToList();
+        if (section is null)
+        {
+            reveals.Should().BeEmpty("the address names no section");
+        }
+        else
+        {
+            reveals.Should().ContainSingle("the page scrolls once, after it has drawn the section")
+                .Which.Arguments.Should().Equal(section, "start");
+        }
+    }
+
     [Test]
     public void ASchedulerWithNoMisfiresSaysSoRatherThanShowingNothing()
     {
@@ -433,6 +466,7 @@ public class HistoryPageTest
 
         page.Markup.Should().Contain("history-unavailable");
         page.Markup.Should().Contain("runs in another process");
+        page.MainContent().GetAttribute("data-testid").Should().Be("history-unavailable", "what stands in for the listing is the page's main content");
         page.Markup.Should().NotContain("No execution history yet",
             "a scheduler that keeps a history this page cannot read has not been shown to have run nothing");
         page.Markup.Should().NotContain("qz-alert-error",
@@ -1185,7 +1219,7 @@ public class HistoryPageTest
                 A<CancellationToken>._))
             .MustHaveHappened();
 
-        page.Markup.Should().Contain("Any outcome");
+        page.FindAll("[data-testid=history-filter-summary]").Should().BeEmpty("no filter is applied, so none is summarised");
     }
 
     [Test]
@@ -1216,7 +1250,7 @@ public class HistoryPageTest
                 A<CancellationToken>._))
             .MustHaveHappened();
 
-        page.Markup.Should().Contain("Any outcome");
+        page.FindAll("[data-testid=history-filter-summary]").Should().BeEmpty("no filter is applied, so none is summarised");
     }
 
     [Test]
@@ -1462,6 +1496,7 @@ public class HistoryPageTest
         IRenderedComponent<History> page = context.Render<History>();
 
         page.Find("[data-testid=history-filter-unsupported]").TextContent.Should().Contain("4.9.1");
+        page.MainContent().GetAttribute("data-testid").Should().Be("history-filter-unsupported", "the refusal stands in for the listing");
         page.Find("#history-items-filter").Should().NotBeNull("the filter stays there to be cleared");
     }
 
@@ -1497,7 +1532,7 @@ public class HistoryPageTest
                 A<CancellationToken>._))
             .MustHaveHappened();
 
-        page.Markup.Should().Contain("Any origin",
+        page.FindAll("[data-testid=history-filter-summary]").Should().BeEmpty(
             "an origin nobody recognises is dropped, as an unknown outcome is, rather than emptying the page");
     }
 

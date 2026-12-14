@@ -80,17 +80,17 @@
 
     @if (_events.Count == 0)
     {
-        <EmptyState Icon="radio" Title="No events yet" Text="Events will appear when jobs execute, triggers fire, or scheduler state changes." />
+        <EmptyState Main="true" Icon="radio" Title="No events yet" Text="Events will appear when jobs execute, triggers fire, or scheduler state changes." />
     }
     else if (_filteredEvents.Count == 0)
     {
-        <EmptyState Icon="search-x" Title="No matching events" Text="No events match the selected event types.">
+        <EmptyState Main="true" Icon="search-x" Title="No matching events" Text="No events match the selected event types.">
             <button type="button" class="qz-button" @onclick="SelectAllEventTypes">Show every type</button>
         </EmptyState>
     }
     else
     {
-        <ul class="qz-live-events">
+        <ul class="qz-live-events" data-qz-main>
             @foreach (LiveEventItem liveEvent in _filteredEvents)
             {
                 <li class="qz-live-event qz-live-@liveEvent.Category">

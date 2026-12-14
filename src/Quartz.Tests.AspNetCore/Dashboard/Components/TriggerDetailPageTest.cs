@@ -1208,6 +1208,76 @@ public class TriggerDetailPageTest
             .Returns(declared);
     }
 
+    /// <summary>
+    /// The upcoming fires stand beside the properties, in the same element, where they stood under the table's fifteen
+    /// rows and started a screen down; the stylesheet puts them side by side from a 1280 px window.
+    /// </summary>
+    [Test]
+    public void TheUpcomingFiresStandBesideTheProperties()
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=upcoming-fires]"));
+        AngleSharp.Dom.IElement columns = page.Find(".qz-detail-columns");
+        columns.Children.Select(child => child.ClassName).Should().Equal("qz-table-scroll", "qz-detail-aside");
+        columns.Children[0].QuerySelectorAll("table.qz-properties-table").Should().ContainSingle();
+        columns.Children[1].QuerySelector("h2")!.TextContent.Should().Be("Upcoming fires");
+        columns.Children[1].QuerySelectorAll("[data-testid=upcoming-fires]").Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// The page offers the actions the trigger's state allows (maintainers/dashboard-ui.md): Pause or Resume,
+    /// whichever applies and never both, and Reset error state only for a trigger in error. A normal trigger's row of
+    /// actions is five buttons, where it was seven.
+    /// </summary>
+    [TestCase(TriggerState.Normal, true, false, false)]
+    [TestCase(TriggerState.Blocked, true, false, false)]
+    [TestCase(TriggerState.Paused, false, true, false)]
+    [TestCase(TriggerState.Error, true, false, true)]
+    public void TheActionsFollowTheTriggersState(TriggerState state, bool pause, bool resume, bool reset)
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).Returns(state);
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.HasButton("Unschedule").Should().BeTrue());
+        List<string> actions = page.TextOfAll(".qz-detail-actions button");
+        actions.Contains("Pause").Should().Be(pause);
+        actions.Contains("Resume").Should().Be(resume);
+        actions.Contains("Reset error state").Should().Be(reset);
+        if (state == TriggerState.Normal)
+        {
+            actions.Should().Equal("Pause", "Edit details", "Backfill…", "Duplicate…", "Unschedule");
+        }
+    }
+
+    /// <summary>
+    /// A reset that works takes Reset error state away, the trigger being in error no longer: focus goes on to Pause
+    /// beside it rather than fall to the page's body.
+    /// </summary>
+    [Test]
+    public void AResetThatWorksMovesFocusToPauseBesideIt()
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+        TriggerState state = TriggerState.Error;
+        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).ReturnsLazily(() => state);
+        A.CallTo(() => context.Api.ResetTriggerFromErrorState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).Returns(true);
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.WaitForAssertion(() => page.HasButton("Reset error state").Should().BeTrue());
+        string pause = Button(page, "Pause").ReferenceOf();
+        int focusedSoFar = context.Focused().Count;
+
+        state = TriggerState.Normal;
+        page.Find(".qz-detail-actions").QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Reset error state").Click();
+
+        page.WaitForAssertion(() => page.HasButton("Reset error state").Should().BeFalse());
+        page.WaitForAssertion(() => context.Focused().Should().HaveCount(focusedSoFar + 1));
+        context.LastFocused().Should().Be(pause);
+    }
+
     private void GivenTrigger(ITrigger trigger)
     {
         A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))

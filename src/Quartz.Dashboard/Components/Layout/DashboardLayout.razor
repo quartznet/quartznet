@@ -303,6 +303,7 @@
             string? storedTheme = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.ThemePreferenceKey });
             string? storedTimeZoneId = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
             string? storedSidebarCollapsed = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.SidebarCollapsedPreferenceKey });
+            string? storedHistoryChartOpen = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.HistoryChartOpenPreferenceKey });
 
             if (!string.IsNullOrWhiteSpace(storedTheme))
             {
@@ -314,9 +315,14 @@
                 SchedulerState.SelectedTimeZoneId = storedTimeZoneId;
             }
 
-            if (SchedulerState.ParseSidebarCollapsed(storedSidebarCollapsed) is bool collapsed)
+            if (SchedulerState.ParseFlag(storedSidebarCollapsed) is bool collapsed)
             {
                 SchedulerState.SidebarCollapsed = collapsed;
+            }
+
+            if (SchedulerState.ParseFlag(storedHistoryChartOpen) is bool chartOpen)
+            {
+                SchedulerState.HistoryChartOpen = chartOpen;
             }
 
             DisplayPreferences stored = SchedulerState.DisplayPreferences;
@@ -326,9 +332,9 @@
             }
 
             bool timeZoneChanged = !string.Equals(rendered.TimeZoneId, stored.TimeZoneId, StringComparison.Ordinal);
-            if (timeZoneChanged)
+            if (timeZoneChanged || rendered.HistoryChartOpen != stored.HistoryChartOpen)
             {
-                // Only how times are shown changed: the page draws again and reads nothing.
+                // Only how the page is shown changed, its times or History's chart: it draws again and reads nothing.
                 SchedulerState.NotifyDisplayChanged();
             }
 
@@ -348,6 +354,11 @@
             if (rendered.SidebarCollapsed != stored.SidebarCollapsed)
             {
                 await PersistPreferenceAsync(SchedulerState.SidebarCollapsedPreferenceKey, stored.SidebarCollapsed ? "1" : "0");
+            }
+
+            if (rendered.HistoryChartOpen != stored.HistoryChartOpen)
+            {
+                await PersistPreferenceAsync(SchedulerState.HistoryChartOpenPreferenceKey, stored.HistoryChartOpen ? "1" : "0");
             }
 
             return true;
@@ -482,18 +493,6 @@
 
     private async Task PersistPreferenceAsync(string key, string value)
     {
-        try
-        {
-            await Script.InvokeVoidAsync("quartzDashboardPrefs.set", new object?[] { key, value });
-        }
-        catch (System.Text.Json.JsonException)
-        {
-        }
-        catch (Microsoft.JSInterop.JSException)
-        {
-        }
-        catch (InvalidOperationException)
-        {
-        }
+        await Script.SetPreference(key, value);
     }
 }
