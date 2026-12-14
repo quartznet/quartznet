@@ -218,14 +218,14 @@ public sealed class StringModeJobDataReadTest
 
     /// <summary>
     /// A map that names a scan listener is written typed even with the setting on, so it is read typed:
-    /// what the setting-off reader of the same serializer reads, with nothing converted or refused.
+    /// what the setting-off reader of the same serializer reads, past a timestamp, with nothing converted or refused.
     /// </summary>
     [TestCase("FILE_SCAN_LISTENER_NAME")]
     [TestCase("DIRECTORY_SCAN_LISTENER_NAME")]
     public void AMapThatNamesAScanListenerIsReadTyped(string listenerKey)
     {
         byte[] json = Encoding.UTF8.GetBytes(
-            $$"""{"{{listenerKey}}":"inbox","MINIMUM_UPDATE_AGE":5000,"INCLUDE_SUB_DIRECTORIES":false,"ratio":0.5,"CURRENT_FILE_LIST":{"a.txt":"638000000000000000"},"note":null}""");
+            $$"""{"{{listenerKey}}":"inbox","MINIMUM_UPDATE_AGE":5000,"INCLUDE_SUB_DIRECTORIES":false,"ratio":0.5,"LAST_MODIFIED_TIME":"2031-06-17T10:00:00+00:00","CURRENT_FILE_LIST":{"a.txt":"638000000000000000"},"note":null}""");
 
         StoredProperties properties = serializer.Deserialize<NameValueCollection>(json).Should().BeOfType<StoredProperties>().Subject;
 
@@ -234,12 +234,18 @@ public sealed class StringModeJobDataReadTest
         Dictionary<string, object?> typed = properties.TypedMap!;
         JobDataMap expected = serializer.Deserialize<JobDataMap>(json)!;
         typed.Keys.Should().BeEquivalentTo(expected.Keys);
-        foreach (KeyValuePair<string, object?> entry in expected)
+        foreach (KeyValuePair<string, object?> entry in expected.Where(x => x.Key != "LAST_MODIFIED_TIME"))
         {
-            // The typed answer is the setting-off reader's, value for value and type for type.
+            // Past a timestamp, the typed answer is the setting-off reader's, value for value and type for type.
             typed[entry.Key]?.GetType().Should().Be(entry.Value?.GetType(), entry.Key);
             typed[entry.Key].Should().BeEquivalentTo(entry.Value, entry.Key);
         }
+
+        // A timestamp stays the text it was stored as, which System.Text.Json's setting-off reader answers
+        // too. Json.NET's makes it a DateTimeOffset, which this reader's date parsing, off, does not; the
+        // scan jobs read either.
+        typed["LAST_MODIFIED_TIME"].Should().Be("2031-06-17T10:00:00+00:00");
+        expected.GetDateTimeOffset("LAST_MODIFIED_TIME").Should().Be(new JobDataMap(typed).GetDateTimeOffset("LAST_MODIFIED_TIME"));
 
         typed["CURRENT_FILE_LIST"].Should().BeOfType<Dictionary<string, string>>();
     }

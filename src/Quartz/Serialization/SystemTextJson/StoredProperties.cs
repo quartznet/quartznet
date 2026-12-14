@@ -35,8 +35,10 @@ namespace Quartz.Serialization.SystemTextJson;
 /// or <see cref="DirectoryScanListenerName" />, is written typed whatever the setting
 /// (<c>StdAdoDelegate.SerializeJobData</c>), and holds a long, a bool and, once <c>DirectoryScanJob</c> has
 /// run, a <c>Dictionary&lt;string, string&gt;</c>. The read mirrors the write: such a map is answered as
-/// <see cref="TypedMap" />, the values the setting-off reader would have read, with nothing converted and
-/// nothing refused. Its typed values are kept only for the entries that are not strings, so a map of strings,
+/// <see cref="TypedMap" />, with nothing converted and nothing refused. Its numbers, booleans and objects are
+/// what the setting-off reader of the same serializer reads. Its strings are the text stored: with
+/// System.Text.Json that is the setting-off reader's answer too, but Json.NET's makes a timestamp-looking
+/// string a <see cref="DateTimeOffset" />, and this reader keeps it a string. The scan jobs read either. Its typed values are kept only for the entries that are not strings, so a map of strings,
 /// the common case, costs nothing more.
 /// </para>
 /// <para>
@@ -72,8 +74,8 @@ internal sealed class StoredProperties : NameValueCollection
     public string? FirstConvertedKey { get; private set; }
 
     /// <summary>
-    /// The map as the setting-off reader reads it, when it names a scan listener and so was written
-    /// typed; otherwise <see langword="null" />.
+    /// The map read typed, when it names a scan listener and so was written typed; otherwise
+    /// <see langword="null" />. A timestamp-looking string stays a string, with either serializer.
     /// </summary>
     public Dictionary<string, object?>? TypedMap { get; private set; }
 

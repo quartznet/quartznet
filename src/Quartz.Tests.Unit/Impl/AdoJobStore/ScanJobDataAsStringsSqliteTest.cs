@@ -106,6 +106,40 @@ public sealed class ScanJobDataAsStringsSqliteTest
             "one process with one setting wrote and read this map: there is no disagreement to report");
     }
 
+    /// <summary>
+    /// The rule is the map's, not the job detail's: a trigger's own map that names a scan listener is
+    /// written typed and read typed too.
+    /// </summary>
+    [Test]
+    public async Task ATriggersOwnMapThatNamesAScanListenerIsReadBackTyped()
+    {
+        JobKey jobKey = new("holder", "scan");
+        IScheduler scheduler = await GetScheduler(q => q.AddJob<NoOpJob>(job => job.WithIdentity(jobKey).StoreDurably()));
+
+        TriggerKey triggerKey = new("scan-trigger", "scan");
+        await scheduler.ScheduleJob(TriggerBuilder.Create()
+            .WithIdentity(triggerKey)
+            .ForJob(jobKey)
+            .UsingJobData(new JobDataMap
+            {
+                [FileScanJob.FileScanListenerName] = "inbox",
+                [FileScanJob.MinimumUpdateAge] = 2000L,
+                ["recursive"] = true,
+                ["seen"] = new Dictionary<string, string> { ["a.txt"] = "1" },
+            })
+            .StartAt(DateTimeOffset.UtcNow.AddHours(1))
+            .Build());
+
+        ITrigger trigger = (await scheduler.GetTrigger(triggerKey))!;
+
+        trigger.JobDataMap[FileScanJob.MinimumUpdateAge].Should().NotBeOfType<string>();
+        trigger.JobDataMap.GetLong(FileScanJob.MinimumUpdateAge).Should().Be(2000);
+        trigger.JobDataMap["recursive"].Should().Be(true);
+        trigger.JobDataMap["seen"].Should().BeOfType<Dictionary<string, string>>().Which.Should().ContainKey("a.txt");
+        (await scheduler.GetTriggerState(triggerKey)).Should().Be(TriggerState.Normal);
+        logs.Entries.Should().NotContain(x => x.EventId.Id == JobDataReadAsStrings);
+    }
+
     [Test]
     public async Task ADirectoryScanJobRunsAgainAfterStoringItsFileList()
     {
@@ -185,6 +219,11 @@ public sealed class ScanJobDataAsStringsSqliteTest
 
         container = collection.BuildServiceProvider();
         return await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+    }
+
+    public sealed class NoOpJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
     }
 
     private sealed class RecordingListener : IDirectoryScanListener
