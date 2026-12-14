@@ -405,7 +405,9 @@ keeps the data and ignores it, so roll every node before relying on a budget.
 
 1. The firing is interrupted through `IScheduler.InterruptFireInstance`, the same path as an operator's
    interrupt. `IJobExecutionContext.CancellationToken`, the token the job holds, is cancelled and
-   `ISchedulerListener.JobInterrupted` is raised.
+   `ISchedulerListener.JobInterrupted` is raised, afterwards and on the timer's thread: it can arrive after the
+   firing's `JobWasExecuted` and after `Shutdown(waitForJobsToComplete: true)` has returned. See
+   [Hearing an interrupt](scheduler-listeners.md#hearing-an-interrupt).
 2. Only the firing that overran is interrupted, by its fire instance id; two concurrent executions of one
    job are timed separately.
 3. The middleware raises a `JobExecutionException` naming the budget. Without it the timeout would look
