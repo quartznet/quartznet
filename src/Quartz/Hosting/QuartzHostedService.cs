@@ -1,8 +1,13 @@
+using System.Runtime.ExceptionServices;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Quartz.Configuration;
+using Quartz.Diagnostics;
+using Quartz.Impl;
 using Quartz.Util;
 
 using Lifetime = Microsoft.Extensions.Hosting.IHostApplicationLifetime;
@@ -41,9 +46,45 @@ public class QuartzHostedService : IHostedLifecycleService
     private readonly Lifetime applicationLifetime;
     private readonly IServiceProvider serviceProvider;
     private readonly IOptionsMonitor<QuartzHostedServiceOptions> options;
+    private readonly ILogger logger;
     private List<HostedScheduler> schedulers = [];
     private readonly Lock stopGate = new();
     private Task? stopTask;
+
+    /// <summary>
+    /// The stop's signal to every start: <see cref="StartAsync" /> and each deferred start run under a token
+    /// linked to it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Cancelled first thing in the stop, so a start still under way ends rather than holding the stop up,
+    /// also when <see cref="StopAsync" /> is called without <c>ApplicationStopping</c>, as a test or an
+    /// application driving the service does. Disposed last thing in the stop, once nothing waits on it.
+    /// </para>
+    /// <para>
+    /// A start links the token into a source of its own, which it disposes; one still running when the stop
+    /// disposes this source sees its own cancelled, and ends. The token is read through
+    /// <see cref="StopToken" />, under <see cref="stopGate" />, so nothing reads it once it is disposed: a
+    /// start after a stop starts nothing. The service has no disposal of its own; one that is never stopped
+    /// leaves the source to the collector, which holds no timer.
+    /// </para>
+    /// </remarks>
+    private readonly CancellationTokenSource stopRequested = new();
+
+    /// <summary>Whether the stop has disposed <see cref="stopRequested" />. Guarded by <see cref="stopGate" />.</summary>
+    private bool stopRequestedDisposed;
+
+    /// <summary>
+    /// Completed when <see cref="StartAsync" /> has finished, however it ended, so the stop shuts down only
+    /// once nothing more is being created. <see langword="null" /> until a start begins. Guarded by
+    /// <see cref="stopGate" />.
+    /// </summary>
+    private TaskCompletionSource? startCompletion;
+
+    // The starts that failed under StopHost, rethrown by the stop once every scheduler is shut down, so the
+    // host's stop fails and the process exits non-zero. Guarded by stopGate.
+    private List<Exception>? stopHostFailures;
+
     internal Task? startupTask;
 
     /// <summary>
@@ -61,6 +102,10 @@ public class QuartzHostedService : IHostedLifecycleService
         this.applicationLifetime = applicationLifetime;
         this.serviceProvider = serviceProvider;
         this.options = options;
+
+        // From the container rather than the constructor, so a subclass's constructor, which passes the
+        // three above to base, keeps compiling.
+        logger = serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<QuartzHostedService>() ?? LogProvider.CreateLogger<QuartzHostedService>();
     }
 
     /// <summary>
@@ -89,42 +134,87 @@ public class QuartzHostedService : IHostedLifecycleService
     /// options say.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Not overridable: it maintains state a subclass cannot see, and an override that did not call
     /// base left the schedulers bound with nothing to shut them down. The four hooks are the extension
     /// point.
+    /// </para>
+    /// <para>
+    /// A <see cref="StopAsync" /> that comes while this runs cancels it, waits for it to end and then shuts
+    /// down what it created; the start ends without throwing. One that came before it makes it start
+    /// nothing, since nothing would shut down what it created.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">The host's start token.</param>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        TaskCompletionSource started;
+        lock (stopGate)
+        {
+            if (stopTask is not null)
+            {
+                return;
+            }
+
+            started = startCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        try
+        {
+            await StartCore(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            started.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// The start itself, under the host's start token linked to the stop's.
+    /// </summary>
+    private async Task StartCore(CancellationToken cancellationToken)
+    {
+        if (StopToken() is not { } stop)
+        {
+            return;
+        }
+
+        using CancellationTokenSource startSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stop);
+        CancellationToken starting = startSource.Token;
         try
         {
             // Require successful initialization for application startup to succeed
-            await CreateSchedulers(cancellationToken).ConfigureAwait(false);
+            await CreateSchedulers(starting).ConfigureAwait(false);
 
-            // Sensible mode: proceed with startup, and have jobs start after application startup.
-            // Follow the pattern from BackgroundService.StartAsync: https://github.com/dotnet/runtime/blob/main/src/libraries/Microsoft.Extensions.Hosting.Abstractions/src/BackgroundService.cs
-            // A scheduler the application starts itself is not waited for: it is nothing this service
-            // will start once startup completes, so it must not be what keeps a startup task alive.
-            if (schedulers.Exists(static scheduler => scheduler.Options is { AutoStart: true, AwaitApplicationStarted: true }))
+            // Inline: started here, in order, so a failure fails the host's start. The first one to throw
+            // leaves the rest unstarted; the catch below shuts every created scheduler down.
+            foreach (HostedScheduler hosted in schedulers)
             {
-                startupTask = AwaitStartupCompletionAndStartSchedulers(cancellationToken);
-
-                // If the task completed synchronously, await it in order to bubble potential cancellation/failure to the caller
-                // Otherwise, return, allowing application startup to complete
-                if (startupTask.IsCompleted)
+                if (StartsInline(hosted.Options) && !applicationLifetime.ApplicationStopping.IsCancellationRequested)
                 {
-                    await startupTask.ConfigureAwait(false);
+                    await hosted.Scheduler.Start(starting).ConfigureAwait(false);
                 }
             }
-            else // Legacy mode: start jobs inline
+
+            // Deferred: started once the application has started, or once its delay is over, on a task
+            // the host does not wait for, which follows the pattern of BackgroundService.StartAsync. That
+            // task observes every start it makes, so a failure is logged rather than lost. A scheduler the
+            // application starts itself is neither: nothing here starts it, so it must not be what keeps a
+            // startup task alive.
+            List<HostedScheduler> deferred = schedulers.FindAll(static hosted => hosted.Options.AutoStart && !StartsInline(hosted.Options));
+            if (deferred.Count > 0)
             {
-                startupTask = StartSchedulers(waitForApplicationStarted: false, cancellationToken);
-                await startupTask.ConfigureAwait(false);
+                startupTask = StartDeferredSchedulers(deferred, cancellationToken, stop);
             }
         }
         catch (OperationCanceledException)
         {
             // if the operation was canceled, we should not start the scheduler
+        }
+        catch (Exception e) when (stop.IsCancellationRequested && IsCancellation(e))
+        {
+            // Stopped while starting, and the stop cancelled the start on the way, through a store that wraps
+            // the cancellation: the stop shuts down what was created.
         }
         catch (Exception)
         {
@@ -136,9 +226,17 @@ public class QuartzHostedService : IHostedLifecycleService
     }
 
     /// <summary>
-    /// Runs once every scheduler has started. Does nothing; override it to do something —
+    /// Runs once <see cref="StartAsync" /> has returned. Does nothing; override it to do something —
     /// <see cref="Schedulers" /> is what it is for.
     /// </summary>
+    /// <remarks>
+    /// The host calls it after every hosted service's <c>StartAsync</c> and before
+    /// <c>ApplicationStarted</c>. So a scheduler started inline has started, and one with
+    /// <see cref="QuartzHostedServiceOptions.AwaitApplicationStarted" />, the default, or with a
+    /// <see cref="QuartzHostedServiceOptions.StartDelay" /> has not: it starts later, and whether that start
+    /// succeeds is not known here. A failed inline start fails <c>StartAsync</c>, and the host then calls
+    /// no hook after it.
+    /// </remarks>
     /// <param name="cancellationToken">The host's start token.</param>
     public virtual Task StartedAsync(CancellationToken cancellationToken)
     {
@@ -178,60 +276,187 @@ public class QuartzHostedService : IHostedLifecycleService
         }
     }
 
-    private async Task AwaitStartupCompletionAndStartSchedulers(CancellationToken startupCancellationToken)
+    /// <summary>
+    /// Whether a scheduler is started inside <see cref="StartAsync" />, where a failure fails the host's
+    /// start, rather than on the task the host does not wait for.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="QuartzHostedServiceOptions.AutoStart" /> is tested first, because it says whether to
+    /// start at all: the scheduler was created and bound by <see cref="CreateSchedulers" />, and that is
+    /// all this service does for it. A scheduler with a delay is never inline, even when it does not wait
+    /// for the application: the host's start must not wait out the delay.
+    /// </remarks>
+    private static bool StartsInline(QuartzHostedServiceOptions options)
     {
-        // The schedulers that were told not to wait start before anything is awaited.
-        await StartSchedulers(waitForApplicationStarted: false, startupCancellationToken).ConfigureAwait(false);
+        return options is { AutoStart: true, AwaitApplicationStarted: false, StartDelay: null };
+    }
 
-        using var combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted);
+    /// <summary>
+    /// Starts the schedulers the host does not wait for: those with a delay that do not wait for the
+    /// application count it from now, and the rest start once the application has started.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each start is observed by <see cref="StartObserved" />, which never throws, so one scheduler's
+    /// failure does not keep the others from starting. They are separate schedulers, the host is
+    /// running either way, and stopping at the first, as 4.10 did, left every later one unstarted and
+    /// said nothing about any of them. The schedulers without a delay start in turn, in the order they
+    /// were registered; each delayed one waits on its own, as <c>StartDelayed</c> did.
+    /// </para>
+    /// <para>
+    /// The delay is waited out here rather than by <see cref="IScheduler.StartDelayed" />, whose start
+    /// runs on a task nobody can observe.
+    /// </para>
+    /// </remarks>
+    private async Task StartDeferredSchedulers(List<HostedScheduler> deferred, CancellationToken startupCancellationToken, CancellationToken stop)
+    {
+        // Startup has finished by the time these start, so the host's start token no longer applies;
+        // ApplicationStopping, or a stop, still interrupts them.
+        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(applicationLifetime.ApplicationStopping, stop);
+        CancellationToken stopping = stoppingSource.Token;
+
+        List<Task> delayed = [];
+        foreach (HostedScheduler hosted in deferred)
+        {
+            if (!hosted.Options.AwaitApplicationStarted)
+            {
+                delayed.Add(StartObserved(hosted, stopping));
+            }
+        }
+
+        List<HostedScheduler> afterApplicationStarted = deferred.FindAll(static hosted => hosted.Options.AwaitApplicationStarted);
+        if (afterApplicationStarted.Count > 0 && await WaitForApplicationStarted(startupCancellationToken, stopping).ConfigureAwait(false))
+        {
+            foreach (HostedScheduler hosted in afterApplicationStarted)
+            {
+                Task start = StartObserved(hosted, stopping);
+                if (hosted.Options.StartDelay.HasValue)
+                {
+                    delayed.Add(start);
+                }
+                else
+                {
+                    await start.ConfigureAwait(false);
+                }
+            }
+        }
+
+        await Task.WhenAll(delayed).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until the application has started, and answers whether it did rather than having its
+    /// startup aborted.
+    /// </summary>
+    /// <remarks>
+    /// A stop before the application started ends the wait too; <see cref="StartObserved" /> then starts
+    /// nothing.
+    /// </remarks>
+    private async Task<bool> WaitForApplicationStarted(CancellationToken startupCancellationToken, CancellationToken stopping)
+    {
+        using CancellationTokenSource combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stopping);
 
         await Task.Delay(Timeout.InfiniteTimeSpan, combinedCancellationSource.Token) // Wait "indefinitely", until startup completes or is aborted
             .ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.OnlyOnCanceled, TaskScheduler.Default) // Without an OperationCanceledException on cancellation
             .ConfigureAwait(false);
 
-        if (!startupCancellationToken.IsCancellationRequested)
-        {
-            // Startup has finished, but ApplicationStopping may still interrupt starting of the scheduler
-            await StartSchedulers(waitForApplicationStarted: true, applicationLifetime.ApplicationStopping).ConfigureAwait(false);
-        }
+        return !startupCancellationToken.IsCancellationRequested;
     }
 
     /// <summary>
-    /// Starts the schedulers of one persuasion, either immediately or after the delay each was configured
-    /// with.
+    /// Starts one scheduler after its delay, if it has one, and logs a start that fails rather than
+    /// letting it fault a task nobody observes.
     /// </summary>
-    private async Task StartSchedulers(bool waitForApplicationStarted, CancellationToken cancellationToken)
+    /// <remarks>
+    /// <para>
+    /// <paramref name="stopping" /> is <c>ApplicationStopping</c> or a stop of this service, and a start it
+    /// cancels is not a failure, nor is the start of a scheduler the application has shut down itself. A
+    /// start that fails is logged as <c>4038</c> and leaves the scheduler as it is, usually in
+    /// <see cref="SchedulerStatus.Created" />. With <see cref="SchedulerStartFailureBehavior.StopHost" /> the
+    /// failure is kept and the host is asked to stop, which reaches <see cref="StopAsync" />: it shuts every
+    /// scheduler down as any other stop does, then throws the failure.
+    /// </para>
+    /// <para>
+    /// The delay runs on the scheduler's own clock, the <see cref="TimeProvider" /> it was built with, as
+    /// <c>StartDelayed</c>'s did; a scheduler of another kind waits on the system clock.
+    /// </para>
+    /// </remarks>
+    private async Task StartObserved(HostedScheduler hosted, CancellationToken stopping)
     {
         // Avoid potential race conditions between ourselves and StopAsync, in case it has already made its attempt to stop the scheduler
-        if (applicationLifetime.ApplicationStopping.IsCancellationRequested)
+        if (stopping.IsCancellationRequested)
         {
             return;
         }
 
-        foreach (var hosted in schedulers)
+        try
         {
-            // Tested before the two settings that say *when* to start, because AutoStart says whether
-            // to at all: the scheduler was created and bound by CreateSchedulers, and that is all this
-            // service does for it. The application presses start.
-            if (!hosted.Options.AutoStart)
+            if (hosted.Options.StartDelay is { } delay)
             {
-                continue;
+                TimeProvider clock = hosted.Scheduler is StdScheduler std ? std.scheduler.resources.TimeProvider : TimeProvider.System;
+                await Task.Delay(delay, clock, stopping).ConfigureAwait(false);
             }
 
-            if (hosted.Options.AwaitApplicationStarted != waitForApplicationStarted)
+            // Shut down by the application while it waited for the delay or for the application to start:
+            // there is nothing left to start, and nothing failed.
+            if (IsShutDown(hosted.Scheduler))
             {
-                continue;
+                return;
             }
 
-            if (hosted.Options.StartDelay.HasValue)
+            await hosted.Scheduler.Start(stopping).ConfigureAwait(false);
+        }
+        catch (Exception e) when (stopping.IsCancellationRequested && IsCancellation(e))
+        {
+            // The host is stopping, and cancelled the start on the way: nothing failed.
+        }
+        catch (Exception) when (IsShutDown(hosted.Scheduler))
+        {
+            // Shut down by the application while it was starting, which the start then refused.
+        }
+        catch (Exception e)
+        {
+            logger.DeferredSchedulerStartFailed(hosted.Scheduler.SchedulerName, e);
+
+            if (hosted.Options.StartFailureBehavior == SchedulerStartFailureBehavior.StopHost)
             {
-                await hosted.Scheduler.StartDelayed(hosted.Options.StartDelay.Value, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await hosted.Scheduler.Start(cancellationToken).ConfigureAwait(false);
+                lock (stopGate)
+                {
+                    (stopHostFailures ??= []).Add(e);
+                }
+
+                if (!stopping.IsCancellationRequested)
+                {
+                    logger.StoppingHostAfterSchedulerStartFailure(hosted.Scheduler.SchedulerName);
+                    applicationLifetime.StopApplication();
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Whether the scheduler is shut down, or shutting down: the application stopped it, and no start of it
+    /// can succeed.
+    /// </summary>
+    private static bool IsShutDown(IScheduler scheduler)
+    {
+        return scheduler.Status is SchedulerStatus.ShuttingDown or SchedulerStatus.Shutdown;
+    }
+
+    /// <summary>
+    /// Whether an exception is, or wraps, a cancellation: a store wraps what its database call threw.
+    /// </summary>
+    private static bool IsCancellation(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is OperationCanceledException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -259,6 +484,12 @@ public class QuartzHostedService : IHostedLifecycleService
     /// hosted service at once. Every call after the first joins the stop already under way and observes
     /// its outcome — the same completion, and the same failure if a shutdown threw.
     /// </para>
+    /// <para>
+    /// When a scheduler whose <see cref="QuartzHostedServiceOptions.StartFailureBehavior" /> is
+    /// <see cref="SchedulerStartFailureBehavior.StopHost" /> failed its start, the stop shuts every scheduler
+    /// down and then throws that failure, so the host's own stop fails and <c>RunAsync</c> throws: a host
+    /// stopped because its scheduler could not start does not look like a clean stop.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">The host's shutdown token.</param>
     public Task StopAsync(CancellationToken cancellationToken)
@@ -280,25 +511,167 @@ public class QuartzHostedService : IHostedLifecycleService
     /// </summary>
     private async Task StopCore(CancellationToken cancellationToken)
     {
-        // Stopped without having been started
-        if (Volatile.Read(ref schedulers).Count == 0)
-        {
-            return;
-        }
+        // First: every start still under way, StartAsync's and the deferred ones, sees its token cancelled.
+        await CancelStarts().ConfigureAwait(false);
 
         try
         {
-            // Wait until any ongoing startup logic has finished or the graceful shutdown period is over
-            if (startupTask is not null)
+            if (await WaitForStartsToEnd(cancellationToken).ConfigureAwait(false))
             {
-                await Task.WhenAny(startupTask, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
+                // we always need to call shutdown to ensure that we unbind the scheduler from global repository
+                await ShutdownSchedulersThenThrowStartFailures(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
         {
-            // we always need to call shutdown to ensure that we unbind the scheduler from global repository
+            // Last: nothing waits on the signal any more, and a start that comes now finds none.
+            DisposeStopSignal();
+        }
+    }
+
+    /// <summary>
+    /// Waits, within the stop's budget, for <see cref="StartAsync" /> and then the deferred starts to end,
+    /// and answers whether there is anything to shut down.
+    /// </summary>
+    /// <remarks>
+    /// Both were cancelled before this is called, so a start that honours its token ends at once. Waiting
+    /// for <see cref="StartAsync" /> first means a stop that came while it was resolving schedulers shuts
+    /// down every one it resolved, not only those resolved so far.
+    /// </remarks>
+    private async Task<bool> WaitForStartsToEnd(CancellationToken cancellationToken)
+    {
+        TaskCompletionSource? started;
+        lock (stopGate)
+        {
+            started = startCompletion;
+        }
+
+        // Stopped without having been started
+        if (started is null)
+        {
+            return false;
+        }
+
+        await Task.WhenAny(started.Task, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
+
+        if (startupTask is { } deferred)
+        {
+            await Task.WhenAny(deferred, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
+        }
+
+        return Volatile.Read(ref schedulers).Count > 0;
+    }
+
+    /// <summary>
+    /// The token every start links in, or <see langword="null" /> once the stop has disposed its source.
+    /// </summary>
+    private CancellationToken? StopToken()
+    {
+        lock (stopGate)
+        {
+            return stopRequestedDisposed ? null : stopRequested.Token;
+        }
+    }
+
+    /// <summary>
+    /// Cancels the token every start links in: the first thing the stop does. A start still running sees its
+    /// own source cancelled, and ends.
+    /// </summary>
+    /// <remarks>
+    /// The source is read under the lock this method takes, and cancelled after that lock is released. The
+    /// stop runs this while <see cref="StopAsync" /> still holds the same lock, since <see cref="StopCore" />
+    /// starts inside it. That is safe: the lock is reentrant, and <c>CancelAsync</c> runs the cancellation's
+    /// callbacks, a start's among them, on the thread pool rather than here. A callback that takes the lock
+    /// waits only until <see cref="StopAsync" /> releases it, which it does when the stop first yields, at the
+    /// latest at the await of this cancellation.
+    /// Only <see cref="DisposeStopSignal" /> disposes the source, after this has returned.
+    /// </remarks>
+    private async ValueTask CancelStarts()
+    {
+        CancellationTokenSource? source;
+        lock (stopGate)
+        {
+            source = stopRequestedDisposed ? null : stopRequested;
+        }
+
+        if (source is not null)
+        {
+            await source.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Disposes the source <see cref="CancelStarts" /> cancelled: the last thing the stop does.
+    /// </summary>
+    private void DisposeStopSignal()
+    {
+        lock (stopGate)
+        {
+            if (!stopRequestedDisposed)
+            {
+                stopRequestedDisposed = true;
+                stopRequested.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Shuts every scheduler down, then throws the start failures kept under
+    /// <see cref="SchedulerStartFailureBehavior.StopHost" />, together with any failed shutdown.
+    /// </summary>
+    private async ValueTask ShutdownSchedulersThenThrowStartFailures(CancellationToken cancellationToken)
+    {
+        try
+        {
             await ShutdownSchedulers(cancellationToken).ConfigureAwait(false);
         }
+        catch (AggregateException shutdownFailures) when (TakeStopHostFailures() is { } startFailures)
+        {
+            // Both are reported, the start failures first: they say why the host stopped.
+            List<Exception> failures = [.. startFailures, .. shutdownFailures.InnerExceptions];
+            throw new AggregateException("One or more schedulers failed to start, and one or more scheduler shutdowns failed.", failures);
+        }
+
+        ThrowStopHostFailures();
+    }
+
+    /// <summary>
+    /// Takes the start failures kept under <see cref="SchedulerStartFailureBehavior.StopHost" />, or
+    /// <see langword="null" /> when there are none.
+    /// </summary>
+    private List<Exception>? TakeStopHostFailures()
+    {
+        lock (stopGate)
+        {
+            List<Exception>? taken = stopHostFailures;
+            stopHostFailures = null;
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Rethrows the start failures kept under <see cref="SchedulerStartFailureBehavior.StopHost" />.
+    /// </summary>
+    /// <remarks>
+    /// One failure is rethrown as it was thrown, so the host's report leads with the cause. Several, from
+    /// delayed starts that failed before the stop reached them, are all thrown in an
+    /// <see cref="AggregateException" />, as <see cref="ShutdownSchedulers" /> reports every failed
+    /// shutdown: each names a different scheduler, and an operator needs every one.
+    /// </remarks>
+    private void ThrowStopHostFailures()
+    {
+        List<Exception>? failures = TakeStopHostFailures();
+        if (failures is null)
+        {
+            return;
+        }
+
+        if (failures.Count == 1)
+        {
+            ExceptionDispatchInfo.Throw(failures[0]);
+        }
+
+        throw new AggregateException("One or more schedulers failed to start, and their StartFailureBehavior is StopHost.", failures);
     }
 
     /// <summary>

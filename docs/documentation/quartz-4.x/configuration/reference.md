@@ -784,6 +784,22 @@ Standby and paused schedulers report as usual with it on. See
 [Health checks and probes](../operations.md#health-checks-and-probes) for what each verdict means to a
 probe and what the check does not assert.
 
+## Hosted service
+
+`QuartzHostedServiceOptions`, set by `AddQuartzHostedService(configure)` for every scheduler, or
+`AddQuartzHostedService(name, configure)` for one. Options are per scheduler name. Quartz binds no
+configuration section or `quartz.*` key to them.
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `WaitForJobsToComplete` | bool | `false` | Shutdown waits for running jobs, within the host's shutdown timeout. |
+| `AwaitApplicationStarted` | bool | `true` | Start after the host has started, rather than inside its start. |
+| `StartDelay` | TimeSpan? | `null` | Wait this long before starting, counted from the host's start, or from its end with `AwaitApplicationStarted`. Up to about 49.7 days. |
+| `AutoStart` | bool | `true` | `false`: built and bound, left in `Created` for the application to start. |
+| `StartFailureBehavior` | `SchedulerStartFailureBehavior` | `Ignore` | What a failed start after the host has started does. `Ignore`: logged as `4038`, and the application keeps running. `StopHost`: logged, then the host is stopped and its stop throws the failure, so the process exits non-zero. A start inside the host's start fails the host whatever this says. |
+
+See [Hosted Services Integration](../packages/hosted-services-integration.md#when-a-scheduler-fails-to-start).
+
 ## Execution history
 
 `ExecutionHistoryOptions`, set by `AddQuartzExecutionHistory(configure)`. One set for the container. The dashboard's
