@@ -320,13 +320,15 @@ public sealed class ExecutionHistoryPluginTest
         List<JobRunItem> list = [JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")];
         JobExecutionContextImpl context = Context();
         context.Result = new OwnItemsReport(() => new StillFilling(list));
+        FakeLoggerProvider logs = new();
 
-        ExecutionHistoryEntry row = await Record(context);
+        ExecutionHistoryEntry row = await Record(context, logs);
 
         row.Result.Should().Be(JobRunResult.Skipped, "the run is recorded");
         row.Summary.Should().Be("own", "no tally of items that were never read");
         row.ItemCount.Should().BeNull("a list that changed while it was read is no account of the run's items");
         row.MetricsJson.Should().Be("{\"n\":1}");
+        ShouldHaveLoggedItemsUnreadableOnce<InvalidOperationException>(logs, context.JobDetail.Key, "a race in the job's own code is not hidden");
     }
 
     [Test]
@@ -334,12 +336,41 @@ public sealed class ExecutionHistoryPluginTest
     {
         JobExecutionContextImpl context = Context();
         context.Result = new OwnItemsReport(() => throw new InvalidOperationException("the report was disposed"));
+        FakeLoggerProvider logs = new();
 
-        ExecutionHistoryEntry row = await Record(context);
+        ExecutionHistoryEntry row = await Record(context, logs);
 
         row.Result.Should().Be(JobRunResult.Skipped);
         row.Summary.Should().Be("own");
         row.ItemCount.Should().BeNull();
+        FakeLogRecord logged = ShouldHaveLoggedItemsUnreadableOnce<InvalidOperationException>(logs, context.JobDetail.Key, "the container's logging hears why the items are missing");
+        logged.Exception!.Message.Should().Be("the report was disposed");
+    }
+
+    [Test]
+    public async Task ItemsOfYourOwnThatReadFineLogNothing()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnItemsReport(() => [JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")]);
+        FakeLoggerProvider logs = new();
+
+        ExecutionHistoryEntry row = await Record(context, logs);
+
+        row.ItemCount.Should().Be(2);
+        logs.Collector.GetSnapshot().Should().NotContain(record => record.Id.Id == 1063);
+    }
+
+    [Test]
+    public async Task TheItemsOfAJobRunReportLogNothing()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = JobRunReport.FromItems([JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")], "done");
+        FakeLoggerProvider logs = new();
+
+        ExecutionHistoryEntry row = await Record(context, logs);
+
+        row.ItemCount.Should().Be(2);
+        logs.Collector.GetSnapshot().Should().NotContain(record => record.Id.Id == 1063);
     }
 
     [Test]
@@ -1044,6 +1075,31 @@ public sealed class ExecutionHistoryPluginTest
 
         return (await store.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = SchedulerName }))
             .Items.Should().ContainSingle().Subject;
+    }
+
+    private static async Task<ExecutionHistoryEntry> Record(IJobExecutionContext context, FakeLoggerProvider logs)
+    {
+        InMemoryExecutionHistoryStore store = Store();
+        ServiceCollection services = new();
+        services.AddSingleton<IExecutionHistoryStore>(store);
+        services.AddLogging(logging => logging.AddProvider(logs));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        await new ExecutionHistoryPlugin(provider, new FakeTimeProvider(now)).JobWasExecuted(context, null);
+
+        return (await store.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = SchedulerName }))
+            .Items.Should().ContainSingle().Subject;
+    }
+
+    /// <summary>Event 1063, logged once, with the job's key and what reading its items threw.</summary>
+    internal static FakeLogRecord ShouldHaveLoggedItemsUnreadableOnce<TException>(FakeLoggerProvider logs, JobKey jobKey, string because)
+        where TException : Exception
+    {
+        FakeLogRecord logged = logs.Collector.GetSnapshot().Should().ContainSingle(record => record.Id.Id == 1063, because).Subject;
+        logged.Level.Should().Be(LogLevel.Warning);
+        logged.Message.Should().Be($"The items job {jobKey} reported were not recorded: reading them threw");
+        logged.Exception.Should().BeOfType<TException>();
+        return logged;
     }
 
     private static ServiceProvider Provider(IExecutionHistoryStore store)
