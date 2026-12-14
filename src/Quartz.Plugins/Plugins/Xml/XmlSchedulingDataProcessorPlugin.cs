@@ -187,7 +187,9 @@ public sealed class XmlSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileSc
 
                     if (ScanInterval > TimeSpan.Zero)
                     {
-                        string jobTriggerName = BuildJobTriggerName(jobFile.FileBasename);
+                        // Named once per file: a start that threw is started again (ISchedulerPlugin.Start),
+                        // and that start replaces the scan job the one before it stored rather than adding one.
+                        string jobTriggerName = jobFile.ScanJobName ??= BuildJobTriggerName(jobFile.FileBasename);
 
                         TriggerKey tKey = new TriggerKey(jobTriggerName, JobInitializationPluginName);
 
@@ -367,17 +369,19 @@ public sealed class XmlSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileSc
             var message = $"Could not schedule jobs and triggers from file {jobFile.FileName}: {e.Message}";
             var schedulerException = new SchedulerException(message, e);
 
-            // What the file declares is not known, so the first start must not prune against it.
-            Configuration.DeclaredContent.Of(Scheduler)?.CouldNotRead($"'{jobFile.FileName}'");
-
             logger.FileProcessingFailed(jobFile.FileName, e.Message, e);
 
             await NotifySchedulerListenersOfError(message, schedulerException, cancellationToken).ConfigureAwait(false);
 
             if (FailOnSchedulingError)
             {
+                // Fails the start, which then prunes nothing, and the next start reads the file again: it is
+                // not recorded as unread, or that start, having read it, would still not prune.
                 throw schedulerException;
             }
+
+            // What the file declares is not known, so the first start must not prune against it.
+            Configuration.DeclaredContent.Of(Scheduler)?.CouldNotRead($"'{jobFile.FileName}'");
         }
     }
 
@@ -413,6 +417,11 @@ public sealed class XmlSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileSc
         public string FilePath { get; private set; } = null!;
 
         public string FileBasename { get; private set; } = null!;
+
+        /// <summary>
+        /// The name of the file's scan job and trigger, given by the first start that scheduled them.
+        /// </summary>
+        public string? ScanJobName { get; set; }
 
         public async ValueTask Initialize(CancellationToken cancellationToken = default)
         {

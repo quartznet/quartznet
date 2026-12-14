@@ -425,6 +425,78 @@ public sealed class PruneUndeclaredInGroupsTest
     }
 
     /// <summary>
+    /// A file plugin whose start failed on a file, with <c>FailOnSchedulingError</c>, failed the scheduler's start;
+    /// the next start starts it again, which replaces the scan job the failed start stored, reads the file, and
+    /// prunes against it.
+    /// </summary>
+    [TestCase("xml")]
+    [TestCase("json")]
+    public async Task AFilePluginWhoseStartFailedIsStartedAgainAndThePruneRuns(string format)
+    {
+        JobKey stale = new("stale", Owned);
+        IScheduler before = await Opened(_ => { });
+        await before.AddJob(JobBuilder.Create<RecordingJob>().WithIdentity(stale).StoreDurably().Build());
+        await before.Shutdown(waitForJobsToComplete: true);
+
+        string file = WriteFile("jobs." + format, "this is not a schedule");
+        string pluginGroup = format == "xml" ? "XmlSchedulingDataProcessorPlugin" : "JsonSchedulingDataProcessorPlugin";
+        Action<FileSchedulingOptions> options = x =>
+        {
+            x.Files.Add(file);
+            x.ScanInterval = TimeSpan.FromMinutes(1);
+            x.FailOnSchedulingError = true;
+        };
+
+        IScheduler scheduler = await Opened(
+            q => _ = format == "xml" ? q.UseXmlSchedulingConfiguration(options) : q.UseJsonSchedulingConfiguration(options),
+            owned: [Owned]);
+
+        Func<Task> failed = () => scheduler.Start().AsTask();
+        await failed.Should().ThrowAsync<SchedulerException>("the premise: the file could not be read, and the plugin says so by failing");
+        (await scheduler.GetJobKeys(GroupMatcher<JobKey>.GroupEquals(pluginGroup))).Should().ContainSingle(
+            "the plugin stored the file's scan job before it read the file");
+
+        File.WriteAllText(file, SweepFile(format));
+        await scheduler.Start();
+
+        scheduler.Status.Should().Be(SchedulerStatus.Running);
+        (await scheduler.GetJobKeys(GroupMatcher<JobKey>.GroupEquals(pluginGroup))).Should().ContainSingle(
+            "the plugin's next start replaced its scan job rather than storing a second one under another name");
+        (await scheduler.GetJobDetail(new JobKey("sweep", Owned))).Should().NotBeNull("the next start read the file");
+        (await scheduler.GetJobDetail(stale)).Should().BeNull(
+            "and pruned against it: the failed start's file was not left recorded as unread");
+    }
+
+    /// <summary>
+    /// A prune a cancellation ended fails the start, which leaves the scheduler <see cref="SchedulerStatus.Created" />,
+    /// and the next start runs it: the prune is the first start's last step, not something a later start skips.
+    /// </summary>
+    [Test]
+    public async Task APruneACancellationEndedIsRunByTheNextStart()
+    {
+        JobKey stale = new("stale", Owned);
+        IScheduler before = await Opened(_ => { });
+        await before.AddJob(JobBuilder.Create<RecordingJob>().WithIdentity(stale).StoreDurably().Build());
+        await before.Shutdown(waitForJobsToComplete: true);
+
+        WatchedStore? store = null;
+        IScheduler scheduler = await Opened(Declare(first), owned: [Owned], wrap: inner => store = new WatchedStore(inner));
+        using CancellationTokenSource cancellation = new();
+        store!.CancelOnRead = cancellation;
+
+        Func<Task> cancelled = () => scheduler.Start(cancellation.Token).AsTask();
+        await cancelled.Should().ThrowAsync<OperationCanceledException>("a prune ended by its token is a start that was cancelled");
+        scheduler.Status.Should().Be(SchedulerStatus.Created);
+        (await scheduler.GetJobDetail(stale)).Should().NotBeNull("the premise: the prune was cancelled at its first read");
+
+        await scheduler.Start();
+
+        scheduler.Status.Should().Be(SchedulerStatus.Running);
+        (await scheduler.GetJobDetail(stale)).Should().BeNull("the next start ran the prune");
+        (await scheduler.GetJobDetail(job)).Should().NotBeNull();
+    }
+
+    /// <summary>
     /// A declared trigger names its job, so the job is the declarations' even when nothing else names it.
     /// </summary>
     [Test]
@@ -961,6 +1033,28 @@ public sealed class PruneUndeclaredInGroupsTest
         public string? RefusedJobGroup { get; init; }
 
         public int Refusals => Volatile.Read(ref refusals);
+
+        private CancellationTokenSource? cancelOnRead;
+
+        /// <summary>
+        /// Cancelled, once, by the next read of the jobs, which then ends as a cancellation: the prune's first read.
+        /// </summary>
+        public CancellationTokenSource? CancelOnRead
+        {
+            get => Volatile.Read(ref cancelOnRead);
+            set => Volatile.Write(ref cancelOnRead, value);
+        }
+
+        public override async ValueTask<PagedResult<JobHeader>> QueryJobs(JobQuery query, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref cancelOnRead, null) is { } cancellation)
+            {
+                await cancellation.CancelAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            return await base.QueryJobs(query, cancellationToken).ConfigureAwait(false);
+        }
 
         public override ValueTask ScheduleJob(IJobDetail job, IOperableTrigger trigger, CancellationToken cancellationToken = default)
         {

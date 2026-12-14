@@ -150,6 +150,24 @@ graph is built, and is where to verify a schema, open a connection or start a ba
 `SchedulerIdentity` carries `SchedulerName` and `InstanceId`, both required. **Record the instance id against
 the firings this node owns**, so `QueryFireInstances` can say which node runs what.
 
+## Starting, resuming and shutting down
+
+| Member | Called |
+|---|---|
+| `SchedulerStarted(ct)` | On the scheduler's first start, until it returns. **Again after it threw**, by the next start |
+| `SchedulerPaused(ct)` | When the scheduler stops firing: `Standby`, and the start of `Shutdown` |
+| `SchedulerResumed(ct)` | On a start after `Standby`. Never instead of a `SchedulerStarted` that has not returned |
+| `Shutdown(ct)` | Once, whatever came before it, a `SchedulerStarted` that threw included |
+
+* **A `SchedulerStarted` that throws releases what it set up**: a loop, a timer, a registration. The next start
+  calls it again, and must find nothing to duplicate or orphan (4.11).
+* **Work that committed may be remembered and skipped.** The persistent store does not run a recovery again
+  that committed before its start failed: the scheduler has fired nothing since.
+* **A shutdown waits for it.** It cancels its token and waits for it to return, within the shutdown's own
+  token. Honour the token in any wait. A call that outlasts that finds `Shutdown` called beside it, and stops
+  what it started.
+* A store with nothing to set up, as `RAMJobStore`, has nothing to do.
+
 ## The contract that is easy to get wrong
 
 ### The fire cycle

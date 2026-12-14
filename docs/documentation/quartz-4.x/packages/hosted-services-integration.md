@@ -165,10 +165,11 @@ builder.AddQuartzHostedService("billing", options => options.StartFailureBehavio
   `HostOptions.StartupTimeout`, and its failure fails the host's start. Before 4.11 it ran inside the
   unobserved task: its failure was lost, and the deferred schedulers never started.
 - Under `Ignore`, the [health check](#health-checks) reports the scheduler *unhealthy*.
-- `scheduler.Start()` retries a start in full only after a refused one (`SchedulerStartRefusedException`), or
-  one cancelled while the store waited to start beside a clustered node's recent check-in; see
-  [Every process over one store](../operations.md#every-process-over-one-store). After any other failure, the retry skips the store's
-  start-up work, such as recovery: restart the application instead.
+- Under `Ignore`, the application can start the scheduler again once the cause is fixed: `scheduler.Start()`
+  after any failed start continues the first start from the step that failed, and runs none that completed
+  (4.11). See [A start that fails](../operations.md#a-start-that-fails). Before 4.11 only a refused or a
+  cancelled start was continued; after any other failure, the next start skipped the store's start-up work,
+  such as recovery.
 - Before 4.11 such a failure was lost: the hosted service logged nothing, and with several schedulers the ones
   after it were not started. A failed `StartDelay` start was logged only for a `SchedulerException`, as event
   `1003`, without the scheduler's name.

@@ -15,7 +15,11 @@ internal sealed class ClusterManager
 
     private readonly AdoJobStoreBase jobStoreSupport;
 
-    private QueuedTaskScheduler taskScheduler = null!;
+    /// <summary>
+    /// The loop's thread, created by <see cref="Initialize" /> once the first check-in has run; <see langword="null" />
+    /// until then, and for good when a start failed before it got there.
+    /// </summary>
+    private QueuedTaskScheduler? taskScheduler;
     private readonly CancellationTokenSource cancellationTokenSource;
 
     /// <summary>
@@ -28,7 +32,14 @@ internal sealed class ClusterManager
     /// <summary>Whether <see cref="Shutdown" /> has already run, so that it runs exactly once.</summary>
     private int shutdownEntered;
 
-    private Task task = null!;
+    /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
+    private Task? task;
+
+    /// <summary>The loop's start on its thread, which <see cref="task" /> unwraps.</summary>
+    private Task<Task>? dispatch;
+
+    /// <summary>The first check-in, which <see cref="Initialize" /> runs and <see cref="Shutdown" /> waits for.</summary>
+    private Task<bool>? initialCheckIn;
 
     // Timeout for waiting for the cluster manager task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
@@ -72,13 +83,56 @@ internal sealed class ClusterManager
         lastSuccessfulCheckIn = jobStoreSupport.timeProvider.GetUtcNow();
     }
 
+    /// <summary>
+    /// Runs the first check-in, then starts the loop on a thread of its own.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The first check-in runs on the loop's token, unlike the loop's own: a <see cref="Shutdown" /> during it is
+    /// the node leaving before it ever ran, so abandoning the check-in leaves nothing a peer must recover, and its
+    /// transaction rolls back. <see cref="Shutdown" /> waits for it as it waits for the loop, a second, so the
+    /// store leaves the cluster knowing whether the check-in wrote this node's row, within that wait. A check-in
+    /// still running when it ends, on a provider that ignores the cancellation with its commit under way, may
+    /// still write the row: <see cref="CheckInsEnded" /> says so, the store keeps the row and logs event 3524,
+    /// and a peer recovers the node as a failed one (event 3503) once the row lapses, as before 4.11.
+    /// </para>
+    /// <para>
+    /// A shutdown that found no thread to stop, because it came during the check-in, is seen here: the thread
+    /// is published and the shutdown read again, each behind a full fence that pairs with the claim in
+    /// <see cref="Shutdown" />, so one of the two always stops the thread, and both stopping it is harmless.
+    /// The thread is a foreground one unless the store says otherwise, and one left here keeps the process
+    /// alive after its host has stopped.
+    /// </para>
+    /// </remarks>
     public async Task Initialize()
     {
-        await Manage().ConfigureAwait(false);
-        string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
+        Task<bool> checkIn = Manage(cancellationToken).AsTask();
+        Volatile.Write(ref initialCheckIn, checkIn);
+        await checkIn.ConfigureAwait(false);
 
-        taskScheduler = new QueuedTaskScheduler(threadCount: 1, threadPriority: ThreadPriority.AboveNormal, threadName: threadName, useForegroundThreads: !jobStoreSupport.UseBackgroundThreads);
-        task = Task.Factory.StartNew(() => Run(cancellationToken), cancellationToken, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        if (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            return;
+        }
+
+        string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
+        QueuedTaskScheduler thread = new(threadCount: 1, threadPriority: ThreadPriority.AboveNormal, threadName: threadName, useForegroundThreads: !jobStoreSupport.UseBackgroundThreads);
+        Interlocked.Exchange(ref taskScheduler, thread);
+        if (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            thread.Dispose();
+            return;
+        }
+
+        try
+        {
+            dispatch = Task.Factory.StartNew(() => Run(cancellationToken), cancellationToken, TaskCreationOptions.HideScheduler, thread);
+            task = dispatch.Unwrap();
+        }
+        catch (TaskSchedulerException) when (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            // A shutdown disposed the thread between the read above and the queueing: it has stopped it.
+        }
     }
 
     /// <summary>
@@ -86,13 +140,21 @@ internal sealed class ClusterManager
     /// </summary>
     /// <remarks>
     /// Asked once <see cref="Shutdown" /> has returned. It waits a second for the loop and then gives up
-    /// on it, and a check-in that outlived the wait still writes this node's row.
+    /// on it, and a check-in that outlived the wait still writes this node's row. A loop its thread had not
+    /// picked up when the thread was disposed never runs, as <see cref="MisfireHandler.ScansEnded" /> says. The
+    /// first check-in, which <see cref="Initialize" /> runs before the loop, counts too.
     /// </remarks>
-    public bool CheckInsEnded => task is null || task.IsCompleted;
+    public bool CheckInsEnded =>
+        Volatile.Read(ref initialCheckIn) is not { IsCompleted: false }
+        && (task is null || task.IsCompleted || MisfireHandler.NeverRuns(dispatch, cancellationToken));
+
+    /// <summary>Whether no thread of this manager is left: none was made, or the one made was released.</summary>
+    internal bool ThreadReleased => Volatile.Read(ref taskScheduler) is not { } thread || thread.IsDisposed;
 
     /// <remarks>
     /// One-shot: the token source is released at the end, and a source that has been released answers
-    /// Cancel with an ObjectDisposedException rather than doing nothing.
+    /// Cancel with an ObjectDisposedException rather than doing nothing. Safe on a manager whose
+    /// <see cref="Initialize" /> threw, or never ran: there is no thread or loop to stop then.
     /// </remarks>
     public async Task Shutdown()
     {
@@ -105,7 +167,21 @@ internal sealed class ClusterManager
         {
             cancellationTokenSource.Cancel();
 
-            taskScheduler.Dispose();
+            // A first check-in still running ends on the cancelled token: wait for it, within the same bound as
+            // the loop, so the store leaves the cluster knowing whether it wrote this node's row.
+            if (Volatile.Read(ref initialCheckIn) is { } checkIn)
+            {
+                await WaitBriefly(checkIn).ConfigureAwait(false);
+            }
+
+            // Read after the claim at the top, a full fence: an Initialize that publishes its thread later sees
+            // the claim, and stops the thread itself.
+            Interlocked.Exchange(ref taskScheduler, value: null)?.Dispose();
+
+            if (task is null)
+            {
+                return;
+            }
 
             // Wait for the task to complete, but with a timeout to handle the race condition where
             // the scheduler was disposed before it could schedule the task.
@@ -113,25 +189,7 @@ internal sealed class ClusterManager
             // We use a short timeout because:
             // 1. If the task was already running, it will complete quickly due to the cancellation
             // 2. If the task was never scheduled, no amount of waiting will help
-            try
-            {
-                // CancellationToken.None deliberately: the loop's own token is already cancelled at this
-                // point, and passing it would abort the graceful wait we are here for.
-                //
-                // The system clock deliberately too, not the store's, for the reason MisfireHandler
-                // gives: this bounds a thread-scheduling race and a store call that will not come back,
-                // both of which happen in wall time, and on a store whose clock nobody advances a bound
-                // measured by that clock never expires (#3860).
-                await task.WaitAsync(ShutdownTimeout, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // The task didn't complete within the timeout, it was likely never scheduled
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected when the task is cancelled
-            }
+            await WaitBriefly(task).ConfigureAwait(false);
         }
         finally
         {
@@ -147,23 +205,30 @@ internal sealed class ClusterManager
     /// stand-in is started and stopped in this method's own execution context, so it never stays current
     /// for the loop (#3797), and the first check-in that <see cref="Initialize" /> runs is covered too.
     /// </remarks>
-    private async ValueTask<bool> Manage()
+    /// <param name="checkInToken">
+    /// <see cref="CancellationToken.None" /> for the loop's check-ins: a check-in abandoned halfway leaves this
+    /// node's row unwritten, and the peers that read it decide a node that stops arriving has failed and recover
+    /// work it is still doing. The round trip is short and finishes. The loop's token for the first one, which
+    /// <see cref="Initialize" /> says why.
+    /// </param>
+    private async ValueTask<bool> Manage(CancellationToken checkInToken)
     {
         using Activity? pass = jobStoreSupport.StartUnrecordedPass(CheckInPassName);
 
         bool res = false;
         try
         {
-            // CancellationToken.None deliberately: a check-in abandoned halfway leaves this node's row
-            // unwritten, and the peers that read it decide a node that stops arriving has failed and
-            // recover work it is still doing. The round trip is short and finishes.
-            res = await jobStoreSupport.CheckIn(requestorId, CancellationToken.None).ConfigureAwait(false);
+            res = await jobStoreSupport.CheckIn(requestorId, checkInToken).ConfigureAwait(false);
 
             // The write's own timestamp, not the clock: a check-in that recovered a peer returns later
             // than it wrote, and the peers measure from what it wrote.
             lastSuccessfulCheckIn = jobStoreSupport.LastCheckin;
             numFails = 0;
             logger.CheckInComplete();
+        }
+        catch (Exception) when (checkInToken.IsCancellationRequested)
+        {
+            // A first check-in the shutdown ended: the node is leaving, and nothing failed.
         }
         catch (Exception e)
         {
@@ -174,6 +239,32 @@ internal sealed class ClusterManager
             numFails++;
         }
         return res;
+    }
+
+    /// <summary>
+    /// Waits for a task of this manager, within <see cref="ShutdownTimeout" />.
+    /// </summary>
+    /// <remarks>
+    /// CancellationToken.None deliberately: the loop's own token is already cancelled when this is asked, and
+    /// passing it would abort the graceful wait. The system clock deliberately too, not the store's, for the reason
+    /// MisfireHandler gives: this bounds a thread-scheduling race and a store call that will not come back, both of
+    /// which happen in wall time, and on a store whose clock nobody advances a bound measured by that clock never
+    /// expires (#3860).
+    /// </remarks>
+    private static async Task WaitBriefly(Task work)
+    {
+        try
+        {
+            await work.WaitAsync(ShutdownTimeout, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Still running: a database that does not answer, or a loop never scheduled.
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when the task is cancelled
+        }
     }
 
     /// <summary>
@@ -194,6 +285,9 @@ internal sealed class ClusterManager
         // (#3797). Cleared rather than flow-suppressed, which would take every other AsyncLocal with it.
         Activity.Current = null;
 
+        // Nor is this loop inside that start: a Start or Shutdown it reaches waits for it like any other.
+        Core.QuartzScheduler.ForgetStartInProgress();
+
         while (!token.IsCancellationRequested)
         {
             TimeSpan timeToSleep = ComputeTimeToSleep(
@@ -210,7 +304,7 @@ internal sealed class ClusterManager
                 break;
             }
 
-            if (await Manage().ConfigureAwait(false))
+            if (await Manage(CancellationToken.None).ConfigureAwait(false))
             {
                 await jobStoreSupport.SignalSchedulingChangeImmediately(SchedulerConstants.SchedulingSignalDateTime, token).ConfigureAwait(false);
             }

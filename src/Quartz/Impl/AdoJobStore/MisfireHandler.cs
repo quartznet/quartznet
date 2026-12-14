@@ -28,7 +28,15 @@ internal sealed class MisfireHandler
     private int shutdownEntered;
 
     private readonly QueuedTaskScheduler taskScheduler;
-    private Task task = null!;
+
+    /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
+    private Task? task;
+
+    /// <summary>
+    /// The loop's start on its thread, which <see cref="task" /> unwraps: still waiting to run once
+    /// <see cref="Shutdown" /> has disposed the thread, it never runs.
+    /// </summary>
+    private Task<Task>? dispatch;
 
     // Timeout for waiting for the misfire handler task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
@@ -52,9 +60,45 @@ internal sealed class MisfireHandler
         cancellationToken = cancellationTokenSource.Token;
     }
 
+    /// <remarks>
+    /// The thread was made with the handler, and <see cref="Shutdown" /> releases it whenever it comes, so a
+    /// handler shut down before this, or while it queues the loop, has nothing left running; it only must not
+    /// queue the loop on a thread already released, which throws.
+    /// </remarks>
     public void Initialize()
     {
-        task = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        if (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            dispatch = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler);
+            task = dispatch.Unwrap();
+        }
+        catch (TaskSchedulerException) when (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            // A shutdown released the thread between the read above and the queueing.
+        }
+    }
+
+    /// <summary>
+    /// Whether the scan loop has ended, or never started, so that no scan of this handler runs any more.
+    /// </summary>
+    /// <remarks>
+    /// Asked once <see cref="Shutdown" /> has returned, as <see cref="ClusterManager.CheckInsEnded" /> is. A
+    /// loop its thread had not picked up when <see cref="Shutdown" /> disposed the thread never runs, and is
+    /// never completed either; one picked up in that moment finds its token cancelled and scans nothing.
+    /// </remarks>
+    public bool ScansEnded => task is null || task.IsCompleted || NeverRuns(dispatch, cancellationToken);
+
+    /// <summary>
+    /// Whether a loop cancelled before its thread started it: it will scan or check in nothing.
+    /// </summary>
+    internal static bool NeverRuns(Task<Task>? dispatch, CancellationToken loopToken)
+    {
+        return loopToken.IsCancellationRequested && dispatch?.Status is TaskStatus.Created or TaskStatus.WaitingToRun;
     }
 
     private async Task Run()
@@ -64,6 +108,9 @@ internal sealed class MisfireHandler
         // that lives as long as the process would file every span below under one trace, forever
         // (#3797). Cleared rather than flow-suppressed, which would take every other AsyncLocal with it.
         Activity.Current = null;
+
+        // Nor is this loop inside that start: a Start or Shutdown it reaches waits for it like any other.
+        Core.QuartzScheduler.ForgetStartInProgress();
 
         CancellationToken token = cancellationToken;
         while (!token.IsCancellationRequested)
@@ -136,7 +183,8 @@ internal sealed class MisfireHandler
 
     /// <remarks>
     /// One-shot: the token source is released at the end, and a source that has been released answers
-    /// Cancel with an ObjectDisposedException rather than doing nothing.
+    /// Cancel with an ObjectDisposedException rather than doing nothing. Safe on a handler whose
+    /// <see cref="Initialize" /> threw, or never ran: its thread is released, and there is no loop to wait for.
     /// </remarks>
     public async ValueTask Shutdown()
     {
@@ -150,6 +198,11 @@ internal sealed class MisfireHandler
             cancellationTokenSource.Cancel();
 
             taskScheduler.Dispose();
+
+            if (task is null)
+            {
+                return;
+            }
 
             // Wait for the task to complete, but with a timeout to handle the race condition where
             // the scheduler was disposed before it could schedule the task.
