@@ -181,6 +181,9 @@ internal static partial class CoreLog
     [LoggerMessage(EventId = 1062, Level = LogLevel.Debug, Message = "Job of trigger {TriggerKey} failed after {Attempt} of {MaxAttempts} retries under an inherited retry policy, and the next retry had no room before the trigger's next occurrence or end; the trigger keeps its ordinary schedule")]
     public static partial void InheritedRetryHadNoRoom(this ILogger logger, TriggerKey triggerKey, int attempt, int maxAttempts);
 
+    [LoggerMessage(EventId = 1063, Level = LogLevel.Warning, Message = "The items job {JobKey} reported were not recorded: reading them threw")]
+    public static partial void JobRunItemsUnreadable(this ILogger logger, JobKey jobKey, Exception exception);
+
     [LoggerMessage(EventId = 1070, Level = LogLevel.Information, Message = "Initialized Scheduler Signaller of type: {Type}")]
     public static partial void SchedulerSignalerInitialized(this ILogger logger, Type type);
 

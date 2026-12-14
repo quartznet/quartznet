@@ -33,12 +33,18 @@ namespace Quartz.Impl;
 /// (<see cref="JobRunClassifier.SummaryOf" />).
 /// </param>
 /// <param name="Metrics">The job's own metrics, unwritten.</param>
-/// <param name="Items">The job's own items, uncut and in its order, or <see langword="null" /> when it reported none.</param>
+/// <param name="Items">
+/// The job's own items, uncut and in its order, or <see langword="null" /> when it reported none or reading them threw.
+/// </param>
+/// <param name="ItemsUnreadable">
+/// What reading the job's items threw, which cost the run its items, or <see langword="null" />.
+/// </param>
 internal readonly record struct JobRunClassification(
     JobRunResult Result,
     string? Summary,
     IReadOnlyDictionary<string, object?>? Metrics,
-    IReadOnlyList<JobRunItem>? Items);
+    IReadOnlyList<JobRunItem>? Items,
+    Exception? ItemsUnreadable = null);
 
 /// <summary>
 /// Decides a finished firing's <see cref="JobRunResult" />.
@@ -61,7 +67,7 @@ internal static class JobRunClassifier
     internal static JobRunClassification Classify(IJobExecutionContext context, JobExecutionException? jobException)
     {
         IJobRunReport? report = context.Result as IJobRunReport;
-        IReadOnlyList<JobRunItem>? items = ItemsOf(report);
+        IReadOnlyList<JobRunItem>? items = ItemsOf(report, out Exception? itemsUnreadable);
         string? summary = TalliedSummary(report?.Summary, items);
 
         // Cancelled like any cancellation, and told apart by its summary rather than by a result of its
@@ -71,7 +77,7 @@ internal static class JobRunClassifier
             summary = summary is null ? HandedBackSummary : HandedBackSummary + " " + summary;
         }
 
-        return new JobRunClassification(ResultOf(context.Outcome, report, jobException), summary, report?.Metrics, items);
+        return new JobRunClassification(ResultOf(context.Outcome, report, jobException), summary, report?.Metrics, items, itemsUnreadable);
     }
 
     /// <summary>
@@ -88,7 +94,7 @@ internal static class JobRunClassifier
     internal static string? SummaryOf(IJobRunReport? report) => TalliedSummary(report?.Summary, ItemsOf(report));
 
     /// <summary>
-    /// The summary <see cref="SummaryOf(IJobRunReport?)" /> says, from items already read by <see cref="ItemsOf" />,
+    /// The summary <see cref="SummaryOf(IJobRunReport?)" /> says, from items already read by <see cref="ItemsOf(IJobRunReport?)" />,
     /// so a history row's tally counts the items the row keeps.
     /// </summary>
     private static string? TalliedSummary(string? summary, IReadOnlyList<JobRunItem>? items)
@@ -117,8 +123,17 @@ internal static class JobRunClassifier
     /// </para>
     /// </remarks>
     /// <param name="report">The job's report, or <see langword="null" />.</param>
-    internal static IReadOnlyList<JobRunItem>? ItemsOf(IJobRunReport? report)
+    internal static IReadOnlyList<JobRunItem>? ItemsOf(IJobRunReport? report) => ItemsOf(report, out _);
+
+    /// <summary>
+    /// The items <see cref="ItemsOf(IJobRunReport?)" /> says, and what reading them threw, if anything did: the
+    /// history row's builder logs that, once per run, as event <c>1063</c>.
+    /// </summary>
+    /// <param name="report">The job's report, or <see langword="null" />.</param>
+    /// <param name="unreadable">What reading the items threw, or <see langword="null" />.</param>
+    private static IReadOnlyList<JobRunItem>? ItemsOf(IJobRunReport? report, out Exception? unreadable)
     {
+        unreadable = null;
         if (report is null or JobRunReport)
         {
             // JobRunReport's list is already a copy that holds no null.
@@ -143,8 +158,9 @@ internal static class JobRunClassifier
 
             return copy;
         }
-        catch (Exception)
+        catch (Exception e)
         {
+            unreadable = e;
             return null;
         }
     }

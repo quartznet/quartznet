@@ -26,6 +26,8 @@ using System.Collections.Concurrent;
 using FakeItEasy;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 
 using Quartz.Core;
 using Quartz.Extensibility;
@@ -168,6 +170,29 @@ public sealed class SchedulerWaitExtensionsTest
         result.Execution.Summary.Should().Be(ReportingFailureJob.Summary);
         result.Execution.ExceptionMessage.Should().BeNull("nothing was thrown");
         result.Execution.ExceptionType.Should().BeNull("nothing was thrown");
+    }
+
+    /// <summary>
+    /// Items of a report of the job's own that cannot be read are logged once for the run (event 1063), though they
+    /// are read twice: for the message of the exception the listeners are handed, and for the row. Without a history
+    /// the row is the one the wait answers with.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task UnreadableItemsAreLoggedOncePerRun(bool history)
+    {
+        FakeLoggerProvider logs = new();
+        IScheduler scheduler = await Started(history, logs: logs);
+        JobKey job = await AddDurable<UnreadableItemsJob>(scheduler, "unreadable-items");
+
+        FiringResult result = await scheduler.TriggerJobAndWait(job, waitLimit);
+
+        result.Outcome.Should().Be(ExecutionOutcome.Failed);
+        result.Execution!.Summary.Should().Be(UnreadableItemsJob.Summary, "no tally of items that were never read");
+        result.Execution.ItemCount.Should().BeNull();
+        FakeLogRecord logged = Impl.ExecutionHistoryPluginTest.ShouldHaveLoggedItemsUnreadableOnce<InvalidOperationException>(
+            logs, job, "one run, one event, however often its items were read");
+        logged.Exception!.Message.Should().Be(UnreadableItemsJob.Message);
     }
 
     [Test]
@@ -801,15 +826,18 @@ public sealed class SchedulerWaitExtensionsTest
     // Helpers
     // ---------------------------------------------------------------------------------------------
 
-    private async Task<IScheduler> Started(bool history = true, Action<IQuartzBuilder>? configure = null)
+    private async Task<IScheduler> Started(bool history = true, Action<IQuartzBuilder>? configure = null, ILoggerProvider? logs = null)
     {
-        (IScheduler scheduler, _) = await StartedWithContainer(history, configure);
+        (IScheduler scheduler, _) = await StartedWithContainer(history, configure, logs);
         return scheduler;
     }
 
-    private async Task<(IScheduler Scheduler, ServiceProvider Container)> StartedWithContainer(bool history = true, Action<IQuartzBuilder>? configure = null)
+    private async Task<(IScheduler Scheduler, ServiceProvider Container)> StartedWithContainer(
+        bool history = true,
+        Action<IQuartzBuilder>? configure = null,
+        ILoggerProvider? logs = null)
     {
-        (IScheduler scheduler, ServiceProvider container) = await Build(history, configure);
+        (IScheduler scheduler, ServiceProvider container) = await Build(history, configure, logs);
         await scheduler.Start();
         return (scheduler, container);
     }
@@ -820,10 +848,19 @@ public sealed class SchedulerWaitExtensionsTest
         return scheduler;
     }
 
-    private async Task<(IScheduler Scheduler, ServiceProvider Container)> Build(bool history, Action<IQuartzBuilder>? configure)
+    private async Task<(IScheduler Scheduler, ServiceProvider Container)> Build(
+        bool history,
+        Action<IQuartzBuilder>? configure,
+        ILoggerProvider? logs = null)
     {
         ServiceCollection services = new();
-        services.AddLogging();
+        services.AddLogging(logging =>
+        {
+            if (logs is not null)
+            {
+                logging.AddProvider(logs);
+            }
+        });
         if (history)
         {
             services.AddQuartzExecutionHistory();
@@ -1005,6 +1042,31 @@ public sealed class SchedulerWaitExtensionsTest
             Runs.Begin(context);
             context.Result = JobRunReport.Failed(Summary);
             return default;
+        }
+    }
+
+    /// <summary>Reports a failure in a report of its own, whose items throw when read.</summary>
+    public sealed class UnreadableItemsJob : IJob
+    {
+        public const string Summary = "the ledger did not balance";
+        public const string Message = "the report was disposed";
+
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            Runs.Begin(context);
+            context.Result = new Report();
+            return default;
+        }
+
+        private sealed class Report : IJobRunReport
+        {
+            public JobRunResult Result => JobRunResult.Failed;
+
+            public string? Summary => UnreadableItemsJob.Summary;
+
+            public IReadOnlyDictionary<string, object?>? Metrics => null;
+
+            public IReadOnlyList<JobRunItem>? Items => throw new InvalidOperationException(Message);
         }
     }
 

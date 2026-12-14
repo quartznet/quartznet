@@ -54,7 +54,10 @@ internal static class ExecutionHistoryEntries
     /// What the job listeners were handed: what the job threw, the account of a failure it reported, or
     /// <see langword="null" />.
     /// </param>
-    /// <param name="logger">Where a dropped metrics object is reported.</param>
+    /// <param name="logger">
+    /// Where a dropped metrics object is reported, and an item list that could not be read (event <c>1063</c>): the row
+    /// is built once per run, so each is logged once.
+    /// </param>
     /// <param name="entryId">The row's key, or <see langword="null" /> for a row nothing stores.</param>
     /// <param name="input">The input the row keeps, or <see langword="null" />.</param>
     /// <param name="inputTooLarge">Whether the input was over the cap and left out.</param>
@@ -67,6 +70,11 @@ internal static class ExecutionHistoryEntries
         bool inputTooLarge = false)
     {
         JobRunClassification run = JobRunClassifier.Classify(context, jobException);
+        if (run.ItemsUnreadable is not null)
+        {
+            logger.JobRunItemsUnreadable(context.JobDetail.Key, run.ItemsUnreadable);
+        }
+
         RecordedItems items = ExecutionItemsWriter.Fit(run.Items);
         FiringOccurrence occurrence = context.GetOccurrence();
         JobExecutionException? thrown = jobException is not null && !JobFailure.IsReported(jobException) ? jobException : null;
