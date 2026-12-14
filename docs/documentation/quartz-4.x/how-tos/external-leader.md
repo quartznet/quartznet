@@ -36,7 +36,9 @@ A non-clustered persistent store:
   process alone;
 * never runs the failover sweep, so no peer takes over a dead node's firings;
 * takes its `TRIGGER_ACCESS` lock **in process** (`InProcessLockHandler`), excluding only one scheduler's
-  threads.
+  threads;
+* refuses `Start()` while a clustered node checks in under its scheduler name, and logs an error if one starts
+  beside it (4.11). See [Every process over one store](../operations.md#every-process-over-one-store).
 
 So the election is required for correctness; see [Two leaders at once](#two-leaders-at-once).
 
@@ -167,7 +169,7 @@ builder.Services.AddQuartz(q =>
 | Call | What it does |
 |---|---|
 | `UseThreadPool<ZeroSizeThreadPool>()` | Creates no threads. The pool type is public for this |
-| `UseClusterObserver()` | Refuses `Start()`, and keeps this process out of `QueryClusterNodes()`. Added in 4.9.2 |
+| `UseClusterObserver()` | Refuses `Start()`, keeps this process out of `QueryClusterNodes()`, and locks with the database. Added in 4.9.2 |
 
 * **`ZeroSizeThreadPool` alone does not stop a start.** `Start()` runs the store's start-up before it asks
   the pool for anything. A store that is not clustered, as under an external election, puts the nodes'
@@ -186,6 +188,11 @@ builder.Services.AddQuartz(q =>
   the switch they answer `false`. Interrupt through the leader itself: its HTTP API or its agent.
 * **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
   reference your job assemblies.
+* **It locks with the database**, clustered or not (4.11). Beside clustered nodes its writes are serialized
+  with theirs; beside a leader that is not clustered, which locks in process, nothing serializes them. Over
+  SQL Server's memory-optimized tables, register the nodes' handler,
+  `UseLockHandler<SqlServerMemoryOptimizedUpdateRowLockHandler>()`: the one the store builds fails its first
+  lock there.
 * **With `UseExecutionHistory()`, it shows the history the nodes keep.** It never writes or sweeps the history, so
   it applies only the retention it states, from 4.11; its unstated 24 hours hides nothing. Its history store
   refuses `AddExecution` and `AddMisfire` with `NotSupportedException`. See
@@ -195,6 +202,8 @@ builder.Services.AddQuartz(q =>
   boolean reaches the job as a string, with event [`3065`](../log-events.md) once, and an object, or an array
   that holds one or another array, stores the trigger `ERROR`. Written with it on and read with it off, the job gets strings where it expects
   numbers. See [Storing job data as strings](../tutorial/job-stores.md#storing-job-data-as-strings).
+* **A scheduler name with nothing under it is logged.** When the database holds no check-in row, trigger or
+  job under the observer's name, and holds other names, event `3531` names them as the scheduler is built.
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
 
 To read what the nodes ran, add `store.UseExecutionHistory()` and ask the scheduler for its history (4.11). A process

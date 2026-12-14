@@ -194,7 +194,7 @@ services.AddQuartz(q => q.UsePersistentStore(store =>
 | `IsTransient` | `Func<Exception, bool>?` | `null` | Extra transient test for a driver the built-in list misses. Code only. See below. |
 | `MaxConsecutiveFireFailures` | int | `5` | Failed fires in a row after which a trigger is stored `ERROR`. `0`: never. See below. |
 | `RecoverFiringsCancelledByShutdown` | bool | `false` | Hands a firing the shutdown cancelled back for recovery, when its job requests recovery. See [A job a shutdown stops](../how-tos/retrying-failed-jobs.md#a-job-a-shutdown-stops). |
-| `UseDbLocks` | bool | `false` | Uses database row locks. Required for clustering, and implied by `UseClustering()`. |
+| `UseDbLocks` | bool | `false` | Uses database row locks. Required for clustering, and implied by `UseClustering()` and, since 4.11, `UseClusterObserver()`. |
 | `LockOnInsert` | bool | `true` | Takes a lock when inserting rows. |
 | `AcquireTriggersWithinLock` | bool | `false` | Acquires triggers inside the database lock. |
 | `LockFreeFiringRounds` | bool | `true` | A firing round whose every trigger may run beside itself takes no `TRIGGER_ACCESS` lock. `false` restores 4.5. Under contention, rounds take the lock until the backlog clears. On SQL Server, only in a cluster of two or more live 4.7 nodes with [`READ_COMMITTED_SNAPSHOT`](../db/index.md#sql-server-read-committed-snapshot) on. See [Lock-free firing rounds](../operations.md#lock-free-firing-rounds). |
@@ -206,7 +206,7 @@ services.AddQuartz(q => q.UsePersistentStore(store =>
 | `SchemaProvisioning` | `SchemaProvisioning` | `Validate` | At startup: `None` does nothing, `Validate` checks the expected tables exist, `CreateIfMissing` creates what is missing and then checks. |
 | `SelectWithLockSql` | string? | none | Overrides the row-lock statement; defaults to SQL Server's `WITH (UPDLOCK,ROWLOCK)` form on SQL Server. See [Locking](#locking). |
 | `OpenConnection` | bool | `false` | Whether the ambient-transaction store opens the connections it creates. See below. |
-| `ClusterObserver` | bool | `false` | A scheduler that shares a cluster's store and scheduler name without being a node: `Start()` is refused before the store's start-up, and `QueryClusterNodes()` lists the nodes that check in, never this one. `UseClusterObserver()` sets it. Added in 4.9.2. See [A process that only writes the schedule](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule). |
+| `ClusterObserver` | bool | `false` | A scheduler that shares a cluster's store and scheduler name without being a node: `Start()` is refused before the store's start-up, and `QueryClusterNodes()` lists the nodes that check in, never this one. It locks with the database, clustered or not (4.11). `UseClusterObserver()` sets it. Added in 4.9.2. See [A process that only writes the schedule](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule). |
 
 - **`CommandTimeout`**: unset leaves each provider's default, usually 30 seconds. ADO.NET counts whole
   seconds, so the value is rounded **up** — `00:00:01.500` becomes 2 seconds — because rounding down
@@ -450,7 +450,7 @@ The same description as properties, the 3.x form, now read through `IConfigurati
 ### Locking
 
 Leave the lock handler unset and the store picks one once it knows the database: database row locks when
-clustered or when `UseDbLocks` is on, an in-process monitor otherwise. `UseLockHandler<T>()` overrides
+clustered, when a cluster observer, or when `UseDbLocks` is on, an in-process monitor otherwise. `UseLockHandler<T>()` overrides
 that; `UseLockHandler(factory)` does the same for a handler that needs building, as
 `UseRedisLockHandler()` does.
 

@@ -130,4 +130,34 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3525, Level = LogLevel.Warning, Message = "This scheduler instance ({InstanceId}) could not delete its scheduler state row at shutdown, so a peer recovers the instance once the row lapses: {ExceptionMessage}")]
     public static partial void SchedulerStateNotDeleted(this ILogger logger, string instanceId, string exceptionMessage, Exception exception);
+
+    // A store that is not clustered over a scheduler name a clustered node checks in under (#4582). The start
+    // waits for proof (3526), then refuses (3527) or goes on (3528); a running store says so once per node
+    // (3529). Only an advancing check-in is proof: a recent row is a node that may have just stopped.
+    [LoggerMessage(EventId = 3526, Level = LogLevel.Information, Message = "Scheduler '{SchedulerName}' is not clustered, and found recent check-in rows under its name from {InstanceIds}. It waits until {Deadline} for one of them to check in again before it recovers this name's firings: a check-in refuses the start, none lets it go on")]
+    public static partial void WaitingForRecentCheckIns(this ILogger logger, string schedulerName, string instanceIds, DateTimeOffset deadline);
+
+    [LoggerMessage(EventId = 3527, Level = LogLevel.Error, Message = "Scheduler '{SchedulerName}' is not clustered, and node {InstanceId} checked in under that name at {CheckinTime} while this scheduler was starting. The start is refused: its recovery would reset that node's acquired triggers and delete its in-flight firings. Give every process over this store the same clustering settings, give this scheduler a name of its own, or make an admin process a cluster observer with UseClusterObserver()")]
+    public static partial void UnclusteredStartRefused(this ILogger logger, string schedulerName, string instanceId, DateTimeOffset checkinTime);
+
+    [LoggerMessage(EventId = 3528, Level = LogLevel.Warning, Message = "Scheduler '{SchedulerName}' is not clustered, and none of the recent check-in rows under its name from {InstanceIds} advanced within its node's check-in interval and the misfire threshold, the time a cluster gives a node before it judges it failed. It takes them for nodes that stopped, and starts. Event 3529 follows if one of them checks in again")]
+    public static partial void StartingAfterCheckInsLapsed(this ILogger logger, string schedulerName, string instanceIds);
+
+    [LoggerMessage(EventId = 3529, Level = LogLevel.Error, Message = "Node {InstanceId} checks in under '{SchedulerName}' (last at {CheckinTime}) while this scheduler runs that name unclustered. The two fire one schedule without a shared lock, a clustered node's first check-in recovers this scheduler's firings as orphaned, and this scheduler's next start resets that node's. Give every process over this store the same clustering settings, or give each scheduler a name of its own")]
+    public static partial void ClusteredNodeBesideUnclusteredScheduler(this ILogger logger, string instanceId, string schedulerName, DateTimeOffset checkinTime);
+
+    [LoggerMessage(EventId = 3530, Level = LogLevel.Debug, Message = "Scheduler '{SchedulerName}' could not read the check-in rows under its name to look for a clustered node, and goes on without: {ExceptionMessage}")]
+    public static partial void CheckInsUnreadable(this ILogger logger, string schedulerName, string exceptionMessage, Exception exception);
+
+    // A cluster observer whose scheduler name has nothing in the database (#4582): a misspelt name reads an
+    // empty schedule and schedules what no node runs, and nothing else says so.
+    [LoggerMessage(EventId = 3531, Level = LogLevel.Warning, Message = "Cluster observer '{SchedulerName}' finds no check-in row, trigger or job under its scheduler name, and the database holds {SchedulerNames}. An observer reads and writes only the rows under its own name, so it shows an empty schedule and what it schedules runs nowhere. Give it the scheduler name of the nodes it watches")]
+    public static partial void ObservedSchedulerNameAbsent(this ILogger logger, string schedulerName, string schedulerNames);
+
+    [LoggerMessage(EventId = 3532, Level = LogLevel.Debug, Message = "Cluster observer '{SchedulerName}' could not list the scheduler names in its database to check its own, and goes on without: {ExceptionMessage}")]
+    public static partial void SchedulerNamesUnreadable(this ILogger logger, string schedulerName, string exceptionMessage, Exception exception);
+
+    // Beside 3528, for a wait that never got to look: a start must not say it saw no check-in when it read none.
+    [LoggerMessage(EventId = 3533, Level = LogLevel.Warning, Message = "Scheduler '{SchedulerName}' is not clustered, found recent check-in rows under its name from {InstanceIds}, and could not read them again while it waited until {Deadline}. It starts without knowing whether one of them is a live clustered node: event 3530 says why the reads failed, and event 3529 follows if one of them checks in")]
+    public static partial void StartingWithoutReadingCheckIns(this ILogger logger, string schedulerName, string instanceIds, DateTimeOffset deadline);
 }

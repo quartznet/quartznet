@@ -344,7 +344,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// <remarks>
     /// Configured through <see cref="AdoJobStoreOptions.UseDbLocks" />, and turned on by
     /// <see cref="Initialize" /> for a configuration that cannot work without it - clustering,
-    /// enlisted transactions, and container-managed transactions.
+    /// enlisted transactions, container-managed transactions, and a cluster observer.
     /// </remarks>
     internal bool UseDbLocks { get; set; }
 
@@ -831,6 +831,16 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 UseDbLocks = true;
             }
 
+            // And for a cluster observer, clustered or not (#4582): its writes are to a schedule other
+            // processes run, and an in-process lock excludes none of them. Beside clustered nodes the row
+            // lock is theirs, so an admin process that left clustering off is serialized with them all the
+            // same; beside nodes that are not clustered it takes a lock nobody else does, as it costs
+            // nothing to.
+            if (ClusterObserver)
+            {
+                UseDbLocks = true;
+            }
+
             if (UseDbLocks)
             {
                 if (Delegate is SqlServerDelegate)
@@ -975,6 +985,13 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         // is known to be there (#4117).
         await ProbeReadCommittedSnapshot(cancellationToken).ConfigureAwait(false);
         LogLockFreeFiringRounds();
+
+        // An observer never starts, so this is the one moment it can say that its scheduler name finds
+        // nothing in a database that holds other names (#4582).
+        if (ClusterObserver)
+        {
+            await WarnIfObservedNameIsAbsent(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>How many times the schema is created before the failure is reported as one.</summary>
@@ -1484,6 +1501,11 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         }
         else
         {
+            // Before recovery, which would reset a live clustered node's acquired triggers and delete its
+            // in-flight firings: a store that is not clustered writes no check-in row, so a row advancing
+            // under this name is a clustered node's (#4582). Refused, the scheduler stays startable.
+            await RefuseStartBesideClusteredNode(cancellationToken).ConfigureAwait(false);
+
             try
             {
                 await RecoverJobs(cancellationToken).ConfigureAwait(false);
@@ -1530,6 +1552,9 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     {
         shutdown = true;
 
+        // Ends a start that is still waiting to see whether a clustered node checks in (#4582).
+        await CancelStartWaits().ConfigureAwait(false);
+
         if (misfireHandler is not null)
         {
             await misfireHandler.Shutdown().ConfigureAwait(false);
@@ -1565,6 +1590,9 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         // way down is logged rather than allowed to abandon the rest of the shutdown, which is the
         // same treatment the provider above gets.
         await ShutdownLockHandler(cancellationToken).ConfigureAwait(false);
+
+        // Last, after CancelStartWaits above: a start that comes now is told the store has shut down.
+        DisposeStartWaitCancellation();
     }
 
     /// <summary>

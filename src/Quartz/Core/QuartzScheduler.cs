@@ -393,8 +393,15 @@ internal sealed class QuartzScheduler
                 // Refused before the job store set anything up, so starting again is safe once the
                 // caller has fixed the cause. Leaving the marker latched would send the retry down the
                 // "already started" path, skipping job recovery, the misfire handler and cluster
-                // check-in while still starting the acquire loop. Only this one exception un-latches: a
+                // check-in while still starting the acquire loop. Only these two exceptions un-latch: a
                 // failure further in may already have created those, and re-running would orphan them.
+                initialStart = null;
+                throw;
+            }
+            catch (SchedulerStartCancelledException)
+            {
+                // Cancelled, or ended by a shutdown, at the same point: before the job store set anything
+                // up (#4582). Still a cancellation to the caller.
                 initialStart = null;
                 throw;
             }

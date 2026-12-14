@@ -222,6 +222,10 @@ public sealed class AdoJobStoreOptions
     /// <summary>
     /// Whether database row locks are used for synchronization. Required for clustering.
     /// </summary>
+    /// <remarks>
+    /// Turned on whatever it says, unless a lock handler was supplied, for a clustered store, for one that
+    /// accepts enlisted transactions, and for a <see cref="ClusterObserver" />.
+    /// </remarks>
     public bool UseDbLocks { get; set; }
 
     /// <summary>
@@ -480,10 +484,24 @@ public sealed class AdoJobStoreOptions
     /// since no other node reads a request.
     /// </para>
     /// <para>
+    /// <strong>It locks with the database</strong>, clustered or not, as <see cref="UseDbLocks" /> does,
+    /// unless a lock handler was supplied. Its writes are then serialized with those of clustered nodes,
+    /// which take the same row lock; nodes that are not clustered lock in process, and nothing serializes
+    /// with them. Before 4.11 an observer that was not clustered locked in process. Over SQL Server's
+    /// memory-optimized tables it needs the nodes' handler,
+    /// <c>UseLockHandler&lt;SqlServerMemoryOptimizedUpdateRowLockHandler&gt;()</c>: the one the store builds
+    /// fails its first lock there.
+    /// </para>
+    /// <para>
     /// <strong>With <c>UseExecutionHistory()</c>, its history only reads</strong> (4.11). It shows every row
     /// the nodes keep, bounded only by an age this process stated in <see cref="ExecutionHistoryOptions" />,
     /// and its store refuses <c>AddExecution</c> and <c>AddMisfire</c> with <see cref="NotSupportedException" />:
     /// a write would start this process sweeping the nodes' rows by its own bounds.
+    /// </para>
+    /// <para>
+    /// When nothing is stored under its scheduler name, no check-in row, trigger or job, while the
+    /// database holds other names, it logs event 3531 naming them as it is built: it would read an
+    /// empty schedule, and what it scheduled would run nowhere.
     /// </para>
     /// </remarks>
     public bool ClusterObserver { get; set; }
@@ -495,8 +513,8 @@ public sealed class AdoJobStoreOptions
     /// <remarks>
     /// <para>
     /// Read only when the job store builds a database-locking handler for itself, which is what it does
-    /// when <see cref="UseDbLocks"/> is on — through clustering, enlisted transactions, or the setting
-    /// itself — and no lock handler was supplied. A handler chosen with <c>UseLockHandler</c> takes its
+    /// when <see cref="UseDbLocks"/> is on — through clustering, enlisted transactions, a
+    /// <see cref="ClusterObserver" />, or the setting itself — and no lock handler was supplied. A handler chosen with <c>UseLockHandler</c> takes its
     /// statement through its own constructor, and the store logs a warning at startup if this is set as
     /// well, since the value would silently do nothing.
     /// </para>

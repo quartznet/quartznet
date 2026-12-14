@@ -445,6 +445,50 @@ recovery sweep uses, so the two cannot disagree:
 - `GET {ApiPath}/schedulers` lists every scheduler the process knows, including registrations nothing has
   built, so a scheduler that never started can be told from one that does not exist.
 
+### Every process over one store
+
+Build the store the same way in every process over it, nodes and admin processes alike: one function all of
+them call. What a difference does, and what Quartz says about it:
+
+| Setting | When it differs | What Quartz says |
+|---|---|---|
+| Clustering, on a node | A node that is not clustered writes no check-in row and locks in process. Its start-up resets the clustered nodes' acquired triggers and deletes their in-flight firings; a clustered node's first check-in recovers its firings as orphaned | Its start refuses while a clustered node checks in under its name (event `3527`). Running, it logs `3529` once per such node (4.11) |
+| Clustering, on an admin process with `UseClusterObserver()` | Nothing, since 4.11: an observer locks with the database whether or not it is clustered. Before, an observer that was not clustered locked in process, and its writes were not serialized with the nodes' | — |
+| Scheduler name | Every statement is scoped to the name. A process under another name reads an empty schedule, and what it schedules runs nowhere | An observer with nothing under its name, while the database holds other names, logs `3531` naming them (4.11) |
+| `StoreJobDataAsStrings` | A process with it on, reading a map written with it off, hands a number or a boolean to the job as its string, and cannot read a map holding an object, such as a `Dictionary<string, string>`: the trigger is stored `ERROR`. With it off, reading a map written with it on, the job gets strings where it expects numbers. See [Storing job data as strings](tutorial/job-stores.md#storing-job-data-as-strings) | `3065`, once per store, for the strings; `3026` or `3064`, naming the setting and the entry, for a map it cannot read |
+| Serializer: System.Text.Json or Newtonsoft | Both write the same JSON for a job data map. A number Newtonsoft reads back is a `long` | — |
+| Table prefix | Two prefixes are two sets of tables, and two schedulers | — |
+
+A start that finds a recent check-in row under its name, from a node that may have stopped seconds ago, waits
+until the row lapses, as the cluster would judge it: its check-in, its interval and `CheckinMisfireThreshold`,
+fifteen seconds on the defaults, logged as `3526`. There is no cap: a node with a five-minute interval is
+waited on for up to five minutes and the threshold, because starting earlier would recover beside a node that
+is only not due yet. A row stamped ahead of this clock is waited on for one interval and the threshold. A row
+that advances or appears meanwhile refuses the start, and the scheduler stays `Created`, so it can be started
+again once that node has gone. Rows that lapsed before the start cost nothing. Only an advancing check-in
+counts, because a recent row is also what a node that crashed, or this one's own clustered past, leaves.
+
+While the start waits, the scheduler is still `Created`, so the health check reports *Unhealthy*: "created but
+never started" (*Degraded* for a scheduler the application starts itself). With `AwaitApplicationStarted = false`
+the host's own start blocks for the whole wait, which counts against `HostOptions.StartupTimeout` when one is
+set; under the default the wait runs after the host has started. The wait lasts until the other node's row
+lapses: at most its check-in interval plus `CheckinMisfireThreshold` after its last check-in, fifteen seconds on
+the defaults. If no read of the rows succeeds while it waits, the start goes on at the deadline without having
+looked, and says so as event `3533` at warning.
+
+A refused start throws a `SchedulerException`, logs event `3527` at error, and leaves the scheduler `Created`.
+Nothing retries it. What that looks like depends on who started the scheduler:
+
+| Started by | What you see |
+|---|---|
+| `AddQuartzHostedService()`, with `AwaitApplicationStarted` on (the default) | The application runs without its scheduler. The start runs after the host has started and fails in the background, as a start whose recovery fails does. Event `3527`, and the health check's *Unhealthy*: "created but never started" |
+| `AddQuartzHostedService()`, with `AwaitApplicationStarted = false` | The host fails to start, with the exception |
+| Your own `Start()` call | The exception |
+
+To recover, stop the clustered node or give every process the same clustering settings. Then restart the
+process, or call `Start()` again: the refused start set nothing up, so the next one runs in full. A start
+cancelled while it waits is a cancellation, and one a shutdown interrupts ends with it.
+
 ### Why there is no leader
 
 Every node runs every cluster-wide duty, and each is safe however many nodes run it at once. A leader

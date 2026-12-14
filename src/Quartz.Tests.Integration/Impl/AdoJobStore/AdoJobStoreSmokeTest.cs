@@ -124,6 +124,65 @@ public class AdoJobStoreSmokeTest
         }
     }
 
+    /// <summary>
+    /// A cluster observer locks with the database, clustered or not (#4582), so over memory-optimized tables
+    /// it needs the nodes' handler, as they do: with it, its writes lock; with the handler the store builds,
+    /// its first write fails on the <c>ROWLOCK</c> hint. Before 4.11 an observer that was not clustered locked
+    /// in process and needed no handler.
+    /// </summary>
+    [Test]
+    [Category("db-sqlserver")]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AClusterObserverOverMemoryOptimizedTablesLocksWithTheNodesHandler(bool nodesHandler)
+    {
+        ServiceCollection services = new ServiceCollection();
+        services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options => options.InstanceName = "TestScheduler_SQLServerMOT_Observer");
+            q.UseThreadPool<ZeroSizeThreadPool>();
+            q.UsePersistentStore(store =>
+            {
+                store.UseSqlServer(GetConnectionString("SQLServerMOT"));
+                store.UseSystemTextJsonSerializer();
+                store.UseClusterObserver();
+                if (nodesHandler)
+                {
+                    store.UseLockHandler<SqlServerMemoryOptimizedUpdateRowLockHandler>();
+                }
+            });
+        });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IScheduler observer = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        JobKey jobKey = new JobKey("mot-observer-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Func<Task> write = async () => await observer.AddJob(
+                JobBuilder.Create<SignalingJob>().WithIdentity(jobKey).StoreDurably().Build());
+
+            if (nodesHandler)
+            {
+                await write.Should().NotThrowAsync("the memory-optimized handler locks QRTZ_LOCKS with the hint it accepts");
+                (await observer.Exists(jobKey)).Should().BeTrue();
+            }
+            else
+            {
+                (await write.Should().ThrowAsync<SchedulerException>()).Which.ToString().Should().Contain("rowlock",
+                    "the handler an observer builds for itself locks with UPDLOCK,ROWLOCK, which a memory-optimized table refuses");
+            }
+        }
+        finally
+        {
+            if (nodesHandler)
+            {
+                await observer.DeleteJob(jobKey);
+            }
+
+            await observer.Shutdown();
+        }
+    }
+
     [Test]
     [Category("db-postgres")]
     [TestCaseSource(nameof(GetSmokeTestCases))]
