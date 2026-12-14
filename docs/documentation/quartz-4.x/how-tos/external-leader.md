@@ -36,7 +36,9 @@ A non-clustered persistent store:
   process alone;
 * never runs the failover sweep, so no peer takes over a dead node's firings;
 * takes its `TRIGGER_ACCESS` lock **in process** (`InProcessLockHandler`), excluding only one scheduler's
-  threads.
+  threads;
+* refuses `Start()` while a clustered node checks in under its scheduler name, and logs an error if one starts
+  beside it (4.11). See [Every process over one store](../operations.md#every-process-over-one-store).
 
 So the election is required for correctness; see [Two leaders at once](#two-leaders-at-once).
 
@@ -195,6 +197,8 @@ builder.Services.AddQuartz(q =>
   boolean reaches the job as a string, with event [`3065`](../log-events.md) once, and an object, or an array
   that holds one or another array, stores the trigger `ERROR`. Written with it on and read with it off, the job gets strings where it expects
   numbers. See [Storing job data as strings](../tutorial/job-stores.md#storing-job-data-as-strings).
+* **A scheduler name with nothing under it is logged.** When the database holds no check-in row, trigger or
+  job under the observer's name, and holds other names, event `3531` names them as the scheduler is built.
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
 
 To read what the nodes ran, add `store.UseExecutionHistory()` and ask the scheduler for its history (4.11). A process

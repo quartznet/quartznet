@@ -485,6 +485,11 @@ public sealed class AdoJobStoreOptions
     /// and its store refuses <c>AddExecution</c> and <c>AddMisfire</c> with <see cref="NotSupportedException" />:
     /// a write would start this process sweeping the nodes' rows by its own bounds.
     /// </para>
+    /// <para>
+    /// When nothing is stored under its scheduler name, no check-in row, trigger or job, while the
+    /// database holds other names, it logs event 3531 naming them as it is built: it would read an
+    /// empty schedule, and what it scheduled would run nowhere.
+    /// </para>
     /// </remarks>
     public bool ClusterObserver { get; set; }
 

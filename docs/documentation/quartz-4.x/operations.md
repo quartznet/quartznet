@@ -445,6 +445,26 @@ recovery sweep uses, so the two cannot disagree:
 - `GET {ApiPath}/schedulers` lists every scheduler the process knows, including registrations nothing has
   built, so a scheduler that never started can be told from one that does not exist.
 
+### Every process over one store
+
+Build the store the same way in every process over it, nodes and admin processes alike: one function all of
+them call. What a difference does, and what Quartz says about it:
+
+| Setting | When it differs | What Quartz says |
+|---|---|---|
+| Clustering, on a node | A node that is not clustered writes no check-in row and locks in process. Its start-up resets the clustered nodes' acquired triggers and deletes their in-flight firings; a clustered node's first check-in recovers its firings as orphaned | Its start refuses while a clustered node checks in under its name (event `3527`). Running, it logs `3529` once per such node (4.11) |
+| Clustering, on an admin process with `UseClusterObserver()` | An observer that is not clustered locks in process, so its writes are not serialized with the clustered nodes' | — |
+| Scheduler name | Every statement is scoped to the name. A process under another name reads an empty schedule, and what it schedules runs nowhere | An observer with nothing under its name, while the database holds other names, logs `3531` naming them (4.11) |
+| `StoreJobDataAsStrings` | A process with it on, reading a map written with it off, drops number and boolean entries without a word, and cannot read a map holding a `Dictionary<string, string>`: the trigger is stored `ERROR` | `3026` or `3064`, which do not name the setting |
+| Serializer: System.Text.Json or Newtonsoft | Both write the same JSON for a job data map. A number Newtonsoft reads back is a `long` | — |
+| Table prefix | Two prefixes are two sets of tables, and two schedulers | — |
+
+A start that finds a recent check-in row under its name, from a node that may have stopped seconds ago, waits
+until the row lapses, as the cluster would judge it: at most 30 seconds, logged as `3526`. A row that
+advances or appears meanwhile refuses the start, and the scheduler stays `Created`, so it can be started
+again once that node has gone. Rows that lapsed before the start cost nothing. Only an advancing check-in
+counts, because a recent row is also what a node that crashed, or this one's own clustered past, leaves.
+
 ### Why there is no leader
 
 Every node runs every cluster-wide duty, and each is safe however many nodes run it at once. A leader

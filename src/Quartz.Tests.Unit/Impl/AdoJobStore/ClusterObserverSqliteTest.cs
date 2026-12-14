@@ -25,9 +25,11 @@ using AwesomeAssertions.Execution;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 using Quartz.Extensibility;
 using Quartz.Impl;
+using Quartz.Tests.Unit.Plugin.History;
 
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
@@ -46,6 +48,9 @@ public sealed class ClusterObserverSqliteTest
 {
     private const string SchedulerName = "orders";
     private const string AdminInstanceId = "admin";
+
+    /// <summary>Event id of <c>ClusterLog.ObservedSchedulerNameAbsent</c>.</summary>
+    private const int ObservedSchedulerNameAbsent = 3531;
 
     private SqliteTestDatabase database = null!;
 
@@ -175,6 +180,49 @@ public sealed class ClusterObserverSqliteTest
     }
 
     /// <summary>
+    /// An admin process given a scheduler name nothing is stored under reads an empty schedule, and what it
+    /// schedules runs nowhere: it says so as it is built, and names the schedulers the database holds (#4582).
+    /// </summary>
+    [Test]
+    public async Task AnAdminProcessUnderANameNothingIsStoredUnderNamesTheSchedulersThere()
+    {
+        await using ServiceProvider node = await Node();
+        await WriteCheckIn("node-of-another-scheduler", TimeProvider.System.GetUtcNow(), schedulerName: "billing");
+
+        RecordingLoggerProvider logs = new();
+        await using ServiceProvider admin = AdminProcess(schedulerName: "order", logs: logs);
+        IScheduler scheduler = await admin.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        (await scheduler.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Should().BeEmpty(
+            "the premise: every statement the admin process issues is scoped to a name nothing is stored under");
+        logs.Entries.Should().ContainSingle(x => x.EventId.Id == ObservedSchedulerNameAbsent)
+            .Which.Message.Should().Contain("'order'").And.Contain("'billing', 'orders'",
+                "the names a reader compares theirs with: the clustered one by its check-in, the other by its trigger");
+    }
+
+    /// <summary>
+    /// Under its nodes' name, it says nothing, whether or not they check in: under an external leader
+    /// election they never do, and a dashboard opens an observer for each scheduler it finds, clustered or not.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnAdminProcessUnderItsNodesNameIsNotWarned(bool nodesCheckIn)
+    {
+        await using ServiceProvider node = await Node();
+        await WriteCheckIn("node-of-another-scheduler", TimeProvider.System.GetUtcNow(), schedulerName: "billing");
+        if (nodesCheckIn)
+        {
+            await WriteCheckIn("node-a", TimeProvider.System.GetUtcNow());
+        }
+
+        RecordingLoggerProvider logs = new();
+        await using ServiceProvider admin = AdminProcess(logs: logs);
+        await admin.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        logs.Entries.Should().NotContain(x => x.EventId.Id == ObservedSchedulerNameAbsent);
+    }
+
+    /// <summary>
     /// A node of the scheduler, which is what leaves rows in the shared database: one trigger due in a year.
     /// Built and never started, so no loop races an assertion.
     /// </summary>
@@ -213,14 +261,19 @@ public sealed class ClusterObserverSqliteTest
     /// The admin process the external-leader how-to describes: the nodes' store and scheduler name, no
     /// threads, and the observer switch.
     /// </summary>
-    private ServiceProvider AdminProcess(string instanceId = AdminInstanceId)
+    private ServiceProvider AdminProcess(string instanceId = AdminInstanceId, string schedulerName = SchedulerName, RecordingLoggerProvider? logs = null)
     {
         ServiceCollection services = new();
+        if (logs is not null)
+        {
+            services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
+        }
+
         services.AddQuartz(q =>
         {
             q.ConfigureScheduler(options =>
             {
-                options.InstanceName = SchedulerName;
+                options.InstanceName = schedulerName;
                 options.InstanceId = instanceId;
             });
 

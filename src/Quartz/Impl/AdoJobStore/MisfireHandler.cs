@@ -197,13 +197,13 @@ internal sealed class MisfireHandler
     {
         using Activity? pass = jobStoreSupport.StartUnrecordedPass(ScanPassName);
 
+        RecoverMisfiredJobsResult result = RecoverMisfiredJobsResult.NoOp;
         try
         {
             logger.ScanningForMisfires();
 
-            RecoverMisfiredJobsResult res = await jobStoreSupport.RecoverMisfires(requestorId, CancellationToken.None).ConfigureAwait(false);
+            result = await jobStoreSupport.RecoverMisfires(requestorId, CancellationToken.None).ConfigureAwait(false);
             numFails = 0;
-            return res;
         }
         catch (Exception e)
         {
@@ -213,6 +213,11 @@ internal sealed class MisfireHandler
             }
             numFails++;
         }
-        return RecoverMisfiredJobsResult.NoOp;
+
+        // The one loop a store that is not clustered runs for as long as it runs: each pass reads the check-in
+        // rows under its name for a clustered node that started beside it (#4582). It handles its own failure.
+        await jobStoreSupport.WatchForClusteredNodes(CancellationToken.None).ConfigureAwait(false);
+
+        return result;
     }
 }

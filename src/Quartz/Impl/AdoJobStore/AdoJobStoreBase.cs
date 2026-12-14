@@ -975,6 +975,13 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         // is known to be there (#4117).
         await ProbeReadCommittedSnapshot(cancellationToken).ConfigureAwait(false);
         LogLockFreeFiringRounds();
+
+        // An observer never starts, so this is the one moment it can say that its scheduler name finds
+        // nothing in a database that holds other names (#4582).
+        if (ClusterObserver)
+        {
+            await WarnIfObservedNameIsAbsent(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>How many times the schema is created before the failure is reported as one.</summary>
@@ -1484,6 +1491,11 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         }
         else
         {
+            // Before recovery, which would reset a live clustered node's acquired triggers and delete its
+            // in-flight firings: a store that is not clustered writes no check-in row, so a row advancing
+            // under this name is a clustered node's (#4582). Refused, the scheduler stays startable.
+            await RefuseStartBesideClusteredNode(cancellationToken).ConfigureAwait(false);
+
             try
             {
                 await RecoverJobs(cancellationToken).ConfigureAwait(false);
