@@ -127,7 +127,7 @@ Whether a failed start fails the host depends on when the scheduler starts:
 | The scheduler | Starts | A failed start |
 |---|---|---|
 | `AwaitApplicationStarted = true` (the default), or with a `StartDelay` | After the host has started; the host does not wait for it | Logged as event [`4038`](../log-events.md), with the scheduler's name and the exception. Then as `StartFailureBehavior` says |
-| `AwaitApplicationStarted = false`, no `StartDelay` | Inside the host's start, in registration order | Fails the host's start: `StartAsync` throws. The schedulers after it are not started, and every created scheduler is shut down. `StartFailureBehavior` does not apply |
+| `AwaitApplicationStarted = false`, no `StartDelay` | Inside the host's start, in registration order | Fails the host's start: `StartAsync` throws. The schedulers after it are not started, and every created scheduler is shut down. `StartFailureBehavior` does not apply. A start cancelled by the host's start token, such as when `HostOptions.StartupTimeout` runs out, is not a failure: the host goes on to start, the scheduler stays `Created`, and nothing is logged as `4038` |
 
 `StartFailureBehavior`, per scheduler:
 
@@ -151,10 +151,13 @@ builder.AddQuartzHostedService("billing", options => options.StartFailureBehavio
 - A scheduler the application shut down itself, during its delay or before the application started, is not
   started, and is not logged.
 - Under `StopHost`, the host's stop fails on the .NET 10 host and the .NET 11 host alike. Unless `Main`
-  catches it, the process exits non-zero, so a supervisor that restarts on failure (systemd
-  `Restart=on-failure`, Windows service recovery, a container's `on-failure` policy) restarts it. One failed
-  start is thrown as it was thrown; several, from delayed starts, are thrown together in an
-  `AggregateException`.
+  catches it, the process exits non-zero. One failed start is thrown as it was thrown; several, from delayed
+  starts, are thrown together in an `AggregateException`.
+- What restarts the process depends on what supervises it. systemd (`Restart=on-failure`) and a container's
+  restart policy go by the process exit code, and restart it. A Windows service does not: the host stops its
+  lifetime before it rethrows, and `WindowsServiceLifetime` reports the service stopped, with exit code 0, so
+  the service control manager sees a clean stop and runs no recovery action. A Windows service that must be
+  restarted reports the failure itself.
 - The BCL's own `BackgroundServiceExceptionBehavior.StopHost` differs by host: the .NET 11 host rethrows the
   background service's exception from its stop, so `RunAsync` throws; the .NET 10 host does not.
 - In a setup that mixes the two kinds, an inline scheduler's start is awaited inside the host's start. The

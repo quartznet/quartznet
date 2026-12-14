@@ -578,9 +578,13 @@ public class QuartzHostedService : IHostedLifecycleService
     /// own source cancelled, and ends.
     /// </summary>
     /// <remarks>
-    /// The source is read under the lock and cancelled outside it, so that the callbacks the cancellation
-    /// runs, a start's among them, never run under the lock. Only <see cref="DisposeStopSignal" /> disposes
-    /// it, after this has returned.
+    /// The source is read under the lock this method takes, and cancelled after that lock is released. The
+    /// stop runs this while <see cref="StopAsync" /> still holds the same lock, since <see cref="StopCore" />
+    /// starts inside it. That is safe: the lock is reentrant, and <c>CancelAsync</c> runs the cancellation's
+    /// callbacks, a start's among them, on the thread pool rather than here. A callback that takes the lock
+    /// waits only until <see cref="StopAsync" /> releases it, which it does when the stop first yields, at the
+    /// latest at the await of this cancellation.
+    /// Only <see cref="DisposeStopSignal" /> disposes the source, after this has returned.
     /// </remarks>
     private async ValueTask CancelStarts()
     {

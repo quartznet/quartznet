@@ -51,12 +51,19 @@ public enum SchedulerStartFailureBehavior
     /// says, through <c>IHostApplicationLifetime.StopApplication</c>. The host shuts down as on any other
     /// stop, every scheduler included, and the hosted service's <c>StopAsync</c> then throws the start
     /// failure, so the host's stop fails and <c>RunAsync</c> throws: an application that does not catch it
-    /// exits with a non-zero code, on the .NET 10 host and the .NET 11 host alike, and a supervisor that
-    /// restarts on failure restarts it.
+    /// exits with a non-zero code, on the .NET 10 host and the .NET 11 host alike.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// A supervisor that goes by the process exit code, such as systemd or a container's restart policy,
+    /// restarts it. A Windows service is not restarted: the host stops its lifetime before it rethrows, and
+    /// <c>WindowsServiceLifetime</c> reports the service stopped with exit code 0, so the service control
+    /// manager records a clean stop and runs no recovery action. Such a service reports the failure itself.
+    /// </para>
+    /// <para>
     /// The BCL's own <c>StopHost</c> differs between the two hosts: the .NET 11 host rethrows a background
     /// service's exception from its stop, so <c>RunAsync</c> throws; the .NET 10 host does not.
+    /// </para>
     /// </remarks>
     StopHost = 1,
 }
