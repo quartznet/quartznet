@@ -732,6 +732,37 @@ After `JobStore:MaxConsecutiveFireFailures` failures in a row (default 5), new i
 - **`0`** turns this off, as in 4.3. A `[DisallowConcurrentExecution]` job's other triggers then never
   fire behind a trigger that always fails, because a batch takes one trigger per such job.
 
+### A start that fails
+
+A failed start throws and leaves the scheduler `Created`: it fires nothing, and `RunningSince` is empty.
+Fix the cause and call `Start()` again. The next start continues from the step that failed (4.11). Under the
+hosted service, a start after the host has started that fails is logged as `4038`, and nothing starts it
+again: see [When a scheduler fails to start](packages/hosted-services-integration.md#when-a-scheduler-fails-to-start).
+
+A first start runs these steps in order, each once:
+
+1. **The store's start-up.** Not clustered: the recovery of what the last run left, which a database that is
+   down fails. Clustered: the first check-in and its loop, which a database that is down does not fail; the
+   loop checks in again until the database answers. Then the misfire handler.
+2. **Each plugin's start**, in the order the plugins were added. A scheduling file with
+   `FailOnSchedulingError` that cannot be read fails it.
+3. **The prune** of `PruneUndeclaredInGroups`, when it is set. Only a cancellation fails it; any other failure
+   is logged as `4036`, and the start goes on.
+
+| After a failed start | What happens |
+|---|---|
+| The step that failed | Runs again on the next start. The store first stopped the misfire handler and the check-in loop it had started |
+| The steps that completed | Not run again: a recovery that committed, a plugin that started |
+| A clustered node that had checked in | Leaves the cluster, as a shutdown does. Its next start checks in as a node joining |
+| `Shutdown()` with no start after it | Releases what the completed steps set up |
+| A shutdown during a start | Cancels it and waits for it to end, within the shutdown's token, then shuts down. The start never completes |
+
+`SchedulerStarting` is raised on every start, `SchedulerStarted` once the start completes. Before 4.11,
+only a refused or cancelled start was continued like this. After any other failure, the next `Start()` took
+the path a start after `Standby` takes, and fired. It never ran what the failed start had not reached: the
+store's recovery and misfire handler, the remaining plugins, the prune. A store whose start-up failed after
+its loops had started left them running while the scheduler was `Created`.
+
 ## Sizing a cluster
 
 The per-node arithmetic is in Best Practices:

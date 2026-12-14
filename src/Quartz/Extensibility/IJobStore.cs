@@ -93,6 +93,27 @@ public interface IJobStore
     /// Called by the QuartzScheduler to inform the <see cref="IJobStore" /> that
     /// the scheduler has started.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The first step of the scheduler's first start, where a store recovers what the last run left and
+    /// starts its own background work. Called until it returns: once it has returned, it is not called
+    /// again, and a later start after <c>Standby</c> calls <see cref="SchedulerResumed" />.
+    /// </para>
+    /// <para>
+    /// <b>It may be called again after it threw.</b> A start that fails leaves the scheduler
+    /// <see cref="SchedulerStatus.Created" />, and the next start calls this again. So when it throws, a
+    /// store releases what this call had set up — a loop it started, a timer, a registration — so that the
+    /// next call starts from nothing, and neither duplicates nor orphans it. Work that committed and need not
+    /// be done twice, such as recovery the scheduler has fired nothing since, may be remembered and passed
+    /// over. A store with nothing to set up, as <see cref="Impl.RAMJobStore" />, has nothing to do.
+    /// </para>
+    /// <para>
+    /// A shutdown cancels <paramref name="cancellationToken" /> and waits for this to return before it shuts
+    /// the store down, within the shutdown's own token. Honour the token in any wait. A call that outlasts
+    /// that wait finds <see cref="Shutdown" /> called beside it, and stops what it started rather than leave
+    /// it running.
+    /// </para>
+    /// </remarks>
     ValueTask SchedulerStarted(CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -90,8 +90,10 @@ public sealed class QuartzHostedServiceOptions
     /// throws (a database that is down, a start refused beside a clustered node) cannot fail the host's
     /// start. Either way the failure is logged, as event <c>4038</c>, naming the scheduler and carrying
     /// the exception, and the scheduler is left as the failed start left it, usually in
-    /// <see cref="SchedulerStatus.Created" />. Nothing starts it again. A start cancelled because the host
-    /// is stopping is not a failure, and a scheduler the application has shut down is not started at all.
+    /// <see cref="SchedulerStatus.Created" />. Nothing starts it again, but the application can: its
+    /// <see cref="IScheduler.Start" /> continues the first start from the step that failed. A start cancelled
+    /// because the host is stopping is not a failure, and a scheduler the application has shut down is not
+    /// started at all.
     /// </para>
     /// <para>
     /// A scheduler with neither is started inside the host's start, and a failure there fails the host's

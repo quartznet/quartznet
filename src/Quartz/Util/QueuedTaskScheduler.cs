@@ -59,6 +59,9 @@ internal sealed class QueuedTaskScheduler : TaskScheduler, IDisposable
     /// <summary>Whether <see cref="Dispose"/> has already run, so that it runs exactly once.</summary>
     private int _disposed;
 
+    /// <summary>Whether <see cref="Dispose" /> has run, so that its threads end.</summary>
+    internal bool IsDisposed => Volatile.Read(ref _disposed) == 1;
+
     /// <summary>
     /// The maximum allowed concurrency level of this scheduler.  If custom threads are
     /// used, this represents the number of created threads.
