@@ -753,8 +753,9 @@ internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSo
     /// </summary>
     ValueTask<IExecutionHistoryStore?> IExecutionHistoryScheduler.GetExecutionHistoryStore(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return new ValueTask<IExecutionHistoryStore?>(scheduler.resources.ExecutionHistory?.Invoke());
+        return cancellationToken.IsCancellationRequested
+            ? ValueTask.FromCanceled<IExecutionHistoryStore?>(cancellationToken)
+            : new ValueTask<IExecutionHistoryStore?>(scheduler.resources.ExecutionHistory?.Invoke());
     }
 
     /// <summary>

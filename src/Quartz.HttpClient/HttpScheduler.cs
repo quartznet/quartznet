@@ -742,8 +742,9 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
     /// </remarks>
     ValueTask<IExecutionHistoryStore?> IExecutionHistoryScheduler.GetExecutionHistoryStore(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return new ValueTask<IExecutionHistoryStore?>(History);
+        return cancellationToken.IsCancellationRequested
+            ? ValueTask.FromCanceled<IExecutionHistoryStore?>(cancellationToken)
+            : new ValueTask<IExecutionHistoryStore?>(History);
     }
 
     /// <summary>

@@ -221,9 +221,11 @@ PagedResult<JobRunStatus> failing = await history.QueryJobRunStatuses(
 ```
 <!-- endSnippet -->
 
-It runs nothing, so it writes no history row and never sweeps the nodes' history; see
-[Who sweeps the execution history](../operations.md#who-sweeps-the-execution-history). What the store answers, and
-what not to do with it: [Reach the history](job-outcomes.md#reach-the-history).
+It runs nothing, so it writes no history row, and a store that has written none does not sweep. Write nothing through
+it: the first row starts this process's sweep of the nodes' history, by its own `ExecutionHistoryOptions`, 24 hours
+by default, whenever no live node with a lower instance id sweeps; see
+[Who sweeps the execution history](../operations.md#who-sweeps-the-execution-history). What the store answers:
+[Reach the history](job-outcomes.md#reach-the-history).
 
 The dashboard's [`AttachStore`](../packages/dashboard.md#store-attached-targets) builds one of these per
 scheduler it discovers in a database.

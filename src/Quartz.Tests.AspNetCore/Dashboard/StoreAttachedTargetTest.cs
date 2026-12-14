@@ -563,6 +563,39 @@ public sealed class StoreAttachedTargetTest
     }
 
     /// <summary>
+    /// The window hands out the very history object the dashboard reads for it, bounded by the application's
+    /// <see cref="ExecutionHistoryOptions" />: not one of its own container, which knows no options and keeps 24 hours
+    /// (#4584 review).
+    /// </summary>
+    [Test]
+    public async Task AWindowHandsOutTheHistoryTheDashboardReadsWithTheApplicationsBounds()
+    {
+        TimeSpan retention = TimeSpan.FromDays(30);
+        await using ServiceProvider node = await StartNode(ClusterScheduler, retention);
+        await RecordExecution(node, "import", firedAtUtc: DateTimeOffset.UtcNow.AddDays(-3));
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(
+            database,
+            services => services.AddQuartzExecutionHistory(options => options.Retention = retention));
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+        IExecutionHistoryStore? lookedUp = ExecutionHistoryLookup.Find(
+            dashboard.Provider,
+            dashboard.Provider.GetRequiredService<AttachedStores>(),
+            dashboard.Provider.GetRequiredService<IExecutionHistoryStore>(),
+            ClusterScheduler,
+            out _,
+            out _);
+
+        IExecutionHistoryStore? handedOut = await window.GetExecutionHistoryStore();
+
+        ExecutionHistoryQuery query = new() { SchedulerName = ClusterScheduler };
+        (await lookedUp!.QueryExecutions(query)).Items.Should().ContainSingle("the dashboard keeps 30 days, and the run is 3 days old");
+        (await handedOut!.QueryExecutions(query)).Items.Should().ContainSingle(
+            "the window reads by the same bounds as the dashboard, not by a default its own container answers");
+        handedOut.Should().BeSameAs(lookedUp, "one history for the window, whoever asks");
+    }
+
+    /// <summary>
     /// A window onto a store attached without <c>UseExecutionHistory()</c> hands out no history, as the dashboard
     /// shows none for it, rather than this process's own (#4584).
     /// </summary>
@@ -649,10 +682,16 @@ public sealed class StoreAttachedTargetTest
     /// A scheduler of another process: a real container, a real store, a job and a trigger in the shared
     /// database.
     /// </summary>
-    private async ValueTask<ServiceProvider> StartNode(string schedulerName)
+    private async ValueTask<ServiceProvider> StartNode(string schedulerName, TimeSpan? historyRetention = null)
     {
         ServiceCollection services = new();
         services.AddLogging();
+        if (historyRetention is { } retention)
+        {
+            // The node's own sweep starts at its first write, and would delete an older row by the default 24 hours.
+            services.AddQuartzExecutionHistory(options => options.Retention = retention);
+        }
+
         services.AddQuartz(quartz =>
         {
             quartz.ConfigureScheduler(options =>
@@ -693,7 +732,7 @@ public sealed class StoreAttachedTargetTest
     /// case is about what a window can read out of the database, and a real firing would make it about
     /// how long a job takes to start.
     /// </remarks>
-    private static ValueTask RecordExecution(IServiceProvider node, string jobName)
+    private static ValueTask RecordExecution(IServiceProvider node, string jobName, DateTimeOffset? firedAtUtc = null)
     {
         return node.GetRequiredService<IExecutionHistoryStore>().AddExecution(new ExecutionHistoryEntry(
             SchedulerName: ClusterScheduler,
@@ -702,7 +741,7 @@ public sealed class StoreAttachedTargetTest
             JobName: jobName,
             TriggerGroup: "nightly",
             TriggerName: "at-midnight",
-            FiredAtUtc: DateTimeOffset.UtcNow.AddMinutes(-1),
+            FiredAtUtc: firedAtUtc ?? DateTimeOffset.UtcNow.AddMinutes(-1),
             Duration: TimeSpan.FromSeconds(2),
             Succeeded: true,
             ExceptionMessage: null));

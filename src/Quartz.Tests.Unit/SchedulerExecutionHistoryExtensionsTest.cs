@@ -250,6 +250,26 @@ public sealed class SchedulerExecutionHistoryExtensionsTest
     }
 
     [Test]
+    public async Task ACancelledAskIsCancelled()
+    {
+        ServiceProvider container = Container(history: true);
+        IScheduler injected = container.GetRequiredService<IScheduler>();
+        IScheduler built = await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        schedulers.Add(built);
+        using HttpClient client = new(new HistoryRouteHandler()) { BaseAddress = new Uri("http://localhost:8080/") };
+        using CancellationTokenSource cancelled = new();
+        await cancelled.CancelAsync();
+
+        foreach (IScheduler scheduler in new[] { built, injected, new DelegatingScheduler(built), new HttpScheduler("Remote", client) })
+        {
+            // Not thrown from the call itself: the answer is a cancelled ValueTask, as an asynchronous member's is.
+            ValueTask<IExecutionHistoryStore?> ask = scheduler.GetExecutionHistoryStore(cancelled.Token);
+            Func<Task> wait = async () => await ask;
+            await wait.Should().ThrowAsync<OperationCanceledException>(scheduler.GetType().Name);
+        }
+    }
+
+    [Test]
     public async Task ASchedulerOfAnotherKindAnswersNullAndDoesNotThrow()
     {
         IScheduler own = A.Fake<IScheduler>();
