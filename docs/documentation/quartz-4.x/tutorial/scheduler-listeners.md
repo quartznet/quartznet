@@ -86,6 +86,17 @@ trigger:
 * `UpdateTriggerDetails` keeps the fire times and raises nothing.
 * Only the scheduler that made the call raises them. Other nodes of a cluster hear nothing.
 
+## Hearing an interrupt
+
+`JobInterrupted` names the firing by its fire instance id, the `IJobExecutionContext.FireInstanceId` job
+listeners see. It is not ordered against that firing's `IJobListener.JobWasExecuted`:
+
+* The scheduler cancels the firing's token first, then raises `JobInterrupted` on the thread that
+  interrupted. The job can stop, and `JobWasExecuted` run, before it arrives.
+* A [job timeout](job-execution-middleware.md#timing-a-job-out) interrupts on its timer's thread, so its
+  `JobInterrupted` can arrive after `Shutdown(waitForJobsToComplete: true)` has returned.
+* A listener that tracks running firings must accept a `JobInterrupted` for a firing it has already dropped.
+
 ## Reporting an error
 
 `SchedulerError` is raised when something goes seriously wrong: a job that could not be built, a job store

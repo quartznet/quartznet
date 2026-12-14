@@ -95,7 +95,9 @@ public sealed class JobTimeoutMiddlewareTest
     [Test]
     public async Task ATimeoutIsTheCauseTheJobAndItsListenersRead()
     {
-        Recorder recorder = new(expectedFirings: 1);
+        // The interrupt is announced on the timer's thread after the token is cancelled, so the run can end before it
+        // lands: the recorder waits for it as well as for the firing.
+        Recorder recorder = new(expectedFirings: 1, expectedInterrupts: 1);
 
         await RunScheduler(recorder, typeof(HangingJob), quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)));
 
@@ -971,13 +973,26 @@ public sealed class JobTimeoutMiddlewareTest
         private readonly List<string> interrupted = [];
         private readonly TaskCompletionSource tokenSignalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource announced = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly int expectedFirings;
+        private readonly int expectedInterrupts;
 
         private int completions;
 
-        public Recorder(int expectedFirings)
+        /// <param name="expectedFirings">How many firings the job listener must hear of before the run is over.</param>
+        /// <param name="expectedInterrupts">
+        /// How many <c>JobInterrupted</c> notifications the run must also wait for. The interrupt that announces one runs on
+        /// the interrupting thread after it has cancelled the token, so the job, its listeners and the scheduler's
+        /// shutdown can all finish first: a test that reads <see cref="Interrupted" /> says how many it expects here.
+        /// </param>
+        public Recorder(int expectedFirings, int expectedInterrupts = 0)
         {
             this.expectedFirings = expectedFirings;
+            this.expectedInterrupts = expectedInterrupts;
+            if (expectedInterrupts == 0)
+            {
+                announced.TrySetResult();
+            }
         }
 
         public int Executions { get; private set; }
@@ -1061,9 +1076,16 @@ public sealed class JobTimeoutMiddlewareTest
 
         public void JobInterrupted(string fireInstanceId)
         {
+            bool done;
             lock (gate)
             {
                 interrupted.Add(fireInstanceId);
+                done = interrupted.Count >= expectedInterrupts;
+            }
+
+            if (done)
+            {
+                announced.TrySetResult();
             }
         }
 
@@ -1092,7 +1114,11 @@ public sealed class JobTimeoutMiddlewareTest
             }
         }
 
-        public Task WaitForCompletion() => completed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        /// <summary>
+        /// The run is over when the job listener has heard of every firing and the scheduler listeners of every interrupt
+        /// the test expects.
+        /// </summary>
+        public Task WaitForCompletion() => Task.WhenAll(completed.Task, announced.Task).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     /// <summary>

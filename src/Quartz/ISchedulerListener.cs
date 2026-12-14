@@ -156,10 +156,16 @@ public interface ISchedulerListener
     /// has been interrupted.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The scheduler raises the <see cref="JobInterrupted(IScheduler, JobKey, string, CancellationToken)" />
     /// overload, which says <em>which</em> firing was interrupted; this one is what that overload's
     /// default body calls, so a listener written before the fire instance id existed keeps hearing about
     /// every interruption. Implement one or the other, not both.
+    /// </para>
+    /// <para>
+    /// It is not ordered against the firing's <see cref="IJobListener.JobWasExecuted" />, as the other overload
+    /// says.
+    /// </para>
     /// </remarks>
     /// <param name="scheduler">The scheduler raising the notification.</param>
     /// <param name="jobKey">The job that was interrupted.</param>
@@ -183,6 +189,15 @@ public interface ISchedulerListener
     /// cancelled; <see cref="IScheduler.InterruptFireInstance" /> raises it once. The default body calls
     /// the key-only overload, so an existing listener keeps working — and gets one call per interrupted
     /// firing where it used to get one per call.
+    /// </para>
+    /// <para>
+    /// It is correlated with the firing by <paramref name="fireInstanceId" />, and not ordered against the
+    /// firing's <see cref="IJobListener.JobWasExecuted" />: the scheduler cancels the firing's token first and
+    /// raises this afterwards, on the thread that interrupted, so it can arrive after
+    /// <see cref="IJobListener.JobWasExecuted" />. A job timeout interrupts on its timer's thread, so its
+    /// notification can arrive after <see cref="IScheduler.Shutdown(bool, CancellationToken)" /> with
+    /// <c>waitForJobsToComplete: true</c> has returned. A listener that tracks running firings must accept this
+    /// for a firing it has already dropped.
     /// </para>
     /// </remarks>
     /// <param name="scheduler">The scheduler raising the notification.</param>
