@@ -131,8 +131,9 @@ public class XmlSchedulingDataProcessorTest
         A.CallTo(() => mockScheduler.GetTrigger(existing.Key, A<CancellationToken>._)).Returns(new ValueTask<ITrigger>(existing));
 
         // The trigger is there to replace, so the replace says so: an answer of null is a trigger that was not
-        // found, which a processor that finds it again takes for one that fired in between (#4324).
-        A.CallTo(() => mockScheduler.RescheduleJob(existing.Key, A<ITrigger>._, A<CancellationToken>._))
+        // found, which a processor that finds it again takes for one that fired in between (#4324). The processor
+        // replaces through RescheduleJobWith, keeping an operator's pause (#4128, #4581).
+        A.CallTo(() => mockScheduler.RescheduleJobWith(existing.Key, A<ITrigger>._, A<RescheduleJobOptions>._, A<CancellationToken>._))
             .Returns(new ValueTask<DateTimeOffset?>(previousFireTime.AddSeconds(10)));
 
         Stream s = ReadJobXmlFromEmbeddedResource("ScheduleRelativeToOldTrigger.xml");
@@ -140,7 +141,7 @@ public class XmlSchedulingDataProcessorTest
         await processor.ScheduleJobs(mockScheduler);
 
         // check that last fire time was taken from existing trigger
-        A.CallTo(() => mockScheduler.RescheduleJob(null, null, A<CancellationToken>._)).WhenArgumentsMatch(args =>
+        A.CallTo(() => mockScheduler.RescheduleJobWith(null, null, A<RescheduleJobOptions>._, A<CancellationToken>._)).WhenArgumentsMatch(args =>
         {
             ITrigger argumentTrigger = (ITrigger) args[1];
 
@@ -148,8 +149,10 @@ public class XmlSchedulingDataProcessorTest
             Assert.That(argumentTrigger, Is.Not.Null);
             Assert.That(argumentTrigger.StartTimeUtc, Is.EqualTo(startTime));
             Assert.That(argumentTrigger.NextFireTimeUtc, Is.EqualTo(previousFireTime.AddSeconds(10)));
+            Assert.That(((RescheduleJobOptions) args[2]).KeepPause, Is.True, "a start keeps an operator's pause");
             return true;
-        }).MustHaveHappened();
+        }).MustHaveHappenedOnceExactly();
+        A.CallTo(() => mockScheduler.RescheduleJob(A<TriggerKey>._, A<ITrigger>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Test]
