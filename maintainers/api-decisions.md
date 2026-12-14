@@ -254,8 +254,14 @@ table, each row a cron expression and a timeout. Decided in 4.10:
 - **`JobTimeoutException` is the cause, not a subclass.** `JobExecutionException` stays sealed. The shape is
   `JobReportedFailureException`'s, and `JobFailure` peels it, so `error.type`, the history and a pause reason
   name the timeout. The job's `OperationCanceledException` stays under it for its stack trace, so
-  `GetBaseException()` still finds that cancellation: test the type. Both of the middleware's throws use it.
-  Its constructor is internal: Quartz is its only thrower, and a public one can be added later, not removed.
+  `GetBaseException()` still finds that cancellation: test the type.
+- **`JobExecutionException.FromTimeout` builds it; its constructor is internal.** The factory is the public way to
+  build what a listener is handed, as `FromReport` is for a reported failure (#4583), and the middleware builds
+  both of its throws with it, so the two cannot drift. A job that throws its result threw an ordinary failure whose
+  cause names a timeout, and reads `None`: nothing interrupted it.
+- **A wrapping context ahead of the timeout records nothing.** A middleware before `AddJobTimeout` that hands
+  `next` a context of its own leaves the timeout no `JobExecutionContextImpl` to record on: listeners read
+  `Interrupt`, and the job, holding the wrapper, `External`.
 - **Not added:** a value for a `CancelPrevious` supersession, which another node receives as a plain interrupt
   request, so the two could not be told apart everywhere; the cause on the execution history or `FiringResult`.
 - **Not on 3.x.**

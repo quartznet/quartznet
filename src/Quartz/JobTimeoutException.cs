@@ -33,6 +33,10 @@ namespace Quartz;
 /// <c>jobException?.InnerException is JobTimeoutException timeout</c> and reads <see cref="Timeout" />.
 /// </para>
 /// <para>
+/// Its constructor is internal. <see cref="JobExecutionException.FromTimeout" /> builds the pair, as the middleware
+/// does, for a test of a listener or of a retry policy.
+/// </para>
+/// <para>
 /// Its own <see cref="Exception.InnerException" /> is the <see cref="OperationCanceledException" /> the job threw
 /// when its token was cancelled, whose stack trace says where the job was when it ran out of time. It is
 /// <see langword="null" /> for a job that went on past its budget and returned without throwing. So

@@ -60,8 +60,9 @@ namespace Quartz.Core;
 /// trigger's <c>RetryPolicy</c> decides what happens next, and the log says which job overran. Its cause
 /// is a <see cref="JobTimeoutException" /> carrying the budget, over the job's own
 /// <see cref="OperationCanceledException" /> when it threw one, so a timeout is recognisable by type, and
-/// what names a failure (<c>error.type</c>, the history) names the timeout. The same shape is raised
-/// whether the job stopped or swallowed its cancellation and returned.
+/// what names a failure (<c>error.type</c>, the history) names the timeout. Both throws, the job stopped or
+/// swallowed its cancellation and returned, build it with the public
+/// <see cref="JobExecutionException.FromTimeout" />, so a test builds exactly what a listener is handed.
 /// </para>
 /// <para>
 /// An exception the job threw that is <em>not</em> a cancellation is left alone even when the budget
@@ -133,7 +134,7 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
         }
         catch (OperationCanceledException e) when (spend.Expired)
         {
-            throw TimedOut(context, budget, e);
+            throw JobExecutionException.FromTimeout(budget, context, e);
         }
         finally
         {
@@ -146,8 +147,9 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
         {
             // The job outlived its budget and returned anyway - it swallowed the cancellation, or never
             // looked. Reported as a timeout all the same, because the alternative is a firing that ran
-            // over and said nothing. The same type as a job that stopped, so one test finds both.
-            throw TimedOut(context, budget, jobCancellation: null);
+            // over and said nothing. Built by the same factory as a job that stopped, so one test finds both
+            // and a test of a listener builds exactly this.
+            throw JobExecutionException.FromTimeout(budget, context);
         }
     }
 
@@ -202,21 +204,6 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
         }
 
         return budget;
-    }
-
-    /// <summary>
-    /// What a timeout raises: a <see cref="JobExecutionException" />, sealed and read by the run shell as any
-    /// failure is, whose cause is the <see cref="JobTimeoutException" /> naming the budget, with the same message.
-    /// </summary>
-    /// <param name="context">The firing that ran out of time.</param>
-    /// <param name="budget">The budget it was allowed.</param>
-    /// <param name="jobCancellation">
-    /// The cancellation the job threw, kept for its stack trace, or <see langword="null" /> when the job returned.
-    /// </param>
-    private static JobExecutionException TimedOut(IJobExecutionContext context, TimeSpan budget, OperationCanceledException? jobCancellation)
-    {
-        string message = $"Job {context.JobDetail.Key} timed out: fire instance {context.FireInstanceId} was allowed {budget} and was interrupted when it ran longer.";
-        return new JobExecutionException(message, new JobTimeoutException(message, budget, jobCancellation));
     }
 
     /// <summary>
@@ -314,7 +301,8 @@ internal sealed class JobTimeoutMiddleware : IJobExecutionMiddleware
             logger.JobTimedOut(context.JobDetail.Key, budget, context.FireInstanceId);
 
             // Before the interrupt, which records a caller's: whoever reads the token as it is signalled then
-            // reads the timeout. A context Quartz did not build has no record to make.
+            // reads the timeout. A context Quartz did not build, such as a wrapper an earlier middleware handed
+            // on, has no record to make, and the firing reads as interrupted.
             (context as JobExecutionContextImpl)?.RecordTimeout();
 
             // Fire and forget from a timer callback, which cannot await: the interrupt is a dictionary

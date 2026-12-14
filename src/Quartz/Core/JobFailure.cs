@@ -34,7 +34,8 @@ namespace Quartz.Core;
 /// A failure the job reported through <see cref="JobRunReport.Failed" /> without throwing is handed to the
 /// listeners as <c>JobExecutionException</c> → <see cref="JobReportedFailureException" />, built by
 /// <see cref="JobExecutionException.FromReport" />, and is looked through the same way. So is a timeout, which the
-/// timeout middleware raises as <c>JobExecutionException</c> → <see cref="JobTimeoutException" /> (#4587).
+/// timeout middleware raises as <c>JobExecutionException</c> → <see cref="JobTimeoutException" />, built by
+/// <see cref="JobExecutionException.FromTimeout" /> (#4587).
 /// </para>
 /// </remarks>
 internal static class JobFailure

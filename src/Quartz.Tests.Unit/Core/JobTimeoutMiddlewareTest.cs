@@ -138,6 +138,125 @@ public sealed class JobTimeoutMiddlewareTest
     }
 
     /// <summary>
+    /// Both of the middleware's throws are what <see cref="JobExecutionException.FromTimeout" /> builds, so a test of a
+    /// listener builds exactly what the listener is handed.
+    /// </summary>
+    [TestCase(typeof(HangingJob), true)]
+    [TestCase(typeof(StubbornJob), false)]
+    public async Task WhatTheMiddlewareRaisesIsWhatFromTimeoutBuilds(Type jobType, bool jobThrew)
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(recorder, jobType, quartz => quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200)));
+
+        JobExecutionException handed = recorder.JobException!;
+        JobTimeoutException handedTimeout = handed.InnerException.Should().BeOfType<JobTimeoutException>().Subject;
+        OperationCanceledException? cancellation = handedTimeout.InnerException as OperationCanceledException;
+        (cancellation is not null).Should().Be(jobThrew, "the job's cancellation is kept only when it threw one");
+
+        JobExecutionException built = JobExecutionException.FromTimeout(TimeSpan.FromMilliseconds(200), recorder.ListenerContext!, cancellation);
+
+        built.Message.Should().Be(handed.Message);
+        built.JobDetail.Should().BeSameAs(handed.JobDetail);
+        built.RefireImmediately.Should().Be(handed.RefireImmediately);
+        built.UnscheduleFiringTrigger.Should().Be(handed.UnscheduleFiringTrigger);
+        built.UnscheduleAllTriggers.Should().Be(handed.UnscheduleAllTriggers);
+        JobTimeoutException builtTimeout = built.InnerException.Should().BeOfType<JobTimeoutException>().Subject;
+        builtTimeout.Message.Should().Be(handedTimeout.Message);
+        builtTimeout.Timeout.Should().Be(handedTimeout.Timeout);
+        builtTimeout.InnerException.Should().BeSameAs(handedTimeout.InnerException);
+    }
+
+    [Test]
+    public void FromTimeoutBuildsAJobExecutionExceptionAroundTheTimeout()
+    {
+        IJobDetail job = JobBuilder.Create<QuickJob>().WithIdentity("nightly", "reports").Build();
+        using Quartz.Impl.JobExecutionContextImpl context = Quartz.Extensibility.JobExecutionContextBuilder.For(A.Fake<IJob>()).WithJob(job).Build();
+        OperationCanceledException cancellation = new();
+
+        JobExecutionException built = JobExecutionException.FromTimeout(TimeSpan.FromMinutes(5), context, cancellation);
+
+        built.Message.Should().Be($"Job reports.nightly timed out: fire instance {context.FireInstanceId} was allowed 00:05:00 and was interrupted when it ran longer.");
+        built.JobDetail.Should().BeSameAs(job, "set as on what a listener is handed");
+        built.StackTrace.Should().BeNull("it is built, not thrown");
+        JobTimeoutException timeout = built.InnerException.Should().BeOfType<JobTimeoutException>().Subject;
+        timeout.Message.Should().Be(built.Message);
+        timeout.Timeout.Should().Be(TimeSpan.FromMinutes(5));
+        timeout.InnerException.Should().BeSameAs(cancellation);
+
+        JobExecutionException.FromTimeout(TimeSpan.FromMinutes(5), context).InnerException!.InnerException.Should().BeNull(
+            "without a cancellation it is what a job that returned past its budget is handed");
+    }
+
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void FromTimeoutRefusesABudgetThatIsNoTimeout(int milliseconds)
+    {
+        Action act = () => JobExecutionException.FromTimeout(TimeSpan.FromMilliseconds(milliseconds), A.Fake<IJobExecutionContext>());
+
+        act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("timeout");
+    }
+
+    [Test]
+    public void FromTimeoutRefusesANullContext()
+    {
+        Action act = () => JobExecutionException.FromTimeout(TimeSpan.FromSeconds(1), null!);
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("context");
+    }
+
+    /// <summary>
+    /// A job that throws what <see cref="JobExecutionException.FromTimeout" /> builds threw an ordinary failure whose
+    /// cause names a timeout: recorded under the timeout's type, but nothing interrupted the firing.
+    /// </summary>
+    [Test]
+    public async Task AJobThatThrowsFromTimeoutItselfWasNotInterrupted()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+        ExecutionHistoryEntry? row = null;
+
+        await RunScheduler(
+            recorder,
+            typeof(SelfTimedJob),
+            _ => { },
+            configureServices: services => services.AddQuartzExecutionHistory(),
+            afterRun: async (provider, scheduler) =>
+            {
+                PagedResult<ExecutionHistoryEntry> rows = await provider.GetRequiredService<IExecutionHistoryStore>()
+                    .QueryExecutions(new ExecutionHistoryQuery { SchedulerName = scheduler.SchedulerName, Take = PagedQuery.All });
+                row = rows.Items.Should().ContainSingle().Subject;
+            });
+
+        recorder.JobException!.InnerException.Should().BeOfType<JobTimeoutException>()
+            .Which.Timeout.Should().Be(SelfTimedJob.Budget, "the listener is handed what the job threw");
+        recorder.CauseSeenByListener.Should().Be(FiringCancellationCause.None,
+            "no timeout middleware ran and nothing signalled the token: the exception names a timeout, the firing was not interrupted");
+        recorder.Interrupted.Should().BeEmpty();
+        row!.ExceptionType.Should().Be("Quartz.JobTimeoutException", "it is recorded as the middleware's is");
+    }
+
+    /// <summary>
+    /// A middleware ahead of the timeout that hands on a wrapping context of its own leaves the timeout nothing to
+    /// record on: the context the listeners hold reads as interrupted, and the wrapper the job holds as external.
+    /// </summary>
+    [Test]
+    public async Task AWrappingContextAheadOfTheTimeoutLeavesItUnrecorded()
+    {
+        Recorder recorder = new(expectedFirings: 1);
+
+        await RunScheduler(recorder, typeof(HangingJob), quartz =>
+        {
+            quartz.AddJobMiddleware(new WrappingMiddleware());
+            quartz.AddJobTimeout(TimeSpan.FromMilliseconds(200));
+        });
+
+        recorder.CauseSeenByListener.Should().Be(FiringCancellationCause.Interrupt,
+            "the timeout interrupted through the scheduler, but the context it held was not one Quartz built, so it recorded nothing");
+        recorder.CauseSeenByJob.Should().Be(FiringCancellationCause.External, "the job holds the wrapper, which has nothing recorded");
+        recorder.JobException!.InnerException.Should().BeOfType<JobTimeoutException>("the failure is still the timeout's");
+    }
+
+    /// <summary>
     /// The overrun is logged where the application's logging goes: the middleware is built by the
     /// container, so it takes the container's logger factory and does not wait for
     /// <c>LogProvider.SetLogProvider</c>, which an application under <c>AddQuartz</c> never calls.
@@ -850,6 +969,7 @@ public sealed class JobTimeoutMiddlewareTest
         private readonly Lock gate = new();
         private readonly List<int> retryAttempts = [];
         private readonly List<string> interrupted = [];
+        private readonly TaskCompletionSource tokenSignalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly int expectedFirings;
 
@@ -875,6 +995,8 @@ public sealed class JobTimeoutMiddlewareTest
         public FiringCancellationCause? CauseSeenByJob { get; private set; }
 
         public FiringCancellationCause? CauseSeenByListener { get; private set; }
+
+        public IJobExecutionContext? ListenerContext { get; private set; }
 
         public IReadOnlyList<string> Interrupted
         {
@@ -922,7 +1044,11 @@ public sealed class JobTimeoutMiddlewareTest
             {
                 CauseAtSignal = cause;
             }
+
+            tokenSignalled.TrySetResult();
         }
+
+        public Task WaitForTokenSignalled() => tokenSignalled.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
         public void JobSawCancellation(FiringCancellationCause cause)
         {
@@ -947,6 +1073,7 @@ public sealed class JobTimeoutMiddlewareTest
             lock (gate)
             {
                 JobException = jobException;
+                ListenerContext = context;
                 CauseSeenByListener = context.GetCancellationCause();
                 done = ++completions >= expectedFirings;
             }
@@ -987,8 +1114,10 @@ public sealed class JobTimeoutMiddlewareTest
         public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
             recorder.JobEntered(context);
-            await using CancellationTokenRegistration signalled = cancellationToken.Register(
-                () => recorder.TokenSignalled(context.GetCancellationCause()));
+
+            // Not disposed here: the catch below can run before this callback, inline on the thread cancelling the
+            // token, and a registration disposed on the way out would be removed unrun.
+            _ = cancellationToken.Register(() => recorder.TokenSignalled(context.GetCancellationCause()));
             try
             {
                 await Task.Delay(longEnoughToBeInterrupted, cancellationToken).ConfigureAwait(false);
@@ -996,6 +1125,10 @@ public sealed class JobTimeoutMiddlewareTest
             catch (OperationCanceledException)
             {
                 recorder.JobSawCancellation(context.GetCancellationCause());
+
+                // The callback may still be queued behind this catch on the cancelling thread. Waiting for it means
+                // the run, and the listener a test waits on, end after it has run, whatever the order.
+                await recorder.WaitForTokenSignalled().ConfigureAwait(false);
                 throw;
             }
         }
@@ -1087,6 +1220,35 @@ public sealed class JobTimeoutMiddlewareTest
             {
                 recorder.JobSawCancellation();
             }
+        }
+    }
+
+    /// <summary>
+    /// A job that throws a timeout of its own making, with no middleware to time it.
+    /// </summary>
+    public sealed class SelfTimedJob : IJob
+    {
+        public static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
+
+        private readonly Recorder recorder;
+
+        public SelfTimedJob(Recorder recorder) => this.recorder = recorder;
+
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            recorder.JobEntered(context);
+            throw JobExecutionException.FromTimeout(Budget, context);
+        }
+    }
+
+    /// <summary>
+    /// Hands the rest of the chain a context of its own that forwards to the scheduler's.
+    /// </summary>
+    private sealed class WrappingMiddleware : IJobExecutionMiddleware
+    {
+        public ValueTask Invoke(IJobExecutionContext context, JobExecutionDelegate next, CancellationToken cancellationToken = default)
+        {
+            return next(A.Fake<IJobExecutionContext>(options => options.Wrapping(context)), cancellationToken);
         }
     }
 

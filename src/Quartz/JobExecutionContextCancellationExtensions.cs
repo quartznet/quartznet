@@ -45,6 +45,16 @@ public static class JobExecutionContextCancellationExtensions
     /// A context Quartz did not build has nothing recorded: it answers <see cref="FiringCancellationCause.External" />
     /// when its token has been signalled and <see cref="FiringCancellationCause.None" /> when it has not.
     /// </para>
+    /// <para>
+    /// A middleware registered before <c>AddJobTimeout</c> that hands <c>next</c> a wrapping context of its own leaves
+    /// the timeout nothing to record on: the context Quartz built, which the listeners hold, reads
+    /// <see cref="FiringCancellationCause.Interrupt" />, and the wrapper, which the job holds, reads
+    /// <see cref="FiringCancellationCause.External" />.
+    /// </para>
+    /// <para>
+    /// A job that throws what <see cref="JobExecutionException.FromTimeout" /> builds was not interrupted, and still
+    /// reads <see cref="FiringCancellationCause.None" />.
+    /// </para>
     /// </remarks>
     /// <param name="context">The firing.</param>
     /// <exception cref="ArgumentNullException"><paramref name="context" /> is <see langword="null" />.</exception>

@@ -1236,6 +1236,7 @@ namespace Quartz
         public bool UnscheduleFiringTrigger { get; init; }
         public override string ToString() { }
         public static Quartz.JobExecutionException FromReport(Quartz.IJobRunReport report, Quartz.IJobDetail jobDetail) { }
+        public static Quartz.JobExecutionException FromTimeout(System.TimeSpan timeout, Quartz.IJobExecutionContext context, System.OperationCanceledException? cancellation = null) { }
     }
     public sealed class JobExecutionProcessException : Quartz.SchedulerException
     {
