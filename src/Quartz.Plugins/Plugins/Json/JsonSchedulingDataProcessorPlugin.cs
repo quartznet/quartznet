@@ -166,7 +166,7 @@ public sealed class JsonSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileS
                     {
                         // Named once per file: a start that threw is started again (ISchedulerPlugin.Start),
                         // and that start replaces the scan job the one before it stored rather than adding one.
-                        var jobTriggerName = jobFile.ScanJobName ??= BuildJobTriggerName(jobFile.FileBasename);
+                        string jobTriggerName = jobFile.ScanJobName ??= BuildJobTriggerName(jobFile.FileBasename);
                         var tKey = new TriggerKey(jobTriggerName, PluginName);
 
                         await Scheduler.UnscheduleJob(tKey, cancellationToken).ConfigureAwait(false);
