@@ -1077,6 +1077,7 @@ public class TriggersPageTest
         page.Markup.Should().NotContain("View details");
         IElement row = page.Find("tr.qz-row-link");
         row.QuerySelector("td.qz-col-key a")!.GetAttribute("href").Should().EndWith("triggers/nightly/trigger-1");
+        page.ControlsInsideLinks().Should().BeEmpty("the key's copy button stands beside its link");
         IElement actions = row.QuerySelector("td.qz-col-actions .qz-actions")!;
         actions.Children.Where(child => child.TagName == "BUTTON").Select(control => control.TextContent.Trim())
             .Should().Equal([button], "Pause and Resume are never both offered to a trigger whose state is known");

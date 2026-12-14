@@ -353,8 +353,9 @@ public class DashboardStylesheetTest
 
     /// <summary>
     /// A key-value table's label sits on its value's first line, a key badge's included, where a label at the top of a
-    /// row a badge made taller sat above the badge's text. A key badge that is a link, as the Agenda's are, is underlined
-    /// on hover only.
+    /// row a badge made taller sat above the badge's text. A key that is a link, as a listing's are, is underlined on
+    /// hover only, and its focus ring is drawn inside it, where the badge, which clips what overflows it, would cut one
+    /// drawn outside.
     /// </summary>
     [Test]
     public void KeysLineUpAndUnderlineOnlyOnHover()
@@ -363,9 +364,10 @@ public class DashboardStylesheetTest
 
         css.Should().MatchRegex(@"\.qz-table:not\(:has\(> thead\)\) > tbody > tr > th,\s*\.qz-table:not\(:has\(> thead\)\) > tbody > tr > td \{\s*vertical-align: baseline;",
             "a label and its value share a baseline in every table that has no head");
-        Rules(css, ".qz-table td a:has(> .qz-key-badge)").Should().ContainSingle().Which.Should().Contain("text-decoration: none;");
-        Rules(css, ".qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value").Should().ContainSingle().Which.Should()
-            .Contain("text-decoration: underline;");
+        Rules(css, ".qz-key-badge-link").Should().ContainSingle().Which.Should().Contain("text-decoration: none;");
+        Rules(css, ".qz-key-badge-link:hover").Should().ContainSingle().Which.Should().Contain("text-decoration: underline;");
+        Rules(css, ".qz-key-badge").Should().ContainSingle().Which.Should().Contain("overflow: hidden;");
+        Rules(css, ".qz-key-badge-link:focus-visible").Should().ContainSingle().Which.Should().Contain("outline-offset: -2px;");
         Rules(css, ".qz-agenda-table td.qz-agenda-col-key .qz-key-badge-value").Should().ContainSingle().Which.Should()
             .NotContain("text-decoration", "the Agenda's keys were underlined all the time");
     }
@@ -515,15 +517,14 @@ public class DashboardStylesheetTest
     }
 
     /// <summary>
-    /// A listing's key link is a box no wider than its cell, so the key inside it wraps instead of widening the table: Job
+    /// A listing's key is a box no wider than its cell, so the key inside it wraps instead of widening the table: Job
     /// Detail's table of triggers was 1073 px in a 910 px area at 1024 and 1280 once a key kept one line, and Schedule and
-    /// State scrolled off sideways.
+    /// State scrolled off sideways. The badge is the cell's child, its link inside it, so the badge's own width holds it.
     /// </summary>
-    [TestCase(".qz-entity-table td.qz-col-key > a")]
-    [TestCase(".qz-job-triggers-table td.qz-col-key > a")]
-    public void AListingsKeyLinkStaysInsideItsCell(string selector)
+    [Test]
+    public void AListingsKeyStaysInsideItsCell()
     {
-        Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should().Contain("display: inline-block;").And.Contain("max-width: 100%;");
+        Rules(Stylesheet(), ".qz-key-badge").Should().ContainSingle().Which.Should().Contain("max-width: min(100%, 520px);");
     }
 
     /// <summary>

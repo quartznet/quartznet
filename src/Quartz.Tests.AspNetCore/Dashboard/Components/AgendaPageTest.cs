@@ -110,8 +110,9 @@ public sealed class AgendaPageTest
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=agenda-fire]").Should().HaveCount(2));
         IElement paused = page.FindAll("[data-testid=agenda-fire]")[0];
-        paused.QuerySelectorAll("td.qz-agenda-col-key > a").Select(link => link.GetAttribute("href")).Should().Equal(
+        paused.QuerySelectorAll("td.qz-agenda-col-key a").Select(link => link.GetAttribute("href")).Should().Equal(
             ["quartz/triggers/reports/nightly", "quartz/jobs/reports/export"]);
+        page.ControlsInsideLinks().Should().BeEmpty("a key's copy button stands beside its link");
         paused.QuerySelector("td.qz-agenda-col-state")!.TextContent.Trim().Should().Be("Paused", "a state is said in words, not by colour alone");
         paused.QuerySelector("td.qz-agenda-col-schedule")!.TextContent.Trim().Should().Be("Every day at 02:15 (UTC)");
         paused.QuerySelector("td.qz-agenda-col-execution-group")!.TextContent.Trim().Should().Be("batch");

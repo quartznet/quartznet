@@ -262,6 +262,30 @@ public class SharedComponentsTest
         badge.Find(".qz-key-badge-value").TextContent.Should().Be("reports.nightly");
         badge.Find(".qz-key-badge").GetAttribute("title").Should().Be("reports.nightly",
             "the whole key is on hover as well");
+        badge.FindAll("a").Should().BeEmpty("a key given no page to lead to is not a link");
+    }
+
+    /// <summary>
+    /// A key that leads to its page is a link, and its copy button stands beside the link, not inside it: a listing
+    /// wrapped the whole badge in a link, which put a button inside an <c>a</c> and read "Copy key" as part of the
+    /// link's name.
+    /// </summary>
+    [Test]
+    public void AKeyThatLeadsToItsPageIsALinkBesideItsCopyButton()
+    {
+        IRenderedComponent<KeyBadge> badge = context.Render<KeyBadge>(parameters => parameters
+            .Add(x => x.GroupName, "reports")
+            .Add(x => x.ItemName, "nightly")
+            .Add(x => x.Href, "quartz/triggers/reports/nightly")
+            .Add(x => x.LinkTestId, "key-link"));
+
+        IElement link = badge.Find("a");
+        link.GetAttribute("href").Should().Be("quartz/triggers/reports/nightly");
+        link.GetAttribute("data-testid").Should().Be("key-link");
+        link.ClassList.Should().Contain("qz-key-badge-value", "the link is the key's text, which the listings wrap");
+        link.TextContent.Should().Be("reports.nightly", "the link's name is the key alone");
+        badge.ControlsInsideLinks().Should().BeEmpty();
+        badge.Find(".qz-key-badge-copy").ParentElement.Should().BeSameAs(link.ParentElement, "the copy button is the link's sibling");
     }
 
     /// <summary>

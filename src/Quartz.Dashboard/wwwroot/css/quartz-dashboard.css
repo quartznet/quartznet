@@ -1433,6 +1433,23 @@
     outline-offset: -2px;
 }
 
+/* A key that leads to its page, beside its copy button: underlined on hover only, where an underline on every mono key
+   in a listing was busy. A link in running prose keeps its underline. Its focus ring is drawn inside it, as the copy
+   button's is, where the badge would clip one drawn outside. */
+.qz-key-badge-link {
+    text-decoration: none;
+}
+
+.qz-key-badge-link:hover {
+    text-decoration: underline;
+}
+
+.qz-key-badge-link:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: -2px;
+    border-radius: 0;
+}
+
 /* ==========================================================================
    9. STATE DOT (status indicator)
    ========================================================================== */
@@ -1738,16 +1755,6 @@
 .qz-table td > a {
     color: var(--qz-color-link);
     text-decoration: none;
-}
-
-/* A key badge that is a link, as the Agenda's are: underlined on hover only, where an underline on every mono key in
-   a listing was busy. A link in running prose keeps its underline. */
-.qz-table td a:has(> .qz-key-badge) {
-    text-decoration: none;
-}
-
-.qz-table td a:has(> .qz-key-badge):hover .qz-key-badge-value {
-    text-decoration: underline;
 }
 
 .qz-table td > a:hover {
@@ -2718,11 +2725,6 @@
     white-space: nowrap;
 }
 
-.qz-entity-table td.qz-col-key > a {
-    display: inline-block;
-    max-width: 100%;
-}
-
 /* A listing never cuts a key short: one too long for its column wraps, first after the group's dot, then inside the
    name, so two keys that differ only at the end are never read as one. The copy button stays beside it, and the
    badge's title still holds the whole key. A key on a page of its own keeps one line; a listing on one, such as Job
@@ -2735,11 +2737,6 @@
 
 .qz-entity-table td.qz-col-key .qz-key-badge-value wbr {
     display: inline;
-}
-
-.qz-job-triggers-table td.qz-col-key > a {
-    display: inline-block;
-    max-width: 100%;
 }
 
 .qz-job-triggers-table td.qz-col-key .qz-key-badge-value {
@@ -5916,11 +5913,6 @@
     display: none;
     margin-top: var(--qz-space-xs);
     font-size: var(--qz-font-size-sm);
-}
-
-.qz-agenda-table td.qz-agenda-col-key > a {
-    display: inline-block;
-    max-width: 100%;
 }
 
 /* Below a 1000px listing three shares would leave a key too little room: the schedule moves under the trigger's key,

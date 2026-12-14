@@ -108,9 +108,11 @@ public class JobsPageTest
 
         page.TextOfAll("thead th").Should().NotContain("Details");
         page.Markup.Should().NotContain("View details");
+        page.ControlsInsideLinks().Should().BeEmpty("the key's copy button stands beside its link");
         foreach (IElement row in page.FindAll("tr.qz-row-link"))
         {
             row.QuerySelector("td.qz-col-key a")!.GetAttribute("href").Should().Contain("jobs/reports/job-");
+            row.QuerySelector("td.qz-col-key .qz-key-badge-copy").Should().NotBeNull("the key can still be copied");
             IElement actions = row.QuerySelector("td.qz-col-actions .qz-actions")!;
             actions.Children.Where(child => child.TagName == "BUTTON").Select(button => button.TextContent.Trim())
                 .Should().Equal(["Trigger now"], "the action used most is the row's one button");

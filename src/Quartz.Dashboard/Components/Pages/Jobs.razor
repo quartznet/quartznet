@@ -140,7 +140,7 @@
                                    not also open the job. Only a key pressed on the row itself navigates. The key is the link to the
                                    job's page: a column that said "View details" on every row said it twice, the row being one. *@
                                 <td class="qz-col-key" @onkeydown:stopPropagation="true">
-                                    <a href="@GetJobDetailPath(jobGroup, jobName)" @onclick:stopPropagation="true"><KeyBadge GroupName="@jobGroup" ItemName="@jobName" /></a>
+                                    <KeyBadge GroupName="@jobGroup" ItemName="@jobName" Href="@GetJobDetailPath(jobGroup, jobName)" />
                                 </td>
                                 @if (_statusesShown)
                                 {

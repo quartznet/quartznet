@@ -191,15 +191,15 @@
                                         @if (_focusTrigger is { } added && added.Group == triggerGroup && added.Name == triggerName)
                                         {
                                             @* The trigger just added, which takes focus from the form that closed. *@
-                                            <a href="@GetTriggerPath(triggerGroup, triggerName)" data-testid="added-trigger-link" @ref="_addedTriggerLink">
-                                                <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
-                                            </a>
+                                            <KeyBadge GroupName="@triggerGroup"
+                                                      ItemName="@triggerName"
+                                                      Href="@GetTriggerPath(triggerGroup, triggerName)"
+                                                      LinkTestId="added-trigger-link"
+                                                      @ref="_addedTrigger" />
                                         }
                                         else
                                         {
-                                            <a href="@GetTriggerPath(triggerGroup, triggerName)">
-                                                <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
-                                            </a>
+                                            <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" Href="@GetTriggerPath(triggerGroup, triggerName)" />
                                         }
                                     </td>
                                     <td>@(triggerType is { Length: > 0 } ? triggerType : "—")</td>
@@ -412,7 +412,9 @@
     private bool _adding;
 
     private ElementReference _addOpener;
-    private ElementReference _addedTriggerLink;
+
+    /// <summary>The key of the trigger just added, whose link takes focus.</summary>
+    private KeyBadge? _addedTrigger;
 
     // The controls that open a dialog, which focus goes back to as it closes, and the heading, where it goes when a read
     // has taken the control away by then: the job read as gone, or a read that failed, leaves no actions.
@@ -989,7 +991,7 @@
         {
             ElementReference target = pending switch
             {
-                PageFocus.AddedTrigger => _addedTriggerLink,
+                PageFocus.AddedTrigger => _addedTrigger?.Link ?? default,
                 PageFocus.Pause => _pauseButton,
                 PageFocus.Resume => _resumeButton,
                 PageFocus.Heading => _heading,

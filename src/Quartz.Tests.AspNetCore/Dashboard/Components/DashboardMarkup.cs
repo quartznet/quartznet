@@ -22,6 +22,16 @@ internal static class DashboardMarkup
     }
 
     /// <summary>
+    /// The controls drawn inside a link. A page draws none: a button, a field or a link inside an <c>a</c> is invalid
+    /// HTML, and a screen reader reads its name as part of the link's.
+    /// </summary>
+    public static IReadOnlyList<IElement> ControlsInsideLinks<TComponent>(this IRenderedComponent<TComponent> component)
+        where TComponent : IComponent
+    {
+        return component.FindAll("a button, a input, a select, a textarea, a a");
+    }
+
+    /// <summary>
     /// The page's main content (maintainers/dashboard-ui.md), which a settled page has exactly one of: the content, or
     /// the empty state, the error or the refusal that stands in for it.
     /// </summary>
