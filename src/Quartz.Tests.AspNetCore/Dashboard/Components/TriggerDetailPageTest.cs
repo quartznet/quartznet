@@ -382,50 +382,57 @@ public class TriggerDetailPageTest
         context.ActionLog.GetLatest(10).Should().Contain(entry => entry.Action == "RescheduleTrigger" && entry.Succeeded);
     }
 
+    /// <summary>
+    /// A paused trigger keeps its pause through the reschedule, decided by the store in the replace (#4581): the
+    /// dashboard no longer pauses it again by hand, which kept the reason and lost the time (#4412).
+    /// </summary>
     [Test]
-    public void APausedTriggerIsPausedAgainWithItsReasonAfterTheReschedule()
+    public void APausedTriggerKeepsItsPauseThroughTheRescheduleWithoutBeingPausedAgain()
     {
         GivenTrigger(TriggerOfKind("Simple"));
-        bool rescheduled = false;
         A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
-            .ReturnsLazily(() => rescheduled ? TriggerState.Normal : TriggerState.Paused);
+            .Returns(TriggerState.Paused);
         A.CallTo(() => context.Api.GetTriggerPause(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
             .Returns(new PauseInfo("vendor outage", "alice", new DateTimeOffset(2026, 10, 5, 8, 0, 0, TimeSpan.Zero)));
+        RescheduleRequest? sent = null;
         A.CallTo(() => context.Api.RescheduleJob(TestData.SchedulerName, A<TriggerKeyDto>._, A<RescheduleRequest>._, A<CancellationToken>._))
-            .Invokes(() => rescheduled = true);
+            .Invokes((string _, TriggerKeyDto _, RescheduleRequest request, CancellationToken _) => sent = request);
         IRenderedComponent<TriggerDetail> page = Render();
 
         page.Find("#trigger-simple-interval").Input("30");
         page.Find("button.qz-schedule-save").Click();
 
-        page.WaitForAssertion(() => page.Find("[data-testid=reschedule-keeps-pause]").TextContent.Should()
-            .Contain("with its reason (vendor outage) and who asked (alice)").And.Contain("come back unpaused"));
+        page.WaitForAssertion(() => page.Find("[data-testid=reschedule-keeps-pause]").TextContent.Trim().Should()
+            .Be("It is paused, and stays paused with its reason (vendor outage) and who asked (alice)."));
         page.Find("[data-testid=reschedule-confirm]").Click();
 
-        // The replacement took the state its group gives it, Normal, so the pause the operator set is set again.
-        page.WaitForAssertion(() => A.CallTo(() => context.Api.PauseTriggerWith(
-                TestData.SchedulerName,
-                new TriggerKeyDto(TriggerGroup, TriggerName),
-                A<PauseDetails>.That.Matches(details => details.Reason == "vendor outage" && details.RequestedBy == "alice"),
-                A<CancellationToken>._))
-            .MustHaveHappenedOnceExactly());
+        page.WaitForAssertion(() => sent.Should().NotBeNull());
+        sent!.KeepPause.Should().BeTrue("the store keeps the pause in the replace");
+        A.CallTo(() => context.Api.PauseTriggerWith(A<string>._, A<TriggerKeyDto>._, A<PauseDetails>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
     }
 
+    /// <summary>
+    /// A trigger the page read as not paused is rescheduled keeping its pause all the same: one another operator
+    /// paused while the dialog was open stays paused, because the store decides from the trigger as it is then.
+    /// </summary>
     [Test]
-    public void AReplacementTheGroupKeepsPausedIsNotPausedAgain()
+    public void ATriggerReadAsNotPausedIsRescheduledKeepingAPauseMadeSince()
     {
         GivenTrigger(TriggerOfKind("Simple"));
-        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
-            .Returns(TriggerState.Paused);
+        RescheduleRequest? sent = null;
+        A.CallTo(() => context.Api.RescheduleJob(TestData.SchedulerName, A<TriggerKeyDto>._, A<RescheduleRequest>._, A<CancellationToken>._))
+            .Invokes((string _, TriggerKeyDto _, RescheduleRequest request, CancellationToken _) => sent = request);
         IRenderedComponent<TriggerDetail> page = Render();
 
         page.Find("#trigger-simple-interval").Input("30");
         page.Find("button.qz-schedule-save").Click();
         page.WaitForAssertion(() => page.Find("[data-testid=reschedule-confirm]"));
+        page.FindAll("[data-testid=reschedule-keeps-pause]").Should().BeEmpty("the trigger is not paused as the page read it");
         page.Find("[data-testid=reschedule-confirm]").Click();
 
-        page.WaitForAssertion(() => A.CallTo(() => context.Api.RescheduleJob(A<string>._, A<TriggerKeyDto>._, A<RescheduleRequest>._, A<CancellationToken>._))
-            .MustHaveHappenedOnceExactly());
+        page.WaitForAssertion(() => sent.Should().NotBeNull());
+        sent!.KeepPause.Should().BeTrue();
         A.CallTo(() => context.Api.PauseTriggerWith(A<string>._, A<TriggerKeyDto>._, A<PauseDetails>._, A<CancellationToken>._))
             .MustNotHaveHappened();
     }
@@ -643,35 +650,6 @@ public class TriggerDetailPageTest
         sent!.NewTrigger.NextFireTimeUtc.Should().Be(new DateTimeOffset(2026, 10, 5, 15, 0, 0, TimeSpan.Zero),
             "the dialog was confirmed at 14:43, so the first fire is the 15:00 slot, not the 14:30 one Save computed");
         sent.NewTrigger.StartTimeUtc.Should().Be(sent.NewTrigger.NextFireTimeUtc!.Value);
-    }
-
-    /// <summary>
-    /// A trigger its group keeps paused stays paused through a reschedule, and the dialog says that rather than that it
-    /// is paused again.
-    /// </summary>
-    [Test]
-    public void TheDialogSaysAGroupPausedTriggerStaysPaused()
-    {
-        GivenTrigger(TriggerOfKind("Simple"));
-        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
-            .Returns(TriggerState.Paused);
-        A.CallTo(() => context.Api.QueryTriggerGroups(TestData.SchedulerName, A<DashboardGroupQuery>._, A<CancellationToken>._))
-            .Returns(new PagedResult<TriggerGroupDto>([new TriggerGroupDto(TriggerGroup, Paused: true)], HasMore: false, TotalCount: 1));
-        IRenderedComponent<TriggerDetail> page = Render();
-
-        page.Find("#trigger-simple-interval").Input("30");
-        page.Find("button.qz-schedule-save").Click();
-
-        page.WaitForAssertion(() => page.Find("[data-testid=reschedule-group-paused]").TextContent.Trim().Should()
-            .Be("Its group is paused, so it stays paused."));
-        page.FindAll("[data-testid=reschedule-keeps-pause]").Should().BeEmpty("nothing is paused again, so the dialog does not say it is");
-
-        page.Find("[data-testid=reschedule-confirm]").Click();
-
-        page.WaitForAssertion(() => A.CallTo(() => context.Api.RescheduleJob(A<string>._, A<TriggerKeyDto>._, A<RescheduleRequest>._, A<CancellationToken>._))
-            .MustHaveHappenedOnceExactly());
-        A.CallTo(() => context.Api.PauseTriggerWith(A<string>._, A<TriggerKeyDto>._, A<PauseDetails>._, A<CancellationToken>._))
-            .MustNotHaveHappened();
     }
 
     [Test]

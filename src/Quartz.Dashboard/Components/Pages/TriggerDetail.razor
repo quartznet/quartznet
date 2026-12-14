@@ -255,7 +255,6 @@
                             DeclaredAtStartup="@_declaredAtStartup"
                             State="@_triggerState"
                             Pause="@_pause"
-                            GroupKeepsPaused="@GroupKeepsPaused"
                             OnSaved="OnRescheduledAsync" />
         }
     }
@@ -426,14 +425,6 @@
     }
 
     private bool CanReschedule => Can(Routes.RescheduleJob);
-
-    /// <summary>
-    /// Whether the trigger's group or its job's is paused, as the diagnosis read them: a replacement of the trigger then
-    /// stays paused, which the reschedule dialog says.
-    /// </summary>
-    private bool GroupKeepsPaused => _trigger is { } trigger && _diagnosisFacts is { } facts
-        && (facts.PausedTriggerGroups.Value?.Names.Contains(trigger.Key.Group) == true
-            || facts.PausedJobGroups.Value?.Names.Contains(trigger.JobKey.Group) == true);
 
     private TriggerKeyDto TriggerKey => new(Group, Name);
 
@@ -837,7 +828,7 @@
             target: DisplayValueHelper.FormatKey(Group, Name));
     }
 
-    /// <summary>The schedule editor has rescheduled the trigger, and paused it again where it was paused.</summary>
+    /// <summary>The schedule editor has rescheduled the trigger, keeping its pause.</summary>
     private async Task OnRescheduledAsync()
     {
         await LoadDataAsync(keepPage: true);

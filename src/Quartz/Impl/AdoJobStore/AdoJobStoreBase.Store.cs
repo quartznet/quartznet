@@ -961,6 +961,26 @@ internal abstract partial class AdoJobStoreBase
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The pause is decided in the replace's own transaction, under <c>TRIGGER_ACCESS</c>, which every pause
+    /// and resume takes too: from the row it replaces, before the row is deleted.
+    /// </remarks>
+    public ValueTask<bool> ReplaceTriggerWith(
+        TriggerKey triggerKey,
+        IOperableTrigger trigger,
+        RescheduleJobOptions options = default,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(triggerKey);
+        ArgumentNullException.ThrowIfNull(trigger);
+
+        PauseInfo? ownPause = options.Paused ? PauseDetails.Record(options.Pause, timeProvider.GetUtcNow()) : null;
+        return ExecuteInLock(SchedulerLock.TriggerAccess,
+            conn => ReplaceTrigger(conn, triggerKey, trigger, options, ownPause, cancellationToken),
+            cancellationToken);
+    }
+
     /// <summary>
     /// Deletes the trigger row and stores the replacement, leaving the fired-trigger rows of the old
     /// trigger's executions alone and cancelling its reservations.
@@ -992,6 +1012,24 @@ internal abstract partial class AdoJobStoreBase
         IOperableTrigger newTrigger,
         CancellationToken cancellationToken = default)
     {
+        return ReplaceTrigger(conn, triggerKey, newTrigger, options: default, ownPause: null, cancellationToken);
+    }
+
+    /// <inheritdoc cref="ReplaceTrigger(ConnectionAndTransactionHolder, TriggerKey, IOperableTrigger, CancellationToken)" />
+    /// <param name="conn">The unit of work.</param>
+    /// <param name="triggerKey">The trigger to replace.</param>
+    /// <param name="newTrigger">The replacement.</param>
+    /// <param name="options">What the replacement does with the pause; see <see cref="ReplaceTriggerWith" />.</param>
+    /// <param name="ownPause">The record of the options' own pause, stamped once by the caller.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    private ValueTask<bool> ReplaceTrigger(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        IOperableTrigger newTrigger,
+        RescheduleJobOptions options,
+        PauseInfo? ownPause,
+        CancellationToken cancellationToken)
+    {
         // "replace trigger", where this used to say "remove trigger": the message was a copy of
         // DeleteTrigger's, and named an operation the caller never asked for.
         return Guarded(
@@ -1021,14 +1059,20 @@ internal abstract partial class AdoJobStoreBase
                 // whose transaction is not its own to roll back. The row being replaced counts as gone.
                 await EnsureContinuationParentExists(conn, newTrigger, alsoStored: null, replaced: triggerKey, cancellationToken).ConfigureAwait(false);
 
-                // Read before the row goes: a declared trigger re-applied at a start keeps the pause the row
-                // has, with its record (#4128), is held to the row it was worked out from, and leaves a row
-                // it describes exactly as it is (#4324). Any other replace decides the state afresh.
-                ReapplyDecision reapply = await DecideReapply(conn, triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
-                if (reapply.Outcome != ReapplyOutcome.Replace)
+                // Read before the row goes: a declared trigger re-applied at a start is held to the row it was
+                // worked out from, and leaves a row it describes exactly as it is (#4324).
+                ReapplyOutcome reapply = await DecideReapply(conn, triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
+                if (reapply != ReapplyOutcome.Replace)
                 {
-                    return reapply.Outcome == ReapplyOutcome.KeepRow;
+                    return reapply == ReapplyOutcome.KeepRow;
                 }
+
+                // Likewise the pause: the options' own, or the one the row has when it is to be kept, with the
+                // record the trigger answers (#4581, and the start's re-apply of #4128). Any other replace
+                // decides the state afresh.
+                (bool storePaused, PauseInfo? pause) = options.Paused
+                    ? (true, ownPause)
+                    : await KeptPause(conn, triggerKey, options, cancellationToken).ConfigureAwait(false);
 
                 bool removedTrigger = await Delegate.DeleteTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false) > 0;
                 if (!removedTrigger)
@@ -1054,8 +1098,8 @@ internal abstract partial class AdoJobStoreBase
                     recovering: false,
                     continuationParentChecked: true,
                     cancellationToken,
-                    storePaused: reapply.KeepPause,
-                    pause: reapply.KeptPause).ConfigureAwait(false);
+                    storePaused: storePaused,
+                    pause: pause).ConfigureAwait(false);
 
                 return true;
             },
@@ -1063,11 +1107,38 @@ internal abstract partial class AdoJobStoreBase
     }
 
     /// <summary>
-    /// What a replace does with the row it replaces: replace it, keeping its pause or not, leave it as it
-    /// is, or leave it because it moved since the replacement was worked out from it.
+    /// Whether a replacement keeps the pause of the row it replaces, and the record it keeps: when
+    /// <see cref="RescheduleJobOptions.KeepPause" /> asks and the row is paused, the record the trigger answers
+    /// while paused — its own, or its group's when it has none.
     /// </summary>
-    private readonly record struct ReapplyDecision(ReapplyOutcome Outcome, bool KeepPause = false, PauseInfo? KeptPause = null);
+    /// <remarks>
+    /// Read in the replace's transaction, under <c>TRIGGER_ACCESS</c>: a pause or a resume takes the same lock,
+    /// so it is either before this read or after the replace, and is not lost.
+    /// </remarks>
+    private async ValueTask<(bool StorePaused, PauseInfo? Pause)> KeptPause(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        RescheduleJobOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (!options.KeepPause)
+        {
+            return (false, null);
+        }
 
+        StoredTriggerState state = await Delegate.SelectTriggerState(conn, triggerKey, cancellationToken).ConfigureAwait(false);
+        if (state is not (StoredTriggerState.Paused or StoredTriggerState.PausedBlocked))
+        {
+            return (false, null);
+        }
+
+        return (true, await Delegate.SelectTriggerPause(conn, triggerKey, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// What a replace does with the row it replaces: replace it, leave it as it is, or leave it because it
+    /// moved since the replacement was worked out from it.
+    /// </summary>
     private enum ReapplyOutcome
     {
         /// <summary>The row is replaced.</summary>
@@ -1086,9 +1157,8 @@ internal abstract partial class AdoJobStoreBase
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>The pause</b> (#4128): a redeploy does not resume a trigger an operator paused. The replacement is
-    /// stored paused, with the record the trigger answers while paused: its own, or its group's when it
-    /// has none.
+    /// The pause is not decided here: the processor asks for <see cref="RescheduleJobOptions.KeepPause" />,
+    /// which <see cref="KeptPause" /> reads (#4128).
     /// </para>
     /// <para>
     /// <b>The row as read</b> (#4324): the processor read the trigger outside the lock and worked the
@@ -1108,15 +1178,15 @@ internal abstract partial class AdoJobStoreBase
     /// Any other replace decides the state afresh, and overwrites whatever the row holds.
     /// </para>
     /// </remarks>
-    private async ValueTask<ReapplyDecision> DecideReapply(
+    private async ValueTask<ReapplyOutcome> DecideReapply(
         ConnectionAndTransactionHolder conn,
         TriggerKey triggerKey,
         IOperableTrigger newTrigger,
         CancellationToken cancellationToken)
     {
-        if (newTrigger is not TriggerBase { KeepsPauseOnReplace: true } reapplied)
+        if (newTrigger is not TriggerBase { ReplacesRunStateAsRead: { } asRead } reapplied)
         {
-            return new ReapplyDecision(ReapplyOutcome.Replace);
+            return ReapplyOutcome.Replace;
         }
 
         if (Delegate is StdAdoDelegate std)
@@ -1126,34 +1196,21 @@ internal abstract partial class AdoJobStoreBase
             await std.SettleTriggerRow(conn, triggerKey, cancellationToken).ConfigureAwait(false);
         }
 
+        IOperableTrigger? stored = await Delegate.SelectTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false);
+        if (stored is null || !asRead.StillDescribes(stored))
+        {
+            // Fired since the read, on another node; or its last firing completed without the lock since the
+            // job was read (#3863), and there is no trigger to replace.
+            return ReapplyOutcome.RowMoved;
+        }
+
         StoredTriggerState state = await Delegate.SelectTriggerState(conn, triggerKey, cancellationToken).ConfigureAwait(false);
-        if (reapplied.ReplacesRunStateAsRead is not null || TriggerBase.KeepsStateWhenReappliedUnchanged(state))
+        if (TriggerBase.KeepsStateWhenReappliedUnchanged(state) && stored is TriggerBase storedTrigger && reapplied.DescribesSameTriggerAs(storedTrigger))
         {
-            IOperableTrigger? stored = await Delegate.SelectTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false);
-            if (stored is null)
-            {
-                // Its last firing completed without the lock since the job was read (#3863): there is no
-                // trigger to replace.
-                return new ReapplyDecision(ReapplyOutcome.RowMoved);
-            }
-
-            if (reapplied.ReplacesRunStateAsRead is { } asRead && !asRead.StillDescribes(stored))
-            {
-                return new ReapplyDecision(ReapplyOutcome.RowMoved);
-            }
-
-            if (TriggerBase.KeepsStateWhenReappliedUnchanged(state) && stored is TriggerBase storedTrigger && reapplied.DescribesSameTriggerAs(storedTrigger))
-            {
-                return new ReapplyDecision(ReapplyOutcome.KeepRow);
-            }
+            return ReapplyOutcome.KeepRow;
         }
 
-        if (state is not (StoredTriggerState.Paused or StoredTriggerState.PausedBlocked))
-        {
-            return new ReapplyDecision(ReapplyOutcome.Replace);
-        }
-
-        return new ReapplyDecision(ReapplyOutcome.Replace, KeepPause: true, await Delegate.SelectTriggerPause(conn, triggerKey, cancellationToken).ConfigureAwait(false));
+        return ReapplyOutcome.Replace;
     }
 
     /// <summary>

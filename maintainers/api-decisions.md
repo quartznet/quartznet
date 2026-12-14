@@ -264,4 +264,32 @@ table, each row a cron expression and a timeout. Decided in 4.10:
   `Interrupt`, and the job, holding the wrapper, `External`.
 - **Not added:** a value for a `CancelPrevious` supersession, which another node receives as a plain interrupt
   request, so the two could not be told apart everywhere; the cause on the execution history or `FiringResult`.
+
+## A reschedule that keeps a pause (#4581)
+
+`RescheduleJobWith(key, trigger, RescheduleJobOptions.KeepingPause)` keeps the replaced trigger's pause, decided by
+the store in the replace. Decided in 4.11:
+
+- **On the reschedule, not on `ScheduleJobOptions`.** `ScheduleJob` with `Replace` is an upsert through `AddTrigger`, a
+  second store path that would need its own decision, and the dashboard's editor cannot use an upsert: it would bring
+  back a trigger deleted while the dialog was open. Options rather than a flag, so the call can also store a pause of its
+  own, which wins over the kept one.
+- **A new name, not an overload.** An overload of `RescheduleJob` makes every bare `cref` to it ambiguous (`CS0419`),
+  which fails a build that treats warnings as errors, in this repository and in an application's doc comments.
+- **The store decides, through `IJobStore.ReplaceTriggerWith`.** Both stores decide under the lock a pause and a resume
+  take, so neither is lost. A custom store cannot read an internal instruction on the trigger, so the options travel on
+  the store contract. Both new members are default interface members whose default reads the pause, replaces and
+  pauses again: correct, and not atomic, as `StoreTrigger`'s default is. That is the fallback a `Supports*` flag would
+  have made the scheduler run, with no flag to forget.
+- **One instruction on the trigger, one meaning.** The start's re-apply asks for `KeepPause` like any caller (#4128).
+  `TriggerBase.ReplacesRunStateAsRead` stays, and means only "held to the row it was worked out from" (#4324).
+- **"Paused" is what `GetTriggerState` says, whatever paused it.** A store cannot tell a pause of the trigger from its
+  group's, since a group pause writes its record onto each trigger. The record kept is the one `GetTriggerPause`
+  answers, on both stores. A replacement renamed into a group that is not paused stays paused.
+- **Nothing to keep is nothing kept.** `Error`, `Complete`, `Blocked` and `Normal` are stored as `RescheduleJob` stores
+  them. A continuation waits for its parent; an explicit pause of one is refused.
+- **`HttpScheduler` keeps the pause in separate calls for a host older than 4.11**, rather than refusing as it refuses
+  `ScheduleJobOptions.Paused` for one older than 4.4: the dashboard asks for `KeepPause` on every reschedule, and a
+  refusal would stop it rescheduling anything on an older host.
+- **The MCP `reschedule` tool is unchanged.**
 - **Not on 3.x.**

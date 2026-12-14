@@ -94,7 +94,7 @@ internal sealed class RescheduleTool()
 
         await Confirmations.Confirm(call, arguments, arguments.ConfirmationToken!, state, cancellationToken).ConfigureAwait(false);
 
-        RescheduleJobResponse response = await SchedulerOperations.RescheduleJob(call.Scheduler, triggerKey, new RescheduleJobRequest(replacement), cancellationToken).ConfigureAwait(false);
+        RescheduleJobResponse response = await SchedulerOperations.RescheduleJob(call.Scheduler, triggerKey, new RescheduleJobRequest(replacement), authenticatedUser: null, cancellationToken).ConfigureAwait(false);
         call.Applied = response.FirstFireTimeUtc is not null;
         call.Note = $"cron: {arguments.CronExpression} ({timeZone.Id})";
 

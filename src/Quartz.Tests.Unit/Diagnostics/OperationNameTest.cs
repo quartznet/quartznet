@@ -94,6 +94,10 @@ public class OperationNameTest
         "PauseTriggersWith",
         "PauseTriggerWith",
 
+        // The same, for the replace that keeps a pause or stores one (#4581): it is the replace, and begins
+        // ReplaceTrigger's span.
+        "ReplaceTriggerWith",
+
         // A write, but one queued off the job's flow at up to one a second per running firing: it has
         // no caller's span to be a child of, so tracing it would open a new root trace every second
         // for every job that reports — the unbounded-trace shape #3797 took out.

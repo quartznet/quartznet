@@ -617,10 +617,72 @@ public interface IScheduler : IAsyncDisposable
     /// The scheduler has been shut down; or <paramref name="newTrigger" /> names a calendar that is not
     /// registered, or will never fire; or it is not one of Quartz's own trigger implementations.
     /// </exception>
+    /// <remarks>
+    /// The replacement takes the state its groups and its job give it, so a trigger paused on its own is
+    /// resumed. <see cref="RescheduleJobWith" /> with <see cref="RescheduleJobOptions.KeepPause" /> keeps the
+    /// pause instead.
+    /// </remarks>
     ValueTask<DateTimeOffset?> RescheduleJob(
         TriggerKey triggerKey,
         ITrigger newTrigger,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="RescheduleJob" />, saying what the replacement does with the pause of the trigger it
+    /// replaces: keep it, or take a pause of its own. Added in 4.11.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The scheduler hands the options to <see cref="IJobStore.ReplaceTriggerWith" />, and every store Quartz
+    /// ships decides the pause in the operation that replaces the trigger, under its lock: a pause or resume
+    /// made while the reschedule runs is not lost, and the replacement is never acquirable unpaused in between.
+    /// <see langword="default" /> options are exactly <see cref="RescheduleJob" />.
+    /// </para>
+    /// <para>
+    /// A default interface member, so a scheduler written against an earlier 4.x keeps compiling. Its default
+    /// reads the trigger's state and pause, reschedules, and pauses the replacement again with
+    /// <see cref="PauseTriggerWith" />: correct, and not atomic. A trigger due at once can fire between the
+    /// reschedule and the pause, the pause is dated when it is made again, and a pause or resume made between
+    /// the read and the reschedule is lost. A new name rather than an overload, so a <c>cref</c> to
+    /// <see cref="RescheduleJob" /> stays unambiguous.
+    /// </para>
+    /// </remarks>
+    /// <param name="triggerKey">The <see cref="ITrigger" /> to be replaced.</param>
+    /// <param name="newTrigger">The new <see cref="ITrigger" /> to be stored.</param>
+    /// <param name="options">What the replacement does with the pause.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>What <see cref="RescheduleJob" /> returns.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="triggerKey" /> or <paramref name="newTrigger" /> is <see langword="null" />.</exception>
+    /// <exception cref="SchedulerException">
+    /// What <see cref="RescheduleJob" /> throws; or <see cref="RescheduleJobOptions.Paused" /> was asked of a
+    /// continuation, which waits for its parent rather than for a resume.
+    /// </exception>
+    async ValueTask<DateTimeOffset?> RescheduleJobWith(
+        TriggerKey triggerKey,
+        ITrigger newTrigger,
+        RescheduleJobOptions options = default,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(triggerKey);
+        ArgumentNullException.ThrowIfNull(newTrigger);
+
+        if (options.SaysNothing)
+        {
+            return await RescheduleJob(triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
+        }
+
+        (bool pause, PauseDetails? details) = await options.PauseToApplyAfterReplace(
+            () => GetTriggerState(triggerKey, cancellationToken),
+            () => GetTriggerPause(triggerKey, cancellationToken)).ConfigureAwait(false);
+
+        DateTimeOffset? firstFireTimeUtc = await RescheduleJob(triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
+        if (firstFireTimeUtc is not null && pause)
+        {
+            await PauseTriggerWith(newTrigger.Key, details, cancellationToken).ConfigureAwait(false);
+        }
+
+        return firstFireTimeUtc;
+    }
 
     /// <summary>
     /// Updates trigger metadata and selected settings without rescheduling.

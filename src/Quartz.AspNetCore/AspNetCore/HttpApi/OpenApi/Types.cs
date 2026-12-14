@@ -302,6 +302,30 @@ internal interface ScheduleJobsRequestItem
 internal interface RescheduleJobRequest
 {
     Trigger NewTrigger { get; }
+
+    /// <summary>
+    /// Keep the pause of the trigger being replaced: when it is paused, the replacement is stored paused with
+    /// the same reason, requester and time, in the same operation. From 4.11; a host before 4.11 ignores it and
+    /// the replacement takes the state its groups give it.
+    /// </summary>
+    bool KeepPause { get; }
+
+    /// <summary>
+    /// Store the replacement paused, whatever the trigger it replaces was. Wins over <c>keepPause</c>. From
+    /// 4.11. Set by either text as well.
+    /// </summary>
+    bool Paused { get; }
+
+    /// <summary>
+    /// Why the replacement is stored paused, read back as the pause's <c>reason</c>. Implies <c>paused</c>.
+    /// </summary>
+    string? PauseReason { get; }
+
+    /// <summary>
+    /// Who asked for it, read back as the pause's <c>requestedBy</c>. Implies <c>paused</c>. Left out
+    /// beside a reason, it is the authenticated user's name.
+    /// </summary>
+    string? PauseRequestedBy { get; }
 }
 
 /// <summary>

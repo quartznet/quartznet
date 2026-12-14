@@ -437,6 +437,33 @@ public sealed class QuartzApiClientContractTest
     }
 
     /// <summary>
+    /// A reschedule that keeps the pause keeps the very pause the operator made, its time included, whichever process
+    /// the scheduler runs in (#4581): over HTTP and through the agent the option travels in the reschedule's body,
+    /// and the host's store decides it in the replace.
+    /// </summary>
+    [Test]
+    public async Task ARescheduleThatKeepsThePauseKeepsTheOperatorsPauseThroughTheClient()
+    {
+        JobKey jobKey = new("nightly", "rescheduled-paused");
+        TriggerKey triggerKey = new("t", "rescheduled-paused");
+        TriggerKeyDto triggerKeyDto = new(triggerKey.Group, triggerKey.Name);
+        await scheduler.AddJob(JobBuilder.Create<DummyJob>().WithIdentity(jobKey).StoreDurably().Build(), new AddJobOptions { Replace = true });
+        await scheduler.ScheduleJob(TriggerBuilder.Create().WithIdentity(triggerKey).ForJob(jobKey).WithCronSchedule("0 0 2 * * ?").Build());
+        await scheduler.PauseTriggerWith(triggerKey, new PauseDetails { Reason = "vendor outage", RequestedBy = "alice" });
+        PauseInfo? before = await scheduler.GetTriggerPause(triggerKey);
+
+        ITrigger replacement = TriggerBuilder.Create().WithIdentity(triggerKey).ForJob(jobKey).WithCronSchedule("0 30 3 * * ?").Build();
+        await client.RescheduleJob(key, triggerKeyDto, new RescheduleRequest(replacement) { KeepPause = true });
+
+        (await scheduler.GetTriggerState(triggerKey)).Should().Be(TriggerState.Paused, "the reschedule asked to keep the pause");
+        (await client.GetTriggerPause(key, triggerKeyDto)).Should().Be(before,
+            "the pause is the operator's, its time included, not one the dashboard made again");
+        ((ICronTrigger) (await scheduler.GetTrigger(triggerKey))!).CronExpressionString.Should().Be("0 30 3 * * ?");
+
+        await scheduler.DeleteJob(jobKey);
+    }
+
+    /// <summary>
     /// The control panel's three operations mean the same thing whichever process the scheduler is in: an
     /// edit in place, a narrowed listing and a key set.
     /// </summary>

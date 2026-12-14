@@ -836,24 +836,52 @@ public abstract class JobStoreContractTest
     }
 
     /// <summary>
-    /// A declared trigger the scheduling-data processor re-applies at a start is the exception: the store
-    /// keeps the pause of the trigger it replaces, with its record, in the replace's own operation, so a
-    /// redeploy does not resume a trigger an operator paused (#4128).
+    /// <see cref="IJobStore.ReplaceTriggerWith" /> asked to keep the pause keeps it, with its record, in the
+    /// replace's own operation (#4581): what a start's re-apply of a declared trigger asks for, so a redeploy
+    /// does not resume a trigger an operator paused (#4128), and what an application's reschedule can ask for.
     /// </summary>
     [Test]
-    public async Task ReplaceTriggerReapplyingADeclaredTriggerKeepsAnIndividualPause()
+    public async Task ReplaceTriggerKeepingThePauseKeepsAnIndividualPause()
     {
         IOperableTrigger original = await ScheduleJobWithTrigger("reapplied", JobGroupA, TriggerGroupA);
         await Store.PauseTriggerWith(original.Key, Maintenance);
         PauseInfo pause = await Store.GetTriggerPause(original.Key);
 
         IOperableTrigger reapplied = CreateTrigger("reapplied", TriggerGroupA, original.JobKey, startAt: DateTimeOffset.UtcNow);
-        ((TriggerBase) reapplied).KeepsPauseOnReplace = true;
-        (await Store.ReplaceTrigger(original.Key, reapplied)).Should().BeTrue();
+        (await Store.ReplaceTriggerWith(original.Key, reapplied, RescheduleJobOptions.KeepingPause)).Should().BeTrue();
 
-        (await Store.GetTriggerState(original.Key)).Should().Be(TriggerState.Paused, "a redeploy is not somebody resuming the trigger");
+        (await Store.GetTriggerState(original.Key)).Should().Be(TriggerState.Paused, "a replace that keeps the pause is not somebody resuming the trigger");
         (await Store.GetTriggerPause(original.Key)).Should().Be(pause, "the pause is the one the operator made, not a new one");
         (await AcquireDue()).Should().BeEmpty("the replacement is due, and was stored paused, so there was never anything to acquire");
+    }
+
+    [Test]
+    public async Task ReplaceTriggerKeepingThePauseOfATriggerThatIsNotPausedStoresItWaiting()
+    {
+        IOperableTrigger original = await ScheduleJobWithTrigger("not-paused", JobGroupA, TriggerGroupA);
+
+        IOperableTrigger replacement = CreateTrigger("not-paused", TriggerGroupA, original.JobKey, startAt: DateTimeOffset.UtcNow);
+        (await Store.ReplaceTriggerWith(original.Key, replacement, RescheduleJobOptions.KeepingPause)).Should().BeTrue();
+
+        (await Store.GetTriggerState(original.Key)).Should().Be(TriggerState.Normal, "there was no pause to keep");
+        (await Store.GetTriggerPause(original.Key)).Should().BeNull();
+    }
+
+    [Test]
+    public async Task ReplaceTriggerWithAPauseOfItsOwnWinsOverTheKeptOne()
+    {
+        IOperableTrigger original = await ScheduleJobWithTrigger("own-pause", JobGroupA, TriggerGroupA);
+        await Store.PauseTriggerWith(original.Key, Maintenance);
+
+        IOperableTrigger replacement = CreateTrigger("own-pause", TriggerGroupA, original.JobKey, startAt: DateTimeOffset.UtcNow);
+        RescheduleJobOptions options = new() { KeepPause = true, PauseReason = "under review", PauseRequestedBy = "bob" };
+        (await Store.ReplaceTriggerWith(original.Key, replacement, options)).Should().BeTrue();
+
+        (await Store.GetTriggerState(original.Key)).Should().Be(TriggerState.Paused);
+        PauseInfo pause = await Store.GetTriggerPause(original.Key);
+        pause.Reason.Should().Be("under review", "the call's own pause wins over the one it would keep");
+        pause.RequestedBy.Should().Be("bob");
+        (await AcquireDue()).Should().BeEmpty("the replacement was stored paused");
     }
 
     private ValueTask<List<IOperableTrigger>> AcquireDue()
@@ -2340,6 +2368,10 @@ public abstract class JobStoreContractTest
         yield return new MissingEntityCase(nameof(IJobStore.ReplaceTrigger), store => store.ReplaceTrigger(
             MissingTriggerKey,
             CreateTrigger("replacement", TriggerGroupA, AnchorJobKey)));
+        yield return new MissingEntityCase(nameof(IJobStore.ReplaceTriggerWith), store => store.ReplaceTriggerWith(
+            MissingTriggerKey,
+            CreateTrigger("replacement", TriggerGroupA, AnchorJobKey),
+            new RescheduleJobOptions { KeepPause = true, PauseReason = "does not matter" }));
         yield return new MissingEntityCase(nameof(IJobStore.UpdateTriggerDetails), store => store.UpdateTriggerDetails(
             MissingTriggerKey,
             new TriggerDetailsUpdate().WithDescription("does not matter")));

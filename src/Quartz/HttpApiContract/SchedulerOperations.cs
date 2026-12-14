@@ -1151,9 +1151,28 @@ internal static class SchedulerOperations
         return new AppliedTriggerKeysResponse([.. unscheduled.Select(KeyDto.Create)]);
     }
 
-    public static async ValueTask<RescheduleJobResponse> RescheduleJob(IScheduler scheduler, TriggerKey triggerKey, RescheduleJobRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Replaces the trigger with the request's, keeping its pause or storing one when the body asks (#4581).
+    /// </summary>
+    /// <param name="scheduler">The scheduler to reschedule on.</param>
+    /// <param name="triggerKey">The trigger to replace.</param>
+    /// <param name="request">The body.</param>
+    /// <param name="authenticatedUser">
+    /// The caller's name, the requester of a pause whose body gives a reason and names none.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    public static async ValueTask<RescheduleJobResponse> RescheduleJob(
+        IScheduler scheduler,
+        TriggerKey triggerKey,
+        RescheduleJobRequest request,
+        string? authenticatedUser,
+        CancellationToken cancellationToken)
     {
-        DateTimeOffset? firstFireTimeUtc = await scheduler.RescheduleJob(triggerKey, request.NewTrigger, cancellationToken).ConfigureAwait(false);
+        // A body that asks for nothing is the reschedule it always was, through the member it always called.
+        RescheduleJobOptions options = request.AsOptions(authenticatedUser);
+        DateTimeOffset? firstFireTimeUtc = options.SaysNothing
+            ? await scheduler.RescheduleJob(triggerKey, request.NewTrigger, cancellationToken).ConfigureAwait(false)
+            : await scheduler.RescheduleJobWith(triggerKey, request.NewTrigger, options, cancellationToken).ConfigureAwait(false);
         return new RescheduleJobResponse(firstFireTimeUtc);
     }
 

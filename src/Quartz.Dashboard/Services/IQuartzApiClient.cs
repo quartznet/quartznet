@@ -1925,7 +1925,19 @@ public sealed record ScheduleJobRequest(ITrigger Trigger, JobDetailDto? Job)
 /// <summary>
 /// The trigger that replaces the one being rescheduled.
 /// </summary>
-public sealed record RescheduleRequest(ITrigger NewTrigger);
+public sealed record RescheduleRequest(ITrigger NewTrigger)
+{
+    /// <summary>
+    /// Whether the replacement keeps the pause of the trigger it replaces, with its reason, requester and
+    /// time. Added in 4.11.
+    /// </summary>
+    /// <remarks>
+    /// Handed to <see cref="IScheduler.RescheduleJobWith" /> as <see cref="RescheduleJobOptions.KeepPause" />, so
+    /// the store decides the pause in the replace: a pause or resume made while the edit was open is not lost.
+    /// A scheduler reached over HTTP whose host is older than 4.11 keeps it in separate calls instead.
+    /// </remarks>
+    public bool KeepPause { get; init; }
+}
 
 /// <summary>
 /// The calendar to store, and what to do about what is already there.

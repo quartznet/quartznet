@@ -44,6 +44,35 @@ public static class ReschedulingJobsSamples
         #endregion
     }
 
+    public static async ValueTask KeepingAPause(IScheduler scheduler, ITrigger replacement, CancellationToken cancellationToken)
+    {
+        #region sample_rescheduling_keep_pause
+
+        // A paused trigger stays paused, with its reason, who asked and when; one that is not paused is
+        // rescheduled as RescheduleJob reschedules it.
+        DateTimeOffset? firstFire = await scheduler.RescheduleJobWith(
+            new TriggerKey("nightly", "reports"),
+            replacement,
+            RescheduleJobOptions.KeepingPause,
+            cancellationToken);
+
+        #endregion
+    }
+
+    public static async ValueTask StoringTheReplacementPaused(IScheduler scheduler, ITrigger replacement, CancellationToken cancellationToken)
+    {
+        #region sample_rescheduling_store_paused
+
+        // Paused with a record of its own, whatever the trigger it replaces was.
+        await scheduler.RescheduleJobWith(
+            new TriggerKey("nightly", "reports"),
+            replacement,
+            new RescheduleJobOptions { PauseReason = "new schedule under review", PauseRequestedBy = "alice" },
+            cancellationToken);
+
+        #endregion
+    }
+
     public static void PruningWhatTheCodeNoLongerDeclares(IServiceCollection services, string connectionString)
     {
         #region sample_rescheduling_prune_undeclared

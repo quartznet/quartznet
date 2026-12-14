@@ -998,7 +998,7 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         ArgumentNullException.ThrowIfNull(request);
         TriggerKey triggerKey = AsTriggerKey(key);
         return Change(schedulerName, SchedulerRoutes.RescheduleJob, ActionSubject.ForTrigger(triggerKey),
-            (scheduler, _) => RescheduleTrigger(scheduler, triggerKey, request.NewTrigger, cancellationToken), cancellationToken);
+            (scheduler, _) => RescheduleTrigger(scheduler, triggerKey, request, cancellationToken), cancellationToken);
     }
 
     public async ValueTask<List<string>> GetCalendarNames(string schedulerName, CancellationToken cancellationToken = default)
@@ -1403,9 +1403,11 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         _ = await scheduler.ScheduleJob(jobDetail, trigger, options, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async ValueTask RescheduleTrigger(IScheduler scheduler, TriggerKey key, ITrigger trigger, CancellationToken cancellationToken = default)
+    private static async ValueTask RescheduleTrigger(IScheduler scheduler, TriggerKey key, RescheduleRequest request, CancellationToken cancellationToken = default)
     {
-        _ = await scheduler.RescheduleJob(key, trigger, cancellationToken).ConfigureAwait(false);
+        _ = request.KeepPause
+            ? await scheduler.RescheduleJobWith(key, request.NewTrigger, RescheduleJobOptions.KeepingPause, cancellationToken).ConfigureAwait(false)
+            : await scheduler.RescheduleJob(key, request.NewTrigger, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

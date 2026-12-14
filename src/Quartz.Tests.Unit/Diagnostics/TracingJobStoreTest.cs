@@ -205,6 +205,35 @@ public sealed class TracingJobStoreTest
     }
 
     /// <summary>
+    /// A replace that keeps a pause is the replace's own span, and the decorator hands the options through
+    /// (#4581): a decorator answering it by its default would read the pause, replace and pause again
+    /// through the inner store, outside the replace.
+    /// </summary>
+    [Test]
+    public async Task AReplaceThatKeepsAPauseIsTracedAsAReplaceAndHandedOn()
+    {
+        IJobStore inner = StubStore();
+        A.CallTo(() => inner.ReplaceTriggerWith(A<TriggerKey>.Ignored, A<IOperableTrigger>.Ignored, A<RescheduleJobOptions>.Ignored, A<CancellationToken>.Ignored))
+            .Returns(new ValueTask<bool>(true));
+
+        IJobStore store = await Decorated(inner);
+        TriggerKey triggerKey = new("trigger", "triggers");
+        IOperableTrigger trigger = (IOperableTrigger) TriggerBuilder.Create()
+            .ForJob("job", "jobs").WithIdentity(triggerKey).StartNow().Build();
+
+        (await store.ReplaceTriggerWith(triggerKey, trigger, RescheduleJobOptions.KeepingPause)).Should().BeTrue();
+
+        A.CallTo(() => inner.ReplaceTriggerWith(triggerKey, trigger, RescheduleJobOptions.KeepingPause, A<CancellationToken>.Ignored))
+            .MustHaveHappenedOnceExactly();
+        A.CallTo(() => inner.ReplaceTrigger(A<TriggerKey>.Ignored, A<IOperableTrigger>.Ignored, A<CancellationToken>.Ignored))
+            .MustNotHaveHappened();
+
+        Activity span = SpanFor(OperationName.JobStore.ReplaceTrigger);
+        span.GetTagItem(ActivityTags.TriggerName).Should().Be("trigger");
+        span.GetTagItem(ActivityTags.TriggerGroup).Should().Be("triggers");
+    }
+
+    /// <summary>
     /// A request to interrupt a firing on another node is traced with the firing it names, and the
     /// decorator hands the store's answer back unchanged (#4071).
     /// </summary>
@@ -974,6 +1003,8 @@ public sealed class TracingJobStoreTest
         await store.DeleteTriggers(GroupMatcher<TriggerKey>.AnyGroup());
         await store.DeleteCalendar("calendar");
         await store.ReplaceTrigger(triggerKey, trigger);
+        // A replace that keeps a pause, which begins the replace's own span: the snapshot has no name for it.
+        await store.ReplaceTriggerWith(triggerKey, trigger, RescheduleJobOptions.KeepingPause);
         await store.UpdateTriggerDetails(triggerKey, new TriggerDetailsUpdate());
         await store.ResetTriggerFromErrorState(triggerKey);
         await store.ResetTriggersFromErrorState([triggerKey]);

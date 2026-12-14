@@ -753,10 +753,9 @@ public sealed class RAMJobStore : IJobStore
         TriggerWrapper tw = new((IOperableTrigger) trigger.Clone());
 
         // An instruction to the call storing it, not part of what is stored: a trigger read back and handed
-        // to an explicit replace must not keep a pause through it (#4128).
+        // to another replace must not be held to a read it was never worked out from (#4324).
         if (tw.Trigger is TriggerBase stored)
         {
-            stored.KeepsPauseOnReplace = false;
             stored.ReplacesRunStateAsRead = null;
         }
 
@@ -1250,17 +1249,30 @@ public sealed class RAMJobStore : IJobStore
     /// is decided afresh, as in the ADO store: paused if its trigger group or job group is paused, blocked
     /// if its job disallows concurrent execution and is running, and waiting otherwise. So a replace resumes
     /// a trigger that was paused on its own, which is the store contract and Java's. One that stays paused
-    /// because a group is keeps the record of its pause. A declared trigger re-applied at a start is the
-    /// exception: it keeps an individual pause (#4128), it replaces nothing when the trigger has fired since
-    /// the read it was worked out from, and it leaves a trigger it describes exactly as it is, an
+    /// because a group is keeps the record of its pause. <see cref="ReplaceTriggerWith" /> keeps the pause,
+    /// or stores one, when asked. A declared trigger re-applied at a start replaces nothing when the trigger
+    /// has fired since the read it was worked out from, and leaves a trigger it describes exactly as it is, an
     /// acquisition included (#4324). A replacement under another key settles the continuations that waited
     /// for the old key as a deletion of it would.
     /// </remarks>
     /// <param name="triggerKey">The <see cref="TriggerKey"/> of the <see cref="ITrigger" /> to be replaced.</param>
     /// <param name="trigger">The new trigger.</param>
     /// <param name="cancellationToken">The cancellation instruction.</param>
-    public async ValueTask<bool> ReplaceTrigger(TriggerKey triggerKey, IOperableTrigger trigger, CancellationToken cancellationToken = default)
+    public ValueTask<bool> ReplaceTrigger(TriggerKey triggerKey, IOperableTrigger trigger, CancellationToken cancellationToken = default)
     {
+        return ReplaceTriggerWith(triggerKey, trigger, default, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The pause is decided under the lock that replaces the trigger, from the trigger it replaces, so a pause
+    /// or a resume is either before the replace or after it. See <see cref="ReplaceTrigger" /> for the rest.
+    /// </remarks>
+    public async ValueTask<bool> ReplaceTriggerWith(TriggerKey triggerKey, IOperableTrigger trigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(triggerKey);
+        ArgumentNullException.ThrowIfNull(trigger);
+
         PendingSignals pending = default;
         bool found;
 
@@ -1295,9 +1307,9 @@ public sealed class RAMJobStore : IJobStore
                 // A declared trigger re-applied at a start was worked out from a read of this trigger made
                 // outside the lock. Fired since, it is left as the firing left it, and the processor reads it
                 // again; the same trigger again is left as it is, acquisition and all (#4324).
-                if (trigger is TriggerBase { KeepsPauseOnReplace: true } reapplied)
+                if (trigger is TriggerBase { ReplacesRunStateAsRead: { } asRead } reapplied)
                 {
-                    if (reapplied.ReplacesRunStateAsRead is { } asRead && !asRead.StillDescribes(tw.Trigger))
+                    if (!asRead.StillDescribes(tw.Trigger))
                     {
                         return false;
                     }
@@ -1308,11 +1320,10 @@ public sealed class RAMJobStore : IJobStore
                     }
                 }
 
-                // Read before the old trigger goes: a declared trigger re-applied at a start keeps the pause
-                // the trigger it replaces has, with its record (#4128). Any other replace decides afresh.
-                bool keepPause = trigger is TriggerBase { KeepsPauseOnReplace: true }
-                                 && tw.state is StoredTriggerState.Paused or StoredTriggerState.PausedBlocked;
-                PauseInfo? keptPause = keepPause ? tw.pause : null;
+                // Read before the old trigger goes, under the lock the replace holds: a pause of the
+                // options' own, or the pause the trigger it replaces has, with the record it answers (#4581,
+                // and the start's re-apply of #4128). Any other replace decides afresh.
+                (bool storePaused, PauseInfo? replacementPause) = ReplacementPauseNoLock(tw, options);
 
                 // The old trigger is deleted rather than updated, but its executions stay: a replaced
                 // trigger keeps its identity and its job, so what was running under the key is still
@@ -1330,7 +1341,7 @@ public sealed class RAMJobStore : IJobStore
                 try
                 {
                     // The parent and the chain were checked above, with the old trigger counted as gone.
-                    AddTriggerNoLock(trigger, replace: false, checkContinuationParent: false, ref pending, keepPause, keptPause);
+                    AddTriggerNoLock(trigger, replace: false, checkContinuationParent: false, ref pending, storePaused, replacementPause);
                 }
                 catch (JobPersistenceException)
                 {
@@ -1343,6 +1354,25 @@ public sealed class RAMJobStore : IJobStore
 
         await pending.Raise(signaler, cancellationToken).ConfigureAwait(false);
         return found;
+    }
+
+    /// <summary>
+    /// Whether the replacement of <paramref name="replaced" /> is stored paused, and with what record:
+    /// <paramref name="options" />' own pause, else the replaced trigger's when it is to be kept and is paused.
+    /// </summary>
+    private (bool StorePaused, PauseInfo? Pause) ReplacementPauseNoLock(TriggerWrapper replaced, RescheduleJobOptions options)
+    {
+        if (options.Paused)
+        {
+            return (true, PauseDetails.Record(options.Pause, timeProvider.GetUtcNow()));
+        }
+
+        if (options.KeepPause && replaced.state is StoredTriggerState.Paused or StoredTriggerState.PausedBlocked)
+        {
+            return (true, TriggerPauseNoLock(replaced));
+        }
+
+        return (false, null);
     }
 
     /// <inheritdoc />
@@ -3161,22 +3191,30 @@ public sealed class RAMJobStore : IJobStore
                 return new ValueTask<PauseInfo?>((PauseInfo?) null);
             }
 
-            if (tw.pause is not null)
-            {
-                return new ValueTask<PauseInfo?>(tw.pause);
-            }
-
-            // A group paused without a reason is in the map with no record, so it answers nothing and
-            // the job group is asked next, as for a group that is not paused at all.
-            if (pausedTriggerGroups.GetValueOrDefault(tw.TriggerKey.Group) is { } groupPause)
-            {
-                return new ValueTask<PauseInfo?>(groupPause);
-            }
-
-            bool pausedByJobGroup = pausedJobGroups.TryGetValue(tw.JobKey.Group, out PauseInfo? jobGroupPause)
-                                    && !resumedJobsInPausedGroups.Contains(tw.JobKey);
-            return new ValueTask<PauseInfo?>(pausedByJobGroup ? jobGroupPause : null);
+            return new ValueTask<PauseInfo?>(TriggerPauseNoLock(tw));
         }
+    }
+
+    /// <summary>
+    /// The record a paused trigger answers: its own, else its trigger group's, else its job group's.
+    /// </summary>
+    private PauseInfo? TriggerPauseNoLock(TriggerWrapper tw)
+    {
+        if (tw.pause is not null)
+        {
+            return tw.pause;
+        }
+
+        // A group paused without a reason is in the map with no record, so it answers nothing and
+        // the job group is asked next, as for a group that is not paused at all.
+        if (pausedTriggerGroups.GetValueOrDefault(tw.TriggerKey.Group) is { } groupPause)
+        {
+            return groupPause;
+        }
+
+        bool pausedByJobGroup = pausedJobGroups.TryGetValue(tw.JobKey.Group, out PauseInfo? jobGroupPause)
+                                && !resumedJobsInPausedGroups.Contains(tw.JobKey);
+        return pausedByJobGroup ? jobGroupPause : null;
     }
 
     /// <inheritdoc />

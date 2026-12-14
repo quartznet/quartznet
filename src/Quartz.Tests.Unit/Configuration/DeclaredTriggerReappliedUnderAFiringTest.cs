@@ -365,7 +365,8 @@ public sealed class DeclaredTriggerReappliedUnderAFiringTest
 
         public int Refused { get; private set; }
 
-        public override ValueTask<DateTimeOffset?> RescheduleJob(TriggerKey triggerKey, ITrigger newTrigger, CancellationToken cancellationToken = default)
+        // The member the processor reschedules a declared trigger through, keeping its pause (#4581).
+        public override ValueTask<DateTimeOffset?> RescheduleJobWith(TriggerKey triggerKey, ITrigger newTrigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
         {
             if (triggerKey.Equals(refused))
             {
@@ -373,7 +374,7 @@ public sealed class DeclaredTriggerReappliedUnderAFiringTest
                 return new ValueTask<DateTimeOffset?>((DateTimeOffset?) null);
             }
 
-            return base.RescheduleJob(triggerKey, newTrigger, cancellationToken);
+            return base.RescheduleJobWith(triggerKey, newTrigger, options, cancellationToken);
         }
     }
 

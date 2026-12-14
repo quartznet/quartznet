@@ -216,6 +216,7 @@ public sealed class EnlistmentSourceSqliteTest
             (nameof(IScheduler.UnscheduleJobs), s => s.UnscheduleJobs(triggerKeys).AsTask()),
             (nameof(IScheduler.UnscheduleJobs), s => s.UnscheduleJobs(triggerGroup).AsTask()),
             (nameof(IScheduler.RescheduleJob), s => s.RescheduleJob(triggerKey, trigger).AsTask()),
+            (nameof(IScheduler.RescheduleJobWith), s => s.RescheduleJobWith(triggerKey, trigger, RescheduleJobOptions.KeepingPause).AsTask()),
             (nameof(IScheduler.UpdateTriggerDetails), s => s.UpdateTriggerDetails(triggerKey, new TriggerDetailsUpdate().WithDescription("sweep")).AsTask()),
             (nameof(IScheduler.TriggerJob), s => s.TriggerJob(key).AsTask()),
             (nameof(IScheduler.Exists), s => s.Exists(key).AsTask()),

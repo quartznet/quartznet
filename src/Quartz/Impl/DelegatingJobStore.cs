@@ -190,6 +190,12 @@ public class DelegatingJobStore : IJobStore
     }
 
     /// <inheritdoc />
+    public virtual ValueTask<bool> ReplaceTriggerWith(TriggerKey triggerKey, IOperableTrigger trigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        return jobStore.ReplaceTriggerWith(triggerKey, trigger, options, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public virtual ValueTask<bool> UpdateTriggerDetails(TriggerKey triggerKey, TriggerDetailsUpdate update, CancellationToken cancellationToken = default)
     {
         return jobStore.UpdateTriggerDetails(triggerKey, update, cancellationToken);

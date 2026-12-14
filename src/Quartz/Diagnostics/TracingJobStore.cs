@@ -515,6 +515,21 @@ internal sealed class TracingJobStore : DelegatingJobStore, ISharedExecutionGrou
             static s => s.InnerJobStore.ReplaceTrigger(s.triggerKey, s.trigger, s.cancellationToken));
     }
 
+    // The same operation as ReplaceTrigger, with what the replacement does with the pause: one name for one
+    // replace, so a reschedule that keeps a pause is counted and traced as any other.
+    public override ValueTask<bool> ReplaceTriggerWith(TriggerKey triggerKey, IOperableTrigger trigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        StoreOperation operation = Begin(OperationName.JobStore.ReplaceTrigger);
+        if (!operation.IsRecording)
+        {
+            return InnerJobStore.ReplaceTriggerWith(triggerKey, trigger, options, cancellationToken);
+        }
+
+        operation.Trigger(triggerKey);
+        return Complete(operation, (InnerJobStore, triggerKey, trigger, options, cancellationToken),
+            static s => s.InnerJobStore.ReplaceTriggerWith(s.triggerKey, s.trigger, s.options, s.cancellationToken));
+    }
+
     public override ValueTask<bool> UpdateTriggerDetails(TriggerKey triggerKey, TriggerDetailsUpdate update, CancellationToken cancellationToken = default)
     {
         StoreOperation operation = Begin(OperationName.JobStore.UpdateTriggerDetails);

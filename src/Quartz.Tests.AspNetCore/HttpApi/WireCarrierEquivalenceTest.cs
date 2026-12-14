@@ -638,6 +638,11 @@ public sealed class WireCarrierEquivalenceTest
         ["UnscheduleJobs(IReadOnlyCollection<TriggerKey>, CancellationToken)"] = new([SchedulerRoutes.UnscheduleJobs], s => s.UnscheduleJobs([names.Trigger]).AsTask()),
         ["UnscheduleJobs(GroupMatcher<TriggerKey>, CancellationToken)"] = new([SchedulerRoutes.UnscheduleJobsByGroup], s => s.UnscheduleJobs(GroupMatcher<TriggerKey>.GroupEquals("group")).AsTask()),
         ["RescheduleJob(TriggerKey, ITrigger, CancellationToken)"] = new([SchedulerRoutes.RescheduleJob], s => s.RescheduleJob(names.Trigger, TestData.Wire.SimpleTrigger).AsTask()),
+        // The host's version first: this fixture's host says 1.2.3, older than 4.11, which would ignore the options,
+        // so the pause is kept in separate calls, here a state read that finds nothing paused (#4581). A 4.11 host is
+        // sent the options with the reschedule: QuartzApiClientContractTest and HttpSchedulerReschedulePauseTest.
+        ["RescheduleJobWith(TriggerKey, ITrigger, RescheduleJobOptions, CancellationToken)"] = new([SchedulerRoutes.GetSchedulerDetails, SchedulerRoutes.GetTriggerState, SchedulerRoutes.RescheduleJob], s => s.RescheduleJobWith(
+            names.Trigger, TestData.Wire.SimpleTrigger, RescheduleJobOptions.KeepingPause).AsTask()),
         ["UpdateTriggerDetails(TriggerKey, TriggerDetailsUpdate, CancellationToken)"] = new([SchedulerRoutes.UpdateTriggerDetails], s => s.UpdateTriggerDetails(names.Trigger, new TriggerDetailsUpdate().WithPriority(3)).AsTask()),
         ["Backfill(TriggerKey, DateTimeOffset, DateTimeOffset, BackfillOptions, CancellationToken)"] = new([SchedulerRoutes.BackfillTrigger], s => ((IBackfillingScheduler) s).Backfill(
             names.Trigger, TestData.Wire.StartTime.AddDays(-1), TestData.Wire.StartTime.AddDays(180), new BackfillOptions { Spacing = TimeSpan.FromSeconds(30) }).AsTask()),
