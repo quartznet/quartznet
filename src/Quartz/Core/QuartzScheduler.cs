@@ -523,10 +523,13 @@ internal sealed class QuartzScheduler
                     throw ShutDownWhileStarting(innerException: null);
                 }
 
+                // Before the loop starts, so a job it fires reads when the scheduler started; set only here,
+                // past the shutdown check, so a start that failed or was ended leaves it null.
+                initialStart ??= resources.TimeProvider.GetUtcNow();
+
                 schedThread.Start();
                 schedThread.TogglePause(pause: false);
 
-                initialStart ??= resources.TimeProvider.GetUtcNow();
                 status = SchedulerStatus.Running;
                 RunningDecidedForTesting?.Invoke();
             }
@@ -984,7 +987,8 @@ internal sealed class QuartzScheduler
     /// which ends on the way out is recorded rather than left for a peer to recover.
     /// </param>
     /// <param name="cancellationToken">
-    /// Bounds the wait for running jobs, and nothing else — the window above included. Cancelling it
+    /// Bounds the scheduler's two waits, and nothing else: for a start in progress (see
+    /// <see cref="EndStartInProgress" />), and for running jobs, the window above included. Cancelling it
     /// stops the scheduler waiting; it does not cancel the jobs, and it does not abandon the shutdown,
     /// which always runs to the end so that the job store, the plugins and the listeners are all told
     /// the scheduler has stopped.
@@ -1022,7 +1026,8 @@ internal sealed class QuartzScheduler
             //
             // Not the caller's token, for the same reason as the teardown below: the shutdown is claimed
             // atomically and cannot be retried, so a step that gave up here would leave the scheduler
-            // neither running nor shut down. The token bounds the wait for running jobs and nothing else.
+            // neither running nor shut down. The token bounds the waits for a start in progress and for
+            // running jobs, and nothing else.
             await StopFiring(CancellationToken.None).ConfigureAwait(false);
 
             await schedThread.Halt(wait: false).ConfigureAwait(false);
@@ -1069,7 +1074,7 @@ internal sealed class QuartzScheduler
 
             if (waitForJobsToComplete)
             {
-                // The caller's token bounds the wait for running jobs and nothing else: Drain reports
+                // The caller's token bounds this wait, as it bounded the one for a start in progress: Drain reports
                 // that it gave up rather than throwing, so everything below still runs. The barrier
                 // covers each job's job store update as well as the job itself, because the pool was
                 // handed the whole of the execution, of which that update is the last act.

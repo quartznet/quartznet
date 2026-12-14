@@ -25,6 +25,7 @@ using System.Data.Common;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Quartz.Core;
@@ -32,6 +33,7 @@ using Quartz.Extensibility;
 using Quartz.Impl;
 using Quartz.Impl.AdoJobStore;
 using Quartz.Impl.AdoJobStore.Common;
+using Quartz.Tests.Unit.Plugin.History;
 
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
@@ -60,6 +62,9 @@ public sealed class FailedFirstStartSqliteTest
     private const string InstanceId = "node-a";
     private const string Group = "nightly";
 
+    /// <summary>Event id of <c>ClusterLog.SchedulerStateKeptForRunningCheckIn</c>.</summary>
+    private const int SchedulerStateKeptForRunningCheckIn = 3524;
+
     private static readonly TimeSpan patience = TimeSpan.FromSeconds(30);
 
     private SqliteTestDatabase database = null!;
@@ -69,6 +74,7 @@ public sealed class FailedFirstStartSqliteTest
     private FaultySqliteDelegate driverDelegate = null!;
     private FlakyDbProvider connections = null!;
     private MisfireListener misfires = null!;
+    private RecordingLoggerProvider logs = null!;
 
     /// <summary>Where the first start fails.</summary>
     public enum Stage
@@ -90,6 +96,7 @@ public sealed class FailedFirstStartSqliteTest
     public void CreateDatabase()
     {
         database = new SqliteTestDatabase("failed-first-start");
+        logs = new RecordingLoggerProvider();
     }
 
     [TearDown]
@@ -102,6 +109,7 @@ public sealed class FailedFirstStartSqliteTest
             provider = null;
         }
 
+        logs.Dispose();
         database.Dispose();
     }
 
@@ -202,6 +210,37 @@ public sealed class FailedFirstStartSqliteTest
             "the check-in returned after the shutdown, and a thread made then is released");
         await Until(() => store.MisfireHandlers.TrueForAll(x => x.ScansEnded));
         (await CheckInRow()).Should().BeNull("a node that never started leaves no row for its peers to recover");
+    }
+
+    /// <summary>
+    /// A first check-in that ignores its cancellation and outlasts the cluster manager's wait for it, as one on a
+    /// provider with its commit under way does: the store says it keeps the node's row (event 3524), since the
+    /// check-in may still write it, for a peer to recover; and no thread is left.
+    /// </summary>
+    /// <remarks>
+    /// Over SQLite the check-in writes nothing once released: the store's shutdown has closed the in-process lock
+    /// it holds. A provider whose lock is in the database can commit it, which is the row the log speaks of.
+    /// </remarks>
+    [Test]
+    public async Task AFirstCheckInPastTheShutdownsWaitIsSaidAndLeavesNoThread()
+    {
+        await Build(clustered: true);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        driverDelegate.HoldTheNextCheckInRead(entered, release, ignoresCancellation: true);
+
+        Task start = scheduler.Start().AsTask();
+        await entered.Task.WaitAsync(patience);
+
+        await scheduler.Shutdown(cancellationToken: new CancellationToken(canceled: true)).AsTask().WaitAsync(patience);
+        logs.Entries.Should().ContainSingle(x => x.EventId.Id == SchedulerStateKeptForRunningCheckIn,
+            "the shutdown stopped waiting for a check-in that may still write the node's row");
+        release.TrySetResult();
+
+        Func<Task> ended = () => start.WaitAsync(patience);
+        await ended.Should().ThrowAsync<OperationCanceledException>();
+        store.ClusterManagers.Should().ContainSingle().Which.ThreadReleased.Should().BeTrue(
+            "the check-in returned after the shutdown, and Initialize made no thread then");
     }
 
     /// <summary>
@@ -329,6 +368,7 @@ public sealed class FailedFirstStartSqliteTest
         misfires = new MisfireListener();
 
         ServiceCollection services = new();
+        services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         services.AddQuartz(q =>
         {
             q.ConfigureScheduler(options =>
@@ -521,13 +561,14 @@ public sealed class FailedFirstStartSqliteTest
 
         public void FailRecoveryOnce() => Volatile.Write(ref failRecovery, 1);
 
-        private (TaskCompletionSource Entered, TaskCompletionSource Release)? holdCheckInRead;
+        private (TaskCompletionSource Entered, TaskCompletionSource Release, bool IgnoresCancellation)? holdCheckInRead;
 
         /// <summary>
         /// Holds the next read of the check-in rows, as a database that does not answer does, until released or until
         /// the read's token is cancelled.
         /// </summary>
-        public void HoldTheNextCheckInRead(TaskCompletionSource entered, TaskCompletionSource release) => holdCheckInRead = (entered, release);
+        public void HoldTheNextCheckInRead(TaskCompletionSource entered, TaskCompletionSource release, bool ignoresCancellation = false)
+            => holdCheckInRead = (entered, release, ignoresCancellation);
 
         public override async ValueTask<List<SchedulerStateRecord>> SelectSchedulerStateRecords(
             ConnectionAndTransactionHolder conn,
@@ -538,7 +579,7 @@ public sealed class FailedFirstStartSqliteTest
             {
                 holdCheckInRead = null;
                 hold.Entered.TrySetResult();
-                await hold.Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await (hold.IgnoresCancellation ? hold.Release.Task : hold.Release.Task.WaitAsync(cancellationToken)).ConfigureAwait(false);
             }
 
             return await base.SelectSchedulerStateRecords(conn, instanceId, cancellationToken).ConfigureAwait(false);

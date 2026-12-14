@@ -436,6 +436,7 @@ public sealed class FailedFirstStartTest
 
         (await firings.InsideStart.Task.WaitAsync(patience)).Should().BeFalse(
             "the loop does not carry the marker of the start that launched it");
+        firings.RunningSinceSeen.Should().NotBeNull("RunningSince is set before the loop starts, so a job it fires reads it");
     }
 
     /// <summary>
@@ -481,6 +482,7 @@ public sealed class FailedFirstStartTest
     {
         public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
+            firings.RunningSinceSeen = Internals(context.Scheduler).RunningSince;
             firings.InsideStart.TrySetResult(Internals(context.Scheduler).IsInsideStartInProgress());
             return default;
         }
@@ -827,6 +829,9 @@ public sealed class FailedFirstStartTest
     public sealed class Firings
     {
         public TaskCompletionSource Fired { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>What <see cref="StartMarkerProbeJob" /> read as <c>RunningSince</c>.</summary>
+        public DateTimeOffset? RunningSinceSeen { get; set; }
 
         /// <summary>Whether <see cref="StartMarkerProbeJob" /> ran inside the start in progress.</summary>
         public TaskCompletionSource<bool> InsideStart { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

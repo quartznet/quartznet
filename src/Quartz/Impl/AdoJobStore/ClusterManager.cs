@@ -90,8 +90,11 @@ internal sealed class ClusterManager
     /// <para>
     /// The first check-in runs on the loop's token, unlike the loop's own: a <see cref="Shutdown" /> during it is
     /// the node leaving before it ever ran, so abandoning the check-in leaves nothing a peer must recover, and its
-    /// transaction rolls back. <see cref="Shutdown" /> waits for it as it waits for the loop, so the store leaves
-    /// the cluster knowing whether the check-in wrote this node's row.
+    /// transaction rolls back. <see cref="Shutdown" /> waits for it as it waits for the loop, a second, so the
+    /// store leaves the cluster knowing whether the check-in wrote this node's row, within that wait. A check-in
+    /// still running when it ends, on a provider that ignores the cancellation with its commit under way, may
+    /// still write the row: <see cref="CheckInsEnded" /> says so, the store keeps the row and logs event 3524,
+    /// and a peer recovers the node as a failed one (event 3503) once the row lapses, as before 4.11.
     /// </para>
     /// <para>
     /// A shutdown that found no thread to stop, because it came during the check-in, is seen here: the thread
@@ -138,9 +141,12 @@ internal sealed class ClusterManager
     /// <remarks>
     /// Asked once <see cref="Shutdown" /> has returned. It waits a second for the loop and then gives up
     /// on it, and a check-in that outlived the wait still writes this node's row. A loop its thread had not
-    /// picked up when the thread was disposed never runs, as <see cref="MisfireHandler.ScansEnded" /> says.
+    /// picked up when the thread was disposed never runs, as <see cref="MisfireHandler.ScansEnded" /> says. The
+    /// first check-in, which <see cref="Initialize" /> runs before the loop, counts too.
     /// </remarks>
-    public bool CheckInsEnded => task is null || task.IsCompleted || MisfireHandler.NeverRuns(dispatch, cancellationToken);
+    public bool CheckInsEnded =>
+        Volatile.Read(ref initialCheckIn) is not { IsCompleted: false }
+        && (task is null || task.IsCompleted || MisfireHandler.NeverRuns(dispatch, cancellationToken));
 
     /// <summary>Whether no thread of this manager is left: none was made, or the one made was released.</summary>
     internal bool ThreadReleased => Volatile.Read(ref taskScheduler) is not { } thread || thread.IsDisposed;
