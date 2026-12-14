@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Quartz.Configuration;
+using Quartz.Extensibility;
 
 namespace Quartz.Impl;
 
@@ -27,7 +28,7 @@ namespace Quartz.Impl;
 /// a registration always knows the name it was made under.
 /// </para>
 /// </remarks>
-internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler, IDisposable
+internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler, IExecutionHistoryScheduler, IDisposable
 {
     private readonly ISchedulerFactory factory;
     private readonly IOptionsMonitor<QuartzSchedulerOptions> options;
@@ -585,6 +586,15 @@ internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSourc
     {
         IScheduler target = await Resolve(cancellationToken).ConfigureAwait(false);
         return await target.GetJobHealth(query, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The history of the scheduler this handle resolves to, building it first when nothing has yet (#4584).
+    /// </summary>
+    async ValueTask<IExecutionHistoryStore?> IExecutionHistoryScheduler.GetExecutionHistoryStore(CancellationToken cancellationToken)
+    {
+        IScheduler target = await Resolve(cancellationToken).ConfigureAwait(false);
+        return await target.GetExecutionHistoryStore(cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<PagedResult<JobGroup>> QueryJobGroups(JobGroupQuery query, CancellationToken cancellationToken = default)

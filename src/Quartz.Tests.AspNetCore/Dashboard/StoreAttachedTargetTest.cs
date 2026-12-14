@@ -541,6 +541,44 @@ public sealed class StoreAttachedTargetTest
                 + "window reads through it - in a sentence that parses");
     }
 
+    /// <summary>
+    /// The window itself answers <c>GetExecutionHistoryStore()</c> with the attached database's history, the rows
+    /// the dashboard reads for it (#4584).
+    /// </summary>
+    [Test]
+    public async Task AWindowHandsOutTheHistoryOfTheDatabaseItIsAWindowOnto()
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler);
+        await RecordExecution(node, "import");
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database);
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+
+        IExecutionHistoryStore? history = await window.GetExecutionHistoryStore();
+
+        history.Should().NotBeNull("the store was attached with UseExecutionHistory()");
+        PagedResult<ExecutionHistoryEntry> page = await history!.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = ClusterScheduler });
+        page.Items.Should().ContainSingle("the node's row, in the database the window is onto")
+            .Which.Should().Match<ExecutionHistoryEntry>(entry => entry.JobName == "import" && entry.SchedulerInstanceId == NodeA);
+    }
+
+    /// <summary>
+    /// A window onto a store attached without <c>UseExecutionHistory()</c> hands out no history, as the dashboard
+    /// shows none for it, rather than this process's own (#4584).
+    /// </summary>
+    [Test]
+    public async Task AWindowOntoAStoreWithoutHistoryHandsOutNone()
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler);
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database, history: false);
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+
+        window.Should().NotBeNull();
+        (await window.GetExecutionHistoryStore()).Should().BeNull(
+            "the lookup refuses a window with no history rather than answering with this process's shared store");
+    }
+
     [Test]
     public async Task AWindowHasNoLiveEventStream()
     {

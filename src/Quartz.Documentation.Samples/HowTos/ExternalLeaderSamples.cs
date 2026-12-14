@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+using Quartz.Extensibility;
 using Quartz.Impl;
 
 namespace Quartz.Documentation.Samples.HowTos;
@@ -114,6 +115,37 @@ public static class ExternalLeaderSamples
         // No AddQuartzHostedService(), or one with AutoStart = false: a start is refused.
 
         #endregion
+    }
+
+    public static async Task AdminProcessHistory(string connectionString, CancellationToken cancellationToken)
+    {
+        #region sample_external_leader_admin_history
+
+        await using StandaloneSchedulerFactory factory = QuartzSchedulerBuilder.Create(q =>
+        {
+            q.ConfigureScheduler(options => options.InstanceName = "orders");
+            q.UseThreadPool<ZeroSizeThreadPool>();
+
+            q.UsePersistentStore(store =>
+            {
+                store.UseSqlServer(connectionString);
+                store.UseClusterObserver();
+
+                // The history the nodes write, in the database they share.
+                store.UseExecutionHistory();
+            });
+        }).Build();
+
+        IScheduler admin = await factory.GetScheduler(cancellationToken);
+        IExecutionHistoryStore history = (await admin.GetExecutionHistoryStore(cancellationToken))!;
+
+        PagedResult<JobRunStatus> failing = await history.QueryJobRunStatuses(
+            new JobRunStatusQuery { SchedulerName = admin.SchedulerName, Failing = true },
+            cancellationToken);
+
+        #endregion
+
+        _ = failing;
     }
 
     public static void RequestingRecovery(IHostApplicationBuilder builder)

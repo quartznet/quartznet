@@ -10,7 +10,7 @@ namespace Quartz.Impl;
 /// Every member is <c>virtual</c>, and a member added to <see cref="IScheduler" /> lands here as one
 /// more forwarder — which is what keeps a decorator in somebody else's codebase compiling.
 /// </remarks>
-public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler
+public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler, IExecutionHistoryScheduler
 {
     private readonly IScheduler scheduler;
 
@@ -640,6 +640,19 @@ public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingF
         return EndsIn<IJobHealthScheduler>()
             ? ((IJobHealthScheduler) scheduler).GetJobHealth(query, cancellationToken)
             : ValueTask.FromException<List<JobHealth>>(SchedulerJobHealthExtensions.CannotAnswer(InnermostScheduler()));
+    }
+
+    /// <summary>
+    /// The history of the scheduler this wrapping ends in, past every decorator, or <see langword="null" /> when it
+    /// cannot hand one out (#4584).
+    /// </summary>
+    /// <remarks>
+    /// There is nothing to compose it from otherwise: no <see cref="IScheduler" /> member reads the history. A
+    /// cluster target forwards to its preferred member, whose history is the one the dashboard reads for it.
+    /// </remarks>
+    ValueTask<IExecutionHistoryStore?> IExecutionHistoryScheduler.GetExecutionHistoryStore(CancellationToken cancellationToken)
+    {
+        return InnermostScheduler().GetExecutionHistoryStore(cancellationToken);
     }
 
     /// <summary>

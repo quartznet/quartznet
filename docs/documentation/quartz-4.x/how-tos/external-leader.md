@@ -192,6 +192,39 @@ builder.Services.AddQuartz(q =>
   [A process that only reads](../tutorial/job-stores.md#a-process-that-only-reads).
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
 
+To read what the nodes ran, add `store.UseExecutionHistory()` and ask the scheduler for its history (4.11). A process
+built with `QuartzSchedulerBuilder` has no container to resolve it from:
+
+<!-- snippet: sample_external_leader_admin_history -->
+```csharp
+await using StandaloneSchedulerFactory factory = QuartzSchedulerBuilder.Create(q =>
+{
+    q.ConfigureScheduler(options => options.InstanceName = "orders");
+    q.UseThreadPool<ZeroSizeThreadPool>();
+
+    q.UsePersistentStore(store =>
+    {
+        store.UseSqlServer(connectionString);
+        store.UseClusterObserver();
+
+        // The history the nodes write, in the database they share.
+        store.UseExecutionHistory();
+    });
+}).Build();
+
+IScheduler admin = await factory.GetScheduler(cancellationToken);
+IExecutionHistoryStore history = (await admin.GetExecutionHistoryStore(cancellationToken))!;
+
+PagedResult<JobRunStatus> failing = await history.QueryJobRunStatuses(
+    new JobRunStatusQuery { SchedulerName = admin.SchedulerName, Failing = true },
+    cancellationToken);
+```
+<!-- endSnippet -->
+
+It runs nothing, so it writes no history row and never sweeps the nodes' history; see
+[Who sweeps the execution history](../operations.md#who-sweeps-the-execution-history). What the store answers, and
+what not to do with it: [Reach the history](job-outcomes.md#reach-the-history).
+
 The dashboard's [`AttachStore`](../packages/dashboard.md#store-attached-targets) builds one of these per
 scheduler it discovers in a database.
 

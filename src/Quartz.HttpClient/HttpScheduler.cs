@@ -68,7 +68,7 @@ namespace Quartz;
 /// listing reports such a scheduler as <see cref="SchedulerOrigin.Remote" />.
 /// </para>
 /// </remarks>
-public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler
+public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingScheduler, IUpcomingFireTimesScheduler, IUpcomingFiresScheduler, IScheduleDescribingScheduler, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler, IExecutionHistoryScheduler
 {
     /// <summary>The first version whose schedule routes store a trigger paused.</summary>
     private static readonly Version FirstStoringPausedVersion = new(4, 4);
@@ -731,6 +731,20 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
         Volatile.Read(ref history) ?? LazyInitializer.EnsureInitialized(
             ref history,
             () => new HttpExecutionHistoryStore(SchedulerName, transport, jsonSerializerOptions, logger));
+
+    /// <summary>
+    /// The host's history, read over this scheduler's own transport: the reader a wait for a firing polls (#4584).
+    /// </summary>
+    /// <remarks>
+    /// It reads the same routes as the reader <c>AddQuartzHttpClient</c> registers and a dashboard's reader of an
+    /// agent, so every reader of this scheduler finds the host's one history. Its writers throw
+    /// <see cref="NotSupportedException" />: history is recorded where the scheduler runs.
+    /// </remarks>
+    ValueTask<IExecutionHistoryStore?> IExecutionHistoryScheduler.GetExecutionHistoryStore(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ValueTask<IExecutionHistoryStore?>(History);
+    }
 
     /// <summary>
     /// A backfill in one request: the host's <c>backfill</c> route runs it, against the host's clock, and
