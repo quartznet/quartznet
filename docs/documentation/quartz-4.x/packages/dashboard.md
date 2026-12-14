@@ -767,7 +767,7 @@ the last refresh time in the header so a stalled page is visible.
 ### Execution History
 
 `/quartz/history`: one row per execution with the node that ran it, how late it started, a node filter, a
-window, four stat cards whose titles name their scope, a chart of runs over time, and a misfires section.
+window, a line of figures that opens a chart of runs over time, and a misfires section.
 Details under [Execution history and misfires](#execution-history-and-misfires).
 
 From 4.10, when the history is kept in this process's memory and the scheduler is clustered, the page says it shows
@@ -1542,16 +1542,19 @@ job's summary and metrics, and the error if any.
   Blank when under a second, and a dash on a row written before 4.9.
 - **Error**: the short name of the type of what the job threw, on one line, with the full type and the message
   in the title; it links to the listing narrowed to that type. The message alone on a row written before 4.9.
-- **Stat cards** over every run the filters and the window match: runs, success rate, failed, longest run. A
-  source that cannot count runs over time shows the page's success rate, failures, average and P95 duration,
-  titled *(page)*.
+- **Figures**, one line over the listing, over every run the filters and the window match: runs, the share
+  that succeeded, failed, the longest run, what they cover and when they were read. A source that cannot count
+  runs over time shows the share that succeeded, the failures, and the average and 95th percentile duration of
+  *the rows on this page*. Before 4.11 they were four stat cards.
 - **The chart**, from 4.4: runs per bucket stacked by result, and beneath it the median and 95th percentile
-  duration. It follows every filter and the window. Hover a column for its figures, or, from 4.9, *Tab* to the
+  duration. From 4.11 it is closed, so the listing starts on the first screen: *Chart*, at the right of the
+  figures, opens it under them, and the browser remembers that.
+  It follows every filter and the window. Hover a column for its figures, or, from 4.9, *Tab* to the
   chart and move along it with the arrow keys, *Home* and *End*; *Escape* puts the figures away, and a screen
   reader reads each column's. *Show as a table* lists them. See [Run statistics](#run-statistics).
 - **Filters**: window, job, trigger, node, outcome and, from 4.4, results and one job exactly, from 4.9,
   origin and exception type, and from 4.10, items.
-- **The node filter** narrows to one machine, and the stat card titles then say so, so one node's success rate
+- **The node filter** narrows to one machine, and the figures then name it, so one node's success rate
   is not read as the fleet's.
 - **The outcome filter** handles retries. A job with a retry policy of three writes four failed rows for one bad
   night. A failure followed by another attempt shows *Failed (retrying)*; **Failed after retries** shows only
@@ -1560,11 +1563,11 @@ job's summary and metrics, and the error if any.
   process whose host is older than 4.4 cannot filter by result or by one job, and the page says so.
 - **The origin filter**, from 4.9, lists the runs of one origin: scheduled, manual or backfill. **The
   exception-type filter** lists the failures of one exception type, matched exactly by its full name, which an
-  Error cell's link fills in. With either applied the stat cards count the rows on the page, as they do for a
+  Error cell's link fills in. With either applied the figures count the rows on the page, as they do for a
   source that cannot count at all, because the run statistics know no origin or exception type. A scheduler in
   another process whose host is older than 4.9 cannot filter by either, and the page says so.
 - **The items filter**, from 4.10, under *More filters*: *With failed items* lists the runs with at least one
-  failed item, whatever their result, as `?items=failed`. With it applied the stat cards count the rows on the
+  failed item, whatever their result, as `?items=failed`. With it applied the figures count the rows on the
   page, and a note says why: the run statistics count runs, not items. A scheduler in another process whose host
   is older than 4.10 cannot filter by items, and the page says so.
 - **The execution page** names the occurrence the run serves by what it is, so that wherever it says *Due*,
@@ -1711,14 +1714,14 @@ From 4.4, the History page charts what its filters list, and the Job Detail page
   time zone.
 - Counts and durations are two panels over one time axis, never one chart with two scales.
 - The History page reads the statistics when a filter changes and every 30 seconds; the rows refresh every second.
-  Above the cards it says when it last read them, in the selected time zone, so the cards and the chart can lag
-  the rows without seeming to contradict them. The page's row count sits over the table, under the chart.
+  Its line of figures says when it last read them, in the selected time zone, so the figures and the chart can
+  lag the rows without seeming to contradict them. The page's row count sits under the table, with the pager.
 - An empty stretch is a gap. A store that stopped counting at its row limit says so under the chart.
 - A source that cannot count (an `IQuartzApiClient` of your own, a scheduler in another process whose host is older
   than 4.4) leaves the chart out.
 - With the [database history](../tutorial/job-stores.md#execution-history-in-the-database), the chart needs
   PostgreSQL, Oracle, SQL Server 2012+, MySQL 8.0+, SQLite 3.25+ or Firebird 3+. On an older server the read
-  fails and the chart is left out; the stat cards count the page.
+  fails and the chart is left out; the figures count the page.
 
 The history belongs to Quartz: `AddQuartzExecutionHistory()`'s recorder writes it, the container's
 `IExecutionHistoryStore` holds it, and the [HTTP API](http-api.md#execution-history) serves the same rows. The

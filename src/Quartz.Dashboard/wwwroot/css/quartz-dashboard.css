@@ -4660,6 +4660,65 @@
     transform: rotate(180deg);
 }
 
+/* A listing's figures: one line over it, the values in the text colour and the words that say what they count
+   muted, a middle dot between each two, wrapping between figures and never inside one. At its right, on History,
+   the button that opens the chart under the line; the listing follows, on the first screen. */
+.qz-figures-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--qz-space-xs) var(--qz-space-md);
+    min-height: 28px;
+}
+
+.qz-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--qz-space-sm);
+    margin: 0;
+    color: var(--qz-color-text-secondary);
+}
+
+.qz-figures > * {
+    white-space: nowrap;
+}
+
+.qz-figures > * + *::before {
+    content: "\00B7";
+    margin-right: var(--qz-space-sm);
+    color: var(--qz-color-text-muted);
+}
+
+.qz-figure > strong {
+    color: var(--qz-color-text);
+    font-weight: var(--qz-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+/* A line's own control is as tall as the line, not as a page's button: the listing starts four pixels sooner. */
+.qz-figures-toggle {
+    min-height: 28px;
+    padding-block: 3px;
+}
+
+.qz-figures-toggle-chevron {
+    transition: transform var(--qz-transition-fast);
+}
+
+.qz-figures-toggle[aria-expanded="true"] .qz-figures-toggle-chevron {
+    transform: rotate(180deg);
+}
+
+/* The chart under History's figures stands in the page's own gap: its card needs no margin of its own there. */
+.qz-history-chart > .qz-run-chart {
+    margin: 0 0 var(--qz-space-sm);
+}
+
+.qz-history-chart > p {
+    margin: 0;
+}
+
 /* How many of the filters behind the button narrow the listing, so one applied by a link is never out of sight. */
 .qz-filter-more-count {
     display: inline-flex;

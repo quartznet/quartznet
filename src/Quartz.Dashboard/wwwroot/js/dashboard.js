@@ -38,8 +38,8 @@
     };
 
     // The dashboard's preferences, each kept in localStorage and in a cookie of the same name: qz_theme (system, light
-    // or dark), qz_tz (a time zone id), qz_sidebar_collapsed (1 or 0) and qz_scheduler (the picked scheduler's key),
-    // each value URI-encoded. localStorage is the record of the choice. The cookie is its copy for the server, which
+    // or dark), qz_tz (a time zone id), qz_sidebar_collapsed and qz_history_chart (1 or 0) and qz_scheduler (the picked
+    // scheduler's key), each value URI-encoded. localStorage is the record of the choice. The cookie is its copy for the server, which
     // reads it while it prerenders the page, so the page arrives painted with the choice.
     window.quartzDashboardPrefs = window.quartzDashboardPrefs || {
         get: function (key) {

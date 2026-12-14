@@ -351,6 +351,7 @@ public class RunStatisticsChartTest
         A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
             .Returns(Hourly(Bucket(TwoOClock, succeeded: 3, failed: 1, p50: 100, p95: 200, max: 250)));
 
+        context.SchedulerState.HistoryChartOpen = true;
         context.Navigate("/quartz/history?job=night&trigger=midnight&node=node-b&outcome=failed&jobGroup=billing&jobName=nightly&result=failed&window=24h");
         IRenderedComponent<History> page = context.Render<History>();
 
@@ -377,10 +378,11 @@ public class RunStatisticsChartTest
                 .MustHaveHappened();
 
             page.Find("[data-testid=run-statistics]").Should().NotBeNull();
-            page.StatCardValue("Runs (last 24 hours, node-b)").Should().Be("4");
-            page.StatCardValue("Success rate (last 24 hours, node-b)").Should().Be("75.0 %");
-            page.StatCardValue("Failed (last 24 hours, node-b)").Should().Be("1");
-            page.StatCardValue("Longest run (last 24 hours, node-b)").Should().Be("250 ms");
+            page.Figure("runs").Should().Be("4");
+            page.Figure("succeeded").Should().Be("75.0 %");
+            page.Figure("failed").Should().Be("1");
+            page.Figure("longest").Should().Be("250 ms");
+            page.Find("[data-testid=history-figures-scope]").TextContent.Should().Be("last 24 hours, node-b");
             page.Markup.Should().Contain("Window: last 24 hours");
         });
     }
@@ -410,13 +412,14 @@ public class RunStatisticsChartTest
         A.CallTo(() => context.Api.QueryExecutionStatistics(
                 A<ExecutionStatisticsQuery>.That.Matches(query => query.BucketSize == TimeSpan.FromHours(1)), A<CancellationToken>._))
             .Returns(Hourly(Bucket(TwoOClock.AddHours(-1), succeeded: 1, p50: 1, p95: 1, max: 1), Bucket(TwoOClock, succeeded: 1, p50: 1, p95: 1, max: 1)));
+        context.SchedulerState.HistoryChartOpen = true;
 
         IRenderedComponent<History> page = context.Render<History>();
 
         page.WaitForAssertion(() =>
         {
             page.FindAll("[data-testid=run-statistics-bucket]").Should().HaveCount(2, "a day's runs are charted hour by hour");
-            page.StatCardValue("Runs (all retained)").Should().Be("2");
+            page.Figure("runs").Should().Be("2");
         });
         A.CallTo(() => context.Api.QueryExecutionStatistics(
                 A<ExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == null), A<CancellationToken>._))
@@ -431,12 +434,12 @@ public class RunStatisticsChartTest
         IRenderedComponent<History> page = context.Render<History>();
 
         page.FindAll("[data-testid=run-statistics]").Should().BeEmpty();
-        page.StatCardValue("Success rate (page)").Should().Be("100.0 %",
+        page.Figure("succeeded").Should().Be("100.0 %",
             "with nothing to count the window with, the cards are over the rows on the page and say so");
     }
 
     /// <summary>
-    /// The rows are read every second and the statistics every 30, so the cards and the chart say when they were
+    /// The rows are read every second and the statistics every 30, so the line of figures says when they were
     /// read, in the zone the reader chose, and that time moves only when they are read again.
     /// </summary>
     [Test]
@@ -452,7 +455,7 @@ public class RunStatisticsChartTest
         IRenderedComponent<History> page = context.Render<History>();
 
         page.WaitForAssertion(() => page.Find("[data-testid=history-statistics-read-at]").TextContent.Should().Be(
-            "Statistics read at 20:08:00 · read again every 30 s and when a filter changes",
+            "read 20:08:00",
             "14:23 UTC is 20:08 in Kathmandu, five hours and 45 minutes ahead"));
         A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
@@ -507,39 +510,20 @@ public class RunStatisticsChartTest
     }
 
     /// <summary>
-    /// The page's row count is over the table it counts: under the window's cards and chart, which count
-    /// something else, and over the page's own cards, which count the same rows.
+    /// A source that cannot count runs over time gets the figures over the rows on the page, read with the rows, so
+    /// the line names no read time and offers no chart.
     /// </summary>
     [Test]
-    public void TheRowCountIsOverTheTableWhenTheWindowsFiguresAreBetween()
+    public void FiguresOverThePagesRowsNameNoReadTimeAndOfferNoChart()
     {
         GivenOneListedRow();
-        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
-            .Returns(Hourly(Bucket(TwoOClock, succeeded: 1, p50: 100, p95: 100, max: 100)));
 
         IRenderedComponent<History> page = context.Render<History>();
 
-        page.WaitForAssertion(() => page.FindAll("[data-testid=run-statistics]").Should().ContainSingle());
-        page.FindAll("[data-testid=history-page-summary]").Should().ContainSingle();
-        string markup = page.Markup;
-        markup.IndexOf("data-testid=\"history-page-summary\"", StringComparison.Ordinal).Should()
-            .BeGreaterThan(markup.IndexOf("data-testid=\"run-statistics\"", StringComparison.Ordinal), "the chart counts the window, not the rows")
-            .And.BeLessThan(markup.IndexOf("qz-history-table", StringComparison.Ordinal), "the line counts the table under it");
+        page.Find("[data-testid=history-figures-scope]").TextContent.Should().Be("the rows on this page");
+        page.FindAll("[data-testid=history-statistics-read-at]").Should().BeEmpty("figures over the page are read with the rows");
+        page.FindAll("[data-testid=history-chart-toggle]").Should().BeEmpty("there is no chart to open");
         page.Find("[data-testid=history-page-summary]").TextContent.Should().Be("Showing 1 row(s) · Total 1 row(s)");
-    }
-
-    [Test]
-    public void TheRowCountStaysOverThePagesOwnCards()
-    {
-        GivenOneListedRow();
-
-        IRenderedComponent<History> page = context.Render<History>();
-
-        page.FindAll("[data-testid=history-statistics-read-at]").Should().BeEmpty("cards over the page are read with the rows");
-        page.FindAll("[data-testid=history-page-summary]").Should().ContainSingle();
-        string markup = page.Markup;
-        markup.IndexOf("data-testid=\"history-page-summary\"", StringComparison.Ordinal).Should()
-            .BeLessThan(markup.IndexOf("Success rate (page)", StringComparison.Ordinal), "the cards count the same rows as the line");
     }
 
     [Test]
@@ -702,6 +686,83 @@ public class RunStatisticsChartTest
         await monthChosen;
 
         Summary(page).Should().Be("4 runs · 100.0 % succeeded · 0 failed · last 30 days", "the chart shows the job the page is on");
+    }
+
+    /// <summary>
+    /// The History page leads with its listing (maintainers/dashboard-ui.md): the figures are one line over it, said
+    /// once, and nothing as tall as a tile or a chart stands between the filters and the rows until the visitor asks.
+    /// </summary>
+    [Test]
+    public void TheHistoryListingLeadsAndItsFiguresAreOneLine()
+    {
+        GivenOneListedRow();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
+            .Returns(Hourly(Bucket(TwoOClock, succeeded: 3, failed: 1, p50: 100, p95: 200, max: 250)));
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Figure("runs").Should().Be("4"));
+        page.Figure("succeeded").Should().Be("75.0 %");
+        page.Figure("failed").Should().Be("1");
+        page.Figure("longest").Should().Be("250 ms");
+        page.Find("[data-testid=history-figures-scope]").TextContent.Should().Be("all retained");
+        page.Find("[data-qz-main]").ClassList.Should().Contain("qz-history-scroll", "the listing is what the page is for");
+        page.FindAll(".qz-stat-card").Should().BeEmpty("a tile repeated what the line says");
+        page.FindAll(".qz-run-chart").Should().BeEmpty("the chart is closed until it is asked for");
+        page.Find("[data-testid=history-chart-toggle]").GetAttribute("aria-expanded").Should().Be("false");
+        page.FindAll("[data-testid=history-filter-summary]").Should().BeEmpty("nothing narrows the listing, so no line lists the defaults");
+        string markup = page.Markup;
+        markup.IndexOf("data-testid=\"history-figures\"", StringComparison.Ordinal).Should()
+            .BeLessThan(markup.IndexOf("data-qz-main", StringComparison.Ordinal), "the figures summarise the listing under them");
+        markup.IndexOf("data-testid=\"history-page-summary\"", StringComparison.Ordinal).Should()
+            .BeGreaterThan(markup.IndexOf("data-qz-main", StringComparison.Ordinal), "the row count stands with the pager, under the table");
+        page.FindAll("#misfires").Should().ContainSingle("the Overview's misfire tile links to it");
+    }
+
+    /// <summary>
+    /// The chart opens where it stands, under the line that already says its figures, and the browser is told, so the
+    /// next page load is painted with it.
+    /// </summary>
+    [Test]
+    public void TheHistoryChartOpensUnderItsFiguresAndIsRemembered()
+    {
+        GivenOneListedRow();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
+            .Returns(Hourly(Bucket(TwoOClock, succeeded: 3, failed: 1, p50: 100, p95: 200, max: 250)));
+        IRenderedComponent<History> page = context.Render<History>();
+        page.WaitForAssertion(() => page.Figure("runs").Should().Be("4"));
+
+        page.Find("[data-testid=history-chart-toggle]").Click();
+
+        page.WaitForAssertion(() => page.FindAll("#history-chart [data-testid=run-statistics]").Should().ContainSingle());
+        page.Find("[data-testid=history-chart-toggle]").GetAttribute("aria-expanded").Should().Be("true");
+        page.FindAll("[data-testid=run-statistics-summary]").Should().BeEmpty("the line over the chart says the figures, once");
+        page.Find("[data-testid=history-statistics-cadence]").TextContent.Should().Contain("every 30 s");
+        context.Invoked("quartzDashboardPrefs.set").Should().ContainSingle()
+            .Which.Arguments.Should().Equal("qz_history_chart", "1");
+
+        page.Find("[data-testid=history-chart-toggle]").Click();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=run-statistics]").Should().BeEmpty());
+        page.Find("#history-chart").HasAttribute("hidden").Should().BeTrue("the button still names what it opens");
+        context.Invoked("quartzDashboardPrefs.set").Last().Arguments.Should().Equal("qz_history_chart", "0");
+    }
+
+    /// <summary>A browser that opened the chart is sent the page with it open: the cookie is the choice's copy for the prerender.</summary>
+    [Test]
+    public void ABrowserThatOpenedTheHistoryChartIsSentItOpen()
+    {
+        context.Dispose();
+        context = new DashboardComponentContext(requestCookies: "qz_history_chart=1");
+        context.WithScheduler();
+        GivenOneListedRow();
+        A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
+            .Returns(Hourly(Bucket(TwoOClock, succeeded: 1, p50: 100, p95: 100, max: 100)));
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=run-statistics]").Should().ContainSingle());
+        page.Find("[data-testid=history-chart-toggle]").GetAttribute("aria-expanded").Should().Be("true");
     }
 
     private IRenderedComponent<JobDetail> RenderJobDetail()

@@ -42,6 +42,9 @@ internal sealed class SchedulerState
     /// <summary>Whether the navigation is folded to its icon rail: <c>1</c> or <c>0</c>.</summary>
     internal const string SidebarCollapsedPreferenceKey = "qz_sidebar_collapsed";
 
+    /// <summary>Whether the History page's chart is open under its figures: <c>1</c> or <c>0</c>.</summary>
+    internal const string HistoryChartOpenPreferenceKey = "qz_history_chart";
+
     /// <summary>
     /// The cookie the picker writes the selected scheduler's key into, so the next visit opens on it.
     /// </summary>
@@ -73,9 +76,14 @@ internal sealed class SchedulerState
             selectedTimeZoneId = NormalizeTimeZoneId(timeZoneCookie);
         }
 
-        if (ParseSidebarCollapsed(httpContext.Request.Cookies[SidebarCollapsedPreferenceKey]) is bool collapsed)
+        if (ParseFlag(httpContext.Request.Cookies[SidebarCollapsedPreferenceKey]) is bool collapsed)
         {
             SidebarCollapsed = collapsed;
+        }
+
+        if (ParseFlag(httpContext.Request.Cookies[HistoryChartOpenPreferenceKey]) is bool chartOpen)
+        {
+            HistoryChartOpen = chartOpen;
         }
 
         string? schedulerCookie = httpContext.Request.Cookies[SchedulerCookieName];
@@ -257,24 +265,32 @@ internal sealed class SchedulerState
     /// <summary>Whether the navigation is folded to its icon rail.</summary>
     public bool SidebarCollapsed { get; set; }
 
-    /// <summary>The theme, the time zone and the sidebar as they stand.</summary>
-    public DisplayPreferences DisplayPreferences => new(SelectedTheme, SelectedTimeZoneId, SidebarCollapsed);
+    /// <summary>
+    /// Whether the History page's chart is open under its figures. Closed until the visitor opens it, so the listing
+    /// starts on the first screen (maintainers/dashboard-ui.md).
+    /// </summary>
+    public bool HistoryChartOpen { get; set; }
+
+    /// <summary>The theme, the time zone, the sidebar and the History chart's fold as they stand.</summary>
+    public DisplayPreferences DisplayPreferences => new(SelectedTheme, SelectedTimeZoneId, SidebarCollapsed, HistoryChartOpen);
 
     /// <summary>
-    /// Takes the theme, the time zone and the sidebar from <paramref name="preferences" />, each checked as a cookie's
-    /// would be.
+    /// Takes the theme, the time zone, the sidebar and the History chart's fold from <paramref name="preferences" />,
+    /// each checked as a cookie's would be.
     /// </summary>
     public void Apply(DisplayPreferences preferences)
     {
         SelectedTheme = preferences.Theme;
         SelectedTimeZoneId = preferences.TimeZoneId;
         SidebarCollapsed = preferences.SidebarCollapsed;
+        HistoryChartOpen = preferences.HistoryChartOpen;
     }
 
     /// <summary>
-    /// What a stored sidebar flag says, or <see langword="null" /> when it says nothing this dashboard wrote.
+    /// What a stored flag says, the sidebar's or the History chart's, or <see langword="null" /> when it says nothing
+    /// this dashboard wrote.
     /// </summary>
-    public static bool? ParseSidebarCollapsed(string? value)
+    public static bool? ParseFlag(string? value)
     {
         if (string.Equals(value, "1", StringComparison.Ordinal) || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
         {

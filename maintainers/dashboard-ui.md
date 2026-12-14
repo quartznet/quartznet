@@ -20,7 +20,12 @@ under its notes, its tiles and its rare actions: the History listing once starte
    or within 340 px under a `FilterCard` of two rows. Only the page's own controls stand above it.
 4. **A notice that stays may push it down.** The budget is measured on the quiet page: the rows of the
    notices listed below are subtracted.
-5. **A number is said once.** A figure a chart's header already gives is not a tile as well.
+5. **A number is said once.** A figure a chart's header already gives is not a tile as well. A listing's
+   figures are one line over it (`qz-figures`, as on History), not a row of tiles.
+6. **An optional panel folds where it stands, closed.** History's chart opens under its figures. What the
+   visitor opens is a display preference, kept as the theme is: in `localStorage` and in a cookie of the
+   same name, which the prerender reads, so the page arrives painted with it and nothing moves afterwards.
+   There is no setting that hides elements.
 
 ## Shapes
 

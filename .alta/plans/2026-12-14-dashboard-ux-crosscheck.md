@@ -156,9 +156,9 @@ One pull request each, ranked by what a visitor gains. Each gets its `quartz-rev
 
 **Phase 1: the page that fails**
 
-- [ ] 2. History: the listing directly under the filters, the figures as one line that opens the chart, the tiles removed.
+- [x] 2. History: the listing directly under the filters, the figures as one line that opens the chart, the tiles removed. Measured after the change at 1440×900: the listing starts at 328 px (1,023 before) and shows 8 whole rows (0 before); one `[data-qz-main]`, no console error, in both themes and at 1280 and 1024.
   - *Acceptance:* the listing starts at 330 px or less (1,023 today) and shows at least 7 whole rows (0 today) at 1440×900 with no filter applied.
-  - *Guards:* `HistoryPageTest`: the marked element is the listing, no `.qz-stat-card` or `.qz-run-chart` precedes it in document order, each figure is drawn once, `#misfires` is still there (the Overview links to it).
+  - *Guards:* in `RunStatisticsChartTest`, beside the History chart's other cases: the marked element is the listing, no `.qz-stat-card` or `.qz-run-chart` is drawn until the chart is opened, each figure is drawn once (the opened chart leaves out its own summary), `#misfires` is still there (the Overview links to it), and the fold is written to and read from the `qz_history_chart` preference.
   - *Does not:* change the chart, the filters, the columns, the Misfires section or the refresh cadence.
 
 **Phase 2: density and actions**

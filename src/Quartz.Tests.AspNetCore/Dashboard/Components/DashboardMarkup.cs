@@ -22,6 +22,19 @@ internal static class DashboardMarkup
     }
 
     /// <summary>
+    /// The value of the figure with the given label in a listing's line of figures, as the History page's
+    /// <c>126 runs · 20.6 % succeeded</c>: labelled rather than positional, since the line's figures differ with what
+    /// the source can count.
+    /// </summary>
+    public static string Figure<TComponent>(this IRenderedComponent<TComponent> component, string label)
+        where TComponent : IComponent
+    {
+        IElement? figure = component.FindAll(".qz-figure").FirstOrDefault(element => string.Equals(element.GetAttribute("data-figure"), label, StringComparison.Ordinal));
+        return figure?.QuerySelector("strong")?.TextContent.Trim()
+               ?? throw new InvalidOperationException($"The page rendered no figure labelled '{label}'.");
+    }
+
+    /// <summary>
     /// The <c>href</c> of the link wrapping the <c>StatCard</c> with the given title, or
     /// <see langword="null" /> when that tile is not a link. Titled rather than positional, because
     /// several tiles are links and a bare selector would silently read whichever came first.
