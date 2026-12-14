@@ -170,7 +170,7 @@ internal sealed class ClusterManager
 
             // Read after the claim at the top, a full fence: an Initialize that publishes its thread later sees
             // the claim, and stops the thread itself.
-            Interlocked.Exchange(ref taskScheduler, null)?.Dispose();
+            Interlocked.Exchange(ref taskScheduler, value: null)?.Dispose();
 
             if (task is null)
             {
