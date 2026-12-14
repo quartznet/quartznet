@@ -357,6 +357,20 @@ internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSo
     /// <summary>
     /// Calls the equivalent method on the 'proxied' <see cref="QuartzScheduler" />.
     /// </summary>
+    public ValueTask<DateTimeOffset?> RescheduleJobWith(
+        TriggerKey triggerKey,
+        ITrigger newTrigger,
+        RescheduleJobOptions options = default,
+        CancellationToken cancellationToken = default)
+    {
+        return enlistmentSource is null
+            ? scheduler.RescheduleJobWith(triggerKey, newTrigger, options, cancellationToken)
+            : WithEnlistment(static (qs, s, ct) => qs.RescheduleJobWith(s.triggerKey, s.newTrigger, s.options, ct), (triggerKey, newTrigger, options), cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls the equivalent method on the 'proxied' <see cref="QuartzScheduler" />.
+    /// </summary>
     public ValueTask<bool> UpdateTriggerDetails(
         TriggerKey triggerKey,
         TriggerDetailsUpdate update,

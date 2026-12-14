@@ -500,7 +500,7 @@ internal sealed class AgentCarrier
         handlers[SchedulerRoutes.UnscheduleJob] = call => call.Json(SchedulerOperations.UnscheduleJob(call.Scheduler, call.TriggerKey(), call.Token));
         handlers[SchedulerRoutes.UnscheduleJobs] = call => call.Json(SchedulerOperations.UnscheduleJobs(call.Scheduler, call.Body<UnscheduleJobsRequest>(), call.Token));
         handlers[SchedulerRoutes.UnscheduleJobsByGroup] = call => call.Json(SchedulerOperations.UnscheduleJobsByGroup(call.Scheduler, call.Groups(), call.Token));
-        handlers[SchedulerRoutes.RescheduleJob] = call => call.Json(SchedulerOperations.RescheduleJob(call.Scheduler, call.TriggerKey(), call.Body<RescheduleJobRequest>(), call.Token));
+        handlers[SchedulerRoutes.RescheduleJob] = call => call.Json(SchedulerOperations.RescheduleJob(call.Scheduler, call.TriggerKey(), call.Body<RescheduleJobRequest>(), authenticatedUser: null, call.Token));
         handlers[SchedulerRoutes.UpdateTriggerDetails] = call => call.Json(SchedulerOperations.UpdateTriggerDetails(call.Scheduler, call.TriggerKey(), call.Body<UpdateTriggerDetailsRequest>(), call.Token));
         handlers[SchedulerRoutes.BackfillTrigger] = call => call.JsonOrNotFound(
             SchedulerOperations.BackfillTrigger(call.Scheduler, call.TriggerKey(), call.Body<BackfillRequest>(), authenticatedUser: null, call.Token),

@@ -73,6 +73,9 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
     /// <summary>The first version whose schedule routes store a trigger paused.</summary>
     private static readonly Version FirstStoringPausedVersion = new(4, 4);
 
+    /// <summary>The first version whose reschedule route keeps a pause, or stores one (#4581).</summary>
+    private static readonly Version FirstReschedulingPausedVersion = new(4, 11);
+
     private readonly WireClient wire;
 
     /// <summary>What the host's history is read over, for a wait for a firing; see <see cref="History" />.</summary>
@@ -84,6 +87,9 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
 
     /// <summary>Whether the host has been found to be 4.4 or later; see <see cref="RequireStoringPaused" />.</summary>
     private volatile bool hostStoresPaused;
+
+    /// <summary>Whether the host has been found to be 4.11 or later; see <see cref="HostReschedulesPaused" />.</summary>
+    private volatile bool hostReschedulesPaused;
 
     /// <param name="schedulerName">Name of the scheduler, must be same as the remote scheduler.</param>
     /// <param name="httpClient">The client to call the remote scheduler with.</param>
@@ -688,6 +694,72 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
         ).ConfigureAwait(false);
 
         return result.FirstFireTimeUtc;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A host at 4.11 or later is sent the options with the reschedule, and decides the pause in the replace
+    /// as a local scheduler does. An older host would ignore them, so the host's version is read first, and
+    /// for an older one the pause is kept in separate calls, as <see cref="IScheduler.RescheduleJobWith" />'s
+    /// default keeps it: the trigger's state and pause are read, it is rescheduled, and the replacement is
+    /// paused again. Correct, and not atomic.
+    /// </remarks>
+    public async ValueTask<DateTimeOffset?> RescheduleJobWith(TriggerKey triggerKey, ITrigger newTrigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(triggerKey);
+        ArgumentNullException.ThrowIfNull(newTrigger);
+
+        if (options.SaysNothing)
+        {
+            return await RescheduleJob(triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Built first, so a key no route can carry is refused before the host is asked anything.
+        WireRequest reschedule = At(SchedulerRoutes.RescheduleJob, triggerKey);
+        if (await HostReschedulesPaused(cancellationToken).ConfigureAwait(false))
+        {
+            RescheduleJobResponse result = await wire.SendAndRead<RescheduleJobRequest, RescheduleJobResponse>(
+                reschedule,
+                RescheduleJobRequest.From(newTrigger, options),
+                cancellationToken
+            ).ConfigureAwait(false);
+
+            return result.FirstFireTimeUtc;
+        }
+
+        (bool pause, PauseDetails? details) = await options.PauseToApplyAfterReplace(
+            () => GetTriggerState(triggerKey, cancellationToken),
+            () => GetTriggerPause(triggerKey, cancellationToken)).ConfigureAwait(false);
+
+        DateTimeOffset? firstFireTimeUtc = await RescheduleJob(triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
+        if (firstFireTimeUtc is not null && pause)
+        {
+            await PauseTriggerWith(newTrigger.Key, details, cancellationToken).ConfigureAwait(false);
+        }
+
+        return firstFireTimeUtc;
+    }
+
+    /// <summary>
+    /// Whether the host keeps a pause through its reschedule route, read from its scheduler details. A 4.11
+    /// answer is kept, so the read happens once per client; an older one is not, so a host upgraded under a
+    /// running client is noticed.
+    /// </summary>
+    private async ValueTask<bool> HostReschedulesPaused(CancellationToken cancellationToken)
+    {
+        if (hostReschedulesPaused)
+        {
+            return true;
+        }
+
+        SchedulerDto details = await GetSchedulerDetails(cancellationToken).ConfigureAwait(false);
+        if (Version.TryParse(details.Statistics?.Version, out Version? version) && version >= FirstReschedulingPausedVersion)
+        {
+            hostReschedulesPaused = true;
+            return true;
+        }
+
+        return false;
     }
 
     /// <inheritdoc />

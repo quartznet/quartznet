@@ -79,19 +79,10 @@
         <p data-testid="reschedule-schedule">@(pending.DescribeSchedule() ?? ScheduleForm.Describe(Form!.Kind)), first at @FirstFireText(pending).</p>
         <ul class="qz-reschedule-effects" data-testid="reschedule-effects">
             <li>The trigger is replaced: its previous fire time, its count of fires and a pending retry are reset.</li>
-            @if (State == TriggerState.Paused && GroupKeepsPaused)
-            {
-                @* Only the line that applies: a replacement takes the state its group gives it, which is paused here. *@
-                <li data-testid="reschedule-group-paused">Its group is paused, so it stays paused.</li>
-            }
-            else if (State == TriggerState.Paused)
+            @if (State == TriggerState.Paused)
             {
                 @* Only the line that applies: a trigger that is not paused stays as it is. *@
-                <li data-testid="reschedule-keeps-pause">
-                    It is paused, and a replacement takes the state its group gives it, so it would come back unpaused.
-                    The dashboard pauses it again@(PauseKept). The pause is dated now: no operation carries a pause's
-                    time over.
-                </li>
+                <li data-testid="reschedule-keeps-pause">@KeepsPauseLine</li>
             }
         </ul>
         <DeclaredAtStartupNote Declared="@DeclaredAtStartup" />
@@ -158,20 +149,13 @@
     [Parameter]
     public bool? DeclaredAtStartup { get; set; }
 
-    /// <summary>The trigger's state as the page read it: a paused trigger is paused again after the reschedule.</summary>
+    /// <summary>The trigger's state as the page read it, which the dialog says a paused trigger keeps.</summary>
     [Parameter]
     public TriggerState State { get; set; }
 
-    /// <summary>What the trigger's pause recorded, which the pause it is given again keeps.</summary>
+    /// <summary>What the trigger's pause recorded, which the replacement keeps with the pause.</summary>
     [Parameter]
     public PauseInfo? Pause { get; set; }
-
-    /// <summary>
-    /// Whether the trigger's group, or its job's, is paused as the page read it, so a replacement stays paused and
-    /// nothing has to be set again. The save still asks the trigger's state after the reschedule before it pauses.
-    /// </summary>
-    [Parameter]
-    public bool GroupKeepsPaused { get; set; }
 
     /// <summary>Raised once a reschedule has been applied, so the page can read the trigger again.</summary>
     [Parameter]
@@ -179,14 +163,42 @@
 
     private TimeProvider Clock => Services.GetService<TimeProvider>() ?? TimeProvider.System;
 
-    /// <summary>What the pause set again keeps of the one the trigger has: its reason and who asked.</summary>
-    private string PauseKept => (Pause?.Reason, Pause?.RequestedBy) switch
+    /// <summary>
+    /// Whether the trigger's own group is paused as the page read it. Said in the dialog only: the reschedule keeps the
+    /// pause whatever paused it.
+    /// </summary>
+    [Parameter]
+    public bool TriggerGroupPaused { get; set; }
+
+    /// <summary>Whether its job's group is paused as the page read it, said in the dialog as the trigger group is.</summary>
+    [Parameter]
+    public bool JobGroupPaused { get; set; }
+
+    /// <summary>
+    /// The dialog's line for a paused trigger, with what the kept pause records: the record the trigger answers, its own
+    /// or its group's. A paused group is said as a fact of its own, before the record: the store cannot say whose record
+    /// it is, so the record is never put in the group's name.
+    /// </summary>
+    private string KeepsPauseLine
     {
-        ({ Length: > 0 } reason, { Length: > 0 } who) => " with its reason (" + reason + ") and who asked (" + who + ")",
-        ({ Length: > 0 } reason, _) => " with its reason (" + reason + ")",
-        (_, { Length: > 0 } who) => " with who asked (" + who + ")",
-        _ => string.Empty,
-    };
+        get
+        {
+            string? reason = Pause?.Reason is { Length: > 0 } r ? r : null;
+            string? who = Pause?.RequestedBy is { Length: > 0 } w ? w : null;
+
+            string kept = (reason, who) switch
+            {
+                ({ } because, { } asker) => $"It is paused, and stays paused with its reason ({because}) and who asked ({asker}).",
+                ({ } because, null) => $"It is paused, and stays paused with its reason ({because}).",
+                (null, { } asker) => $"It is paused, and stays paused, as {asker} asked.",
+                _ => "It is paused, and stays paused.",
+            };
+
+            return TriggerGroupPaused ? "Its group is paused. " + kept
+                : JobGroupPaused ? "Its job's group is paused. " + kept
+                : kept;
+        }
+    }
 
     /// <summary>The first fire in the zone the schedule is read in, with its offset, as the preview lists it.</summary>
     private string FirstFireText(ITrigger trigger)
@@ -326,8 +338,8 @@
     }
 
     /// <summary>
-    /// Reschedules, and pauses the trigger again when it was paused: the replacement takes the state its group gives
-    /// it, which would otherwise undo a pause the operator set.
+    /// Reschedules, keeping the trigger's pause (#4581): the store decides it in the replace, from the trigger as it is
+    /// then, so a pause or resume another operator made while this edit was open stands.
     /// </summary>
     private async Task ConfirmAsync()
     {
@@ -359,14 +371,9 @@
         _saving = true;
         try
         {
-            await Api.RescheduleJob(schedulerName, TriggerKey, new RescheduleRequest(trigger));
+            await Api.RescheduleJob(schedulerName, TriggerKey, new RescheduleRequest(trigger) { KeepPause = true });
             ActionLog.Record(schedulerName, "RescheduleTrigger", target, succeeded: true, change);
             Toasts.Success("Rescheduled trigger " + target + ".");
-
-            if (State == TriggerState.Paused)
-            {
-                await PauseAgainAsync(schedulerName, target);
-            }
 
             _restart = true;
             await OnSaved.InvokeAsync();
@@ -384,30 +391,6 @@
         {
             _saving = false;
             _focusSave = true;
-        }
-    }
-
-    /// <summary>
-    /// The pause the trigger had, set again with its reason and who asked, once the reschedule has unpaused it. A group
-    /// pause keeps the replacement paused already, so nothing is set then.
-    /// </summary>
-    private async Task PauseAgainAsync(string schedulerName, string target)
-    {
-        try
-        {
-            if (await Api.GetTriggerState(schedulerName, TriggerKey) == TriggerState.Paused)
-            {
-                return;
-            }
-
-            PauseDetails details = new() { Reason = Pause?.Reason, RequestedBy = Pause?.RequestedBy };
-            bool paused = await Api.PauseTriggerWith(schedulerName, TriggerKey, details);
-            ActionLog.Record(schedulerName, "PauseTrigger", target, succeeded: paused, "kept across the reschedule");
-        }
-        catch (Exception ex)
-        {
-            ActionLog.Failed(schedulerName, "PauseTrigger", target, ex, detail: "kept across the reschedule");
-            Toasts.Error("Rescheduled trigger " + target + ", but it could not be paused again: " + ex.Message);
         }
     }
 

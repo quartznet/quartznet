@@ -479,6 +479,7 @@ namespace Quartz.Dashboard.Services
     public sealed record RescheduleRequest : System.IEquatable<Quartz.Dashboard.Services.RescheduleRequest>
     {
         public RescheduleRequest(Quartz.ITrigger NewTrigger) { }
+        public bool KeepPause { get; init; }
         public Quartz.ITrigger NewTrigger { get; init; }
     }
     public sealed record ScheduleJobRequest : System.IEquatable<Quartz.Dashboard.Services.ScheduleJobRequest>

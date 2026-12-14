@@ -352,5 +352,17 @@ public sealed class TriggerScheduledOnceTest
             Rescheduled.Add(triggerKey);
             return base.RescheduleJob(triggerKey, newTrigger, cancellationToken);
         }
+
+        // The member the processor reschedules a declared trigger through, keeping its pause (#4581). The base
+        // forwards it to the inner scheduler without passing RescheduleJob above, so it is counted here too.
+        public override ValueTask<DateTimeOffset?> RescheduleJobWith(
+            TriggerKey triggerKey,
+            ITrigger newTrigger,
+            RescheduleJobOptions options = default,
+            CancellationToken cancellationToken = default)
+        {
+            Rescheduled.Add(triggerKey);
+            return base.RescheduleJobWith(triggerKey, newTrigger, options, cancellationToken);
+        }
     }
 }

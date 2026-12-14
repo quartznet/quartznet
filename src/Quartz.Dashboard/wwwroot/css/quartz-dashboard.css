@@ -5381,6 +5381,8 @@
 
 .qz-confirm-dialog.qz-reschedule-dialog {
     max-width: 480px;
+    /* A reason or a recurrence rule that is one long token, a URL, wraps rather than scrolls the dialog sideways. */
+    overflow-wrap: anywhere;
 }
 
 /* On a phone every field takes the row, and the grid's 180px minimum no longer pushes past a 320px screen. */

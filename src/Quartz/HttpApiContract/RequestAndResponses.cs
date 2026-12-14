@@ -387,6 +387,58 @@ internal record TriggerJobRequest(JobDataMap? JobData, string? RequestedBy = nul
 // When updating these, make same changes also into Quartz.AspNetCore.HttpApi.OpenApi.RescheduleJobRequest
 internal record RescheduleJobRequest(ITrigger NewTrigger) : IValidatable
 {
+    /// <summary>
+    /// Whether the replacement keeps the pause of the trigger it replaces, as
+    /// <see cref="RescheduleJobOptions.KeepPause" /> says it.
+    /// </summary>
+    /// <remarks>
+    /// Optional, with the pause members beside it, so a body without them means what it always did. A host
+    /// older than 4.11 ignores all four and resumes a trigger paused on its own, which is why
+    /// <c>HttpScheduler</c> asks the host's version before it sends them.
+    /// </remarks>
+    public bool KeepPause { get; init; }
+
+    /// <summary>
+    /// Whether the replacement is stored paused, as <see cref="RescheduleJobOptions.Paused" /> says it.
+    /// </summary>
+    public bool Paused { get; init; }
+
+    /// <inheritdoc cref="RescheduleJobOptions.PauseReason" />
+    public string? PauseReason { get; init; }
+
+    /// <inheritdoc cref="RescheduleJobOptions.PauseRequestedBy" />
+    public string? PauseRequestedBy { get; init; }
+
+    /// <summary>
+    /// The options the body asks for, with <paramref name="authenticatedUser" /> as the pause's requester when
+    /// the body gives a reason and names no requester, as for a schedule body.
+    /// </summary>
+    public RescheduleJobOptions AsOptions(string? authenticatedUser)
+    {
+        PauseDetails? details = KeySetPause.Details(PauseReason, PauseRequestedBy, authenticatedUser);
+        return new RescheduleJobOptions
+        {
+            KeepPause = KeepPause,
+            Paused = Paused,
+            PauseReason = details?.Reason,
+            PauseRequestedBy = details?.RequestedBy
+        };
+    }
+
+    /// <summary>
+    /// The body <c>HttpScheduler</c> sends for <paramref name="options" />.
+    /// </summary>
+    public static RescheduleJobRequest From(ITrigger newTrigger, RescheduleJobOptions options)
+    {
+        return new RescheduleJobRequest(newTrigger)
+        {
+            KeepPause = options.KeepPause,
+            Paused = options.Paused,
+            PauseReason = options.PauseReason,
+            PauseRequestedBy = options.PauseRequestedBy
+        };
+    }
+
     public IEnumerable<string> Validate()
     {
         if (NewTrigger is null)

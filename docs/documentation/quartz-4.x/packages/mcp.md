@@ -102,7 +102,7 @@ most 200; above is refused, never cut) and answer `hasMore`.
 | `trigger_job` | `TriggerJob`, without data | Operate | `group`, `name` |
 | `interrupt` | `InterruptJobInstance` | Operate | `fireInstanceId` |
 | `reset_trigger_from_error` | `ResetTriggerFromErrorState` | Operate | `group`, `name` |
-| `reschedule` | `RescheduleJob` | Administer | `group`, `name`, `cronExpression`, `timeZone`, `confirmationToken` |
+| `reschedule` | `RescheduleJob` | Administer | `group`, `name`, `cronExpression`, `timeZone`, `confirmationToken`. From 4.11 a paused trigger [stays paused](../how-tos/rescheduling-jobs.md#keeping-a-pause), with its reason, who asked and when |
 | `unschedule` | `UnscheduleJob` | Administer | `group`, `name`, `confirmationToken` |
 
 Every schema says `additionalProperties: false`, and an unknown argument is refused by name. The reading tools carry

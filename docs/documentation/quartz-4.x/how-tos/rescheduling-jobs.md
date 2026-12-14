@@ -49,8 +49,9 @@ if (next is null)
 <!-- endSnippet -->
 
 Everything derived from the old trigger resets: `PreviousFireTimeUtc` is empty, a `SimpleTrigger`'s repeat
-count starts over, a pending retry is dropped, and a paused trigger takes whatever state its new group
-implies. A process start keeps most of it: see [What a start keeps](#what-a-start-keeps).
+count starts over, and a pending retry is dropped. The replacement takes the state its groups give it, so a
+trigger paused on its own is resumed unless the call [keeps the pause](#keeping-a-pause). A process start keeps
+most of it: see [What a start keeps](#what-a-start-keeps).
 
 A firing already running is not touched: it completes as the old trigger, and in a persistent store its
 fired-trigger record stays until then, so a job that requested recovery is still recovered if the node dies.
@@ -62,6 +63,54 @@ In a cluster, a node may hold the old trigger acquired for its next fire time. T
 acquisition (4.8): the node does not fire its copy of the old trigger, and the replacement fires on the next
 acquisition of any node. A `ScheduleJob` or `ScheduleTrigger` that replaces a stored trigger does the same.
 The old trigger never fires after `RescheduleJob` returns, and is never written back.
+
+### Keeping a pause
+
+From 4.11, `RescheduleJobWith` takes `RescheduleJobOptions`. `KeepPause` keeps the pause of the trigger it
+replaces:
+
+<!-- snippet: sample_rescheduling_keep_pause -->
+```csharp
+// A paused trigger stays paused, with its reason, who asked and when; one that is not paused is
+// rescheduled as RescheduleJob reschedules it.
+DateTimeOffset? firstFire = await scheduler.RescheduleJobWith(
+    new TriggerKey("nightly", "reports"),
+    replacement,
+    RescheduleJobOptions.KeepingPause,
+    cancellationToken);
+```
+<!-- endSnippet -->
+
+`Paused`, `PauseReason` and `PauseRequestedBy` store the replacement paused with a record of its own, and win
+over `KeepPause`:
+
+<!-- snippet: sample_rescheduling_store_paused -->
+```csharp
+// Paused with a record of its own, whatever the trigger it replaces was.
+await scheduler.RescheduleJobWith(
+    new TriggerKey("nightly", "reports"),
+    replacement,
+    new RescheduleJobOptions { PauseReason = "new schedule under review", PauseRequestedBy = "alice" },
+    cancellationToken);
+```
+<!-- endSnippet -->
+
+| The trigger replaced | With `KeepPause` | With `Paused` or a text |
+|---|---|---|
+| Paused, on its own or through its group | Paused, with the record `GetTriggerPause` answered: reason, who asked and when | Paused, with the call's record |
+| Not paused: normal, blocked, in error or complete | As `RescheduleJob` stores it | Paused, with the call's record |
+
+* **The store decides in the replace**, under its lock. A pause or resume made while the call runs is not lost,
+  and the replacement is never acquirable unpaused.
+* A replacement whose job is running is paused-blocked. A continuation waits for its parent: `KeepPause` leaves it
+  awaiting, and `Paused` is refused.
+* A trigger paused only through its group stays paused under its own key either way. Renamed into a group that
+  is not paused, it is paused on its own.
+* `Paused` announces `TriggerPaused` to scheduler listeners. A kept pause is not announced again.
+* Default options are `RescheduleJob`.
+* A scheduler or a store written against an earlier 4.x keeps the pause in three calls: read it, reschedule,
+  pause again. A due trigger can fire in between, and the pause is dated anew. `HttpScheduler` does the same
+  for a host older than 4.11.
 
 ## What a start keeps
 

@@ -150,11 +150,7 @@ public abstract class TriggerBase : IOperableTrigger, IEquatable<TriggerBase>
     private bool retryDeclinedForRoom;
 
     // An instruction to one ReplaceTrigger, set by the scheduling-data processor on a declared trigger it
-    // re-applies; see KeepsPauseOnReplace. Not serialized: it is not part of the trigger.
-    [NonSerialized]
-    private bool keepsPauseOnReplace;
-
-    // The second half of the same instruction; see ReplacesRunStateAsRead. Not serialized either.
+    // re-applies; see ReplacesRunStateAsRead. Not serialized: it is not part of the trigger.
     [NonSerialized]
     private TriggerRunStateAsRead? replacesRunStateAsRead;
 
@@ -517,33 +513,19 @@ public abstract class TriggerBase : IOperableTrigger, IEquatable<TriggerBase>
     }
 
     /// <summary>
-    /// Whether a store's <see cref="IJobStore.ReplaceTrigger" /> keeps the pause of the trigger this one
-    /// replaces: stored paused, with the replaced trigger's pause record, when that trigger is paused.
-    /// </summary>
-    /// <remarks>
-    /// Only the scheduling-data processor sets it, on a declared trigger it re-applies at a start, so a
-    /// redeploy does not resume a trigger an operator paused (#4128). An explicit <c>RescheduleJob</c> never
-    /// carries it, and its replacement takes the state its groups and job give it, as it always has. The
-    /// in-memory store clears it on the copy it keeps, so a trigger read back does not carry it.
-    /// </remarks>
-    internal bool KeepsPauseOnReplace
-    {
-        get => keepsPauseOnReplace;
-        set => keepsPauseOnReplace = value;
-    }
-
-    /// <summary>
     /// The run state of the stored trigger this one was worked out from, which a store's
     /// <see cref="IJobStore.ReplaceTrigger" /> holds the replace to: a stored trigger that has fired since
-    /// is left as it is, and the replace answers that it replaced nothing (#4324).
+    /// is left as it is, and the replace answers that it replaced nothing; one this trigger describes exactly
+    /// is left as it is, its state included, and the replace answers that it replaced it (#4324).
     /// </summary>
     /// <remarks>
-    /// Set by the scheduling-data processor alone, beside <see cref="KeepsPauseOnReplace" />, on a declared
-    /// trigger it re-applies at a start: it reads the stored trigger outside the store's lock and works the
-    /// replacement's fire times and count out from that read, and another node may fire the trigger in
-    /// between. On the answer that nothing was replaced it reads the trigger again and works the replacement
-    /// out once more. <see langword="null" /> for any other replace, which overwrites whatever is stored.
-    /// The in-memory store clears it on the copy it keeps, as it clears <see cref="KeepsPauseOnReplace" />.
+    /// Set by the scheduling-data processor alone, on a declared trigger it re-applies at a start: it reads the
+    /// stored trigger outside the store's lock and works the replacement's fire times and count out from that
+    /// read, and another node may fire the trigger in between. On the answer that nothing was replaced it reads
+    /// the trigger again and works the replacement out once more. <see langword="null" /> for any other replace,
+    /// which overwrites whatever is stored. The pause is not part of it: the processor asks for
+    /// <see cref="RescheduleJobOptions.KeepPause" /> (#4128). The in-memory store clears it on the copy it
+    /// keeps, so a trigger read back does not carry it.
     /// </remarks>
     internal TriggerRunStateAsRead? ReplacesRunStateAsRead
     {

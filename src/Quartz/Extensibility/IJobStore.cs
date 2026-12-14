@@ -362,7 +362,62 @@ public interface IJobStore
     /// 	<see langword="true" /> if a <see cref="ITrigger" /> was stored under
     /// <paramref name="triggerKey" /> and has been replaced by <paramref name="trigger" />.
     /// </returns>
+    /// <remarks>
+    /// The replacement takes the state its groups and its job give it, so a trigger paused on its own is
+    /// resumed. <see cref="ReplaceTriggerWith" /> keeps the pause, or stores one, when asked.
+    /// </remarks>
     ValueTask<bool> ReplaceTrigger(TriggerKey triggerKey, IOperableTrigger trigger, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="ReplaceTrigger" />, with what the replacement does with the pause of the trigger it
+    /// replaces. Added in 4.11, for <see cref="IScheduler.RescheduleJobWith" />.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A store decides the pause in the operation that replaces the trigger, from the trigger it replaces:
+    /// <see cref="RescheduleJobOptions.Paused" /> stores the replacement with that pause;
+    /// <see cref="RescheduleJobOptions.KeepPause" />, when the trigger replaced is paused, stores it paused
+    /// with the record <see cref="GetTriggerPause" /> answers for that trigger; anything else is
+    /// <see cref="ReplaceTrigger" />. Paused-blocked replaces paused while the job runs, and a continuation is
+    /// stored awaiting its parent whatever the options say. Every store Quartz ships does this.
+    /// </para>
+    /// <para>
+    /// A default interface member, so a store written against an earlier 4.x keeps working. The default reads
+    /// the trigger's state and pause, calls <see cref="ReplaceTrigger" />, and pauses the replacement with
+    /// <see cref="PauseTriggerWith" />: correct, and not atomic. The replacement can be acquired between the
+    /// replace and the pause, the pause is dated when it is made again, and a pause or resume made between the
+    /// read and the replace is lost. The scheduler calls
+    /// <see cref="ReplaceTrigger" /> for options that ask for nothing, so a store's own
+    /// <see cref="ReplaceTrigger" /> keeps its caller.
+    /// </para>
+    /// </remarks>
+    /// <param name="triggerKey">The <see cref="ITrigger"/> to be replaced.</param>
+    /// <param name="trigger">The new <see cref="ITrigger" /> to be stored.</param>
+    /// <param name="options">What the replacement does with the pause.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>What <see cref="ReplaceTrigger" /> returns.</returns>
+    async ValueTask<bool> ReplaceTriggerWith(TriggerKey triggerKey, IOperableTrigger trigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(triggerKey);
+        ArgumentNullException.ThrowIfNull(trigger);
+
+        if (options.SaysNothing)
+        {
+            return await ReplaceTrigger(triggerKey, trigger, cancellationToken).ConfigureAwait(false);
+        }
+
+        (bool pause, PauseDetails? details) = await options.PauseToApplyAfterReplace(
+            () => GetTriggerState(triggerKey, cancellationToken),
+            () => GetTriggerPause(triggerKey, cancellationToken)).ConfigureAwait(false);
+
+        bool replaced = await ReplaceTrigger(triggerKey, trigger, cancellationToken).ConfigureAwait(false);
+        if (replaced && pause)
+        {
+            await PauseTriggerWith(trigger.Key, details, cancellationToken).ConfigureAwait(false);
+        }
+
+        return replaced;
+    }
 
     /// <summary>
     /// Updates trigger metadata and selected settings without deleting/recreating

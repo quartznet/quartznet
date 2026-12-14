@@ -328,6 +328,12 @@ internal sealed class DeferredScheduler : IScheduler, ISharedExecutionGroupSourc
         return await target.RescheduleJob(triggerKey, newTrigger, cancellationToken).ConfigureAwait(false);
     }
 
+    public async ValueTask<DateTimeOffset?> RescheduleJobWith(TriggerKey triggerKey, ITrigger newTrigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        var target = await Resolve(cancellationToken).ConfigureAwait(false);
+        return await target.RescheduleJobWith(triggerKey, newTrigger, options, cancellationToken).ConfigureAwait(false);
+    }
+
     public async ValueTask<bool> UpdateTriggerDetails(TriggerKey triggerKey, TriggerDetailsUpdate update, CancellationToken cancellationToken = default)
     {
         var target = await Resolve(cancellationToken).ConfigureAwait(false);

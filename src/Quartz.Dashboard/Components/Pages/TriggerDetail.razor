@@ -255,7 +255,8 @@
                             DeclaredAtStartup="@_declaredAtStartup"
                             State="@_triggerState"
                             Pause="@_pause"
-                            GroupKeepsPaused="@GroupKeepsPaused"
+                            TriggerGroupPaused="@TriggerGroupPaused"
+                            JobGroupPaused="@JobGroupPaused"
                             OnSaved="OnRescheduledAsync" />
         }
     }
@@ -428,12 +429,15 @@
     private bool CanReschedule => Can(Routes.RescheduleJob);
 
     /// <summary>
-    /// Whether the trigger's group or its job's is paused, as the diagnosis read them: a replacement of the trigger then
-    /// stays paused, which the reschedule dialog says.
+    /// Whether the trigger's group is paused, as the diagnosis read it: the reschedule dialog then says the trigger is
+    /// paused by its group. Wording only; the reschedule keeps the pause whatever paused it.
     /// </summary>
-    private bool GroupKeepsPaused => _trigger is { } trigger && _diagnosisFacts is { } facts
-        && (facts.PausedTriggerGroups.Value?.Names.Contains(trigger.Key.Group) == true
-            || facts.PausedJobGroups.Value?.Names.Contains(trigger.JobKey.Group) == true);
+    private bool TriggerGroupPaused => _trigger is { } trigger
+        && _diagnosisFacts?.PausedTriggerGroups.Value?.Names.Contains(trigger.Key.Group) == true;
+
+    /// <summary>Whether its job's group is paused, as the diagnosis read it, for the same wording.</summary>
+    private bool JobGroupPaused => _trigger is { } trigger
+        && _diagnosisFacts?.PausedJobGroups.Value?.Names.Contains(trigger.JobKey.Group) == true;
 
     private TriggerKeyDto TriggerKey => new(Group, Name);
 
@@ -837,7 +841,7 @@
             target: DisplayValueHelper.FormatKey(Group, Name));
     }
 
-    /// <summary>The schedule editor has rescheduled the trigger, and paused it again where it was paused.</summary>
+    /// <summary>The schedule editor has rescheduled the trigger, keeping its pause.</summary>
     private async Task OnRescheduledAsync()
     {
         await LoadDataAsync(keepPage: true);

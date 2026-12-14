@@ -1212,24 +1212,22 @@ internal class XmlSchedulingDataProcessor
             KeepRunState(trigger, oldTrigger);
         }
 
-        if (trigger is not TriggerBase reapplied)
-        {
-            return await scheduler.RescheduleJob(trigger.Key, trigger, cancellationToken).ConfigureAwait(false);
-        }
-
         // A redeploy must not resume a trigger an operator paused (#4128), nor put back a fire time another
         // node fired since the read (#4324). The store decides both under its own lock, from the trigger it
-        // replaces; an application's own RescheduleJob carries neither instruction, ends an individual pause
-        // as it always has, and overwrites whatever is stored.
-        reapplied.KeepsPauseOnReplace = true;
-        reapplied.ReplacesRunStateAsRead = oldTrigger is null ? null : TriggerRunStateAsRead.Of(oldTrigger);
+        // replaces: the pause through the option any application can ask for (#4581), the read through an
+        // instruction on the trigger that only this processor gives.
+        if (trigger is not TriggerBase reapplied || oldTrigger is null)
+        {
+            return await scheduler.RescheduleJobWith(trigger.Key, trigger, RescheduleJobOptions.KeepingPause, cancellationToken).ConfigureAwait(false);
+        }
+
+        reapplied.ReplacesRunStateAsRead = TriggerRunStateAsRead.Of(oldTrigger);
         try
         {
-            return await scheduler.RescheduleJob(trigger.Key, trigger, cancellationToken).ConfigureAwait(false);
+            return await scheduler.RescheduleJobWith(trigger.Key, trigger, RescheduleJobOptions.KeepingPause, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            reapplied.KeepsPauseOnReplace = false;
             reapplied.ReplacesRunStateAsRead = null;
         }
     }

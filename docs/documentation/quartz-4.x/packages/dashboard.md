@@ -473,11 +473,11 @@ From 4.9, *Edit schedule* on a trigger's page reschedules a trigger of any of th
 - **A wrong field is said beside it**: an expression or rule that does not parse, a window that ends before it
   starts, no day ticked, an unknown time zone, a schedule that does not fire again.
 - **Save asks first.** The dialog says the trigger is replaced: its previous fire time, its count of fires and a
-  pending retry are reset, and the replacement takes the state its group gives it. See
-  [Rescheduling Jobs](../how-tos/rescheduling-jobs.md).
-- **A pause is kept.** A trigger paused on its own would come back unpaused, so the dashboard pauses it again,
-  with its reason and who asked. The pause is dated when it is set again: no operation carries a pause's time over.
-  A trigger its group keeps paused is left alone.
+  pending retry are reset. See [Rescheduling Jobs](../how-tos/rescheduling-jobs.md).
+- **A pause is kept**, with its reason, who asked and when (4.11). The editor reschedules with
+  [`KeepPause`](../how-tos/rescheduling-jobs.md#keeping-a-pause), so the store keeps the pause in the replace, and a
+  pause or resume another operator makes while the dialog is open stands. In 4.9 and 4.10 the dashboard paused the
+  trigger again, dated anew. A host older than 4.11, over HTTP or through an agent, is still paused again that way.
 - **The first fire is the edited schedule's first after now**, less what the calendar excludes, so a start long
   gone is not stored as a misfire. A simple trigger starts at that first fire, and its repeat count counts from
   there.

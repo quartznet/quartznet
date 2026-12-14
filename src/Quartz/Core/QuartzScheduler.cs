@@ -976,7 +976,7 @@ internal sealed class QuartzScheduler
         ApplyDefaultMisfireHandling(trig);
         ApplyDefaultTimeZone(trig);
         trig.Validate();
-        RefusePausedContinuation(trig, options);
+        RefusePausedContinuation(trig, options.Paused);
         RetryPolicyResolution.EnsureReadable(jobDetail);
 
         PrepareJobData(jobDetail.JobDataMap);
@@ -1080,9 +1080,9 @@ internal sealed class QuartzScheduler
     /// Refuses a continuation asked to be stored paused: it waits for its parent's firing rather than for
     /// a resume, and is released by that firing whatever a pause would have said.
     /// </summary>
-    private static void RefusePausedContinuation(IOperableTrigger trigger, ScheduleJobOptions options)
+    private static void RefusePausedContinuation(IOperableTrigger trigger, bool paused)
     {
-        if (options.Paused && !trigger.Continuation.IsNone)
+        if (paused && !trigger.Continuation.IsNone)
         {
             Throw.SchedulerException(
                 $"Trigger '{trigger.Key}' is a continuation, which waits for its parent rather than for a resume, so it cannot be stored paused.");
@@ -1107,7 +1107,7 @@ internal sealed class QuartzScheduler
         CancellationToken cancellationToken = default)
     {
         (IOperableTrigger trig, DateTimeOffset firstFireTimeUtc) = await PrepareTriggerToStore(trigger, cancellationToken).ConfigureAwait(false);
-        RefusePausedContinuation(trig, options);
+        RefusePausedContinuation(trig, options.Paused);
 
         // Replacing is the store's own operation, taken under the store's lock, so an upsert is one
         // call rather than a CheckExists / UnscheduleJob / ScheduleJob a caller has to serialize itself.
@@ -1364,7 +1364,7 @@ internal sealed class QuartzScheduler
                 ApplyDefaultMisfireHandling(trigger);
                 ApplyDefaultTimeZone(trigger);
                 trigger.Validate();
-                RefusePausedContinuation(trigger, options);
+                RefusePausedContinuation(trigger, options.Paused);
 
                 PrepareTriggerData(trigger);
 
@@ -1522,9 +1522,26 @@ internal sealed class QuartzScheduler
     /// name and group was not found and removed from the store, otherwise
     /// the first fire time of the newly scheduled trigger.
     /// </returns>
-    public async ValueTask<DateTimeOffset?> RescheduleJob(
+    public ValueTask<DateTimeOffset?> RescheduleJob(
         TriggerKey triggerKey,
         ITrigger newTrigger,
+        CancellationToken cancellationToken = default)
+    {
+        return RescheduleJobWith(triggerKey, newTrigger, default, cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="RescheduleJob" />, with what the replacement does with the pause of the trigger it replaces.
+    /// </summary>
+    /// <remarks>
+    /// The options go to the store with the replace, which decides the pause under its lock: options that ask
+    /// for nothing go through <see cref="IJobStore.ReplaceTrigger" />, as a plain reschedule always has, and any
+    /// others through <see cref="IJobStore.ReplaceTriggerWith" />. Nothing is read here first.
+    /// </remarks>
+    public async ValueTask<DateTimeOffset?> RescheduleJobWith(
+        TriggerKey triggerKey,
+        ITrigger newTrigger,
+        RescheduleJobOptions options = default,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(triggerKey);
@@ -1532,6 +1549,7 @@ internal sealed class QuartzScheduler
         ValidateState();
 
         var trigger = AsOperableTrigger(newTrigger);
+        RefusePausedContinuation(trigger, options.Paused);
         ITrigger? oldTrigger = await GetTrigger(triggerKey, cancellationToken).ConfigureAwait(false);
         if (oldTrigger is null)
         {
@@ -1587,11 +1605,22 @@ internal sealed class QuartzScheduler
 
         WarnOfWildcardSeconds(trigger);
 
-        if (await resources.JobStore.ReplaceTrigger(triggerKey, trigger, cancellationToken).ConfigureAwait(false))
+        bool replaced = options.SaysNothing
+            ? await resources.JobStore.ReplaceTrigger(triggerKey, trigger, cancellationToken).ConfigureAwait(false)
+            : await resources.JobStore.ReplaceTriggerWith(triggerKey, trigger, options, cancellationToken).ConfigureAwait(false);
+
+        if (replaced)
         {
             NotifySchedulerThread(newTrigger.NextFireTimeUtc);
             await NotifySchedulerListenersUnscheduled(triggerKey, cancellationToken).ConfigureAwait(false);
             await NotifySchedulerListenersScheduled(newTrigger, cancellationToken).ConfigureAwait(false);
+
+            // A pause of the options' own is announced, as a trigger scheduled paused is. A kept pause is the
+            // one already announced when it was made.
+            if (options.Paused)
+            {
+                await NotifySchedulerListenersPausedTrigger(trigger.Key, cancellationToken).ConfigureAwait(false);
+            }
         }
         else
         {

@@ -256,6 +256,27 @@ To answer `true`, store each trigger paused in the same operation as the rest of
 
 `DelegatingJobStore` answers what its inner store answers.
 
+### Replacing a trigger, keeping its pause
+
+From 4.11, `ReplaceTriggerWith(key, trigger, RescheduleJobOptions)` is what `RescheduleJobWith` calls, and what
+a start re-applies a declared trigger through, keeping its pause. The scheduler calls `ReplaceTrigger` for options
+that ask for nothing.
+
+| Your store | What happens |
+|---|---|
+| Does not override it, the default | Reads `GetTriggerState` and `GetTriggerPause`, calls `ReplaceTrigger`, then pauses the replacement with `PauseTriggerWith`. The replacement can be acquired in between, and the pause is dated anew |
+| Overrides it | Decides the pause in the same operation as the replace |
+
+To override it, decide from the trigger being replaced, under the lock the replace holds:
+
+* `Paused` or a text: store the replacement paused with that record, stamped as `PauseTriggerWith` stamps one.
+* `KeepPause`, when the trigger replaced is paused: store the replacement paused with the record `GetTriggerPause`
+  answers for it, its time included.
+* Otherwise, what `ReplaceTrigger` does. Paused-blocked while the job runs; a continuation stays awaiting.
+
+`DelegatingJobStore` forwards it. A store that wraps another without deriving from `DelegatingJobStore` forwards
+it too, or every start keeps a paused trigger's pause in three calls.
+
 ### Two properties that are answers, not settings
 
 `bool Clustered` and `bool SupportsPersistence` are read-only: they describe what the store *is*. A store

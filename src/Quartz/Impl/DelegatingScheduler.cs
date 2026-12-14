@@ -171,6 +171,12 @@ public class DelegatingScheduler : IScheduler, IBackfillingScheduler, IUpcomingF
     }
 
     /// <inheritdoc />
+    public virtual ValueTask<DateTimeOffset?> RescheduleJobWith(TriggerKey triggerKey, ITrigger newTrigger, RescheduleJobOptions options = default, CancellationToken cancellationToken = default)
+    {
+        return scheduler.RescheduleJobWith(triggerKey, newTrigger, options, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public virtual ValueTask<bool> UpdateTriggerDetails(TriggerKey triggerKey, TriggerDetailsUpdate update, CancellationToken cancellationToken = default)
     {
         return scheduler.UpdateTriggerDetails(triggerKey, update, cancellationToken);

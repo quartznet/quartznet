@@ -57,6 +57,27 @@ public sealed class McpConfirmationTest
         (await CronOf()).Should().Be("0 0 3 * * ?");
     }
 
+    /// <summary>
+    /// A confirmed reschedule keeps the pause of a paused trigger, with its record, decided by the store in the replace
+    /// (#4581): an agent editing a schedule does not resume a trigger an operator paused.
+    /// </summary>
+    [Test]
+    public async Task AConfirmedRescheduleKeepsThePauseOfAPausedTrigger()
+    {
+        McpClient admin = await Start();
+        await host!.Scheduler.PauseTriggerWith(trigger, new PauseDetails { Reason = "vendor outage", RequestedBy = "alice" });
+        PauseInfo? before = await host.Scheduler.GetTriggerPause(trigger);
+
+        JsonElement preview = McpTestHost.Answer(await Reschedule(admin, "0 0 3 * * ?"));
+        preview.GetProperty("preview").GetProperty("effects").EnumerateArray().Select(static x => x.GetString())
+            .Should().Contain("a paused trigger stays paused, with its reason");
+        McpTestHost.Answer(await Reschedule(admin, "0 0 3 * * ?", Token(preview))).GetProperty("applied").GetBoolean().Should().BeTrue();
+
+        (await CronOf()).Should().Be("0 0 3 * * ?");
+        (await host.Scheduler.GetTriggerState(trigger)).Should().Be(TriggerState.Paused, "the reschedule keeps the operator's pause");
+        (await host.Scheduler.GetTriggerPause(trigger)).Should().Be(before, "the pause is the operator's, its time included");
+    }
+
     [Test]
     public async Task ATokenForOtherArgumentsIsRefused()
     {

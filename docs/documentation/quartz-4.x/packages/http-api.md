@@ -199,7 +199,7 @@ Every path below is prefixed `{ApiPath}/schedulers/{name}`.
 | `POST` | `…/triggers/{triggerGroup}/{triggerName}/unschedule` | `{ applied }` |
 | `POST` | `…/triggers/unschedule` | `{ triggers }` |
 | `POST` | `…/triggers/unschedule-by-group` | `{ triggers }`; group matcher in the query string |
-| `POST` | `…/triggers/{triggerGroup}/{triggerName}/reschedule` | `{ firstFireTimeUtc }`; **`null`** when the trigger did not exist |
+| `POST` | `…/triggers/{triggerGroup}/{triggerName}/reschedule` | `{ firstFireTimeUtc }`; **`null`** when the trigger did not exist. From 4.11 it may [keep a pause](#a-reschedule-can-keep-a-pause) |
 | `POST` | `…/triggers/{triggerGroup}/{triggerName}/update-details` | `{ applied }`; edits the trigger [as a patch](#editing-a-trigger-in-place) |
 | `POST` | `…/triggers/{triggerGroup}/{triggerName}/backfill` | What it found and scheduled; [below](#backfilling-a-trigger). From 4.3 |
 
@@ -1114,6 +1114,29 @@ Content-Type: application/json
   first and throws `NotSupportedException` against one older than 4.4, having sent nothing.
 
 See [Scheduling a trigger paused](../how-tos/pausing-with-a-reason.md#scheduling-a-trigger-paused).
+
+### A reschedule can keep a pause
+
+From 4.11. The `…/reschedule` body takes the members of `RescheduleJobOptions` beside `newTrigger`:
+
+```http
+POST /quartz-api/schedulers/core/triggers/reports/nightly/reschedule
+Content-Type: application/json
+
+{ "newTrigger": { … }, "keepPause": true }
+```
+
+| Member | Means |
+|---|---|
+| `keepPause` | When the trigger replaced is paused, store the replacement paused with its record: reason, who asked and when |
+| `paused` | Store the replacement paused, whatever the trigger replaced was. Wins over `keepPause`. Either text sets it too |
+| `pauseReason` | The record's `reason` |
+| `pauseRequestedBy` | The record's `requestedBy`. Beside a reason, left out is the authenticated user's name |
+
+- The host's store decides the pause in the replace. See [Keeping a pause](../how-tos/rescheduling-jobs.md#keeping-a-pause).
+- A host older than 4.11 ignores all four, and the replacement takes the state its groups give it.
+  `AddQuartzHttpClient` reads the host's version first, and against an older host keeps the pause in separate
+  calls: it reads the pause, reschedules, and pauses again.
 
 ### A whole set of keys in one call
 
