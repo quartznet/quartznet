@@ -434,6 +434,9 @@ internal sealed class QuartzSchedulerThread
         // (#3797). Cleared rather than flow-suppressed, which would take every other AsyncLocal with it.
         Activity.Current = null;
 
+        // Nor is this loop inside that start: a Start or Shutdown it reaches waits for it like any other.
+        QuartzScheduler.ForgetStartInProgress();
+
         int acquiresFailed = 0;
 
         // The identity this loop takes job-store locks under, for the lifetime of the loop. No

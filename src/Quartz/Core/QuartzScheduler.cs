@@ -87,7 +87,74 @@ internal sealed class QuartzScheduler
     // enforce it; see ReportJobTimeoutNotEnforced.
     private int jobTimeoutNotEnforcedReported;
 
+    /// <summary>
+    /// When the first start completed and the scheduler first ran: what <see cref="RunningSince" /> answers.
+    /// <see langword="null" /> until then, after a first start that failed included.
+    /// </summary>
     private DateTimeOffset? initialStart;
+
+    /// <summary>
+    /// Lets one start at a time run, so that each continues from where the one before it stopped.
+    /// <see cref="Shutdown" /> passes through it too, once the start in progress has ended.
+    /// </summary>
+    private readonly SemaphoreSlim startGate = new(1, 1);
+
+    /// <summary>
+    /// Cancelled by <see cref="Shutdown" /> before it waits on <see cref="startGate" />, so that a start in
+    /// progress ends rather than holding the shutdown up. A start links it into the token its steps are
+    /// handed. Read only under <see cref="startGate" />, and disposed by the shutdown once it holds the gate,
+    /// when no start can read it any more.
+    /// </summary>
+    private readonly CancellationTokenSource shutdownSignal = new();
+
+    /// <summary>
+    /// The start running now, under <see cref="startGate" />, or <see langword="null" />. Compared with
+    /// <see cref="currentStart" /> to tell a call made from inside that start from one made beside it.
+    /// </summary>
+    private volatile object? startInProgress;
+
+    /// <summary>
+    /// The start the calling flow is inside of: set by a start for everything it calls, the store, the
+    /// plugins, the listeners. A call of <see cref="Start" /> or <see cref="Shutdown" /> from there must not
+    /// wait on <see cref="startGate" />, which that start holds.
+    /// </summary>
+    /// <remarks>
+    /// It flows, as any <see cref="AsyncLocal{T}" /> does, into work a step launches. The loops Quartz launches
+    /// clear it as they begin (<see cref="ForgetStartInProgress" />), as they clear <see cref="Activity.Current" />:
+    /// the firing loop, the misfire handler and the cluster check-in. Work a plugin or a store of somebody else's
+    /// launches keeps it, so a call from there while the start that launched it is still running does not wait.
+    /// That cannot deadlock, and that start stops at its next step if the call was a shutdown; once the start has
+    /// ended, the marker no longer matches and the call waits like any other.
+    /// </remarks>
+    private static readonly AsyncLocal<object?> currentStart = new();
+
+    /// <summary>
+    /// Clears the marker of the start in progress for the calling flow: what a loop the start launched calls first,
+    /// since nothing it does belongs to that start.
+    /// </summary>
+    internal static void ForgetStartInProgress()
+    {
+        currentStart.Value = null;
+    }
+
+    /// <summary>
+    /// Makes a start's move to <see cref="SchedulerStatus.Running" /> and a shutdown's claim one decision, so
+    /// that a start never goes Running once a shutdown has begun.
+    /// </summary>
+    private readonly Lock runningGate = new();
+
+    /// <summary>
+    /// Called by a start the moment it has made the scheduler Running, under <see cref="runningGate" />: a test holds a
+    /// start there to race a <see cref="Standby" /> or a second start against it. Null outside tests.
+    /// </summary>
+    internal Action? RunningDecidedForTesting { get; set; }
+
+    // The first start's steps that have completed, each once: the job store's SchedulerStarted, then the
+    // plugins in order, then the declared content's record. Read and written only under startGate.
+    private bool jobStoreStarted;
+    private int pluginsStarted;
+    private bool declaredContentSettled;
+
     private volatile ExecutionLimits? executionLimits;
 
     /// <summary>
@@ -349,6 +416,23 @@ internal sealed class QuartzScheduler
     /// be passed to the appropriate TriggerListener(s).
     /// </para>
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The first start is a sequence of steps, each of which completes once: the job store's
+    /// <see cref="IJobStore.SchedulerStarted" />, each plugin's <see cref="ISchedulerPlugin.Start" /> in
+    /// order, and the declared content's record, closed or pruned (#4412, #4415). A start after one that
+    /// failed continues from the step that failed, and runs none that completed; the scheduler is
+    /// <see cref="SchedulerStatus.Running" /> only once every step has. A start after
+    /// <see cref="Standby" /> runs none of them: it tells the store the scheduler resumed.
+    /// </para>
+    /// <para>
+    /// Starts run one at a time. One that finds another in progress waits for it, then continues from
+    /// where it stopped, or returns if it completed. <see cref="Shutdown" /> ends a start in progress
+    /// through its token and waits for it. A call made from inside a start, by the store, a plugin or a
+    /// listener, does not wait for that start: <see cref="Start" /> returns, and <see cref="Shutdown" />
+    /// goes on, the start stopping at its next step.
+    /// </para>
+    /// </remarks>
     public async ValueTask Start(CancellationToken cancellationToken = default)
     {
         SchedulerStatus current = status;
@@ -357,67 +441,222 @@ internal sealed class QuartzScheduler
             Throw.SchedulerException("The Scheduler cannot be restarted after Shutdown() has been called.");
         }
 
-        if (current == SchedulerStatus.Running)
+        // Nothing to start, so nothing to announce. Re-emitting Starting/Started and telling the job store
+        // the scheduler resumed would report transitions that did not happen, and a listener counting
+        // starts would count this one. And from inside a start, that start finishes the job.
+        if (current == SchedulerStatus.Running || IsInsideStartInProgress())
         {
-            // Nothing to start, so nothing to announce. Re-emitting Starting/Started and telling the job
-            // store the scheduler resumed would report transitions that did not happen, and a listener
-            // counting starts would count this one.
             return;
         }
 
-        await NotifySchedulerListenersStarting(cancellationToken).ConfigureAwait(false);
-
-        if (!initialStart.HasValue)
+        await startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            initialStart = this.resources.TimeProvider.GetUtcNow();
-            try
-            {
-                await resources.JobStore.SchedulerStarted(cancellationToken).ConfigureAwait(false);
-                await StartPlugins(cancellationToken).ConfigureAwait(false);
+            await StartHoldingGate(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            startGate.Release();
+        }
+    }
 
-                // After the plugins, whose scheduling files are declarations too, and before the loop is
-                // unpaused below, so this node never fires what the prune deletes (#4415). The record is
-                // closed either way: what it holds from here on is what this start declared (#4412).
-                if (resources.DeclaredContent is { Prunes: true } declared)
-                {
-                    UndeclaredContentPruner pruner = new(Scheduler, declared, resources.LoggerFactory.CreateLogger<UndeclaredContentPruner>());
-                    await pruner.Prune(cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    resources.DeclaredContent?.Close();
-                }
-            }
-            catch (SchedulerStartRefusedException)
+    /// <summary>
+    /// Whether the calling flow is inside the start that holds <see cref="startGate" /> now.
+    /// </summary>
+    /// <remarks>
+    /// Compared with the start in progress rather than read as a flag, because what a start calls can start
+    /// work of its own that outlives it, the store's loops and a plugin's timers among them, and that work
+    /// carries the value with it: once the start has ended, a call from there waits like any other.
+    /// </remarks>
+    internal bool IsInsideStartInProgress()
+    {
+        return currentStart.Value is { } start && ReferenceEquals(start, startInProgress);
+    }
+
+    private async ValueTask StartHoldingGate(CancellationToken cancellationToken)
+    {
+        // Again, now that this start is the only one: the start it waited for may have completed, or a
+        // shutdown may have begun meanwhile.
+        SchedulerStatus current = status;
+        if (current is SchedulerStatus.ShuttingDown or SchedulerStatus.Shutdown)
+        {
+            Throw.SchedulerException("The Scheduler cannot be restarted after Shutdown() has been called.");
+        }
+
+        if (current == SchedulerStatus.Running)
+        {
+            return;
+        }
+
+        object start = new();
+        object? outer = currentStart.Value;
+        currentStart.Value = start;
+        startInProgress = start;
+        try
+        {
+            // Every start announces itself, a start that continues a failed first start included, as a start
+            // after a refusal always has. SchedulerStarted is announced once the start has completed.
+            await NotifySchedulerListenersStarting(cancellationToken).ConfigureAwait(false);
+
+            if (initialStart is null)
             {
-                // Refused before the job store set anything up, so starting again is safe once the
-                // caller has fixed the cause. Leaving the marker latched would send the retry down the
-                // "already started" path, skipping job recovery, the misfire handler and cluster
-                // check-in while still starting the acquire loop. Only this one exception un-latches: a
-                // failure further in may already have created those, and re-running would orphan them.
-                initialStart = null;
-                throw;
+                await ContinueFirstStartUntilShutdown(cancellationToken).ConfigureAwait(false);
             }
+            else
+            {
+                // A SchedulerStarting listener may have shut the scheduler down, store included.
+                ThrowIfShutDownWhileStarting();
+                await resources.JobStore.SchedulerResumed(cancellationToken).ConfigureAwait(false);
+            }
+
+            // A shutdown that has begun, from inside this start or past its wait for it, may have torn down
+            // what the steps set up: the scheduler must not run over it. Decided under the gate the
+            // shutdown's claim takes, so that a start never goes Running once a shutdown has begun.
+            //
+            // The loop runs before the scheduler says it does. Standby takes no gate: one that reads Running
+            // pauses a loop that is already unpaused, and a start that finds Running finds the loop firing.
+            // Both calls are synchronous; starting the loop is idempotent, so a start after Standby is fine.
+            lock (runningGate)
+            {
+                if (Volatile.Read(ref shutdownInitiated) != 0)
+                {
+                    throw ShutDownWhileStarting(innerException: null);
+                }
+
+                // Before the loop starts, so a job it fires reads when the scheduler started; set only here,
+                // past the shutdown check, so a start that failed or was ended leaves it null.
+                initialStart ??= resources.TimeProvider.GetUtcNow();
+
+                schedThread.Start();
+                schedThread.TogglePause(pause: false);
+
+                status = SchedulerStatus.Running;
+                RunningDecidedForTesting?.Invoke();
+            }
+
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.SchedulerStarted(resources.GetUniqueIdentifier());
+            }
+
+            WarnIfSubscribedToTheLegacyDiagnosticListener();
+
+            // Still inside the start, so a listener that shuts the scheduler down from here does not wait on
+            // the gate this start holds.
+            await NotifySchedulerListenersStarted(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            startInProgress = null;
+            currentStart.Value = outer;
+        }
+    }
+
+    /// <summary>
+    /// Runs the first start's remaining steps on a token a shutdown cancels too, and says so when it was the
+    /// shutdown that ended them.
+    /// </summary>
+    /// <remarks>
+    /// A step only sees its token cancelled, so a store's own message would call a start the shutdown ended a
+    /// cancelled one; it stays the inner exception.
+    /// </remarks>
+    private async ValueTask ContinueFirstStartUntilShutdown(CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource stepsCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownSignal.Token);
+        try
+        {
+            await ContinueFirstStart(stepsCancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException e) when (shutdownSignal.IsCancellationRequested
+                                                   && !cancellationToken.IsCancellationRequested
+                                                   && e.CancellationToken != shutdownSignal.Token)
+        {
+            throw ShutDownWhileStarting(e);
+        }
+    }
+
+    /// <summary>
+    /// Runs the steps of the first start that have not completed, from the one a failed start stopped at.
+    /// </summary>
+    /// <remarks>
+    /// A step is recorded as complete only once it has returned, so a step that throws is run again by
+    /// the next start, and one that returned never is. Each step's own contract makes running it again safe:
+    /// a job store's <see cref="IJobStore.SchedulerStarted" /> releases what it set up when it throws, and a
+    /// plugin that threw from <see cref="ISchedulerPlugin.Start" /> is started again, the plugins before it
+    /// not. The record of what the declarations name stays open until the last step, so a plugin started
+    /// by a later start still declares into it.
+    /// </remarks>
+    private async ValueTask ContinueFirstStart(CancellationToken cancellationToken)
+    {
+        if (!jobStoreStarted)
+        {
+            // A SchedulerStarting listener may have shut the scheduler down: a store shut down is never started
+            // after it, where a clustered one would write a check-in row nothing removes.
+            ThrowIfShutDownWhileStarting();
+            await resources.JobStore.SchedulerStarted(cancellationToken).ConfigureAwait(false);
+            jobStoreStarted = true;
+        }
+
+        List<ISchedulerPlugin> plugins = resources.SchedulerPlugins;
+        while (pluginsStarted < plugins.Count)
+        {
+            ThrowIfShutDownWhileStarting();
+            await plugins[pluginsStarted].Start(cancellationToken).ConfigureAwait(false);
+            pluginsStarted++;
+        }
+
+        if (!declaredContentSettled)
+        {
+            ThrowIfShutDownWhileStarting();
+            await SettleDeclaredContent(cancellationToken).ConfigureAwait(false);
+            declaredContentSettled = true;
+        }
+    }
+
+    /// <summary>
+    /// Closes the record of what the declarations name, pruning the owned groups against it first when the
+    /// scheduler is set to.
+    /// </summary>
+    /// <remarks>
+    /// After the plugins, whose scheduling files are declarations too, and before the loop is unpaused, so
+    /// this node never fires what the prune deletes (#4415). The record is closed either way: what it holds
+    /// from here on is what this start declared (#4412). Both are safe to reach again: closing a closed
+    /// record does nothing, and a prune computes what is left to delete from what the store holds then, so
+    /// one cancelled half-way deletes the rest when it runs again.
+    /// </remarks>
+    private async ValueTask SettleDeclaredContent(CancellationToken cancellationToken)
+    {
+        if (resources.DeclaredContent is { Prunes: true } declared)
+        {
+            UndeclaredContentPruner pruner = new(Scheduler, declared, resources.LoggerFactory.CreateLogger<UndeclaredContentPruner>());
+            await pruner.Prune(cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            await resources.JobStore.SchedulerResumed(cancellationToken).ConfigureAwait(false);
+            resources.DeclaredContent?.Close();
         }
+    }
 
-        // Idempotent, so restarting after Standby is fine.
-        schedThread.Start();
-        schedThread.TogglePause(pause: false);
-
-        status = SchedulerStatus.Running;
-
-        if (logger.IsEnabled(LogLevel.Information))
+    /// <summary>
+    /// Ends a start at its next step once a shutdown has begun. A cancellation to the caller.
+    /// </summary>
+    /// <remarks>
+    /// Read only under <see cref="startGate" />, where <see cref="shutdownSignal" /> is not yet disposed.
+    /// </remarks>
+    private void ThrowIfShutDownWhileStarting()
+    {
+        if (shutdownSignal.IsCancellationRequested)
         {
-            logger.SchedulerStarted(resources.GetUniqueIdentifier());
+            throw ShutDownWhileStarting(innerException: null);
         }
+    }
 
-        WarnIfSubscribedToTheLegacyDiagnosticListener();
-
-        await NotifySchedulerListenersStarted(cancellationToken).ConfigureAwait(false);
+    private OperationCanceledException ShutDownWhileStarting(Exception? innerException)
+    {
+        return new OperationCanceledException(
+            $"The scheduler '{resources.Name}' was shut down while it was starting.",
+            innerException,
+            shutdownSignal.Token);
     }
 
     /// <summary>
@@ -566,9 +805,9 @@ internal sealed class QuartzScheduler
     }
 
     /// <summary>
-    /// Gets the running since.
+    /// When the scheduler's first start completed and it first ran; <see langword="null" /> until then, after
+    /// a first start that failed included. A start that continues a failed one sets it when it completes.
     /// </summary>
-    /// <value>The running since.</value>
     public DateTimeOffset? RunningSince => initialStart;
 
     /// <summary>
@@ -747,7 +986,8 @@ internal sealed class QuartzScheduler
     /// which ends on the way out is recorded rather than left for a peer to recover.
     /// </param>
     /// <param name="cancellationToken">
-    /// Bounds the wait for running jobs, and nothing else — the window above included. Cancelling it
+    /// Bounds the scheduler's two waits, and nothing else: for a start in progress (see
+    /// <see cref="EndStartInProgress" />), and for running jobs, the window above included. Cancelling it
     /// stops the scheduler waiting; it does not cancel the jobs, and it does not abandon the shutdown,
     /// which always runs to the end so that the job store, the plugins and the listeners are all told
     /// the scheduler has stopped.
@@ -757,13 +997,18 @@ internal sealed class QuartzScheduler
         CancellationToken cancellationToken = default)
     {
         // Atomic claim: two concurrent callers (say a hosted service's StopAsync and user code)
-        // must not both run the shutdown sequence — the steps below are not idempotent.
-        if (status == SchedulerStatus.Shutdown || Interlocked.Exchange(ref shutdownInitiated, 1) == 1)
+        // must not both run the shutdown sequence — the steps below are not idempotent. Under the gate a
+        // start goes Running under, so that one of the two decides: a start that has not gone Running by
+        // now never does.
+        lock (runningGate)
         {
-            return;
-        }
+            if (status == SchedulerStatus.Shutdown || Interlocked.Exchange(ref shutdownInitiated, 1) == 1)
+            {
+                return;
+            }
 
-        status = SchedulerStatus.ShuttingDown;
+            status = SchedulerStatus.ShuttingDown;
+        }
 
         try
         {
@@ -772,13 +1017,16 @@ internal sealed class QuartzScheduler
                 logger.SchedulerShuttingDown(resources.GetUniqueIdentifier());
             }
 
+            await EndStartInProgress(cancellationToken).ConfigureAwait(false);
+
             // Firing stops here, but the scheduler does not pass through standby on its way down and no
             // listener is told that it did: a scheduler being torn down is not one waiting to be started
             // again, and saying so was inherited from Java rather than true.
             //
             // Not the caller's token, for the same reason as the teardown below: the shutdown is claimed
             // atomically and cannot be retried, so a step that gave up here would leave the scheduler
-            // neither running nor shut down. The token bounds the wait for running jobs and nothing else.
+            // neither running nor shut down. The token bounds the waits for a start in progress and for
+            // running jobs, and nothing else.
             await StopFiring(CancellationToken.None).ConfigureAwait(false);
 
             await schedThread.Halt(wait: false).ConfigureAwait(false);
@@ -825,7 +1073,7 @@ internal sealed class QuartzScheduler
 
             if (waitForJobsToComplete)
             {
-                // The caller's token bounds the wait for running jobs and nothing else: Drain reports
+                // The caller's token bounds this wait, as it bounded the one for a start in progress: Drain reports
                 // that it gave up rather than throwing, so everything below still runs. The barrier
                 // covers each job's job store update as well as the job itself, because the pool was
                 // handed the whole of the execution, of which that update is the last act.
@@ -905,6 +1153,61 @@ internal sealed class QuartzScheduler
         if (logger.IsEnabled(LogLevel.Information))
         {
             logger.SchedulerShutdownComplete(resources.GetUniqueIdentifier());
+        }
+    }
+
+    /// <summary>
+    /// Ends a start in progress and waits for it, so that nothing below tears down what one of its steps is
+    /// setting up: a job store's <see cref="IJobStore.Shutdown" /> never runs beside its
+    /// <see cref="IJobStore.SchedulerStarted" />, nor a plugin's <see cref="ISchedulerPlugin.Shutdown" />
+    /// beside its <see cref="ISchedulerPlugin.Start" />.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The start's steps are handed a token linked to <see cref="shutdownSignal" />, so a step that honours
+    /// it ends, and the start stops at its next step either way. What a step that failed had set up, it
+    /// released, as its contract says.
+    /// </para>
+    /// <para>
+    /// Called from inside the start, by a plugin or a listener, it does not wait: the start is waiting for
+    /// it. The start stops when control returns to it, before its next step and before the loop starts.
+    /// </para>
+    /// <para>
+    /// The wait is bounded by the shutdown's token, as its wait for running jobs is, so a step that ignores its
+    /// token cannot hold a host's stop past its budget; with no token it is not bounded. Past it the shutdown
+    /// goes on beside the step, and the start stops once the step returns. The ADO store's start-up then finds
+    /// the store shut down and stops what it started; its first cluster check-in runs on the cluster manager's
+    /// own token, which the store's shutdown cancels and waits for. The source is left undisposed for that
+    /// start, and holds no timer.
+    /// </para>
+    /// </remarks>
+    private async ValueTask EndStartInProgress(CancellationToken cancellationToken)
+    {
+        await shutdownSignal.CancelAsync().ConfigureAwait(false);
+
+        if (IsInsideStartInProgress())
+        {
+            return;
+        }
+
+        try
+        {
+            await startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            // No start reads the source from here on: one that takes the gate next finds the scheduler
+            // shutting down before it reaches the source.
+            shutdownSignal.Dispose();
+        }
+        finally
+        {
+            startGate.Release();
         }
     }
 
@@ -3993,6 +4296,11 @@ internal sealed class QuartzScheduler
             cancellationToken);
     }
 
+    /// <summary>
+    /// Tells every plugin the scheduler is shutting down, whether or not its <see cref="ISchedulerPlugin.Start" />
+    /// ran: each was initialized as the scheduler was built, and a start that failed, or never came, leaves
+    /// what that set up as much as a start that completed does.
+    /// </summary>
     private async Task ShutdownPlugins(
         CancellationToken cancellationToken = default)
     {
@@ -4001,14 +4309,4 @@ internal sealed class QuartzScheduler
             await plugin.Shutdown(cancellationToken).ConfigureAwait(false);
         }
     }
-
-    private async ValueTask StartPlugins(
-        CancellationToken cancellationToken = default)
-    {
-        foreach (ISchedulerPlugin plugin in resources.SchedulerPlugins)
-        {
-            await plugin.Start(cancellationToken).ConfigureAwait(false);
-        }
-    }
-
 }

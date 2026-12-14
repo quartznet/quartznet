@@ -42,7 +42,8 @@ public enum SchedulerStartFailureBehavior
 {
     /// <summary>
     /// The failure is logged, as event <c>4038</c>, and the application keeps running without the
-    /// scheduler, which nothing starts again. The default, and what 4.10 did, except that 4.10 said nothing.
+    /// scheduler, which nothing starts again; the application's own <see cref="IScheduler.Start" /> continues
+    /// the first start from the step that failed. The default, and what 4.10 did, except that 4.10 said nothing.
     /// </summary>
     Ignore = 0,
 

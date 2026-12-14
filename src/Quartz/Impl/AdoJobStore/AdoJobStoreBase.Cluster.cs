@@ -1327,9 +1327,15 @@ internal abstract partial class AdoJobStoreBase
     internal async ValueTask LeaveCluster(bool checkInsEnded, CancellationToken cancellationToken = default)
     {
         // No check-in, so no row of this run's: a window onto another process's cluster, or a store
-        // whose start failed.
+        // whose start failed. Unless a first check-in is still running past the shutdown's wait, which may
+        // yet write it: said as for the loop.
         if (!Clustered || firstCheckIn)
         {
+            if (Clustered && !checkInsEnded)
+            {
+                Logger.SchedulerStateKeptForRunningCheckIn(InstanceId);
+            }
+
             return;
         }
 
