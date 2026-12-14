@@ -239,7 +239,9 @@ string mode. Write values with `PutAsString`; the accessors read them the same w
 
 ::: tip
 Turn `StoreJobDataAsStrings` on at the start of a project, not in the middle. Switching it on with data
-already in the tables leaves rows the store cannot read.
+already in the tables hands jobs their numbers and booleans as strings, and leaves a map that holds a
+`Dictionary<string, string>` unreadable. See
+[Storing job data as strings](job-stores.md#storing-job-data-as-strings).
 :::
 
 ## Property injection: the other read side
