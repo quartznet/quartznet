@@ -1635,8 +1635,12 @@ public partial class StdAdoDelegate
     /// <param name="innerException">The type's own failure to find the row, where it had one.</param>
     private InvalidOperationException TypeRowMissing(TriggerKey triggerKey, string storedType, Exception? innerException = null)
     {
+        // A blob row that is there but whose data deserializes to no trigger reads as no row at all, in the single
+        // read and in the batch alike, so the message says either.
+        string state = storedType == AdoConstants.TriggerTypeBlob ? "is missing or holds no trigger" : "is missing";
+
         return new InvalidOperationException(
-            $"Trigger '{triggerKey}' is stored as {storedType}, but its row in {TypeTableOf(storedType)} is missing, so it cannot be read. "
+            $"Trigger '{triggerKey}' is stored as {storedType}, but its row in {TypeTableOf(storedType)} {state}, so it cannot be read. "
             + "Unschedule the trigger, or restore the row.",
             innerException);
     }
@@ -3579,7 +3583,7 @@ public partial class StdAdoDelegate
         // trigger's row, that is what a trigger deleted meanwhile looks like (QTZ-386), and the caller leaves it
         // out. A trigger still stored has lost its type row, and the read fails on it rather than leave it out
         // (#4603).
-        for (var i = 0; i < built.Length; i++)
+        for (int i = 0; i < built.Length; i++)
         {
             if (built[i] is null && await IsTriggerStillPresent(conn, keys[i], cancellationToken).ConfigureAwait(false))
             {

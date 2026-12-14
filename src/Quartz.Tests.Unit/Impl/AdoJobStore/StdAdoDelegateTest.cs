@@ -223,11 +223,12 @@ public class StdAdoDelegateTest
     }
 
     /// <summary>
-    /// A blob trigger whose trigger row is still there when its blob row is not has lost its blob row, and the
-    /// read says so, where it answered that there was no such trigger (#4603).
+    /// A blob trigger whose trigger row is still there when its blob row is not, or holds no trigger, cannot be
+    /// read, and the read says so, where it answered that there was no such trigger (#4603).
     /// </summary>
-    [Test]
-    public async Task ABlobTriggerStillStoredWithoutItsBlobRowFailsTheRead()
+    [TestCase(false, TestName = "ABlobTriggerStillStoredWithoutItsBlobRowFailsTheRead")]
+    [TestCase(true, TestName = "ABlobTriggerStillStoredWhoseBlobRowHoldsNoTriggerFailsTheRead")]
+    public async Task ABlobTriggerStillStoredWithoutATriggerInItsBlobRowFailsTheRead(bool blobRowThere)
     {
         IDbProvider dbProvider = A.Fake<IDbProvider>();
         DbCommand command = A.Fake<StubCommand>();
@@ -246,7 +247,8 @@ public class StdAdoDelegateTest
             .WithReturnType<DbParameter>()
             .Returns(new SqlParameter());
 
-        StdAdoDelegate adoDelegate = new();
+        // A blob row that is there deserializes to no trigger.
+        StdAdoDelegate adoDelegate = blobRowThere ? new BlobTriggerOverrideDelegate(blobTrigger: null) : new StdAdoDelegate();
         adoDelegate.Initialize(new DriverDelegateContext
         {
             TablePrefix = "QRTZ_",
@@ -257,15 +259,16 @@ public class StdAdoDelegateTest
             DbProvider = dbProvider
         });
 
-        // The trigger row, no blob row, and the trigger row again when the read looks for it.
+        // The trigger row, the blob row or none, and the trigger row again when the read looks for it.
         DescribeTriggerRow(dataReader, AdoConstants.TriggerTypeBlob);
-        A.CallTo(() => dataReader.ReadAsync(CancellationToken.None)).ReturnsNextFromSequence(true, false, true);
+        A.CallTo(() => dataReader.ReadAsync(CancellationToken.None)).ReturnsNextFromSequence(true, blobRowThere, true);
 
         ConnectionAndTransactionHolder conn = new(A.Fake<DbConnection>(), A.Fake<DbTransaction>());
         Func<Task> select = () => adoDelegate.SelectTrigger(conn, new TriggerKey("test")).AsTask();
 
         (await select.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("'DEFAULT.test'").And.Contain("BLOB").And.Contain("QRTZ_BLOB_TRIGGERS");
+            .Which.Message.Should().Contain("'DEFAULT.test'").And.Contain("BLOB").And.Contain("QRTZ_BLOB_TRIGGERS")
+            .And.Contain("is missing or holds no trigger", "both read as no trigger, and the message is true of either");
     }
 
     [Test]
