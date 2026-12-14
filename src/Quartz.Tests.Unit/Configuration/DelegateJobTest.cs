@@ -363,7 +363,8 @@ public sealed class DelegateJobTest
         (await WithDeadline(cancelled.Task)).Should().BeTrue("the budget is spent by cancelling the token the handler was handed");
         JobExecutionException? failure = (await listener.Executed).Exception;
         failure.Should().NotBeNull("DelegateJob carries no [JobTimeout], so the scheduler-wide default is what bounds it");
-        failure!.Message.Should().Contain("timed out");
+        failure!.InnerException.Should().BeOfType<JobTimeoutException>("a timeout is told apart by its type, not by its message (#4587)")
+            .Which.Timeout.Should().Be(TimeSpan.FromMilliseconds(200));
     }
 
     [Test]

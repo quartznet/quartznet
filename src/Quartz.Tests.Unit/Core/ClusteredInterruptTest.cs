@@ -116,6 +116,8 @@ public sealed class ClusteredInterruptTest
 
         (await LongJob.Cancelled.WaitAsync(waitLimit)).Should().Be(local.FireInstanceId,
             "the firing on this node is interrupted directly, before Interrupt returns");
+        (await LongJob.CauseSeen.WaitAsync(waitLimit)).Should().Be(FiringCancellationCause.Interrupt,
+            "the job can tell an operator's interrupt from a timeout and a shutdown (#4587)");
         store.Requested.Should().Equal(["fired-on-b"],
             "only the firing this node does not run needs a request; the local one is already interrupted");
     }
@@ -149,6 +151,8 @@ public sealed class ClusteredInterruptTest
 
         (await LongJob.Cancelled.WaitAsync(waitLimit)).Should().Be(local.FireInstanceId,
             "a pending request for a firing this node runs cancels its token, as a local interrupt does");
+        (await LongJob.CauseSeen.WaitAsync(waitLimit)).Should().Be(FiringCancellationCause.Interrupt,
+            "an interrupt another node asked for is a caller's interrupt on the node that runs the firing (#4587)");
         (await interrupts.Interrupted.WaitAsync(waitLimit)).Should().Be((jobKey, local.FireInstanceId),
             "and is announced to the listeners as a local interrupt is");
 
@@ -403,15 +407,19 @@ public sealed class ClusteredInterruptTest
     {
         private static TaskCompletionSource<Started> started = New<Started>();
         private static TaskCompletionSource<string> cancelled = New<string>();
+        private static TaskCompletionSource<FiringCancellationCause> causeSeen = New<FiringCancellationCause>();
 
         internal static Task<Started> Started => started.Task;
 
         internal static Task<string> Cancelled => cancelled.Task;
 
+        internal static Task<FiringCancellationCause> CauseSeen => causeSeen.Task;
+
         public static void Reset()
         {
             started = New<Started>();
             cancelled = New<string>();
+            causeSeen = New<FiringCancellationCause>();
         }
 
         public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
@@ -423,6 +431,7 @@ public sealed class ClusteredInterruptTest
             }
             catch (OperationCanceledException)
             {
+                causeSeen.TrySetResult(context.GetCancellationCause());
                 cancelled.TrySetResult(context.FireInstanceId);
                 throw;
             }

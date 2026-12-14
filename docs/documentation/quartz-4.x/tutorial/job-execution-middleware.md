@@ -410,7 +410,8 @@ keeps the data and ignores it, so roll every node before relying on a budget.
    job are timed separately.
 3. The middleware raises a `JobExecutionException` naming the budget. Without it the timeout would look
    like success, because the run shell treats a cancelled context token as a completed firing: no
-   listener would hear of it, no error would be produced, and nothing would retry.
+   listener would hear of it, no error would be produced, and nothing would retry. From 4.11 its
+   `InnerException` is a `JobTimeoutException`.
 
 **A timeout is a retryable failure.** It arrives as a `JobExecutionException`, so the trigger's
 [`RetryPolicy`](../how-tos/retrying-failed-jobs.md) decides what happens next, as for any failure. A
@@ -428,6 +429,84 @@ reported as timed out only when it returns, so a budget does not free capacity f
 An exception the job threw that is *not* a cancellation is kept even when the budget had expired,
 because it says more about what went wrong. The overrun is logged either way.
 :::
+
+### Telling a timeout apart
+
+From 4.11, a timeout is recognisable by type, and a firing says why its token was signalled.
+
+* **The failure.** A listener is still handed a `JobExecutionException`, which stays sealed. Its
+  `InnerException` is a `JobTimeoutException`: `Timeout` is the budget, and its own `InnerException` is the
+  job's `OperationCanceledException`, kept for its stack trace. A job that ignored its token and returned has
+  none.
+* **To test a listener,** `JobExecutionException.FromTimeout(timeout, context, cancellation)` builds what it is
+  handed: the middleware builds both of its throws with it. A job that throws it itself was not interrupted, and
+  `GetCancellationCause()` stays `None`.
+* **Test the type, not `GetBaseException()`,** which still answers "The operation was canceled." for a job
+  that stopped.
+* **What names a failure names the timeout.** `error.type` on the span and on
+  `quartz.job.execution.duration` is `Quartz.JobTimeoutException`, and so is the execution history's exception
+  type, which the dashboard, the HTTP API and MCP show.
+* **The cause.** `context.GetCancellationCause()` answers from the moment the token is signalled, inside the
+  job and in a listener after the run. The first to ask wins:
+
+| `FiringCancellationCause` | The token was signalled by |
+|---|---|
+| `None` | nothing yet |
+| `Interrupt` | `Interrupt`, `InterruptFireInstance`, the dashboard, the HTTP API, MCP, a `CancelPrevious` fire, or another node's interrupt request |
+| `Shutdown` | the shutdown, as [`ShutdownJobInterruption`](../configuration/reference.md#scheduler) decides, a firing then handed back for recovery included |
+| `Timeout` | the timeout middleware |
+| `External` | the token a `JobExecutionContextBuilder` context was linked to, or whatever signals a context Quartz did not build |
+
+A job that ignored an operator's interrupt and then ran past its budget answers `Interrupt`, and the firing
+still fails with a `JobTimeoutException`.
+
+A middleware registered before `AddJobTimeout` that hands `next` a wrapping context of its own leaves the timeout
+nothing to record on: listeners read `Interrupt`, and the job, which holds the wrapper, reads `External`.
+
+<!-- snippet: sample_job_cancellation_cause -->
+```csharp
+public sealed class SyncJob(ILogger<SyncJob> logger) : IJob
+{
+    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Interrupt, Shutdown or Timeout: whichever asked first.
+            logger.LogInformation("Sync stopped: {Cause}", context.GetCancellationCause());
+            throw;
+        }
+    }
+}
+```
+<!-- endSnippet -->
+
+<!-- snippet: sample_job_timeout_listener -->
+```csharp
+public sealed class OverrunAlertListener(ILogger<OverrunAlertListener> logger) : IJobListener
+{
+    public string Name => "overrun-alert";
+
+    public ValueTask JobWasExecuted(IJobExecutionContext context, JobExecutionException? jobException, CancellationToken cancellationToken = default)
+    {
+        // A timeout is a failure whose cause is a JobTimeoutException carrying the budget.
+        if (jobException?.InnerException is JobTimeoutException timeout)
+        {
+            logger.LogError("{JobKey} ran past its {Timeout} budget", context.JobDetail.Key, timeout.Timeout);
+        }
+        else if (context.GetCancellationCause() == FiringCancellationCause.Shutdown)
+        {
+            logger.LogInformation("{JobKey} was stopped by a shutdown", context.JobDetail.Key);
+        }
+
+        return default;
+    }
+}
+```
+<!-- endSnippet -->
 
 ## A random delay before each run
 

@@ -74,6 +74,9 @@ public sealed class ShutdownHandBackInMemoryTest
         await LongJob.Started.WaitAsync(TimeSpan.FromSeconds(30));
         await scheduler.Shutdown(waitForJobsToComplete: true);
 
+        LongJob.CauseSeen.Should().Be(FiringCancellationCause.Shutdown,
+            "the job can tell the shutdown's cancellation from an interrupt and a timeout (#4587)");
+
         container.GetRequiredService<QuartzSchedulerResources>().RecoverFiringsCancelledByShutdown.Should().BeFalse(
             "only the persistent store recovers a firing, so the scheduler never marks one for the in-memory store");
 
@@ -225,12 +228,26 @@ public sealed class ShutdownHandBackInMemoryTest
 
         public static Task Started => started.Task;
 
-        public static void Reset() => started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public static FiringCancellationCause? CauseSeen { get; private set; }
+
+        public static void Reset()
+        {
+            started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            CauseSeen = null;
+        }
 
         public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
             started.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                CauseSeen = context.GetCancellationCause();
+                throw;
+            }
         }
     }
 }

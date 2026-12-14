@@ -33,15 +33,18 @@ namespace Quartz.Core;
 /// <para>
 /// A failure the job reported through <see cref="JobRunReport.Failed" /> without throwing is handed to the
 /// listeners as <c>JobExecutionException</c> → <see cref="JobReportedFailureException" />, built by
-/// <see cref="JobExecutionException.FromReport" />, and is looked through the same way.
+/// <see cref="JobExecutionException.FromReport" />, and is looked through the same way. So is a timeout, which the
+/// timeout middleware raises as <c>JobExecutionException</c> → <see cref="JobTimeoutException" />, built by
+/// <see cref="JobExecutionException.FromTimeout" /> (#4587).
 /// </para>
 /// </remarks>
 internal static class JobFailure
 {
     /// <summary>
     /// What ended the run: the cause under the run shell's two wrappers, the
-    /// <see cref="JobReportedFailureException" /> under the wrapper of a reported failure, or
-    /// <paramref name="exception" /> itself when it is in neither.
+    /// <see cref="JobReportedFailureException" /> under the wrapper of a reported failure, the
+    /// <see cref="JobTimeoutException" /> under the timeout middleware's, or <paramref name="exception" /> itself
+    /// when it is in none of them.
     /// </summary>
     /// <remarks>
     /// Only those exact shapes are peeled off. A <see cref="JobExecutionException" /> the job threw itself has no
@@ -55,6 +58,7 @@ internal static class JobFailure
         {
             JobExecutionException { InnerException: JobExecutionProcessException { InnerException: { } thrown } } => thrown,
             JobExecutionException { InnerException: JobReportedFailureException reported } => reported,
+            JobExecutionException { InnerException: JobTimeoutException timeout } => timeout,
             _ => exception
         };
     }

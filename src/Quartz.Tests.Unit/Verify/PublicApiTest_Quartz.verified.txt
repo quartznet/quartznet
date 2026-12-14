@@ -608,6 +608,14 @@ namespace Quartz
         Acquired = 0,
         Executing = 1,
     }
+    public enum FiringCancellationCause
+    {
+        None = 0,
+        Interrupt = 1,
+        Shutdown = 2,
+        Timeout = 3,
+        External = 4,
+    }
     public readonly record struct FiringOccurrence : System.IEquatable<Quartz.FiringOccurrence>
     {
         public FiringOccurrence(System.DateTimeOffset OccurrenceUtc, Quartz.FiringOrigin Origin) { }
@@ -1202,6 +1210,10 @@ namespace Quartz
     {
         public static System.DateTimeOffset? GetBackfillSlot(this Quartz.IJobExecutionContext context) { }
     }
+    public static class JobExecutionContextCancellationExtensions
+    {
+        public static Quartz.FiringCancellationCause GetCancellationCause(this Quartz.IJobExecutionContext context) { }
+    }
     public static class JobExecutionContextInputExtensions
     {
         public static TInput? GetInput<TInput>(this Quartz.IJobExecutionContext context) { }
@@ -1224,6 +1236,7 @@ namespace Quartz
         public bool UnscheduleFiringTrigger { get; init; }
         public override string ToString() { }
         public static Quartz.JobExecutionException FromReport(Quartz.IJobRunReport report, Quartz.IJobDetail jobDetail) { }
+        public static Quartz.JobExecutionException FromTimeout(System.TimeSpan timeout, Quartz.IJobExecutionContext context, System.OperationCanceledException? cancellation = null) { }
     }
     public sealed class JobExecutionProcessException : Quartz.SchedulerException
     {
@@ -1415,6 +1428,10 @@ namespace Quartz
     public sealed class JobTimeoutAttribute : System.Attribute
     {
         public JobTimeoutAttribute(string timeout) { }
+        public System.TimeSpan Timeout { get; }
+    }
+    public sealed class JobTimeoutException : Quartz.SchedulerException
+    {
         public System.TimeSpan Timeout { get; }
     }
     public static class JobTimeoutExtensions

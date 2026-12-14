@@ -327,5 +327,9 @@ public interface IJobExecutionContext
     /// <see cref="IScheduler.Interrupt(Quartz.JobKey, System.Threading.CancellationToken)"/>
     /// or <see cref="IScheduler.InterruptFireInstance(System.String, System.Threading.CancellationToken)"/>.
     /// </summary>
+    /// <remarks>
+    /// The scheduler's shutdown and a job timeout cancel the same token.
+    /// <see cref="JobExecutionContextCancellationExtensions.GetCancellationCause" /> says which of them did.
+    /// </remarks>
     CancellationToken CancellationToken { get; }
 }

@@ -24,6 +24,7 @@
 using FakeItEasy;
 
 using Quartz.Core;
+using Quartz.Diagnostics;
 
 namespace Quartz.Tests.Unit.Core;
 
@@ -88,6 +89,31 @@ public sealed class JobFailureTest
         JobFailure.MessageOf(handed).Should().Be("the ledger did not balance");
         JobFailure.TypeOf(handed).Should().Be("Quartz.JobReportedFailureException",
             "error.type names what ended the run, and a reported failure has a type of its own to name");
+    }
+
+    /// <summary>
+    /// The timeout middleware's shape (#4587): a <see cref="JobExecutionException" /> whose cause is the
+    /// <see cref="JobTimeoutException" />, read through to the timeout by everything that names a failure.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ATimeoutIsLookedThroughToTheTimeout(bool jobThrew)
+    {
+        const string Sentence = "Job reports.nightly timed out: fire instance f-1 was allowed 00:00:00.2000000 and was interrupted when it ran longer.";
+        JobTimeoutException timeout = new(Sentence, TimeSpan.FromMilliseconds(200), jobThrew ? new OperationCanceledException() : null);
+
+        // The run shell catches the middleware's exception from the pipeline, as it catches what a job throws, and
+        // flags it so; the timeout is named the same either way.
+        JobExecutionException raised = new(Sentence, timeout) { ThrownByJob = true };
+
+        JobFailure.Thrown(raised).Should().BeSameAs(timeout,
+            "the wrapper is the middleware's, and a failure is named by what ended the run, which is the timeout");
+        JobFailure.TypeOf(raised).Should().Be("Quartz.JobTimeoutException",
+            "the history's exception type names the timeout rather than the JobExecutionException every failure is");
+        ErrorType.Of(raised).Should().Be("Quartz.JobTimeoutException", "error.type reads the same shape");
+        JobFailure.MessageOf(raised).Should().Be(Sentence,
+            "the message names the budget, never the job's \"The operation was canceled.\"");
+        JobFailure.IsReported(raised).Should().BeFalse("a timeout was thrown, not reported");
     }
 
     [TestCase(null)]

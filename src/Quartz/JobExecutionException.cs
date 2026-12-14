@@ -58,7 +58,11 @@ namespace Quartz;
 /// <c>JobExecutionException</c> → <c>JobExecutionProcessException</c> → your exception, so a listener
 /// that wants either shape unwraps until it finds what it knows. A failure the job reported through
 /// <see cref="JobRunReport.Failed" /> without throwing reaches it as <c>JobExecutionException</c> →
-/// <see cref="JobReportedFailureException" />, with the report's summary as the message.
+/// <see cref="JobReportedFailureException" />, with the report's summary as the message. A firing that ran
+/// past its job timeout reaches it as <c>JobExecutionException</c> → <see cref="JobTimeoutException" />,
+/// which carries the budget, with the timeout's sentence as both messages and the job's
+/// <see cref="OperationCanceledException" />, when it threw one, under the timeout: test
+/// <c>jobException.InnerException is JobTimeoutException</c>, not the base exception.
 /// </para>
 /// </remarks>
 /// <seealso cref="IJob" />
@@ -158,6 +162,49 @@ public sealed class JobExecutionException : SchedulerException
 
         JobReportedFailureException failure = new(report);
         return new JobExecutionException(failure.Message, failure)
+        {
+            JobDetail = jobDetail
+        };
+    }
+
+    /// <summary>
+    /// What the timeout middleware <c>AddJobTimeout</c> registers raises for a firing that ran past its budget: a
+    /// <see cref="JobExecutionException" /> whose message names the job, the fire instance and the budget, whose
+    /// <see cref="Exception.InnerException" /> is a <see cref="JobTimeoutException" /> with the same message carrying
+    /// <paramref name="timeout" />, and whose <see cref="JobDetail" /> is the firing's job.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The middleware builds what it throws with this method, whether the job stopped or swallowed its cancellation
+    /// and returned, so a test of a listener or of a retry policy builds exactly what the scheduler hands it.
+    /// </para>
+    /// <para>
+    /// A job that throws this itself threw an ordinary <see cref="JobExecutionException" /> whose cause names a
+    /// timeout: it is retried, recorded and traced under <see cref="JobTimeoutException" /> as the middleware's is,
+    /// but nothing interrupted the firing, so
+    /// <see cref="JobExecutionContextCancellationExtensions.GetCancellationCause" /> still answers
+    /// <see cref="FiringCancellationCause.None" /> for it.
+    /// </para>
+    /// </remarks>
+    /// <param name="timeout">The budget the firing was allowed and ran past.</param>
+    /// <param name="context">The firing.</param>
+    /// <param name="cancellation">
+    /// The <see cref="OperationCanceledException" /> the job threw when its token was cancelled, kept under the
+    /// <see cref="JobTimeoutException" /> for its stack trace, or <see langword="null" /> for a job that returned.
+    /// </param>
+    /// <returns>A new exception.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="context" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="timeout" /> is zero or negative, which is no timeout.
+    /// </exception>
+    public static JobExecutionException FromTimeout(TimeSpan timeout, IJobExecutionContext context, OperationCanceledException? cancellation = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        ArgumentNullException.ThrowIfNull(context);
+
+        IJobDetail jobDetail = context.JobDetail;
+        string message = $"Job {jobDetail.Key} timed out: fire instance {context.FireInstanceId} was allowed {timeout} and was interrupted when it ran longer.";
+        return new JobExecutionException(message, new JobTimeoutException(message, timeout, cancellation))
         {
             JobDetail = jobDetail
         };

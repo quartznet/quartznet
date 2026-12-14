@@ -24,7 +24,9 @@ using System.Diagnostics.Metrics;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 
+using Quartz.Core;
 using Quartz.Diagnostics;
 
 namespace Quartz.Tests.Unit.Diagnostics;
@@ -391,6 +393,27 @@ public sealed class JobExecutionObservabilityTest
                 + "is no JobExecutionProcessException under it — and it is what the job chose to say");
 
         ActivityFor(execution.JobKey).GetTagItem(ErrorTypeTag).Should().Be(typeof(JobExecutionException).FullName,
+            "the span and the duration histogram answer the same question the same way");
+    }
+
+    /// <summary>
+    /// A timeout is named by its own type (#4587), not by the <see cref="JobExecutionException" /> the middleware
+    /// raises around it.
+    /// </summary>
+    [Test]
+    public async Task ATimedOutExecution_TagsTheErrorWithTheTimeout()
+    {
+        JobTimeoutMiddleware timeout = new(TimeSpan.FromMilliseconds(200), TimeProvider.System, NullLoggerFactory.Instance);
+
+        Execution execution = await RunJob<OverrunningJob>(middleware: timeout);
+
+        RecordedMeasurement failed = MeasurementsFor(execution.JobKey).Single(m => m.Instrument == ExecuteDuration);
+        failed.Tags.Should().ContainKey(ErrorTypeTag)
+            .WhoseValue.Should().Be(typeof(JobTimeoutException).FullName,
+                "the middleware's JobExecutionException carries the timeout as its cause, and error.type names the cause, "
+                + "so a dashboard can count timeouts apart from every other failure");
+
+        ActivityFor(execution.JobKey).GetTagItem(ErrorTypeTag).Should().Be(typeof(JobTimeoutException).FullName,
             "the span and the duration histogram answer the same question the same way");
     }
 
@@ -1318,6 +1341,17 @@ public sealed class JobExecutionObservabilityTest
         public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
             throw new JobExecutionException("this job reports its own failure");
+        }
+    }
+
+    /// <summary>
+    /// Runs far longer than any budget a test gives it, until its token is cancelled.
+    /// </summary>
+    public sealed class OverrunningJob : IJob
+    {
+        public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), cancellationToken);
         }
     }
 }

@@ -248,7 +248,8 @@ whichever node you call them on.
 | No node: it has completed | Nothing | `false` |
 
 * **A remote interrupt is a request.** It lands within one `CheckinInterval`, 7.5 seconds by default.
-* The node running the firing raises `JobInterrupted`, as for a local interrupt.
+* The node running the firing raises `JobInterrupted`, as for a local interrupt, and `GetCancellationCause()`
+  answers `Interrupt` there ([Telling a timeout apart](job-execution-middleware.md#telling-a-timeout-apart)).
 * A `CancelPrevious` trigger asks the same way when its previous firing runs on another 4.6 node; see
   [CancelPrevious](../how-tos/overlap-policy.md#cancelprevious).
 * It needs every node on 4.6, and the [4.6 migration](../../database/schema-changes.md#version-4-6).
