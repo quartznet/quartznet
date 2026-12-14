@@ -188,6 +188,74 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
     }
 
     /// <summary>
+    /// A node whose check-in interval is long is waited on until its row lapses, however long that is: a
+    /// start that gave up earlier would recover beside a node that is live and only not due to check in yet.
+    /// </summary>
+    [Test]
+    public async Task AStartWaitsOutALongCheckInInterval()
+    {
+        // Lapses 2 s before its minute's interval and the 7.5 s threshold are up: Epoch + 65.5 s.
+        await WriteCheckIn("node-b", Epoch.AddSeconds(-2), checkInInterval: TimeSpan.FromMinutes(1));
+
+        Task start = store.SchedulerStarted().AsTask();
+        await Until(() => Logged(WaitingForRecentCheckIns) > 0, start);
+        await AdvanceClockTo(Epoch.AddSeconds(60), start);
+
+        start.IsCompleted.Should().BeFalse("a minute in, the node has not had its interval and the threshold to check in");
+        (await FiredRowCount()).Should().Be(1, "and recovery has not run");
+
+        await WriteCheckIn("node-b", Epoch.AddSeconds(58));
+        await DriveClockUntil(start);
+
+        Func<Task> refused = () => start;
+        await refused.Should().ThrowAsync<SchedulerStartRefusedException>().WithMessage("*'node-b'*");
+        (await FiredRowCount()).Should().Be(1);
+    }
+
+    /// <summary>
+    /// And a long interval that does lapse lets the start go on once it has, and not before.
+    /// </summary>
+    [Test]
+    public async Task AStartGoesOnOnceALongCheckInIntervalLapses()
+    {
+        await WriteCheckIn("node-b", Epoch.AddSeconds(-2), checkInInterval: TimeSpan.FromMinutes(1));
+
+        Task start = store.SchedulerStarted().AsTask();
+        await Until(() => Logged(WaitingForRecentCheckIns) > 0, start);
+        await DriveClockUntil(start);
+
+        Func<Task> started = () => start;
+        await started.Should().NotThrowAsync();
+        clock.GetUtcNow().Should().BeOnOrAfter(Epoch.AddSeconds(65.5), "the row lapses at its check-in, a minute and 7.5 seconds");
+        logs.Entries.Should().ContainSingle(x => x.EventId.Id == StartingAfterCheckInsLapsed)
+            .Which.Message.Should().Contain("check-in interval and the misfire threshold");
+    }
+
+    /// <summary>
+    /// A row stamped ahead of this clock is waited on for one check-in interval and the threshold from the
+    /// start's first read, in which a live node checks in, rather than until its stamp says it lapses.
+    /// </summary>
+    [Test]
+    public async Task ARowStampedAheadOfThisClockIsWaitedOnForOneIntervalAndTheThreshold()
+    {
+        await WriteCheckIn("node-b", Epoch.AddMinutes(10));
+
+        Task start = store.SchedulerStarted().AsTask();
+        await Until(() => Logged(WaitingForRecentCheckIns) > 0, start);
+
+        // To just past the deadline a second at a time, then in small steps, so that the clock cannot run far
+        // ahead of a store still reading the rows.
+        await AdvanceClockTo(Epoch.AddSeconds(16), start);
+        await DriveClockUntil(start, TimeSpan.FromMilliseconds(10));
+
+        Func<Task> started = () => start;
+        await started.Should().NotThrowAsync();
+        clock.GetUtcNow().Should().BeBefore(Epoch.AddSeconds(30),
+            "7.5 seconds of interval and 7.5 of threshold from the first read, not the ten minutes the stamp claims");
+        logs.Entries.Should().ContainSingle(x => x.EventId.Id == StartingAfterCheckInsLapsed);
+    }
+
+    /// <summary>
     /// A row that lapsed before the start costs it nothing: no wait and nothing said.
     /// </summary>
     [Test]
@@ -268,16 +336,29 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
     }
 
     /// <summary>
+    /// Moves the store's clock a second at a time to <paramref name="target" />, with <paramref name="start" />
+    /// still running, giving it a moment after each second to read the rows.
+    /// </summary>
+    private async Task AdvanceClockTo(DateTimeOffset target, Task start)
+    {
+        while (clock.GetUtcNow() < target && !start.IsCompleted)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(start, Task.Delay(20));
+        }
+    }
+
+    /// <summary>
     /// Moves the store's clock a second at a time until <paramref name="start" /> has finished, which a start
     /// that waits needs: it reads the rows again each second.
     /// </summary>
-    private async Task DriveClockUntil(Task start)
+    private async Task DriveClockUntil(Task start, TimeSpan? step = null)
     {
         DateTime giveUp = DateTime.UtcNow.AddSeconds(30);
         while (!start.IsCompleted)
         {
             DateTime.UtcNow.Should().BeBefore(giveUp, "a start waits at most until the last recent row lapses");
-            clock.Advance(TimeSpan.FromSeconds(1));
+            clock.Advance(step ?? TimeSpan.FromSeconds(1));
             await Task.WhenAny(start, Task.Delay(20));
         }
     }
@@ -295,8 +376,11 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
 
     private int Logged(int eventId) => logs.Entries.Count(x => x.EventId.Id == eventId);
 
-    /// <summary>Writes a clustered node's check-in row as its check-in would, inserting it the first time.</summary>
-    private async Task WriteCheckIn(string instanceId, DateTimeOffset checkedIn)
+    /// <summary>
+    /// Writes a clustered node's check-in row as its check-in would, inserting it the first time with
+    /// <paramref name="checkInInterval" />, 7.5 seconds unless given.
+    /// </summary>
+    private async Task WriteCheckIn(string instanceId, DateTimeOffset checkedIn, TimeSpan? checkInInterval = null)
     {
         await using SqliteConnection connection = new(database.ConnectionString);
         await connection.OpenAsync();
@@ -304,11 +388,12 @@ public sealed class UnclusteredStoreBesideClusteredNodeSqliteTest
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
             "INSERT INTO QRTZ_SCHEDULER_STATE (SCHED_NAME, INSTANCE_NAME, LAST_CHECKIN_TIME, CHECKIN_INTERVAL, QUARTZ_VERSION) "
-            + "VALUES (@scheduler, @node, @checkedIn, 7500, '4.11') "
+            + "VALUES (@scheduler, @node, @checkedIn, @interval, '4.11') "
             + "ON CONFLICT (SCHED_NAME, INSTANCE_NAME) DO UPDATE SET LAST_CHECKIN_TIME = @checkedIn";
         command.Parameters.AddWithValue("@scheduler", SchedulerName);
         command.Parameters.AddWithValue("@node", instanceId);
         command.Parameters.AddWithValue("@checkedIn", checkedIn.UtcTicks);
+        command.Parameters.AddWithValue("@interval", (long) (checkInInterval ?? TimeSpan.FromMilliseconds(7500)).TotalMilliseconds);
         await command.ExecuteNonQueryAsync();
     }
 

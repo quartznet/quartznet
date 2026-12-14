@@ -42,14 +42,6 @@ namespace Quartz.Impl.AdoJobStore;
 /// </remarks>
 internal abstract partial class AdoJobStoreBase
 {
-    /// <summary>The longest a start waits for a recent check-in row to advance or lapse.</summary>
-    /// <remarks>
-    /// The cluster's own judgement comes first: a row lapses one check-in interval and the misfire threshold
-    /// after its last check-in, fifteen seconds with the defaults. This bounds a row whose interval is long,
-    /// which a start cannot wait out; the misfire passes after the start still read it.
-    /// </remarks>
-    internal static readonly TimeSpan RecentCheckInWaitLimit = TimeSpan.FromSeconds(30);
-
     /// <summary>How often a start that waits reads the rows again.</summary>
     private static readonly TimeSpan RecentCheckInPollInterval = TimeSpan.FromSeconds(1);
 
@@ -76,9 +68,16 @@ internal abstract partial class AdoJobStoreBase
     /// <para>
     /// Rows that have already lapsed cost nothing: a crashed node's, which nothing will recover now that its
     /// peers are gone, or this store's own from when it was clustered. Rows that have not cost a wait until
-    /// the last of them lapses, at most <see cref="RecentCheckInWaitLimit" />, read again each second. A row
-    /// that advances, or one that appears, is a node checking in: the start is refused, logged as event 3527,
-    /// and the scheduler stays startable. None by the deadline, and the start goes on, logged as event 3528.
+    /// the last of them lapses, read again each second. A row that advances, or one that appears, is a node
+    /// checking in: the start is refused, logged as event 3527, and the scheduler stays startable. None by the
+    /// deadline, and the start goes on, logged as event 3528.
+    /// </para>
+    /// <para>
+    /// The wait has no cap of its own. A cap shorter than a row's check-in interval would start, and recover,
+    /// beside a node that is live and simply not due to check in yet, which is the damage this exists to
+    /// prevent; a slow start in a configuration that is already wrong costs less. Each row bounds its own
+    /// wait instead: a live node checks in within its interval and the misfire threshold of the moment the
+    /// start first read its row, so a row stamped ahead of this clock is waited on no longer than that.
     /// </para>
     /// <para>
     /// A read that fails is no evidence either way, and is logged at debug: the recovery that follows needs
@@ -100,18 +99,22 @@ internal abstract partial class AdoJobStoreBase
         lastReadCheckIns = firstRead;
 
         DateTimeOffset now = timeProvider.GetUtcNow();
-        DateTimeOffset lastLapse = DateTimeOffset.MinValue;
+        DateTimeOffset deadline = DateTimeOffset.MinValue;
         List<string> recent = [];
         foreach (SchedulerStateRecord row in rows)
         {
             DateTimeOffset lapse = LapsesAt(row);
-            if (lapse > now)
+            if (lapse <= now)
             {
-                recent.Add(row.SchedulerInstanceId);
-                if (lapse > lastLapse)
-                {
-                    lastLapse = lapse;
-                }
+                continue;
+            }
+
+            recent.Add(row.SchedulerInstanceId);
+            DateTimeOffset checkedInBy = now + row.CheckinInterval + ClusterCheckinMisfireThreshold;
+            DateTimeOffset rowDeadline = lapse < checkedInBy ? lapse : checkedInBy;
+            if (rowDeadline > deadline)
+            {
+                deadline = rowDeadline;
             }
         }
 
@@ -120,7 +123,6 @@ internal abstract partial class AdoJobStoreBase
             return;
         }
 
-        DateTimeOffset deadline = lastLapse < now + RecentCheckInWaitLimit ? lastLapse : now + RecentCheckInWaitLimit;
         string instanceIds = string.Join(", ", recent);
         Logger.WaitingForRecentCheckIns(InstanceName, instanceIds, deadline);
 

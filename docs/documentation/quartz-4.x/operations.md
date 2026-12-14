@@ -460,8 +460,11 @@ them call. What a difference does, and what Quartz says about it:
 | Table prefix | Two prefixes are two sets of tables, and two schedulers | — |
 
 A start that finds a recent check-in row under its name, from a node that may have stopped seconds ago, waits
-until the row lapses, as the cluster would judge it: at most 30 seconds, logged as `3526`. A row that
-advances or appears meanwhile refuses the start, and the scheduler stays `Created`, so it can be started
+until the row lapses, as the cluster would judge it: its check-in, its interval and `CheckinMisfireThreshold`,
+fifteen seconds on the defaults, logged as `3526`. There is no cap: a node with a five-minute interval is
+waited on for up to five minutes and the threshold, because starting earlier would recover beside a node that
+is only not due yet. A row stamped ahead of this clock is waited on for one interval and the threshold. A row
+that advances or appears meanwhile refuses the start, and the scheduler stays `Created`, so it can be started
 again once that node has gone. Rows that lapsed before the start cost nothing. Only an advancing check-in
 counts, because a recent row is also what a node that crashed, or this one's own clustered past, leaves.
 
