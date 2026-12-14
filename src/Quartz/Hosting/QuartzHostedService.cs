@@ -55,6 +55,10 @@ public class QuartzHostedService : IHostedLifecycleService
     // StopAsync is called without ApplicationStopping, as a test or an application driving the service does.
     private readonly CancellationTokenSource stopRequested = new();
 
+    // Read once, here: a start that races a stop may link to it after the stop has disposed its source,
+    // which the source's Token property would refuse.
+    private readonly CancellationToken stopRequestedToken;
+
     // The starts that failed under StopHost, rethrown by the stop once every scheduler is shut down, so the
     // host's stop fails and the process exits non-zero. Guarded by stopGate.
     private List<Exception>? stopHostFailures;
@@ -76,6 +80,7 @@ public class QuartzHostedService : IHostedLifecycleService
         this.applicationLifetime = applicationLifetime;
         this.serviceProvider = serviceProvider;
         this.options = options;
+        stopRequestedToken = stopRequested.Token;
 
         // From the container rather than the constructor, so a subclass's constructor, which passes the
         // three above to base, keeps compiling.
@@ -241,7 +246,7 @@ public class QuartzHostedService : IHostedLifecycleService
     {
         // Startup has finished by the time these start, so the host's start token no longer applies;
         // ApplicationStopping, or a stop, still interrupts them.
-        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(applicationLifetime.ApplicationStopping, stopRequested.Token);
+        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(applicationLifetime.ApplicationStopping, stopRequestedToken);
         CancellationToken stopping = stoppingSource.Token;
 
         List<Task> delayed = [];
@@ -253,38 +258,43 @@ public class QuartzHostedService : IHostedLifecycleService
             }
         }
 
-        if (deferred.Exists(static hosted => hosted.Options.AwaitApplicationStarted))
+        List<HostedScheduler> afterApplicationStarted = deferred.FindAll(static hosted => hosted.Options.AwaitApplicationStarted);
+        if (afterApplicationStarted.Count > 0 && await WaitForApplicationStarted(startupCancellationToken, stopping).ConfigureAwait(false))
         {
-            // A stop before the application started ends the wait too, and StartObserved then starts nothing.
-            using var combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stopping);
-
-            await Task.Delay(Timeout.InfiniteTimeSpan, combinedCancellationSource.Token) // Wait "indefinitely", until startup completes or is aborted
-                .ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.OnlyOnCanceled, TaskScheduler.Default) // Without an OperationCanceledException on cancellation
-                .ConfigureAwait(false);
-
-            if (!startupCancellationToken.IsCancellationRequested)
+            foreach (HostedScheduler hosted in afterApplicationStarted)
             {
-                foreach (HostedScheduler hosted in deferred)
+                Task start = StartObserved(hosted, stopping);
+                if (hosted.Options.StartDelay.HasValue)
                 {
-                    if (!hosted.Options.AwaitApplicationStarted)
-                    {
-                        continue;
-                    }
-
-                    Task start = StartObserved(hosted, stopping);
-                    if (hosted.Options.StartDelay.HasValue)
-                    {
-                        delayed.Add(start);
-                    }
-                    else
-                    {
-                        await start.ConfigureAwait(false);
-                    }
+                    delayed.Add(start);
+                }
+                else
+                {
+                    await start.ConfigureAwait(false);
                 }
             }
         }
 
         await Task.WhenAll(delayed).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until the application has started, and answers whether it did rather than having its
+    /// startup aborted.
+    /// </summary>
+    /// <remarks>
+    /// A stop before the application started ends the wait too; <see cref="StartObserved" /> then starts
+    /// nothing.
+    /// </remarks>
+    private async Task<bool> WaitForApplicationStarted(CancellationToken startupCancellationToken, CancellationToken stopping)
+    {
+        using CancellationTokenSource combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stopping);
+
+        await Task.Delay(Timeout.InfiniteTimeSpan, combinedCancellationSource.Token) // Wait "indefinitely", until startup completes or is aborted
+            .ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.OnlyOnCanceled, TaskScheduler.Default) // Without an OperationCanceledException on cancellation
+            .ConfigureAwait(false);
+
+        return !startupCancellationToken.IsCancellationRequested;
     }
 
     /// <summary>
@@ -453,8 +463,18 @@ public class QuartzHostedService : IHostedLifecycleService
         }
         finally
         {
-            // we always need to call shutdown to ensure that we unbind the scheduler from global repository
-            await ShutdownSchedulersThenThrowStartFailures(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                // we always need to call shutdown to ensure that we unbind the scheduler from global repository
+                await ShutdownSchedulersThenThrowStartFailures(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                // This service is never started again. The deferred starts hold a token linked to it,
+                // cancelled above when there were any; a token taken from a disposed source links to
+                // nothing and is never signalled.
+                stopRequested.Dispose();
+            }
         }
     }
 
@@ -471,7 +491,8 @@ public class QuartzHostedService : IHostedLifecycleService
         catch (AggregateException shutdownFailures) when (TakeStopHostFailures() is { } startFailures)
         {
             // Both are reported, the start failures first: they say why the host stopped.
-            throw new AggregateException("One or more schedulers failed to start, and one or more scheduler shutdowns failed.", [.. startFailures, .. shutdownFailures.InnerExceptions]);
+            List<Exception> failures = [.. startFailures, .. shutdownFailures.InnerExceptions];
+            throw new AggregateException("One or more schedulers failed to start, and one or more scheduler shutdowns failed.", failures);
         }
 
         ThrowStopHostFailures();

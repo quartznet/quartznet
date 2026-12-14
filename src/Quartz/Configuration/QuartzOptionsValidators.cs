@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Reflection;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -715,7 +716,7 @@ internal sealed class QuartzHostedServiceOptionsValidator : IValidateOptions<Qua
         if (!Enum.IsDefined(options.StartFailureBehavior))
         {
             return ValidateOptionsResult.Fail(
-                $"{nameof(QuartzHostedServiceOptions.StartFailureBehavior)} is {(int) options.StartFailureBehavior}, which is not one of "
+                $"{nameof(QuartzHostedServiceOptions.StartFailureBehavior)} is {((int) options.StartFailureBehavior).ToString(CultureInfo.InvariantCulture)}, which is not one of "
                 + $"{string.Join(", ", Enum.GetNames<SchedulerStartFailureBehavior>())}.");
         }
 
