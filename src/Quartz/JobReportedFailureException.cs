@@ -29,6 +29,7 @@ namespace Quartz;
 /// <see cref="IJobRunReport.Summary" />, or a fixed sentence when the job gave none, and so is the message of the
 /// <see cref="JobExecutionException" /> around it. A listener that has to tell a reported failure from a thrown
 /// one tests <c>jobException.InnerException is JobReportedFailureException</c>.
+/// <see cref="JobExecutionException.FromReport" /> builds what the listener is handed, for a test.
 /// </para>
 /// <para>
 /// A reported failure is a failure to every consumer: <see cref="IJobExecutionContext.Outcome" />, <c>OnFailure</c>

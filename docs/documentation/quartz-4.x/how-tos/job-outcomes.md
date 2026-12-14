@@ -130,8 +130,9 @@ The two choices, for a run of 20 tenants with 1 failed:
 * The tally names at most three keys: `5 of 9 items failed: a, b, c and 2 more.` It comes first, so a long summary
   of the job's own is what the cut to 1,000 characters shortens.
 * A reported failure is not retried. Catch per item, and never catch an `OperationCanceledException`.
-* Only `JobRunReport` carries items. `IJobRunReport` has no such member, so a report class of your own records
-  none.
+* A report class of your own carries items by implementing `IJobRunReport.Items` (4.11); without it, it records
+  none. Its list is read once the job has returned, with the same cuts: a `null` item is left out, and a list that
+  throws while it is read, as one the job is still filling can, costs the run its items and nothing else.
 * For the fan-out model this serves, see [One job over every tenant](../multi-tenancy.md#one-job-over-every-tenant).
 
 ## Which result is recorded
@@ -174,6 +175,9 @@ Both are a failure to everything that hears of the run. Only a throw makes the s
 
 * A listener tells the two apart with `jobException.InnerException is JobReportedFailureException`; its
   `Report` is what the job set.
+* `JobExecutionException.FromReport(report, jobDetail)` (4.11) builds what the listener is handed, for a test of a
+  listener or a retry policy. The scheduler builds it with the same method. A job that throws it threw: it is retried,
+  and its history row and span name the exception.
 * A report with no summary gets the message "The job reported a failure and gave no summary."
 * A run whose report says `Cancelled` is `ExecutionOutcome.Cancelled` and runs `OnCancellation`
   continuations, as the history records it. It hands listeners no exception.

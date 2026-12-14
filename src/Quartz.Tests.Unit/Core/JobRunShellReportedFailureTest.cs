@@ -253,6 +253,52 @@ public sealed class JobRunShellReportedFailureTest
     }
 
     /// <summary>
+    /// <see cref="JobExecutionException.FromReport" /> builds what a reported failure is handed over as. A job that
+    /// throws it instead threw: the retry policy answers it as it answers any throw, so the history and the span
+    /// record it as thrown too, rather than as a failure that applied no policy.
+    /// </summary>
+    [Test]
+    public async Task AJobThatThrowsFromReportsResultThrew()
+    {
+        Heard heard = new();
+        IScheduler scheduler = await Started(heard);
+        JobKey job = await AddDurable<ThrowingFromReportJob>(scheduler, "throws-from-report");
+
+        FiringResult result = await scheduler.TriggerJobAndWait(job, waitLimit);
+
+        JobExecutionException exception = heard.Executed.Should().ContainSingle().Subject.Exception!;
+        exception.StackTrace.Should().NotBeNull("the listener is handed what the job threw");
+        exception.InnerException.Should().BeOfType<JobReportedFailureException>();
+
+        result.Outcome.Should().Be(ExecutionOutcome.Failed);
+        result.Execution!.ExceptionType.Should().Be("Quartz.JobReportedFailureException",
+            "a thrown failure names what was thrown on its history row, where a reported one names nothing");
+        result.Execution.ExceptionMessage.Should().Be(Summary);
+    }
+
+    [Test]
+    public async Task TheExceptionHandedOverForAReportedFailureIsWhatFromReportBuilds()
+    {
+        Heard heard = new();
+        IScheduler scheduler = await Started(heard);
+        JobKey job = await AddDurable<ReportingFailedItemsJob>(scheduler, "reports-like-from-report");
+
+        await scheduler.TriggerJobAndWait(job, waitLimit);
+
+        JobExecutionException handed = heard.Executed.Should().ContainSingle().Subject.Exception!;
+        JobExecutionException built = JobExecutionException.FromReport(Runs.ReportOf(job.Name)!, handed.JobDetail!);
+
+        built.Message.Should().Be(handed.Message);
+        built.JobDetail.Should().BeSameAs(handed.JobDetail);
+        built.StackTrace.Should().BeNull().And.Be(handed.StackTrace);
+        (built.RefireImmediately, built.UnscheduleFiringTrigger, built.UnscheduleAllTriggers)
+            .Should().Be((handed.RefireImmediately, handed.UnscheduleFiringTrigger, handed.UnscheduleAllTriggers));
+        built.InnerException.Should().BeOfType<JobReportedFailureException>()
+            .Which.Report.Should().BeSameAs(((JobReportedFailureException) handed.InnerException!).Report);
+        built.InnerException!.Message.Should().Be(handed.InnerException!.Message);
+    }
+
+    /// <summary>
     /// One rule decides the outcome: the result the history records. A report of <see cref="JobRunResult.Cancelled" />
     /// from a run nobody cancelled is a cancellation too.
     /// </summary>
@@ -574,6 +620,16 @@ public sealed class JobRunShellReportedFailureTest
             Runs.Record(context);
             context.Result = JobRunReport.Failed(Summary);
             throw new InvalidOperationException(Message);
+        }
+    }
+
+    /// <summary>Throws what <see cref="JobExecutionException.FromReport" /> builds, rather than reporting it.</summary>
+    public sealed class ThrowingFromReportJob : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            Runs.Record(context);
+            throw JobExecutionException.FromReport(JobRunReport.Failed(Summary), context.JobDetail);
         }
     }
 

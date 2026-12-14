@@ -61,7 +61,8 @@ internal static class JobRunClassifier
     internal static JobRunClassification Classify(IJobExecutionContext context, JobExecutionException? jobException)
     {
         IJobRunReport? report = context.Result as IJobRunReport;
-        string? summary = SummaryOf(report);
+        IReadOnlyList<JobRunItem>? items = ItemsOf(report);
+        string? summary = TalliedSummary(report?.Summary, items);
 
         // Cancelled like any cancellation, and told apart by its summary rather than by a result of its
         // own: the occurrence has not ended, a recovery trigger will run it again (#4014).
@@ -70,7 +71,7 @@ internal static class JobRunClassifier
             summary = summary is null ? HandedBackSummary : HandedBackSummary + " " + summary;
         }
 
-        return new JobRunClassification(ResultOf(context.Outcome, report, jobException), summary, report?.Metrics, (report as JobRunReport)?.Items);
+        return new JobRunClassification(ResultOf(context.Outcome, report, jobException), summary, report?.Metrics, items);
     }
 
     /// <summary>
@@ -84,15 +85,68 @@ internal static class JobRunClassifier
     /// <see cref="JobRunReport.MaxItemKeyLength" />.
     /// </remarks>
     /// <param name="report">The job's report, or <see langword="null" />.</param>
-    internal static string? SummaryOf(IJobRunReport? report)
+    internal static string? SummaryOf(IJobRunReport? report) => TalliedSummary(report?.Summary, ItemsOf(report));
+
+    /// <summary>
+    /// The summary <see cref="SummaryOf(IJobRunReport?)" /> says, from items already read by <see cref="ItemsOf" />,
+    /// so a history row's tally counts the items the row keeps.
+    /// </summary>
+    private static string? TalliedSummary(string? summary, IReadOnlyList<JobRunItem>? items)
     {
-        string? summary = report?.Summary;
-        if (report is not JobRunReport { Items: { Count: > 0 } items } || TallyOf(items) is not { } tally)
+        if (items is not { Count: > 0 } || TallyOf(items) is not { } tally)
         {
             return summary;
         }
 
         return string.IsNullOrWhiteSpace(summary) ? tally : tally + " " + summary;
+    }
+
+    /// <summary>
+    /// The report's <see cref="IJobRunReport.Items" /> as every reader takes them: a list nothing changes and that
+    /// holds no <see langword="null" />, or <see langword="null" /> when there are none.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="JobRunReport" /> already keeps such a copy, so its list is taken as it is. A report of another
+    /// class is read once, into a copy, with a <see langword="null" /> item left out.
+    /// </para>
+    /// <para>
+    /// Never throws: that report's code runs here, after the job has returned, and a getter that throws, or a list
+    /// the job goes on changing from a task it left running, costs the run its items and nothing else, as a
+    /// metric whose text throws costs it its metrics.
+    /// </para>
+    /// </remarks>
+    /// <param name="report">The job's report, or <see langword="null" />.</param>
+    internal static IReadOnlyList<JobRunItem>? ItemsOf(IJobRunReport? report)
+    {
+        if (report is null or JobRunReport)
+        {
+            // JobRunReport's list is already a copy that holds no null.
+            return report?.Items;
+        }
+
+        try
+        {
+            if (report.Items is not { } items)
+            {
+                return null;
+            }
+
+            List<JobRunItem> copy = new(Math.Min(items.Count, 64));
+            foreach (JobRunItem? item in items)
+            {
+                if (item is not null)
+                {
+                    copy.Add(item);
+                }
+            }
+
+            return copy;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>

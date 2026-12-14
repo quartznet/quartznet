@@ -76,7 +76,7 @@ public sealed class JobFailureTest
         JobRunReport report = JobRunReport.Failed("the ledger did not balance");
         IJobDetail job = A.Fake<IJobDetail>();
 
-        JobExecutionException handed = JobFailure.Reported(report, job);
+        JobExecutionException handed = JobExecutionException.FromReport(report, job);
 
         handed.Message.Should().Be("the ledger did not balance", "a listener that reads the message reads the summary");
         handed.JobDetail.Should().BeSameAs(job);
@@ -95,10 +95,42 @@ public sealed class JobFailureTest
     [TestCase("   ")]
     public void AReportedFailureWithNoSummaryStillSaysSomething(string? summary)
     {
-        JobExecutionException handed = JobFailure.Reported(JobRunReport.Failed(summary), A.Fake<IJobDetail>());
+        JobExecutionException handed = JobExecutionException.FromReport(JobRunReport.Failed(summary), A.Fake<IJobDetail>());
 
         handed.Message.Should().Be(JobReportedFailureException.NoSummaryMessage);
         handed.InnerException!.Message.Should().Be(JobReportedFailureException.NoSummaryMessage);
+    }
+
+    [Test]
+    public void FromReportRefusesANullReportOrJob()
+    {
+        Action noReport = () => JobExecutionException.FromReport(null!, A.Fake<IJobDetail>());
+        Action noJob = () => JobExecutionException.FromReport(JobRunReport.Failed("x"), null!);
+
+        noReport.Should().Throw<ArgumentNullException>().WithParameterName("report");
+        noJob.Should().Throw<ArgumentNullException>().WithParameterName("jobDetail");
+    }
+
+    [Test]
+    public void AReportOfYourOwnIsHandedOverWithTheTallyOfItsFailedItems()
+    {
+        JobExecutionException handed = JobExecutionException.FromReport(
+            new ItemsReport([JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme", "timed out")]), A.Fake<IJobDetail>());
+
+        handed.Message.Should().Be("1 of 2 items failed: acme. nightly",
+            "IJobRunReport.Items is read through the interface, so a report of your own names its failed items as JobRunReport does");
+    }
+
+    [Test]
+    public void FromReportsResultIsNotReportedOnceTheJobThrewIt()
+    {
+        JobExecutionException handed = JobExecutionException.FromReport(JobRunReport.Failed("the ledger did not balance"), A.Fake<IJobDetail>());
+        JobFailure.IsReported(handed).Should().BeTrue();
+
+        handed.ThrownByJob = true;
+
+        JobFailure.IsReported(handed).Should().BeFalse("a job that throws it threw, and is retried as one that threw");
+        JobFailure.TypeOf(handed).Should().Be("Quartz.JobReportedFailureException", "what it threw is still named by its cause");
     }
 
     [Test]
@@ -115,5 +147,16 @@ public sealed class JobFailureTest
         TimeoutException timeout = new("the lock was not granted");
 
         JobFailure.Thrown(timeout).Should().BeSameAs(timeout);
+    }
+
+    private sealed class ItemsReport(IReadOnlyList<JobRunItem> items) : IJobRunReport
+    {
+        public JobRunResult Result => JobRunResult.Failed;
+
+        public string? Summary => "nightly";
+
+        public IReadOnlyDictionary<string, object?>? Metrics => null;
+
+        public IReadOnlyList<JobRunItem>? Items => items;
     }
 }

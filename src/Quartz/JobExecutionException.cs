@@ -122,6 +122,48 @@ public sealed class JobExecutionException : SchedulerException
     public IJobDetail? JobDetail { get; internal set; }
 
     /// <summary>
+    /// Whether the run shell caught this instance from the job, as opposed to building it: what tells
+    /// <see cref="FromReport" />'s result handed over for a reported failure from the same object thrown.
+    /// </summary>
+    internal bool ThrownByJob { get; set; }
+
+    /// <summary>
+    /// What <see cref="IJobListener.JobWasExecuted" /> is handed for a run whose report says it failed and that
+    /// threw nothing: a <see cref="JobExecutionException" /> whose message is the report's summary, whose
+    /// <see cref="Exception.InnerException" /> is a <see cref="JobReportedFailureException" /> carrying the report,
+    /// and whose <see cref="JobDetail" /> is <paramref name="jobDetail" />.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The run shell builds the exception it hands the listeners with this method, so a test of a listener or of a
+    /// retry policy builds exactly what the scheduler hands it. The message is the summary as recorded, a tally of
+    /// failed <see cref="IJobRunReport.Items" /> first, or <see cref="JobReportedFailureException" />'s fixed sentence
+    /// when there is no summary. The result of <paramref name="report" /> is not checked: the scheduler calls this
+    /// only for <see cref="JobRunResult.Failed" />.
+    /// </para>
+    /// <para>
+    /// A job reports a failure by setting <see cref="IJobExecutionContext.Result" />, not by throwing this. One that
+    /// throws it threw: the failure is retried, and recorded and traced with its exception, as any thrown
+    /// <see cref="JobExecutionException" /> is.
+    /// </para>
+    /// </remarks>
+    /// <param name="report">The report the job set, whose result is <see cref="JobRunResult.Failed" />.</param>
+    /// <param name="jobDetail">The job that ran.</param>
+    /// <returns>A new exception, never thrown.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="report" /> or <paramref name="jobDetail" /> is <see langword="null" />.</exception>
+    public static JobExecutionException FromReport(IJobRunReport report, IJobDetail jobDetail)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(jobDetail);
+
+        JobReportedFailureException failure = new(report);
+        return new JobExecutionException(failure.Message, failure)
+        {
+            JobDetail = jobDetail
+        };
+    }
+
+    /// <summary>
     /// Creates and returns a string representation of the current exception.
     /// </summary>
     /// <returns>

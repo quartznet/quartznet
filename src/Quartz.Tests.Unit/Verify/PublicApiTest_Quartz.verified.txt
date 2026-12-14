@@ -762,6 +762,7 @@ namespace Quartz
     }
     public interface IJobRunReport
     {
+        System.Collections.Generic.IReadOnlyList<Quartz.JobRunItem>? Items { get; } // default implementation
         System.Collections.Generic.IReadOnlyDictionary<string, object?>? Metrics { get; }
         Quartz.JobRunResult Result { get; }
         string? Summary { get; }
@@ -1222,6 +1223,7 @@ namespace Quartz
         public bool UnscheduleAllTriggers { get; init; }
         public bool UnscheduleFiringTrigger { get; init; }
         public override string ToString() { }
+        public static Quartz.JobExecutionException FromReport(Quartz.IJobRunReport report, Quartz.IJobDetail jobDetail) { }
     }
     public sealed class JobExecutionProcessException : Quartz.SchedulerException
     {
