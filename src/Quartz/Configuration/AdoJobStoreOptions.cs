@@ -487,7 +487,10 @@ public sealed class AdoJobStoreOptions
     /// <strong>It locks with the database</strong>, clustered or not, as <see cref="UseDbLocks" /> does,
     /// unless a lock handler was supplied. Its writes are then serialized with those of clustered nodes,
     /// which take the same row lock; nodes that are not clustered lock in process, and nothing serializes
-    /// with them. Before 4.11 an observer that was not clustered locked in process.
+    /// with them. Before 4.11 an observer that was not clustered locked in process. Over SQL Server's
+    /// memory-optimized tables it needs the nodes' handler,
+    /// <c>UseLockHandler&lt;SqlServerMemoryOptimizedUpdateRowLockHandler&gt;()</c>: the one the store builds
+    /// fails its first lock there.
     /// </para>
     /// <para>
     /// <strong>With <c>UseExecutionHistory()</c>, its history only reads</strong> (4.11). It shows every row
@@ -510,8 +513,8 @@ public sealed class AdoJobStoreOptions
     /// <remarks>
     /// <para>
     /// Read only when the job store builds a database-locking handler for itself, which is what it does
-    /// when <see cref="UseDbLocks"/> is on — through clustering, enlisted transactions, or the setting
-    /// itself — and no lock handler was supplied. A handler chosen with <c>UseLockHandler</c> takes its
+    /// when <see cref="UseDbLocks"/> is on — through clustering, enlisted transactions, a
+    /// <see cref="ClusterObserver" />, or the setting itself — and no lock handler was supplied. A handler chosen with <c>UseLockHandler</c> takes its
     /// statement through its own constructor, and the store logs a warning at startup if this is set as
     /// well, since the value would silently do nothing.
     /// </para>

@@ -189,7 +189,10 @@ builder.Services.AddQuartz(q =>
 * **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
   reference your job assemblies.
 * **It locks with the database**, clustered or not (4.11). Beside clustered nodes its writes are serialized
-  with theirs; beside a leader that is not clustered, which locks in process, nothing serializes them.
+  with theirs; beside a leader that is not clustered, which locks in process, nothing serializes them. Over
+  SQL Server's memory-optimized tables, register the nodes' handler,
+  `UseLockHandler<SqlServerMemoryOptimizedUpdateRowLockHandler>()`: the one the store builds fails its first
+  lock there.
 * **With `UseExecutionHistory()`, it shows the history the nodes keep.** It never writes or sweeps the history, so
   it applies only the retention it states, from 4.11; its unstated 24 hours hides nothing. Its history store
   refuses `AddExecution` and `AddMisfire` with `NotSupportedException`. See
