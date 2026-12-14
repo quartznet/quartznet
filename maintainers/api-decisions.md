@@ -294,5 +294,7 @@ the store in the replace. Decided in 4.11:
 - **`HttpScheduler` keeps the pause in separate calls for a host older than 4.11**, rather than refusing as it refuses
   `ScheduleJobOptions.Paused` for one older than 4.4: the dashboard asks for `KeepPause` on every reschedule, and a
   refusal would stop it rescheduling anything on an older host.
-- **The MCP `reschedule` tool is unchanged.**
+- **The dashboard's editor and the MCP `reschedule` tool keep the pause on every reschedule.** Neither has a reason
+  to resume a trigger by editing its schedule, and asking every time, rather than when the trigger was read as
+  paused, keeps a pause made while the edit was open.
 - **Not on 3.x.**

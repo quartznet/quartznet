@@ -34,7 +34,7 @@ internal sealed class RescheduleTool()
     : QuartzTool<RescheduleArguments, ConfirmAnswer>(
         "reschedule",
         "Reschedule a trigger",
-        "Gives a trigger a new cron schedule. Called without confirmationToken it changes nothing and answers a preview: the old and the new schedule in words and the next five fire times. Show the preview to your user, and call again with the same arguments and the token only after they agree. The trigger keeps its key, job, description, data, priority, calendar, end time and execution settings; a cron trigger keeps its misfire instruction.",
+        "Gives a trigger a new cron schedule. Called without confirmationToken it changes nothing and answers a preview: the old and the new schedule in words and the next five fire times. Show the preview to your user, and call again with the same arguments and the token only after they agree. The trigger keeps its key, job, description, data, priority, calendar, end time and execution settings; a cron trigger keeps its misfire instruction. A paused trigger stays paused, with its reason.",
         [SchedulerRoutes.RescheduleJob],
         McpJsonContext.Default.RescheduleArguments,
         McpJsonContext.Default.ConfirmAnswer,
@@ -77,6 +77,7 @@ internal sealed class RescheduleTool()
                 $"{before} → {after}",
                 next.Count > 0 ? "next: " + string.Join(", ", next.Select(static x => McpText.Utc(x.ToUniversalTime()))) : "it would not fire again",
                 "keeps its key, job, description, data, priority, calendar, end time and execution settings",
+                "a paused trigger stays paused, with its reason",
             ];
             if (current is not ICronTrigger)
             {
@@ -94,7 +95,10 @@ internal sealed class RescheduleTool()
 
         await Confirmations.Confirm(call, arguments, arguments.ConfirmationToken!, state, cancellationToken).ConfigureAwait(false);
 
-        RescheduleJobResponse response = await SchedulerOperations.RescheduleJob(call.Scheduler, triggerKey, new RescheduleJobRequest(replacement), authenticatedUser: null, cancellationToken).ConfigureAwait(false);
+        // Keeping the pause, decided by the store in the replace (#4581): an agent editing a schedule must not resume
+        // a trigger an operator paused.
+        RescheduleJobResponse response = await SchedulerOperations.RescheduleJob(
+            call.Scheduler, triggerKey, new RescheduleJobRequest(replacement) { KeepPause = true }, authenticatedUser: null, cancellationToken).ConfigureAwait(false);
         call.Applied = response.FirstFireTimeUtc is not null;
         call.Note = $"cron: {arguments.CronExpression} ({timeZone.Id})";
 
