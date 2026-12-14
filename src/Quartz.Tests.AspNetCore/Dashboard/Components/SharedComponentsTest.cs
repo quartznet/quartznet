@@ -424,22 +424,16 @@ public class SharedComponentsTest
             "the grid column is the viewport's width, not that of the widest thing in it");
         Rule(css, ".qz-section > h2").Should().Contain("overflow-wrap: anywhere;",
             "a long unbroken group name breaks rather than widening the page");
-        Rule(css, ".qz-row > h2").Should().Contain("overflow-wrap: anywhere;",
-            "the Jobs page's group heading shares a row with the group's state, and breaks the same way");
+        Rule(css, ".qz-group-heading > h2").Should().Contain("overflow-wrap: anywhere;",
+            "a listing's group heading shares a row with the group's state and actions, and breaks the same way");
 
         // With the column no wider than the viewport, a fixed-layout table's key columns get what its fixed
-        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 596px (last run 168, Failing 112, Succeeds
-        // within 96, actions 220), and below 1440px History 604px.
-        NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(596 + 276,
+        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 660px (last run 168, last success 108,
+        // Failing 112, Succeeds within 96, actions 176), and below 1440px History 604px.
+        NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(660 + 212,
             "the job's key and its Copy button keep their width and the table scrolls instead");
-        css.Should().MatchRegex(@"@media \(max-width: 1279px\) \{\s*\.qz-jobs-table \.qz-col-details \{\s*display: none;",
-            "below 1280px Details gives the key its width, since the whole row opens the job");
-        css.Should().MatchRegex(@"@media \(max-width: 1439px\) \{\s*\.qz-jobs-table \.qz-col-last-success \{\s*display: none;",
-            "below 1440px Last success does, so the key keeps about 18rem");
-        css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{\s*\.qz-jobs-table \{\s*min-width: 0;",
-            "from a 768px window the table fits its card rather than scrolling in it");
-        css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{[^@]*\.qz-jobs-table td\.qz-col-actions \.qz-actions \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);",
-            "there its four action buttons sit two by two: stacked one under another, they made each row about 170px tall");
+        css.Should().NotMatchRegex(@"\.qz-jobs-table \.qz-col-[\w-]+(,\s*\.qz-jobs-table \.qz-col-[\w-]+)* \{\s*display: none;",
+            "no column of the Jobs listing is hidden at any width: a group's heading row spans them all, and a cell spanning a hidden column would keep it in the layout");
         NarrowMinWidth(css, 1439, ".qz-history-table").Should().BeGreaterThanOrEqualTo(604 + 2 * 184,
             "the job's and the trigger's keys keep 11.5rem each and the table scrolls instead; HistoryPageTest holds every step");
 

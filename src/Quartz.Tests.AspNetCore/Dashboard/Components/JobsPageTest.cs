@@ -54,19 +54,70 @@ public class JobsPageTest
     }
 
     /// <summary>
-    /// Each group's table sits in the shared in-card scroller, so a phone scrolls the table and not the whole content
-    /// panel: the table keeps 872px below a 1024px window.
+    /// The listing is one table, whatever the number of groups (maintainers/dashboard-ui.md): a group is a heading row
+    /// that spans it, with the group's state and actions, where a card, a row of buttons and a table head for each
+    /// group spent a screen on three jobs. It sits in the shared in-card scroller, so a narrow window scrolls the table
+    /// and not the whole content panel: the table keeps 872px below a 1024px window.
     /// </summary>
     [Test]
-    public void EachGroupsTableScrollsInsideItsCard()
+    public void TheListingIsOneTableWhoseGroupsAreHeadingRows()
+    {
+        GivenJobs([.. TestData.Dashboard.JobKeys("reports", 2), .. TestData.Dashboard.JobKeys("imports", 1)]);
+        GivenGroups(("reports", false), ("imports", true));
+
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        page.FindAll("table").Should().ContainSingle("one table and one row of column headings for the whole listing");
+        IElement table = page.Find("table.qz-jobs-table");
+        table.ParentElement!.ClassList.Should().Contain("qz-table-scroll", "the table's parent is what scrolls");
+        page.FindAll(".qz-section").Should().BeEmpty("a group is not a card of its own");
+        table.QuerySelectorAll("thead tr").Should().ContainSingle();
+        int columns = table.QuerySelectorAll("thead th").Length;
+
+        IHtmlCollection<IElement> groups = table.QuerySelectorAll("tbody[data-testid=job-group]");
+        groups.Should().HaveCount(2);
+        foreach (IElement group in groups)
+        {
+            IElement heading = group.QuerySelector("tr.qz-group-row > th")!;
+            heading.GetAttribute("scope").Should().Be("rowgroup", "it is the group's header for a screen reader");
+            heading.GetAttribute("colspan").Should().Be(columns.ToString(CultureInfo.InvariantCulture),
+                "it spans every column, and no column is hidden at any width");
+            heading.QuerySelectorAll("h2").Should().ContainSingle();
+            heading.QuerySelectorAll(".qz-group-actions button").Select(button => button.TextContent.Trim())
+                .Should().Equal("Pause group", "Resume group", "Trigger group");
+        }
+
+        groups[0].QuerySelectorAll("tr.qz-row-link").Should().HaveCount(2);
+        groups[1].QuerySelectorAll("tr.qz-row-link").Should().ContainSingle();
+        GroupState(page, "imports").Should().Contain("Paused");
+    }
+
+    /// <summary>
+    /// A row has one line of actions and says nothing twice: the key is the link to the job, as the row is, with no
+    /// "View details" beside it; Trigger now is its one button, and Pause, Resume and Delete are in its menu, none of
+    /// them red.
+    /// </summary>
+    [Test]
+    public void ARowHasOneButtonAndAMenuAndItsKeyIsTheLink()
     {
         GivenJobs(TestData.Dashboard.JobKeys("reports", 2));
 
         IRenderedComponent<Jobs> page = context.Render<Jobs>();
 
-        page.FindAll("table.qz-jobs-table").Should().ContainSingle();
-        page.Find("table.qz-jobs-table").ParentElement!.ClassList.Should().Contain("qz-table-scroll",
-            "the table's parent is what scrolls, inside the group's card");
+        page.TextOfAll("thead th").Should().NotContain("Details");
+        page.Markup.Should().NotContain("View details");
+        foreach (IElement row in page.FindAll("tr.qz-row-link"))
+        {
+            row.QuerySelector("td.qz-col-key a")!.GetAttribute("href").Should().Contain("jobs/reports/job-");
+            IElement actions = row.QuerySelector("td.qz-col-actions .qz-actions")!;
+            actions.Children.Where(child => child.TagName == "BUTTON").Select(button => button.TextContent.Trim())
+                .Should().Equal(["Trigger now"], "the action used most is the row's one button");
+            actions.QuerySelectorAll(".qz-button-primary").Should().ContainSingle();
+            actions.QuerySelectorAll(".qz-button-danger, .qz-button-danger-outline").Should().BeEmpty("red is the confirming button's");
+            actions.QuerySelectorAll(".qz-menu-popover .qz-menu-item").Select(item => item.TextContent.Trim())
+                .Should().Equal("Pause", "Resume", "Delete");
+            actions.QuerySelector("button.qz-menu-button")!.GetAttribute("aria-label").Should().StartWith("More actions for reports.job-");
+        }
     }
 
     [Test]
@@ -192,8 +243,9 @@ public class JobsPageTest
         page.HasButton("Pause group").Should().BeFalse();
         page.TextOfAll("th").Should().NotContain("Actions",
             "the column would be an empty one, which reads as a rendering fault rather than as a policy");
-        page.TextOfAll(".qz-details-link").Should().HaveCount(2,
+        page.FindAll("td.qz-col-key a[href]").Should().HaveCount(2,
             "a read-only dashboard still navigates");
+        page.FindAll(".qz-menu-button").Should().BeEmpty("a menu with nothing in it would be a button that does nothing");
     }
 
     /// <summary>
@@ -759,9 +811,10 @@ public class JobsPageTest
 
     /// <summary>
     /// Each dialog is handed the control that opened it, which focus goes back to as it closes, and the listing, which
-    /// focus goes to instead when that control has left the page by then. Without the control, focus goes back to
-    /// whatever had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the
-    /// page's heading, and the next Tab would go on from the top of the page.
+    /// focus goes to instead when that control has left the page by then. For an item of a row's menu that control is
+    /// the menu's button: the item is gone with the list by the time the dialog closes. Without the control, focus goes
+    /// back to whatever had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is
+    /// the page's heading, and the next Tab would go on from the top of the page.
     /// </summary>
     [TestCase("a row's Pause")]
     [TestCase("a row's Delete")]
@@ -773,7 +826,7 @@ public class JobsPageTest
         string listing = page.Find("[data-testid=job-results]").ReferenceOf();
 
         // Read off the control's first render, the only one that carries its reference.
-        string control = Opener(page, opener).ReferenceOf();
+        string control = (opener == "Pause group" ? Opener(page, opener) : RowMenu(page, "reports.job-1")).ReferenceOf();
 
         Opener(page, opener).Click();
 
@@ -782,8 +835,8 @@ public class JobsPageTest
     }
 
     /// <summary>
-    /// A row's Delete closes its dialog before the call, so focus goes back to the row's button, and the read after it
-    /// takes the row away with the button: focus goes on to the listing rather than fall to the page's body.
+    /// A row's Delete closes its dialog before the call, so focus goes back to the row's menu, and the read after it
+    /// takes the row away with the menu: focus goes on to the listing rather than fall to the page's body.
     /// </summary>
     [Test]
     public void ConfirmingARowsDeleteMovesFocusToTheListingOnceItsRowHasGone()
@@ -809,9 +862,9 @@ public class JobsPageTest
     }
 
     /// <summary>
-    /// The rows are keyed by their job, so a job a Refresh lists above the others gets a row of its own, whose Delete its
+    /// The rows are keyed by their job, so a job a Refresh lists above the others gets a row of its own, whose menu its
     /// dialog is handed. Drawn again in place, as Refresh draws a listing it keeps on screen, each row would show the job
-    /// listed above the one it was drawn for: the new job's Delete would be one recorded for another job, and every
+    /// listed above the one it was drawn for: the new job's menu would be one recorded for another job, and every
     /// other row's dialog would give focus back to the row above its own.
     /// </summary>
     [Test]
@@ -826,12 +879,12 @@ public class JobsPageTest
         page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-1", "reports.job-2", "reports.job-3"]));
 
         // Only a row drawn for the new job carries a reference: one drawn again in place does not.
-        string newRowsDelete = RowButton(page, "reports.job-1", "Delete").ReferenceOf();
+        string newRowsMenu = RowMenu(page, "reports.job-1").ReferenceOf();
         RowButton(page, "reports.job-1", "Delete").Click();
 
         page.WaitForAssertion(() => context.Invoked("quartzDashboardDialog.open").Should().ContainSingle());
         page.Find(".qz-confirm-dialog p").TextContent.Should().Contain("reports.job-1");
-        context.LastDialogOpened().ReturnFocus.Should().Be(newRowsDelete);
+        context.LastDialogOpened().ReturnFocus.Should().Be(newRowsMenu);
     }
 
     /// <summary>
@@ -935,7 +988,7 @@ public class JobsPageTest
         {
             "a row's Pause" => RowButton(page, "reports.job-1", "Pause"),
             "a row's Delete" => RowButton(page, "reports.job-1", "Delete"),
-            _ => page.FindAll(".qz-section > .qz-group-actions button").Single(button => button.TextContent.Trim() == "Pause group")
+            _ => page.FindAll(".qz-group-row .qz-group-actions button").Single(button => button.TextContent.Trim() == "Pause group")
         };
     }
 
@@ -946,6 +999,14 @@ public class JobsPageTest
             .Single(row => row.QuerySelector(".qz-key-badge-value")?.TextContent.Trim() == job)
             .QuerySelectorAll("td.qz-col-actions button")
             .First(button => button.TextContent.Trim() == label);
+    }
+
+    /// <summary>The button of the menu in the row of the job with that key.</summary>
+    private static IElement RowMenu(IRenderedComponent<Jobs> page, string job)
+    {
+        return page.FindAll("tr.qz-row-link")
+            .Single(row => row.QuerySelector(".qz-key-badge-value")?.TextContent.Trim() == job)
+            .QuerySelector("td.qz-col-actions button.qz-menu-button")!;
     }
 
     private static IElement Button(IRenderedComponent<Jobs> page, string label)
@@ -988,9 +1049,9 @@ public class JobsPageTest
     /// </summary>
     private static string? GroupState(IRenderedComponent<Jobs> page, string group)
     {
-        return page.FindAll("section.qz-section")
+        return page.FindAll("tbody[data-testid=job-group]")
             .Single(section => section.QuerySelector("h2")?.TextContent.Trim() == group)
-            .QuerySelector(".qz-row .qz-state-indicator")?
+            .QuerySelector(".qz-group-heading .qz-state-indicator")?
             .GetAttribute("title");
     }
 

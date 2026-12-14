@@ -317,6 +317,10 @@ detail page.
 
 - `?state=` opens the trigger listing filtered, as the overview's histogram links do. Every other filter is a
   query parameter too; see [Filtering the listings](#filtering-the-listings).
+- From 4.11, the Jobs listing is one table. A group is a heading row of it, with the group's state and its
+  *Pause group*, *Resume group* and *Trigger group*. A job's key links to its page, as its whole row does, and
+  there is no *Details* column. A row offers *Trigger now* and a *⋯* menu with *Pause*, *Resume* and *Delete*.
+  No column is hidden at any width: below 1024 px the table scrolls inside its card.
 - From 4.9, a listing never cuts a key short. One too long for its column wraps, first after the group's dot, then
   inside the name, and *Copy* stays beside it.
 - From 4.3, *Pause*, *Pause group* and *Pause all* ask for an optional reason, recorded with the signed-in
