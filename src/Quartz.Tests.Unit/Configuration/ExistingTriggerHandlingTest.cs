@@ -97,17 +97,25 @@ public sealed class ExistingTriggerHandlingTest
     {
         await using (ServiceProvider first = await Start(kind, q =>
                      {
-                         q.AddJob<NoOpJob>(j => j.WithIdentity(jobKey).WithDescription("v1").StoreDurably());
+                         q.AddJob<NoOpJob>(j => j.WithIdentity(jobKey).WithDescription("v1").StoreDurably()
+                             .UsingJobData("region", "eu").UsingJobData("batch", "100"));
                          q.AddTrigger(t => t.WithIdentity(triggerKey).ForJob(jobKey).WithCronSchedule(DeclaredCron));
                      }, keep: true))
         {
             await EditSchedule(first, triggerKey, EditedCron);
+
+            // What a [PersistJobDataAfterExecution] job writes back into its stored map between two starts.
+            IScheduler running = await SchedulerOf(first);
+            IJobDetail stored = (await running.GetJobDetail(jobKey))!;
+            await running.AddJob(stored.GetJobBuilder().UsingJobData("lastRun", "2031-06-17").Build(), new AddJobOptions { Replace = true });
         }
 
         await using ServiceProvider restarted = await Start(kind, q =>
         {
-            // The code changed: another type, one that disallows concurrency, no longer durable, and a success window.
-            q.AddJob<NonConcurrentJob>(j => j.WithIdentity(jobKey).WithDescription("v2").RequireSuccessWithin(TimeSpan.FromHours(2)));
+            // The code changed: another type, one that disallows concurrency, no longer durable, a success window,
+            // and other data.
+            q.AddJob<NonConcurrentJob>(j => j.WithIdentity(jobKey).WithDescription("v2").RequireSuccessWithin(TimeSpan.FromHours(2))
+                .UsingJobData("region", "us"));
             q.AddTrigger(t => t.WithIdentity(triggerKey).ForJob(jobKey).WithCronSchedule(DeclaredCron));
         }, keep: true);
         IScheduler scheduler = await SchedulerOf(restarted);
@@ -120,6 +128,11 @@ public sealed class ExistingTriggerHandlingTest
         job.ConcurrentExecutionDisallowed.Should().BeTrue("the job's new type says [DisallowConcurrentExecution]");
         job.Durable.Should().BeFalse("the declaration made it non-durable, and its kept trigger still fires it");
         job.GetSuccessRequirement().Should().NotBeNull("a success window added in code reaches the stored job");
+
+        // A declared job's data is code too: the stored map is replaced by the declared one, not merged with it.
+        job.JobDataMap.GetString("region").Should().Be("us", "the declared value replaces the stored one");
+        job.JobDataMap.ContainsKey("batch").Should().BeFalse("a key the declaration dropped is gone");
+        job.JobDataMap.ContainsKey("lastRun").Should().BeFalse("what the job wrote into its stored map is not kept");
     }
 
     /// <summary>

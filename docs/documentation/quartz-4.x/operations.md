@@ -644,9 +644,14 @@ what a distributed system is running.
   - Anything scheduled after the recovery point is gone, including one-off triggers an application created
     in response to something. If those matter, make them re-derivable from their source.
 - **Prefer redeploying the schedule to restoring it.** With `AddJob` and `AddTrigger` in `AddQuartz`, or
-  a scheduling data file, the schedule is in source control and re-applied on every start.
-  `SchedulingOptions.OverwriteExistingData` is on by default, so a start after a restore brings the
-  definitions back to what the code says, and the backup only has to cover runtime state.
+  a scheduling data file, the schedule is in source control and applied on every start.
+  - `SchedulingOptions.OverwriteExistingData` is on by default, so a start after a restore brings declared
+    jobs and triggers back to what the code says, and the backup only has to cover runtime state.
+  - With `SchedulingOptions.ExistingTriggers = Keep` (4.11), the start brings declared jobs back and leaves
+    each restored trigger as the backup has it; only a trigger missing from the backup is created. See
+    [Keeping what an operator changed](how-tos/rescheduling-jobs.md#keeping-what-an-operator-changed).
+  - A scheduling data file follows its own
+    [processing directives](configuration/json.md#processingdirectives), not `SchedulingOptions`.
 - **Not needed**: `QRTZ_LOCKS` rows, which the lock handler writes when they are missing. Quartz keeps no
   state outside the database.
 

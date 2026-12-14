@@ -184,6 +184,8 @@ services.Configure<QuartzOptions>(options => options.Scheduling.ExistingTriggers
 | `Replace` | Stored over at every start, keeping [what a start keeps](#what-a-start-keeps) |
 | `Keep` | Left as it is: schedule, state, pause, data, calendar and the job it fires |
 
+* **Set it on every node.** A node started without `Keep`, or on a version before 4.11, stores the declarations
+  over the operators' edits at its start, as every start did before.
 * **Jobs are not affected.** `OverwriteExistingData` and `IgnoreDuplicates` still decide for jobs, so `Keep`
   alone replaces each declared job's type, durability, flags and data at every start. A job type that gains
   `[DisallowConcurrentExecution]`, or a job that gains `RequireSuccessWithin`, reaches the stored job, and its

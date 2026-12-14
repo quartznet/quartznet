@@ -308,6 +308,8 @@ stored declared trigger as it is. Decided in 4.11:
   `OverwriteExistingTriggers` beside `OverwriteExistingData` would each contradict it. `Default` follows
   `OverwriteExistingData` and `IgnoreDuplicates`, which still decide for jobs, so every 4.10 combination is unchanged
   and no value contradicts either. The validator refuses an undefined value only.
+- **A new enum, not `TriggerConflict`.** `TriggerConflict` (`Throw`, `Replace`, `Keep`, `KeepEarlier`) has no
+  `Default` to follow the two switches with, and its `Keep` keeps only a pending trigger, where this one keeps any.
 - **Per trigger, the same enum, in either direction.** `ITriggerConfigurator<TJob>.WithExistingTriggerHandling` is a
   default interface member. `TriggerBuilder<TJob>` implements it explicitly only: a builder handed to `IScheduler` is no
   declaration. The answer travels beside the trigger in `ISchedulerContent`, never on it, so nothing transient reaches a

@@ -1045,8 +1045,12 @@ What a restart changes:
   its row, to be recovered by a peer or the new generation.
 - **Declared content is re-applied** under the recipe's `OverwriteExistingData` (`true` by default). A
   declared trigger keeps its pause, and its run state unless its schedule changed: see
-  [What a start keeps](how-tos/rescheduling-jobs.md#what-a-start-keeps). Set `Scheduling.IgnoreDuplicates` to
-  leave the stored trigger exactly as it is.
+  [What a start keeps](how-tos/rescheduling-jobs.md#what-a-start-keeps). Set
+  `Scheduling.ExistingTriggers = ExistingTriggerHandling.Keep` (4.11) to leave the stored trigger exactly as it
+  is while declared jobs are still replaced: see
+  [Keeping what an operator changed](how-tos/rescheduling-jobs.md#keeping-what-an-operator-changed).
+  `Scheduling.IgnoreDuplicates` leaves stored triggers alone too, but passes over stored jobs as well, so a
+  changed job detail never reaches the store.
 - **`RAMJobStore` keeps only what the recipe declares**; anything scheduled at runtime is lost.
 - **Configuration beside `AddQuartz` is not in the recipe.** A
   `services.Configure<QuartzSchedulerOptions>("acme", …)`, a keyed registration on the application's
