@@ -2525,6 +2525,83 @@
     border-radius: var(--qz-radius-md);
 }
 
+/* MenuButton: the three dots that hold a row's rare actions, as wide as it is tall. */
+.qz-menu {
+    display: inline-flex;
+}
+
+.qz-menu-button {
+    width: 32px;
+    padding: 0;
+}
+
+/* Its list is a popover, drawn by the browser over everything, so the card a table scrolls in does not clip it.
+   Open, it is a column of the items; closed, the browser's own rule hides it, which a display set here for both
+   states would undo. The colours are set: a popover's own are the system's canvas, black on white in both themes. */
+.qz-menu-popover {
+    min-width: 11rem;
+    max-width: min(22rem, calc(100vw - 2 * var(--qz-space-md)));
+    padding: 4px;
+    border: 1px solid var(--qz-color-border-strong);
+    border-radius: var(--qz-radius-md);
+    background-color: var(--qz-color-surface);
+    color: var(--qz-color-text);
+    box-shadow: var(--qz-shadow-md);
+}
+
+.qz-menu-popover:popover-open {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Under its button and ending where the button ends, or over it where there is no room below. A browser without
+   anchor positioning keeps its own placement of a popover, the middle of the window. */
+@supports (position-area: block-end) {
+    .qz-menu-popover {
+        inset: auto;
+        margin: 4px 0;
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block;
+    }
+}
+
+/* An item: its words, and under them, for one that cannot be taken now, why. A button draws in the system's font and
+   its text colour unless it is told, as the popover is. */
+.qz-menu-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--qz-radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: var(--qz-font-size-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.qz-menu-item:hover:not([aria-disabled="true"]) {
+    background-color: var(--qz-color-surface-hover);
+}
+
+.qz-menu-item:focus-visible {
+    outline: 2px solid var(--qz-color-focus);
+    outline-offset: -2px;
+}
+
+/* Told apart by more than its colour: its second line says why. */
+.qz-menu-item-refused {
+    color: var(--qz-color-text-muted);
+    cursor: default;
+}
+
+.qz-menu-item-reason {
+    font-size: var(--qz-font-size-xs);
+    white-space: normal;
+}
+
 /* ==========================================================================
    14. SEARCH / FILTER INPUT
    ========================================================================== */

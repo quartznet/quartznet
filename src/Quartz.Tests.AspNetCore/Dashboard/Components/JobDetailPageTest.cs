@@ -159,6 +159,44 @@ public class JobDetailPageTest
         page.FindAll(".qz-loading-spinner").Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The page offers Pause while a trigger of the job is not paused and Resume while one is
+    /// (maintainers/dashboard-ui.md), so both only for a job with some of each.
+    /// </summary>
+    [TestCase(TriggerState.Normal, TriggerState.Normal, true, false)]
+    [TestCase(TriggerState.Paused, TriggerState.Paused, false, true)]
+    [TestCase(TriggerState.Normal, TriggerState.Paused, true, true)]
+    public void PauseAndResumeFollowTheJobsTriggers(TriggerState first, TriggerState second, bool pause, bool resume)
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns([.. TestData.Dashboard.TriggerHeaders("billing", 1, first), .. TestData.Dashboard.TriggerHeaders("billing", 1, second, firstIndex: 2)]);
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-job-triggers-table tbody tr").Should().HaveCount(2));
+        List<string> actions = page.TextOfAll(".qz-detail-actions button");
+        actions.Contains("Pause").Should().Be(pause);
+        actions.Contains("Resume").Should().Be(resume);
+        actions.Should().Contain("Trigger now").And.Contain("Delete", "which apply whatever the triggers' states");
+    }
+
+    /// <summary>A job with no trigger, or a source that does not say their states, is offered both, as before.</summary>
+    [Test]
+    public void AJobWhoseTriggersStatesAreNotKnownIsOfferedPauseAndResume()
+    {
+        A.CallTo(() => context.Api.GetTriggersOfJob(TestData.SchedulerName, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns([new TriggerHeaderDto("billing", "trigger-1", "Cron", "0/5 * * * * ?", State: null, ExecutionGroup: null)]);
+
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll(".qz-job-triggers-table tbody tr").Should().ContainSingle());
+        page.TextOfAll(".qz-detail-actions button").Should().Contain("Pause").And.Contain("Resume");
+    }
+
     private static JobDetailDto Job() => new(
         "release-stale",
         "billing",

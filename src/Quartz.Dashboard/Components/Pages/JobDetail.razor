@@ -47,14 +47,16 @@
                 <a class="qz-details-link" href="@GetHistoryPathForJob(Group, Name)">View execution history</a>
             </div>
         </div>
-        @if (CanPause || CanResume || CanTrigger || CanDelete)
+        @* Pause or Resume, whichever the job's triggers allow, and both only while some are paused and some are not
+           or their states are not known (maintainers/dashboard-ui.md). *@
+        @if (ShowsPause || ShowsResume || CanTrigger || CanDelete)
         {
             <div class="qz-actions qz-detail-actions">
-                @if (CanPause)
+                @if (ShowsPause)
                 {
                     <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
                 }
-                @if (CanResume)
+                @if (ShowsResume)
                 {
                     <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
                 }
@@ -377,6 +379,17 @@
     private bool CanResume => Can(Quartz.HttpApiContract.SchedulerRoutes.ResumeJob);
 
     private bool CanTrigger => Can(Quartz.HttpApiContract.SchedulerRoutes.TriggerJob);
+
+    /// <summary>
+    /// Whether the page knows what pausing or resuming the job would change: it has triggers, and every one says its
+    /// state. A job with none, or a source that does not say, is offered both, as before.
+    /// </summary>
+    private bool TriggerStatesKnown => _triggers.Count > 0 && _triggers.All(static trigger => trigger.State is not null);
+
+    /// <summary>Pause is offered while a trigger of the job is not paused, and Resume while one is.</summary>
+    private bool ShowsPause => CanPause && (!TriggerStatesKnown || _triggers.Any(static trigger => trigger.State != TriggerState.Paused));
+
+    private bool ShowsResume => CanResume && (!TriggerStatesKnown || _triggers.Any(static trigger => trigger.State == TriggerState.Paused));
 
     /// <summary>
     /// Triggering with job data, which an operation policy asks at Administer: a stored <c>NativeJob</c>

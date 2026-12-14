@@ -52,18 +52,20 @@
             </div>
         </div>
 
-        @if (CanPause || CanResume || CanReset || CanEdit || CanBackfill || CanSchedule || CanUnschedule)
+        @* The actions the trigger's state allows (maintainers/dashboard-ui.md): Pause or Resume, whichever applies, and
+           Reset error state only for a trigger in error. The others apply in every state. *@
+        @if (ShowsPause || ShowsResume || ShowsReset || CanEdit || CanBackfill || CanSchedule || CanUnschedule)
         {
             <div class="qz-actions qz-detail-actions">
-                @if (CanPause)
+                @if (ShowsPause)
                 {
                     <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
                 }
-                @if (CanResume)
+                @if (ShowsResume)
                 {
                     <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
                 }
-                @if (CanReset)
+                @if (ShowsReset)
                 {
                     <button type="button" class="qz-button" @onclick="ResetFromErrorAsync">Reset error state</button>
                 }
@@ -377,6 +379,14 @@
     private bool CanResume => Can(Routes.ResumeTrigger);
 
     private bool CanReset => Can(Routes.ResetTriggerFromErrorState);
+
+    /// <summary>Pause is offered to a trigger that is not paused, and Resume to one that is: never both.</summary>
+    private bool ShowsPause => CanPause && _triggerState != TriggerState.Paused;
+
+    private bool ShowsResume => CanResume && _triggerState == TriggerState.Paused;
+
+    /// <summary>Only a trigger in error has an error state to reset.</summary>
+    private bool ShowsReset => CanReset && _triggerState == TriggerState.Error;
 
     private bool CanInterrupt => Can(Routes.InterruptJobInstance);
 

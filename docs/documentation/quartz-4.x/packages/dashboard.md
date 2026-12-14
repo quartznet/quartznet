@@ -327,6 +327,10 @@ detail page.
   group* lifts a group pause however it was made. *Trigger group* still fires each job: a scheduler has no
   group-level trigger.
 - *Reset error state* clears an `ERROR` trigger once its cause is fixed.
+- From 4.11, a detail page offers the actions the state allows. A trigger's page shows *Pause* or *Resume*,
+  whichever applies, and *Reset error state* only for a trigger in `ERROR`. A job's page shows *Pause* while one of
+  its triggers is not paused and *Resume* while one is; a job with no trigger, or a source that does not say the
+  states, gets both.
 - The schedule editor previews the next five fires of the edited schedule before it is saved. See
   [Rescheduling a trigger](#rescheduling-a-trigger).
 

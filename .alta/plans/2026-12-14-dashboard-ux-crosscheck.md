@@ -163,9 +163,9 @@ One pull request each, ranked by what a visitor gains. Each gets its `quartz-rev
 
 **Phase 2: density and actions**
 
-- [ ] 3. `MenuButton` and state-aware actions on Trigger Detail and Job Detail: one of `Pause` and `Resume` where the state is known, `Reset error state` only for a trigger in error.
+- [x] 3. `MenuButton` and state-aware actions on Trigger Detail and Job Detail: one of `Pause` and `Resume` where the state is known, `Reset error state` only for a trigger in error. As built: the detail pages need no menu (a normal trigger's row is `Pause`, `Edit details`, `Backfill…`, `Duplicate…`, `Unschedule`, five buttons, and the page's destructive action stays outlined), so `MenuButton` and `MenuItem` are built and tested here and first drawn by step 4. A job's page shows both `Pause` and `Resume` while some of its triggers are paused and some are not. The menu is a native popover placed by CSS anchor positioning, with no script.
   - *Acceptance:* Trigger Detail's action row holds at most five buttons for a normal trigger (seven today); a refused or inapplicable menu item is drawn disabled with its reason.
-  - *Guards:* bunit tests for `MenuButton` (keyboard, focus returns to the button, disabled items stay in the tab order), `TriggerDetailPageTest` per state, `OperatorRolesPagesTest` unchanged in what each role may do.
+  - *Guards:* `MenuButtonTest` (the markup the browser closes the list and returns focus from, a refused item that stays in the tab order with its reason, the stylesheet's open and closed states), `TriggerDetailPageTest.TheActionsFollowTheTriggersState` and `JobDetailPageTest.PauseAndResumeFollowTheJobsTriggers` per state, `OperatorRolesPagesTest` unchanged in what each role may do.
   - *Does not:* change what any role may do, or any confirm dialog.
 - [ ] 4. Jobs: one table with group header rows, the key as the link, one line of actions.
   - *Acceptance:* at least 7 whole job rows on the first screen (3 today); the sample's 10 jobs fit in 1,200 px (2,362 today); a GUID-named key is one line at 1440 px.

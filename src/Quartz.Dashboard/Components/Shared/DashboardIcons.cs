@@ -96,6 +96,8 @@ internal static class DashboardIcons
         ["power"] = new("""<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"""),
         // Timeline: an open section, an actions menu
         ["chevron-down"] = new("""<path d="m6 9 6 6 6-6"/>"""),
+        // A row's rare actions: the button of a MenuButton
+        ["ellipsis"] = new("""<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"""),
         // Timeline: a closed section
         ["chevron-right"] = new("""<path d="m9 18 6-6-6-6"/>"""),
         // Header: the display settings (time zone and theme) where the header is too narrow for them

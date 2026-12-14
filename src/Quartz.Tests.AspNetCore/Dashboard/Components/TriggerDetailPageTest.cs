@@ -1208,6 +1208,33 @@ public class TriggerDetailPageTest
             .Returns(declared);
     }
 
+    /// <summary>
+    /// The page offers the actions the trigger's state allows (maintainers/dashboard-ui.md): Pause or Resume,
+    /// whichever applies and never both, and Reset error state only for a trigger in error. A normal trigger's row of
+    /// actions is five buttons, where it was seven.
+    /// </summary>
+    [TestCase(TriggerState.Normal, true, false, false)]
+    [TestCase(TriggerState.Blocked, true, false, false)]
+    [TestCase(TriggerState.Paused, false, true, false)]
+    [TestCase(TriggerState.Error, true, false, true)]
+    public void TheActionsFollowTheTriggersState(TriggerState state, bool pause, bool resume, bool reset)
+    {
+        GivenTrigger(CronTrigger("0/25 * * * * ?"));
+        A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).Returns(state);
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.HasButton("Unschedule").Should().BeTrue());
+        List<string> actions = page.TextOfAll(".qz-detail-actions button");
+        actions.Contains("Pause").Should().Be(pause);
+        actions.Contains("Resume").Should().Be(resume);
+        actions.Contains("Reset error state").Should().Be(reset);
+        if (state == TriggerState.Normal)
+        {
+            actions.Should().Equal("Pause", "Edit details", "Backfill…", "Duplicate…", "Unschedule");
+        }
+    }
+
     private void GivenTrigger(ITrigger trigger)
     {
         A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))

@@ -27,6 +27,22 @@ under its notes, its tiles and its rare actions: the History listing once starte
    same name, which the prerender reads, so the page arrives painted with it and nothing moves afterwards.
    There is no setting that hides elements.
 
+## Actions
+
+- **One primary per view.** The filled button is the action the page's state calls for: *Start* while the
+  scheduler is stopped, *Trigger now* on a job. A row's actions are tonal.
+- **An action is offered where it applies.** *Pause* or *Resume*, by the state, where the page knows it, and
+  *Reset error state* only for a trigger in error. Where the state is not known, both are offered.
+- **An action sits on the thing it acts on, once.** A row that is a link has no "View details" beside it.
+- **Red is the confirming button's.** On a detail page the destructive action is outlined, never filled. In a
+  listing it is an item of the row's menu, and the dialog it opens has the red button.
+- **`MenuButton` holds a row's rare actions**, so a row keeps one line of them. It is a native popover: the
+  browser draws it over a table that scrolls inside its card, closes it on Escape and on a click beside it,
+  and gives focus back to the button. The stylesheet places it by anchor positioning; a browser without that
+  draws it centred. A `MenuItem` that cannot be taken now takes `Refused`, its reason: it is drawn disabled,
+  stays in the Tab order, and is not left out, so the list reads the same from row to row. A dialog an item
+  opens gives focus back to `MenuButton.Button`: the item is gone with the list by then.
+
 ## Shapes
 
 A page is one of three. A new page takes the shape of its kind, built from the same parts.

@@ -1,0 +1,58 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@* What a card or listing shows when it has nothing to show: an icon, a title that says so and one line that says why
+@* One action of a MenuButton's list. Choosing it runs it and closes the list, which the browser does: the item names
+   the list as the popover it hides. An action that cannot be taken now is still listed, so the list reads the same
+   from row to row: drawn disabled, in the Tab order, with the reason as its second line, and choosing it does
+   nothing. A destructive one is drawn like the others: red is the button's that confirms it. *@
+@if (Refused is { Length: > 0 } reason)
+{
+    <button type="button" class="qz-menu-item qz-menu-item-refused" aria-disabled="true" data-testid="@TestId">
+        <span class="qz-menu-item-text">@ChildContent</span>
+        <span class="qz-menu-item-reason">@reason</span>
+    </button>
+}
+else
+{
+    <button type="button" class="qz-menu-item" popovertarget="@MenuId" popovertargetaction="hide" data-testid="@TestId" @onclick="OnClick">
+        <span class="qz-menu-item-text">@ChildContent</span>
+    </button>
+}
+
+@code {
+    /// <summary>The name the list's id cascades under.</summary>
+    internal const string MenuIdName = "QuartzDashboardMenuId";
+
+    /// <summary>The id of the list the item is in, which it closes.</summary>
+    [CascadingParameter(Name = MenuIdName)]
+    public string? MenuId { get; set; }
+
+    /// <summary>The item's words.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>What choosing the item does.</summary>
+    [Parameter]
+    public EventCallback OnClick { get; set; }
+
+    /// <summary>Why the action cannot be taken now, or <see langword="null" /> when it can: the item's second line.</summary>
+    [Parameter]
+    public string? Refused { get; set; }
+
+    /// <summary>The item's test id.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+}
