@@ -204,4 +204,25 @@ internal static partial class ConfigurationLog
     /// </summary>
     [LoggerMessage(EventId = 4037, Level = LogLevel.Warning, Message = "The health check of scheduler '{SchedulerName}' leaves out the success windows its jobs declare with RequireSuccessWithin, because it cannot judge them: {Reason}")]
     public static partial void DeclaredSuccessWindowsUnread(this ILogger logger, string schedulerName, string reason);
+
+    /// <summary>
+    /// A start the hosted service made after the host had started threw: one with
+    /// <c>AwaitApplicationStarted</c>, the default, or with a <c>StartDelay</c>. Logged once per scheduler
+    /// that failed; nothing starts it again. A start cancelled because the host is stopping is not logged.
+    /// </summary>
+    /// <remarks>
+    /// Before 4.11 the failure faulted a task nobody observed, and the application ran on with the
+    /// scheduler in <c>Created</c> and nothing said. <c>4039</c> follows when the scheduler's
+    /// <c>StartFailureBehavior</c> is <c>StopHost</c>.
+    /// </remarks>
+    [LoggerMessage(EventId = 4038, Level = LogLevel.Error, Message = "Scheduler '{SchedulerName}' failed to start after the host had started, and nothing will start it again")]
+    public static partial void DeferredSchedulerStartFailed(this ILogger logger, string schedulerName, Exception exception);
+
+    /// <summary>
+    /// The hosted service is stopping the host because a scheduler whose <c>StartFailureBehavior</c> is
+    /// <c>StopHost</c> failed its start, which <c>4038</c> has just logged. Critical, as the host's own
+    /// event for a background service that stops it is.
+    /// </summary>
+    [LoggerMessage(EventId = 4039, Level = LogLevel.Critical, Message = "Stopping the application: scheduler '{SchedulerName}' failed to start, and its StartFailureBehavior is StopHost")]
+    public static partial void StoppingHostAfterSchedulerStartFailure(this ILogger logger, string schedulerName);
 }
