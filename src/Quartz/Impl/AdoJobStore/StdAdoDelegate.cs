@@ -30,6 +30,7 @@ using Microsoft.Extensions.Logging;
 using Quartz.Diagnostics;
 using Quartz.Impl.AdoJobStore.Common;
 using Quartz.Extensibility;
+using Quartz.Serialization.SystemTextJson;
 using Quartz.Util;
 
 namespace Quartz.Impl.AdoJobStore;
@@ -52,6 +53,7 @@ public partial class StdAdoDelegate : IDriverDelegate, IDbAccessor
     private string instanceId = null!;
     private string schedulerName = null!;
     private bool useProperties;
+    private int jobDataReadAsStringsReported;
 
     private ITypeLoader typeLoader = null!;
     private AdoUtil adoUtil = null!;
@@ -448,6 +450,14 @@ public partial class StdAdoDelegate : IDriverDelegate, IDbAccessor
         if (properties is null)
         {
             return null;
+        }
+
+        // A number or a boolean in a map read as strings was written by a process with the setting off
+        // (#4582). It is read as its string, and the disagreement is said once per store, not per read.
+        if (properties is StoredProperties { FirstConvertedKey: { } convertedKey }
+            && Interlocked.Exchange(ref jobDataReadAsStringsReported, 1) == 0)
+        {
+            logger.JobDataReadAsStrings(convertedKey);
         }
 
         return new JobDataMap(ConvertFromProperty(properties));

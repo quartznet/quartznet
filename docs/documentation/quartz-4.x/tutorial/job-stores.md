@@ -305,6 +305,18 @@ store.ConfigureStore(options => options.StoreJobDataAsStrings = true);
 
 The flat key is `quartz.jobStore.useProperties`, its 3.x name.
 
+Every process over one store sets it alike: each node, an admin process, a tool. When two differ:
+
+| Written with it | Read with it | What the job gets |
+|---|---|---|
+| off | on | Strings and nulls as stored. A number or a boolean as the invariant text `PutAsString` stores for it, `123`, `12.34` or `True`, and event [`3065`](../log-events.md) once per store. An object or an array, such as a `Dictionary<string, string>`, makes the map unreadable: the trigger is stored `ERROR`, and event `3026` or `3064` names the setting and the entry |
+| on | off | The strings stored. `GetInt`, `GetBoolean` and the other accessors parse them; a cast such as `(int) map["count"]` throws |
+
+* A number is read as the setting-off reader reads it, a `long` or a `double`, so `1.50` reads `1.5`, and a
+  decimal loses the digits past a double's precision.
+* A process with the setting on that writes the map back, as a job with `[PersistJobDataAfterExecution]`
+  does, stores the strings.
+
 ### Choosing a serializer
 
 Anything not stored as a string (a calendar, a trigger's own state, a job data value under

@@ -268,6 +268,8 @@
     "The fire of a firing round claimed without TRIGGER_ACCESS failed; the scheduler fires its due triggers under the lock"
 3064  Error  AdoJobStoreLog.UnreadableTriggerParkedInError
     "Trigger {TriggerKey}'s stored row cannot be read back into a trigger and is stored ERROR, so the other triggers go on firing; ResetTriggerFromErrorState returns it once its row is fixed"
+3065  Warning  AdoJobStoreLog.JobDataReadAsStrings
+    "A job data map read as strings (StoreJobDataAsStrings, quartz.jobStore.useProperties) holds entry '{Key}' as a number or a boolean, which only a process with the setting off writes; it is read as its string. Every process over one store has to agree on the setting. Said once"
 3100  Debug  AdoJobStoreLog.SqlPrepared
     "Prepared SQL: {Sql}"
 3110  Error  AdoJobStoreLog.ConnectionCloseFailed

@@ -190,6 +190,11 @@ builder.Services.AddQuartz(q =>
   it applies only the retention it states, from 4.11; its unstated 24 hours hides nothing. Its history store
   refuses `AddExecution` and `AddMisfire` with `NotSupportedException`. See
   [A process that only reads](../tutorial/job-stores.md#a-process-that-only-reads).
+* **It stores job data as the nodes do.** Set `StoreJobDataAsStrings` (flat key
+  `quartz.jobStore.useProperties`) alike in both. Written with it off and read with it on, a number or a
+  boolean reaches the job as a string, with event [`3065`](../log-events.md) once, and an object or an array
+  stores the trigger `ERROR`. Written with it on and read with it off, the job gets strings where it expects
+  numbers. See [Storing job data as strings](../tutorial/job-stores.md#storing-job-data-as-strings).
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
 
 The dashboard's [`AttachStore`](../packages/dashboard.md#store-attached-targets) builds one of these per
