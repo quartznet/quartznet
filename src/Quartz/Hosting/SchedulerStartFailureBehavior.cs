@@ -49,7 +49,14 @@ public enum SchedulerStartFailureBehavior
     /// <summary>
     /// The failure is logged, as event <c>4038</c>, then the host is asked to stop, as event <c>4039</c>
     /// says, through <c>IHostApplicationLifetime.StopApplication</c>. The host shuts down as on any other
-    /// stop, every scheduler included, and the process exits with whatever code the application returns.
+    /// stop, every scheduler included, and the hosted service's <c>StopAsync</c> then throws the start
+    /// failure, so the host's stop fails and <c>RunAsync</c> throws: an application that does not catch it
+    /// exits with a non-zero code, on the .NET 10 host and the .NET 11 host alike, and a supervisor that
+    /// restarts on failure restarts it.
     /// </summary>
+    /// <remarks>
+    /// The BCL's own <c>StopHost</c> differs between the two hosts: the .NET 11 host rethrows a background
+    /// service's exception from its stop, so <c>RunAsync</c> throws; the .NET 10 host does not.
+    /// </remarks>
     StopHost = 1,
 }

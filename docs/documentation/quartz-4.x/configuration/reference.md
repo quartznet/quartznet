@@ -794,7 +794,7 @@ configuration section or `quartz.*` key to them.
 | `AwaitApplicationStarted` | bool | `true` | Start after the host has started, rather than inside its start. |
 | `StartDelay` | TimeSpan? | `null` | Wait this long before starting, counted from the host's start, or from its end with `AwaitApplicationStarted`. Up to about 49.7 days. |
 | `AutoStart` | bool | `true` | `false`: built and bound, left in `Created` for the application to start. |
-| `StartFailureBehavior` | `SchedulerStartFailureBehavior` | `Ignore` | What a failed start after the host has started does. `Ignore`: logged as `4038`, and the application keeps running. `StopHost`: logged, then the host is stopped. A start inside the host's start fails the host whatever this says. |
+| `StartFailureBehavior` | `SchedulerStartFailureBehavior` | `Ignore` | What a failed start after the host has started does. `Ignore`: logged as `4038`, and the application keeps running. `StopHost`: logged, then the host is stopped and its stop throws the failure, so the process exits non-zero. A start inside the host's start fails the host whatever this says. |
 
 See [Hosted Services Integration](../packages/hosted-services-integration.md#when-a-scheduler-fails-to-start).
 

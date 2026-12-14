@@ -80,7 +80,8 @@ public sealed class QuartzHostedServiceOptions
     /// <summary>
     /// What happens when the scheduler fails a start the host does not wait for.
     /// <see cref="SchedulerStartFailureBehavior.Ignore" /> (the default) logs it and keeps the application
-    /// running; <see cref="SchedulerStartFailureBehavior.StopHost" /> logs it and stops the host.
+    /// running; <see cref="SchedulerStartFailureBehavior.StopHost" /> logs it, stops the host and makes the
+    /// host's stop throw the failure, so the process exits with a non-zero code.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -90,7 +91,7 @@ public sealed class QuartzHostedServiceOptions
     /// start. Either way the failure is logged, as event <c>4038</c>, naming the scheduler and carrying
     /// the exception, and the scheduler is left as the failed start left it, usually in
     /// <see cref="SchedulerStatus.Created" />. Nothing starts it again. A start cancelled because the host
-    /// is stopping is not a failure.
+    /// is stopping is not a failure, and a scheduler the application has shut down is not started at all.
     /// </para>
     /// <para>
     /// A scheduler with neither is started inside the host's start, and a failure there fails the host's

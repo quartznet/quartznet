@@ -40,7 +40,7 @@ public class QuartzHostedServiceStartFailureTest
     }
 
     [Test]
-    public async Task ADeferredStartThatFails_IsLoggedOnce_AndTheHostRunsOnWithTheSchedulerStartable()
+    public async Task ADeferredStartThatFails_IsLoggedOnce_AndTheHostRunsOn()
     {
         TestLifetime lifetime = new();
         await using ServiceProvider provider = BuildRealSchedulers(lifetime, failingStarts: 1, configureHostedService: null);
@@ -64,23 +64,23 @@ public class QuartzHostedServiceStartFailureTest
 
         scheduler.Status.Should().Be(SchedulerStatus.Created, "the failed start left the scheduler where it was");
 
-        await scheduler.Start();
-        scheduler.Status.Should().Be(SchedulerStatus.Running, "the application can start it once the cause is gone");
-
-        await hostedService.StopAsync(CancellationToken.None);
+        Func<Task> stop = () => hostedService.StopAsync(CancellationToken.None);
+        await stop.Should().NotThrowAsync("under Ignore the failure was logged, and the stop is a clean one");
         scheduler.Status.Should().Be(SchedulerStatus.Shutdown);
     }
 
     [Test]
-    public async Task ADeferredStartThatFails_WithStopHost_StopsTheHost_AndTheStopShutsTheSchedulerDown()
+    public async Task ADeferredStartThatFails_WithStopHost_StopsTheHost_AndTheStopShutsEverySchedulerDownThenThrowsTheFailure()
     {
         TestLifetime lifetime = new();
         await using ServiceProvider provider = BuildRealSchedulers(
             lifetime,
             failingStarts: 1,
-            configureHostedService: options => options.StartFailureBehavior = SchedulerStartFailureBehavior.StopHost);
+            configureHostedService: options => options.StartFailureBehavior = SchedulerStartFailureBehavior.StopHost,
+            secondScheduler: "second");
         QuartzHostedService hostedService = HostedServiceOf(provider);
         IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        IScheduler second = await provider.GetRequiredKeyedService<ISchedulerFactory>("second").GetScheduler();
 
         await hostedService.StartAsync(CancellationToken.None);
         lifetime.SetStarted();
@@ -94,8 +94,172 @@ public class QuartzHostedServiceStartFailureTest
         records[1].Message.Should().Contain("'failing-start'");
 
         // What the host does next on StopApplication.
-        await hostedService.StopAsync(CancellationToken.None);
-        scheduler.Status.Should().Be(SchedulerStatus.Shutdown, "the stop shuts every created scheduler down, the one that failed included");
+        Func<Task> stop = () => hostedService.StopAsync(CancellationToken.None);
+
+        await stop.Should().ThrowAsync<InvalidOperationException>(
+                "the host's stop fails with the start failure, so the process does not exit as if it had stopped cleanly")
+            .WithMessage(FailingStartPlugin.Failure);
+
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown, "every created scheduler is shut down before the failure is thrown, the one that failed included");
+        second.Status.Should().Be(SchedulerStatus.Shutdown);
+
+        await stop.Should().ThrowAsync<InvalidOperationException>("a second stop joins the first and observes the same outcome");
+    }
+
+    [Test]
+    public async Task TwoDelayedStartsThatFailUnderStopHost_AreBothThrownByTheStop()
+    {
+        // Both starts are under way before either fails, so the first failure's stop does not keep the
+        // second from being attempted.
+        TaskCompletionSource bothStarting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IScheduler first = FailingScheduler("first", new InvalidOperationException("first is down"), bothStarting.Task);
+        IScheduler second = FailingScheduler("second", new InvalidOperationException("second is down"), bothStarting.Task);
+
+        await using ServiceProvider provider = BuildWithSchedulers(first, second);
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions
+            {
+                AwaitApplicationStarted = false,
+                StartDelay = TimeSpan.Zero,
+                StartFailureBehavior = SchedulerStartFailureBehavior.StopHost,
+            }));
+
+        await hostedService.StartAsync(CancellationToken.None);
+        bothStarting.SetResult();
+        await hostedService.startupTask!;
+
+        Func<Task> stop = () => hostedService.StopAsync(CancellationToken.None);
+
+        (await stop.Should().ThrowAsync<AggregateException>("each failure names a different scheduler, so all of them are reported"))
+            .Which.InnerExceptions.Select(x => x.Message).Should().BeEquivalentTo(["first is down", "second is down"]);
+
+        A.CallTo(() => first.Shutdown(A<bool>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => second.Shutdown(A<bool>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task AStartFailureUnderStopHost_AndAFailedShutdown_AreBothThrownByTheStop()
+    {
+        IScheduler scheduler = FailingScheduler("both", new InvalidOperationException("the database is down"));
+        A.CallTo(() => scheduler.Shutdown(A<bool>._, A<CancellationToken>._)).Throws(new InvalidOperationException("the shutdown failed too"));
+
+        await using ServiceProvider provider = BuildWithSchedulers(scheduler);
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { StartDelay = TimeSpan.Zero, AwaitApplicationStarted = false, StartFailureBehavior = SchedulerStartFailureBehavior.StopHost }));
+
+        await hostedService.StartAsync(CancellationToken.None);
+        await hostedService.startupTask!;
+
+        Func<Task> stop = () => hostedService.StopAsync(CancellationToken.None);
+
+        (await stop.Should().ThrowAsync<AggregateException>())
+            .Which.InnerExceptions.Select(x => x.Message).Should().Equal(["the database is down", "the shutdown failed too"], "why the host stopped comes first");
+    }
+
+    [Test]
+    public async Task UnderStopHost_RunAsyncThrowsTheStartFailure_SoTheProcessExitsWithAFailure()
+    {
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddSingleton<IHostLifetime, SilentHostLifetime>();
+        builder.Services.AddLogging(logging => logging.AddProvider(logs));
+        builder.Services.AddSingleton(new StartFailures(1));
+        builder.Services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options => options.InstanceName = "run-async-start-failure");
+            q.AddPlugin<FailingStartPlugin>();
+        });
+        builder.Services.AddQuartzHostedService(options => options.StartFailureBehavior = SchedulerStartFailureBehavior.StopHost);
+
+        using IHost host = builder.Build();
+
+        Exception thrown = null;
+        try
+        {
+            await host.RunAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (Exception e)
+        {
+            thrown = e;
+        }
+
+        thrown.Should().NotBeNull("a host stopped because its scheduler could not start must not look like a clean stop, on the .NET 10 host or the .NET 11 one");
+        thrown.Should().NotBeOfType<TimeoutException>("StopHost stops the host");
+        Flatten(thrown).Should().Contain(x => x is InvalidOperationException && x.Message == FailingStartPlugin.Failure);
+    }
+
+    [Test]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ASchedulerTheApplicationShutDownBeforeItsDeferredStart_IsNeitherStartedNorLogged(bool withStartDelay)
+    {
+        FakeTimeProvider clock = new();
+        TestLifetime lifetime = new();
+        await using ServiceProvider provider = BuildRealSchedulers(
+            lifetime,
+            failingStarts: 0,
+            configureHostedService: options =>
+            {
+                options.StartFailureBehavior = SchedulerStartFailureBehavior.StopHost;
+
+                // A delay that does not wait for the application begins inside StartAsync, so the clock
+                // is advanced only once the wait is under way.
+                options.AwaitApplicationStarted = !withStartDelay;
+                options.StartDelay = withStartDelay ? TimeSpan.FromMinutes(1) : null;
+            },
+            clock: clock);
+        QuartzHostedService hostedService = HostedServiceOf(provider);
+        IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        await hostedService.StartAsync(CancellationToken.None);
+
+        // The application stops it while it waits for the application to start, or for its delay.
+        await scheduler.Shutdown();
+
+        lifetime.SetStarted();
+        if (withStartDelay)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        await hostedService.startupTask!;
+
+        logs.Collector.GetSnapshot().Should().NotContain(
+            x => x.Id.Id == DeferredStartFailed || x.Id.Id == StoppingHost,
+            "the application shut the scheduler down itself: there is nothing to start, and nothing failed");
+        lifetime.ApplicationStopping.IsCancellationRequested.Should().BeFalse("StopHost is for a start that failed, not for a scheduler the application stopped");
+
+        Func<Task> stop = () => hostedService.StopAsync(CancellationToken.None);
+        await stop.Should().NotThrowAsync();
+    }
+
+    [Test]
+    public async Task ASchedulerTheApplicationShutsDownWhileItStarts_IsNotLoggedAsAFailure()
+    {
+        // The start refuses, as QuartzScheduler.Start does once Shutdown has been called beside it.
+        bool shutDown = false;
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Returns("shut-down-while-starting");
+        A.CallTo(() => scheduler.Status).ReturnsLazily(() => shutDown ? SchedulerStatus.Shutdown : SchedulerStatus.Created);
+        A.CallTo(() => scheduler.Start(A<CancellationToken>._)).Invokes(() => shutDown = true)
+            .Throws(new SchedulerException("The Scheduler cannot be restarted after Shutdown() has been called."));
+
+        await using ServiceProvider provider = BuildWithSchedulers(scheduler);
+        TestLifetime lifetime = new();
+        QuartzHostedService hostedService = new(
+            lifetime,
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { StartFailureBehavior = SchedulerStartFailureBehavior.StopHost }));
+
+        await hostedService.StartAsync(CancellationToken.None);
+        lifetime.SetStarted();
+        await hostedService.startupTask!;
+
+        logs.Collector.GetSnapshot().Should().NotContain(x => x.Id.Id == DeferredStartFailed || x.Id.Id == StoppingHost);
+        lifetime.ApplicationStopping.IsCancellationRequested.Should().BeFalse();
     }
 
     [Test]
@@ -306,6 +470,41 @@ public class QuartzHostedServiceStartFailureTest
         return services.BuildServiceProvider();
     }
 
+    /// <summary>
+    /// A scheduler whose start fails, once <paramref name="release" /> completes if given.
+    /// </summary>
+    private static IScheduler FailingScheduler(string name, Exception failure, Task release = null)
+    {
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Returns(name);
+        A.CallTo(() => scheduler.Start(A<CancellationToken>._)).ReturnsLazily(() => new ValueTask(FailAfter(release ?? Task.CompletedTask, failure)));
+        return scheduler;
+    }
+
+    private static async Task FailAfter(Task release, Exception failure)
+    {
+        await release;
+        throw failure;
+    }
+
+    private static IEnumerable<Exception> Flatten(Exception exception)
+    {
+        for (Exception current = exception; current is not null; current = current.InnerException)
+        {
+            yield return current;
+
+            if (current is AggregateException aggregate)
+            {
+                foreach (Exception inner in aggregate.InnerExceptions.SelectMany(Flatten))
+                {
+                    yield return inner;
+                }
+
+                yield break;
+            }
+        }
+    }
+
     private static QuartzHostedService HostedServiceOf(IServiceProvider provider)
     {
         return provider.GetServices<IHostedService>().OfType<QuartzHostedService>().Single();
@@ -345,6 +544,16 @@ public class QuartzHostedServiceStartFailureTest
 
             return default;
         }
+    }
+
+    /// <summary>
+    /// A host lifetime that neither waits for anything nor installs a console handler.
+    /// </summary>
+    private sealed class SilentHostLifetime : IHostLifetime
+    {
+        public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class TestLifetime : Lifetime

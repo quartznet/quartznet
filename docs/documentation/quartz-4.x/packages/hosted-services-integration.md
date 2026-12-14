@@ -134,7 +134,7 @@ Whether a failed start fails the host depends on when the scheduler starts:
 | Value | After event `4038` |
 |---|---|
 | `Ignore` (default) | The application keeps running without the scheduler. It stays in `Created`, and nothing starts it again |
-| `StopHost` | Event `4039` (*Critical*), then `IHostApplicationLifetime.StopApplication()`. The host stops as on any other stop, shutting every scheduler down |
+| `StopHost` | Event `4039` (*Critical*), then `IHostApplicationLifetime.StopApplication()`. The host stops as on any other stop, shutting every scheduler down. Then the hosted service's `StopAsync` throws the start failure, so `RunAsync` throws and the process exits non-zero |
 
 <!-- snippet: sample_hosted_start_failure_stops_host -->
 ```csharp
@@ -148,8 +148,19 @@ builder.AddQuartzHostedService("billing", options => options.StartFailureBehavio
 
 - A start that fails after the host has started does not stop the other schedulers from starting.
 - A start cancelled because the host is stopping is not a failure, and is not logged.
-- `StopHost` sets no exit code. As with `BackgroundServiceExceptionBehavior.StopHost`, `RunAsync` returns
-  normally, and the process exits with the code `Main` returns.
+- A scheduler the application shut down itself, during its delay or before the application started, is not
+  started, and is not logged.
+- Under `StopHost`, the host's stop fails on the .NET 10 host and the .NET 11 host alike. Unless `Main`
+  catches it, the process exits non-zero, so a supervisor that restarts on failure (systemd
+  `Restart=on-failure`, Windows service recovery, a container's `on-failure` policy) restarts it. One failed
+  start is thrown as it was thrown; several, from delayed starts, are thrown together in an
+  `AggregateException`.
+- The BCL's own `BackgroundServiceExceptionBehavior.StopHost` differs by host: the .NET 11 host rethrows the
+  background service's exception from its stop, so `RunAsync` throws; the .NET 10 host does not.
+- In a setup that mixes the two kinds, an inline scheduler's start is awaited inside the host's start. The
+  host's start waits on the scheduler's start, store work included, which counts against
+  `HostOptions.StartupTimeout`, and its failure fails the host's start. Before 4.11 it ran inside the
+  unobserved task: its failure was lost, and the deferred schedulers never started.
 - Under `Ignore`, the [health check](#health-checks) reports the scheduler *unhealthy*.
 - `scheduler.Start()` retries a start in full only after a refused one (`SchedulerStartRefusedException`).
   After any other failure, the retry skips the store's start-up work, such as recovery: restart the

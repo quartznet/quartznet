@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -52,6 +54,10 @@ public class QuartzHostedService : IHostedLifecycleService
     // Cancelled by the stop, so a deferred start still waiting out its delay does not hold the stop up when
     // StopAsync is called without ApplicationStopping, as a test or an application driving the service does.
     private readonly CancellationTokenSource stopRequested = new();
+
+    // The starts that failed under StopHost, rethrown by the stop once every scheduler is shut down, so the
+    // host's stop fails and the process exits non-zero. Guarded by stopGate.
+    private List<Exception>? stopHostFailures;
 
     internal Task? startupTask;
 
@@ -288,10 +294,11 @@ public class QuartzHostedService : IHostedLifecycleService
     /// <remarks>
     /// <para>
     /// <paramref name="stopping" /> is <c>ApplicationStopping</c> or a stop of this service, and a start it
-    /// cancels is not a failure. A start that fails is logged as <c>4038</c> and leaves the scheduler as
-    /// it is, usually in <see cref="SchedulerStatus.Created" />, for the application to start again. With <see cref="SchedulerStartFailureBehavior.StopHost" /> the
-    /// host is then asked to stop, which reaches <see cref="StopAsync" /> and shuts every scheduler down
-    /// as any other stop does.
+    /// cancels is not a failure, nor is the start of a scheduler the application has shut down itself. A
+    /// start that fails is logged as <c>4038</c> and leaves the scheduler as it is, usually in
+    /// <see cref="SchedulerStatus.Created" />. With <see cref="SchedulerStartFailureBehavior.StopHost" /> the
+    /// failure is kept and the host is asked to stop, which reaches <see cref="StopAsync" />: it shuts every
+    /// scheduler down as any other stop does, then throws the failure.
     /// </para>
     /// <para>
     /// The delay runs on the scheduler's own clock, the <see cref="TimeProvider" /> it was built with, as
@@ -314,22 +321,50 @@ public class QuartzHostedService : IHostedLifecycleService
                 await Task.Delay(delay, clock, stopping).ConfigureAwait(false);
             }
 
+            // Shut down by the application while it waited for the delay or for the application to start:
+            // there is nothing left to start, and nothing failed.
+            if (IsShutDown(hosted.Scheduler))
+            {
+                return;
+            }
+
             await hosted.Scheduler.Start(stopping).ConfigureAwait(false);
         }
         catch (Exception e) when (stopping.IsCancellationRequested && IsCancellation(e))
         {
             // The host is stopping, and cancelled the start on the way: nothing failed.
         }
+        catch (Exception) when (IsShutDown(hosted.Scheduler))
+        {
+            // Shut down by the application while it was starting, which the start then refused.
+        }
         catch (Exception e)
         {
             logger.DeferredSchedulerStartFailed(hosted.Scheduler.SchedulerName, e);
 
-            if (hosted.Options.StartFailureBehavior == SchedulerStartFailureBehavior.StopHost && !stopping.IsCancellationRequested)
+            if (hosted.Options.StartFailureBehavior == SchedulerStartFailureBehavior.StopHost)
             {
-                logger.StoppingHostAfterSchedulerStartFailure(hosted.Scheduler.SchedulerName);
-                applicationLifetime.StopApplication();
+                lock (stopGate)
+                {
+                    (stopHostFailures ??= []).Add(e);
+                }
+
+                if (!stopping.IsCancellationRequested)
+                {
+                    logger.StoppingHostAfterSchedulerStartFailure(hosted.Scheduler.SchedulerName);
+                    applicationLifetime.StopApplication();
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Whether the scheduler is shut down, or shutting down: the application stopped it, and no start of it
+    /// can succeed.
+    /// </summary>
+    private static bool IsShutDown(IScheduler scheduler)
+    {
+        return scheduler.Status is SchedulerStatus.ShuttingDown or SchedulerStatus.Shutdown;
     }
 
     /// <summary>
@@ -373,6 +408,12 @@ public class QuartzHostedService : IHostedLifecycleService
     /// hosted service at once. Every call after the first joins the stop already under way and observes
     /// its outcome — the same completion, and the same failure if a shutdown threw.
     /// </para>
+    /// <para>
+    /// When a scheduler whose <see cref="QuartzHostedServiceOptions.StartFailureBehavior" /> is
+    /// <see cref="SchedulerStartFailureBehavior.StopHost" /> failed its start, the stop shuts every scheduler
+    /// down and then throws that failure, so the host's own stop fails and <c>RunAsync</c> throws: a host
+    /// stopped because its scheduler could not start does not look like a clean stop.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">The host's shutdown token.</param>
     public Task StopAsync(CancellationToken cancellationToken)
@@ -413,8 +454,66 @@ public class QuartzHostedService : IHostedLifecycleService
         finally
         {
             // we always need to call shutdown to ensure that we unbind the scheduler from global repository
+            await ShutdownSchedulersThenThrowStartFailures(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Shuts every scheduler down, then throws the start failures kept under
+    /// <see cref="SchedulerStartFailureBehavior.StopHost" />, together with any failed shutdown.
+    /// </summary>
+    private async ValueTask ShutdownSchedulersThenThrowStartFailures(CancellationToken cancellationToken)
+    {
+        try
+        {
             await ShutdownSchedulers(cancellationToken).ConfigureAwait(false);
         }
+        catch (AggregateException shutdownFailures) when (TakeStopHostFailures() is { } startFailures)
+        {
+            // Both are reported, the start failures first: they say why the host stopped.
+            throw new AggregateException("One or more schedulers failed to start, and one or more scheduler shutdowns failed.", [.. startFailures, .. shutdownFailures.InnerExceptions]);
+        }
+
+        ThrowStopHostFailures();
+    }
+
+    /// <summary>
+    /// Takes the start failures kept under <see cref="SchedulerStartFailureBehavior.StopHost" />, or
+    /// <see langword="null" /> when there are none.
+    /// </summary>
+    private List<Exception>? TakeStopHostFailures()
+    {
+        lock (stopGate)
+        {
+            List<Exception>? taken = stopHostFailures;
+            stopHostFailures = null;
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Rethrows the start failures kept under <see cref="SchedulerStartFailureBehavior.StopHost" />.
+    /// </summary>
+    /// <remarks>
+    /// One failure is rethrown as it was thrown, so the host's report leads with the cause. Several, from
+    /// delayed starts that failed before the stop reached them, are all thrown in an
+    /// <see cref="AggregateException" />, as <see cref="ShutdownSchedulers" /> reports every failed
+    /// shutdown: each names a different scheduler, and an operator needs every one.
+    /// </remarks>
+    private void ThrowStopHostFailures()
+    {
+        List<Exception>? failures = TakeStopHostFailures();
+        if (failures is null)
+        {
+            return;
+        }
+
+        if (failures.Count == 1)
+        {
+            ExceptionDispatchInfo.Throw(failures[0]);
+        }
+
+        throw new AggregateException("One or more schedulers failed to start, and their StartFailureBehavior is StopHost.", failures);
     }
 
     /// <summary>
