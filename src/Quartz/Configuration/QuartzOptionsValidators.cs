@@ -702,15 +702,23 @@ internal sealed class ClusteringStaysEnabledValidator : IValidateOptions<Cluster
 /// Validates <see cref="QuartzHostedServiceOptions"/>.
 /// </summary>
 /// <remarks>
-/// The start delay is the one setting here that can be wrong rather than merely unusual, and its
-/// symptom is the worst of the durations Quartz waits out: <c>StartDelayed</c> runs its wait on a task
-/// nobody observes, so a delay the timer refuses faults that task, is collected unnoticed, and leaves
-/// a scheduler that was created, bound and reported healthy and simply never starts.
+/// The start delay can be wrong rather than merely unusual: the hosted service waits it out once the
+/// host is running, so a delay the timer refuses would surface only as a failed start of a scheduler
+/// that was created, bound and reported, long after the host started. A
+/// <see cref="QuartzHostedServiceOptions.StartFailureBehavior" /> cast from a number that names no member
+/// would be read as <see cref="SchedulerStartFailureBehavior.Ignore" /> without a word.
 /// </remarks>
 internal sealed class QuartzHostedServiceOptionsValidator : IValidateOptions<QuartzHostedServiceOptions>
 {
     public ValidateOptionsResult Validate(string? name, QuartzHostedServiceOptions options)
     {
+        if (!Enum.IsDefined(options.StartFailureBehavior))
+        {
+            return ValidateOptionsResult.Fail(
+                $"{nameof(QuartzHostedServiceOptions.StartFailureBehavior)} is {(int) options.StartFailureBehavior}, which is not one of "
+                + $"{string.Join(", ", Enum.GetNames<SchedulerStartFailureBehavior>())}.");
+        }
+
         if (options.StartDelay is not { } delay)
         {
             return ValidateOptionsResult.Success;

@@ -76,4 +76,30 @@ public sealed class QuartzHostedServiceOptions
     /// </para>
     /// </remarks>
     public bool AutoStart { get; set; } = true;
+
+    /// <summary>
+    /// What happens when the scheduler fails a start the host does not wait for.
+    /// <see cref="SchedulerStartFailureBehavior.Ignore" /> (the default) logs it and keeps the application
+    /// running; <see cref="SchedulerStartFailureBehavior.StopHost" /> logs it and stops the host.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The host does not wait for a start with <see cref="AwaitApplicationStarted" />, the default, or
+    /// with a <see cref="StartDelay" />: it is running by the time the scheduler starts, so a start that
+    /// throws (a database that is down, a start refused beside a clustered node) cannot fail the host's
+    /// start. Either way the failure is logged, as event <c>4038</c>, naming the scheduler and carrying
+    /// the exception, and the scheduler is left as the failed start left it, usually in
+    /// <see cref="SchedulerStatus.Created" />. Nothing starts it again. A start cancelled because the host
+    /// is stopping is not a failure.
+    /// </para>
+    /// <para>
+    /// A scheduler with neither is started inside the host's start, and a failure there fails the host's
+    /// start whatever this says.
+    /// </para>
+    /// <para>
+    /// Per scheduler, as every option here: a scheduler the application cannot run without says
+    /// <see cref="SchedulerStartFailureBehavior.StopHost" />, and the others keep the default.
+    /// </para>
+    /// </remarks>
+    public SchedulerStartFailureBehavior StartFailureBehavior { get; set; } = SchedulerStartFailureBehavior.Ignore;
 }

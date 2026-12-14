@@ -1849,6 +1849,7 @@ namespace Quartz
         public bool AutoStart { get; set; }
         public bool AwaitApplicationStarted { get; set; }
         public System.TimeSpan? StartDelay { get; set; }
+        public Quartz.SchedulerStartFailureBehavior StartFailureBehavior { get; set; }
         public bool WaitForJobsToComplete { get; set; }
     }
     [System.AttributeUsage(System.AttributeTargets.Class, Inherited=false)]
@@ -2223,6 +2224,11 @@ namespace Quartz
         public System.TimeSpan? DrainTimeout { get; init; }
         public bool? Start { get; init; }
         public static Quartz.SchedulerRestartOptions WithoutStarting { get; }
+    }
+    public enum SchedulerStartFailureBehavior
+    {
+        Ignore = 0,
+        StopHost = 1,
     }
     public enum SchedulerStatus
     {
