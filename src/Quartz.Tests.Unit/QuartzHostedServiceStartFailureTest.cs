@@ -407,6 +407,147 @@ public class QuartzHostedServiceStartFailureTest
         read.Should().Throw<OptionsValidationException>().WithMessage("*StartFailureBehavior is 7*Ignore, StopHost*");
     }
 
+    [Test]
+    public async Task AStopWhileStartAsyncResolvesSchedulers_CancelsIt_AndShutsDownWhatItResolved()
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IScheduler first = A.Fake<IScheduler>();
+
+        // The second scheduler's factory is still resolving when the stop comes, and honours its token.
+        ISchedulerFactory blocking = A.Fake<ISchedulerFactory>();
+        A.CallTo(() => blocking.GetScheduler(A<CancellationToken>._))
+            .ReturnsLazily((CancellationToken token) => new ValueTask<IScheduler>(ResolveUntilCancelled(entered, token)));
+
+        SchedulerNameRegistry registry = new();
+        registry.Add("second");
+        ServiceCollection services = new();
+        services.AddLogging(logging => logging.AddProvider(logs));
+        services.AddSingleton(registry);
+        services.AddSingleton(FactoryFor(first));
+        services.AddKeyedSingleton(typeof(ISchedulerFactory), "second", (_, _) => blocking);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { AwaitApplicationStarted = false }));
+
+        Task start = hostedService.StartAsync(CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Task stop = hostedService.StopAsync(CancellationToken.None);
+
+        Func<Task> startEnds = () => start.WaitAsync(TimeSpan.FromSeconds(30));
+        await startEnds.Should().NotThrowAsync("the stop cancels the start it interrupts, which then ends rather than failing the host's start");
+        Func<Task> stopEnds = () => stop.WaitAsync(TimeSpan.FromSeconds(30));
+        await stopEnds.Should().NotThrowAsync();
+
+        A.CallTo(() => first.Start(A<CancellationToken>._)).MustNotHaveHappened();
+        // The stop waits for the start to end, then shuts down every scheduler it resolved.
+        A.CallTo(() => first.Shutdown(A<bool>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task AStopWhileAnInlineStartRuns_CancelsIt_AndShutsTheSchedulerDown()
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.Start(A<CancellationToken>._)).ReturnsLazily((CancellationToken token) => new ValueTask(StartUntilCancelled(entered, token)));
+
+        await using ServiceProvider provider = BuildWithSchedulers(scheduler);
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { AwaitApplicationStarted = false }));
+
+        Task start = hostedService.StartAsync(CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Task stop = hostedService.StopAsync(CancellationToken.None);
+
+        Func<Task> startEnds = () => start.WaitAsync(TimeSpan.FromSeconds(30));
+        await startEnds.Should().NotThrowAsync("a start the stop cancelled has not failed, even wrapped in a store's exception");
+        Func<Task> stopEnds = () => stop.WaitAsync(TimeSpan.FromSeconds(30));
+        await stopEnds.Should().NotThrowAsync();
+
+        A.CallTo(() => scheduler.Shutdown(A<bool>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task AStopWhoseBudgetRanOut_DisposesItsSignal_AndTheDeferredStartStillRunningEndsQuietly()
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Returns("outlives-the-stop");
+        A.CallTo(() => scheduler.Start(A<CancellationToken>._)).ReturnsLazily((CancellationToken token) => new ValueTask(StartUntilCancelled(entered, token)));
+
+        // FakeItEasy answers a call made with a cancelled token with a cancelled task unless told otherwise;
+        // a real shutdown handed a spent budget still shuts down, and stops waiting for jobs.
+        A.CallTo(() => scheduler.Shutdown(A<bool>._, A<CancellationToken>._)).Returns(default(ValueTask));
+
+        await using ServiceProvider provider = BuildWithSchedulers(scheduler);
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions
+            {
+                AwaitApplicationStarted = false,
+                StartDelay = TimeSpan.Zero,
+                StartFailureBehavior = SchedulerStartFailureBehavior.StopHost,
+            }));
+
+        await hostedService.StartAsync(CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // A budget already spent: the stop does not wait for the start, shuts down and disposes its signal,
+        // with the start still unwinding from the cancellation the stop sent first.
+        Func<Task> stop = () => hostedService.StopAsync(new CancellationToken(canceled: true));
+        await stop.Should().NotThrowAsync();
+
+        Func<Task> deferred = () => hostedService.startupTask!.WaitAsync(TimeSpan.FromSeconds(30));
+        await deferred.Should().NotThrowAsync("a start linked to a cancelled signal ends, and does not throw ObjectDisposedException once the signal is disposed");
+
+        logs.Collector.GetSnapshot().Should().NotContain(x => x.Id.Id == DeferredStartFailed || x.Id.Id == StoppingHost);
+        A.CallTo(() => scheduler.Shutdown(A<bool>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task AStartAfterAStop_StartsNothing()
+    {
+        ISchedulerFactory factory = A.Fake<ISchedulerFactory>();
+        ServiceCollection services = new();
+        services.AddSingleton(factory);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { AwaitApplicationStarted = false }));
+
+        await hostedService.StopAsync(CancellationToken.None);
+
+        Func<Task> start = () => hostedService.StartAsync(CancellationToken.None);
+        await start.Should().NotThrowAsync();
+
+        // The stop has run and will not run again, so nothing would shut down a scheduler this start created.
+        A.CallTo(() => factory.GetScheduler(A<CancellationToken>._)).MustNotHaveHappened();
+
+        Func<Task> stopAgain = () => hostedService.StopAsync(CancellationToken.None);
+        await stopAgain.Should().NotThrowAsync();
+    }
+
+    private static async Task<IScheduler> ResolveUntilCancelled(TaskCompletionSource entered, CancellationToken token)
+    {
+        entered.TrySetResult();
+        TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (token.Register(() => cancelled.TrySetResult()))
+        {
+            await cancelled.Task;
+        }
+
+        throw new OperationCanceledException(token);
+    }
+
     private static async Task StartUntilCancelled(TaskCompletionSource entered, CancellationToken token)
     {
         entered.TrySetResult();

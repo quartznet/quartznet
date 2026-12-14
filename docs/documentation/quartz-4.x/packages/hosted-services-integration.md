@@ -308,3 +308,5 @@ wait for running jobs.
   and their job store updates unfinished. Raise `HostOptions.ShutdownTimeout` if that matters more than a prompt
   stop.
 - Several schedulers shut down in parallel and share one budget.
+- A stop that comes while the hosted service is still starting cancels the start, waits for it within the
+  budget, and shuts down every scheduler it had created. The start ends without failing the host's start.
