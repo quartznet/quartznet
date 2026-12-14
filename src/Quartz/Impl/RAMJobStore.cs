@@ -1942,7 +1942,15 @@ public sealed class RAMJobStore : IJobStore
         lock (lockObject)
         {
             GroupMatcher<TriggerKey>? matcher = query.Group;
-            if (matcher is not null && StringOperator.Equality.Equals(matcher.CompareWithOperator))
+            if (query.Job is not null)
+            {
+                // The job's own triggers, not every trigger of every group: DeleteJob lists a job's triggers so (#4603).
+                if (triggersByJob.TryGetValue(query.Job, out Dictionary<TriggerKey, TriggerWrapper>? jobTriggers))
+                {
+                    CollectMatchingTriggersNoLock(jobTriggers, query, matches, groupMatcher: matcher);
+                }
+            }
+            else if (matcher is not null && StringOperator.Equality.Equals(matcher.CompareWithOperator))
             {
                 if (triggersByGroup.TryGetValue(matcher.CompareToValue, out Dictionary<TriggerKey, TriggerWrapper>? groupMap))
                 {
@@ -2029,13 +2037,23 @@ public sealed class RAMJobStore : IJobStore
         }
     }
 
+    /// <param name="triggers">The triggers to match, by key: a group's, or a job's.</param>
+    /// <param name="query">The filters.</param>
+    /// <param name="matches">Where the matches go.</param>
+    /// <param name="groupMatcher">The query's group filter, where <paramref name="triggers" /> are not one group's already.</param>
     private void CollectMatchingTriggersNoLock(
-        Dictionary<TriggerKey, TriggerWrapper> groupMap,
+        Dictionary<TriggerKey, TriggerWrapper> triggers,
         TriggerQuery query,
-        List<TriggerMatch> matches)
+        List<TriggerMatch> matches,
+        GroupMatcher<TriggerKey>? groupMatcher = null)
     {
-        foreach (TriggerWrapper triggerWrapper in groupMap.Values)
+        foreach (TriggerWrapper triggerWrapper in triggers.Values)
         {
+            if (groupMatcher is not null && !groupMatcher.IsMatch(triggerWrapper.TriggerKey))
+            {
+                continue;
+            }
+
             if (query.Name is not null && !query.Name.IsMatch(triggerWrapper.TriggerKey))
             {
                 continue;

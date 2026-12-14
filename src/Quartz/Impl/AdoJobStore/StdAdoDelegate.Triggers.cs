@@ -1490,6 +1490,8 @@ public partial class StdAdoDelegate
             OverlapPolicy = rs.GetOrdinal(AdoConstants.ColumnOverlapPolicy);
             MisfireThreshold = rs.GetOrdinal(AdoConstants.ColumnMisfireThreshold);
             FixedDelay = rs.GetOrdinal(AdoConstants.ColumnFixedDelay);
+            RepeatCount = rs.GetOrdinal(AdoConstants.ColumnRepeatCount);
+            CronExpression = rs.GetOrdinal(AdoConstants.ColumnCronExpression);
         }
 
         public int TriggerName { get; }
@@ -1517,6 +1519,12 @@ public partial class StdAdoDelegate
         public int OverlapPolicy { get; }
         public int MisfireThreshold { get; }
         public int FixedDelay { get; }
+
+        /// <summary>A column of the joined SIMPLE row that is never null where the row is there.</summary>
+        public int RepeatCount { get; }
+
+        /// <summary>A column of the joined CRON row that is never null where the row is there.</summary>
+        public int CronExpression { get; }
 
         public TriggerKey ReadKey(DbDataReader rs) => new(rs.GetString(TriggerName), rs.GetString(TriggerGroup));
     }
@@ -1546,8 +1554,10 @@ public partial class StdAdoDelegate
         row.StartTimeUtc = GetDateTimeFromDbValue(rs.GetValue(ordinals.StartTime)) ?? DateTimeOffset.MinValue;
         row.EndTimeUtc = GetDateTimeFromDbValue(rs.GetValue(ordinals.EndTime));
 
-        // check if we access fast path
-        if (row.TriggerType is AdoConstants.TriggerTypeCron or AdoConstants.TriggerTypeSimple)
+        // The fast path: SIMPLE and CRON come back with their type row joined. A type row the join did not
+        // find reads as nulls, and is left to the read of the row from its own table, which says whose row is
+        // missing, as for every other type (#4603).
+        if (row.TriggerType is AdoConstants.TriggerTypeCron or AdoConstants.TriggerTypeSimple && HasJoinedTypeRow(rs, ordinals, row.TriggerType))
         {
             row.Props = FindTriggerPersistenceDelegate(row.TriggerType)!.ReadTriggerPropertyBundle(rs);
         }
@@ -1602,6 +1612,52 @@ public partial class StdAdoDelegate
 
     private static string? ReadNullableString(DbDataReader rs, int ordinal)
         => rs.IsDBNull(ordinal) ? null : rs.GetString(ordinal);
+
+    /// <summary>
+    /// Whether the fast-path statement found the SIMPLE or CRON row of the trigger it read: a column that type's
+    /// table never leaves null reads null where the join found no row.
+    /// </summary>
+    private static bool HasJoinedTypeRow(DbDataReader rs, TriggerRowOrdinals ordinals, string triggerType)
+        => !rs.IsDBNull(triggerType == AdoConstants.TriggerTypeSimple ? ordinals.RepeatCount : ordinals.CronExpression);
+
+    /// <summary>
+    /// The failure of a read that found a trigger's row but not its row in its type table, and found the trigger
+    /// still stored: a store left inconsistent, by a damaged file or a hand edit, which no read can turn back into
+    /// a trigger (#4603).
+    /// </summary>
+    /// <remarks>
+    /// Not a <see cref="System.Data.Common.DbException" />, so a read on the scheduler's own path stores the trigger
+    /// <c>ERROR</c>, as it does any row it cannot read. Deleting the trigger, or its job, deletes by key and reads
+    /// neither row.
+    /// </remarks>
+    /// <param name="triggerKey">The trigger.</param>
+    /// <param name="storedType">The discriminator its row holds.</param>
+    /// <param name="innerException">The type's own failure to find the row, where it had one.</param>
+    private InvalidOperationException TypeRowMissing(TriggerKey triggerKey, string storedType, Exception? innerException = null)
+    {
+        // A blob row that is there but whose data deserializes to no trigger reads as no row at all, in the single
+        // read and in the batch alike, so the message says either.
+        string state = storedType == AdoConstants.TriggerTypeBlob ? "is missing or holds no trigger" : "is missing";
+
+        return new InvalidOperationException(
+            $"Trigger '{triggerKey}' is stored as {storedType}, but its row in {TypeTableOf(storedType)} {state}, so it cannot be read. "
+            + "Unschedule the trigger, or restore the row.",
+            innerException);
+    }
+
+    /// <summary>The table the type-specific row of a trigger stored as <paramref name="storedType" /> is in.</summary>
+    private string TypeTableOf(string storedType) => storedType switch
+    {
+        AdoConstants.TriggerTypeSimple => tablePrefix + AdoConstants.TableSimpleTriggers,
+        AdoConstants.TriggerTypeCron => tablePrefix + AdoConstants.TableCronTriggers,
+        AdoConstants.TriggerTypeBlob => tablePrefix + AdoConstants.TableBlobTriggers,
+        _ => FindTriggerPersistenceDelegate(storedType) switch
+        {
+            SimplePropertiesTriggerPersistenceDelegateBase => tablePrefix + AdoConstants.TableSimplePropertiesTriggers,
+            { } own => $"the table {own.GetType().Name} reads",
+            null => "its type table",
+        },
+    };
 
     /// <summary>
     /// Applies the fire-time state carried on the TRIGGERS row. Applies to blob-deserialized triggers
@@ -1777,6 +1833,12 @@ public partial class StdAdoDelegate
 
             if (blobTrigger is null)
             {
+                if (await IsTriggerStillPresent(conn, triggerKey, cancellationToken).ConfigureAwait(false))
+                {
+                    throw TypeRowMissing(triggerKey, row.TriggerType);
+                }
+
+                // Deleted between the two reads, as below
                 return (null, null);
             }
 
@@ -1799,11 +1861,11 @@ public partial class StdAdoDelegate
             {
                 triggerProps = await tDel.LoadExtendedTriggerProperties(conn, triggerKey, cancellationToken).ConfigureAwait(false);
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException e)
             {
                 if (await IsTriggerStillPresent(conn, triggerKey, cancellationToken).ConfigureAwait(false))
                 {
-                    throw;
+                    throw TypeRowMissing(triggerKey, row.TriggerType, e);
                 }
 
                 // QTZ-386 Trigger has been deleted
@@ -3278,8 +3340,9 @@ public partial class StdAdoDelegate
     /// <para>
     /// Internal rather than a member of <see cref="IDriverDelegate" />, as
     /// <see cref="CountUnservedMisfiredTriggers" /> is: the store asks it only of a delegate Quartz ships, and
-    /// any other keeps the read it always made, so an override of that read still runs. A row with no type
-    /// row is logged and left out, as the sweep's read leaves it out.
+    /// any other keeps the read it always made, so an override of that read still runs. A trigger deleted while
+    /// it was read is logged and left out, as the sweep's read leaves it out, and one still stored without its
+    /// type row fails the read, as the sweep's does (#4603).
     /// </para>
     /// </remarks>
     /// <param name="conn">The completion's connection.</param>
@@ -3320,7 +3383,7 @@ public partial class StdAdoDelegate
     }
 
     /// <summary>
-    /// Builds the triggers of a misfire read, logging and leaving out a row whose type row is missing.
+    /// Builds the triggers of a misfire read, logging and leaving out a trigger deleted while it was being read.
     /// </summary>
     private async ValueTask<List<IOperableTrigger>> MaterializeMisfiredTriggers(
         ConnectionAndTransactionHolder conn,
@@ -3416,8 +3479,8 @@ public partial class StdAdoDelegate
         List<StoredTriggerRead> triggers = new(built.Length);
         for (int i = 0; i < built.Length; i++)
         {
-            // A null slot means the type-specific row was missing, so that trigger no longer exists as
-            // far as this read is concerned — the same as a key that matched no TRIGGERS row at all.
+            // A null slot is a trigger deleted while it was being read, so it no longer exists as far as
+            // this read is concerned — the same as a key that matched no TRIGGERS row at all.
             if (built[i] is { } trigger)
             {
                 triggers.Add(new StoredTriggerRead(trigger, rows[i].TriggerType));
@@ -3433,9 +3496,9 @@ public partial class StdAdoDelegate
     /// type in as few queries as that type's storage allows.
     /// </summary>
     /// <returns>
-    /// Triggers index-aligned with <paramref name="rows" />. A null slot means the type-specific row was
-    /// missing — the trigger was deleted concurrently (QTZ-386) — and the caller decides what to do
-    /// about it.
+    /// Triggers index-aligned with <paramref name="rows" />. A null slot means the trigger was deleted
+    /// concurrently (QTZ-386), and the caller decides what to do about it. A trigger still stored without
+    /// its type-specific row fails the read (#4603).
     /// </returns>
     private async ValueTask<IOperableTrigger?[]> MaterializeTriggers(
         ConnectionAndTransactionHolder conn,
@@ -3513,6 +3576,18 @@ public partial class StdAdoDelegate
                         built[slot] = BuildTrigger(bundle.Key, rows[slot], bundle.Value);
                     }
                 }
+            }
+        }
+
+        // A slot still empty is a trigger whose type row the reads above did not find. Read apart from its
+        // trigger's row, that is what a trigger deleted meanwhile looks like (QTZ-386), and the caller leaves it
+        // out. A trigger still stored has lost its type row, and the read fails on it rather than leave it out
+        // (#4603).
+        for (int i = 0; i < built.Length; i++)
+        {
+            if (built[i] is null && await IsTriggerStillPresent(conn, keys[i], cancellationToken).ConfigureAwait(false))
+            {
+                throw TypeRowMissing(keys[i], rows[i].TriggerType);
             }
         }
 
