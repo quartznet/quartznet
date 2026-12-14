@@ -869,14 +869,18 @@ public class QuartzScheduler :
         ValidateState();
 
         bool result = false;
-        var triggers = await GetTriggersOfJob(jobKey, cancellationToken).ConfigureAwait(false);
-        foreach (ITrigger trigger in triggers)
+
+        // The keys of the job's triggers, which the shipped stores list without turning a row back into a trigger: a
+        // trigger whose stored row cannot be read is deleted with its job, where reading the triggers failed the delete
+        // and left the job stored (#4603).
+        IReadOnlyCollection<TriggerKey> triggerKeys = await TriggerKeysOfJob(jobKey, cancellationToken).ConfigureAwait(false);
+        foreach (TriggerKey triggerKey in triggerKeys)
         {
             // A trigger listed above can be gone by now: a one-shot trigger that finished its last firing removes
             // itself, and another caller or node can remove one. Gone is what the delete wants, so it goes on (#322).
             // Such a trigger is not one this call deleted, and neither is a non-durable job the store removed with its
             // last trigger: the answer is the one a call made a moment later would get.
-            if (await UnscheduleJob(trigger.Key, cancellationToken).ConfigureAwait(false))
+            if (await UnscheduleJob(triggerKey, cancellationToken).ConfigureAwait(false))
             {
                 result = true;
             }
@@ -898,6 +902,31 @@ public class QuartzScheduler :
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The keys of the job's triggers, which <see cref="DeleteJob(JobKey, CancellationToken)" /> unschedules (#4603).
+    /// </summary>
+    /// <remarks>
+    /// The shipped stores list them without reading a trigger whole, so a trigger whose stored row cannot be read
+    /// back into a trigger is listed, and deleted with its job. A store of another make is asked for the triggers,
+    /// as before.
+    /// </remarks>
+    private async Task<IReadOnlyCollection<TriggerKey>> TriggerKeysOfJob(JobKey jobKey, CancellationToken cancellationToken)
+    {
+        if (resources.JobStore is INextVersionJobStore store)
+        {
+            return await store.GetTriggerKeysForJob(jobKey, cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyCollection<ITrigger> triggers = await GetTriggersOfJob(jobKey, cancellationToken).ConfigureAwait(false);
+        List<TriggerKey> keys = new List<TriggerKey>(triggers.Count);
+        foreach (ITrigger trigger in triggers)
+        {
+            keys.Add(trigger.Key);
+        }
+
+        return keys;
     }
 
     public virtual async Task<bool> DeleteJobs(

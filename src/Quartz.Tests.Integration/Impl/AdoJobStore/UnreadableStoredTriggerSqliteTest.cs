@@ -129,6 +129,24 @@ public sealed class UnreadableStoredTriggerSqliteTest
         (await Acquire()).Select(x => x.Key.Name).Should().Equal(new[] { "healthy" }, "the next round meets no unreadable row at all");
     }
 
+    /// <summary>
+    /// A trigger whose row in its type table is missing cannot be read either, and is parked the same way, with
+    /// a reason that names the trigger, its type and the table (#4603).
+    /// </summary>
+    [Test]
+    public async Task AnAcquisitionRoundStoresATriggerWithoutItsTypeRowErrorAndAcquiresTheOthers()
+    {
+        await ScheduleOneOff("orphaned", now.AddSeconds(1));
+        await ScheduleOneOff("healthy", now.AddSeconds(2));
+        await DeleteTypeRow("QRTZ_SIMPLE_TRIGGERS", "orphaned");
+
+        IReadOnlyCollection<IOperableTrigger> acquired = await Acquire();
+
+        acquired.Select(x => x.Key.Name).Should().Equal(new[] { "healthy" });
+        (await StateOf("orphaned")).Should().Be("ERROR");
+        (await WhyUnreadable("orphaned")).Should().Contain($"'{Group}.orphaned'").And.Contain("SIMPLE").And.Contain("QRTZ_SIMPLE_TRIGGERS");
+    }
+
     [Test]
     public async Task ARoundOfOneUnreadableTriggerParksItWithoutFailing()
     {
@@ -154,6 +172,47 @@ public sealed class UnreadableStoredTriggerSqliteTest
         A.CallTo(() => signaler.NotifyTriggerListenersMisfired(A<ITrigger>.That.Matches(x => x.Key.Name == "healthy"), A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
         (await StateOf("spoiled")).Should().Be("ERROR", "stored ERROR, where it was logged on every pass and kept its place among the misfires");
+    }
+
+    /// <summary>
+    /// A late trigger whose row in its type table is missing, of a type read apart from its trigger row, is stored
+    /// <c>ERROR</c> and the others are recovered, with a reason that names the trigger, its type and the table (#4603).
+    /// </summary>
+    [Test]
+    public async Task TheMisfirePassStoresALateTriggerWithoutItsTypeRowErrorAndRecoversTheOthers()
+    {
+        await ScheduleCalendarInterval("orphaned", now.AddMinutes(-10));
+        await ScheduleRepeating("healthy", now.AddMinutes(-5));
+        await DeleteTypeRow("QRTZ_SIMPROP_TRIGGERS", "orphaned");
+
+        RecoverMisfiredJobsResult pass = await store.DoRecoverMisfires(Guid.NewGuid(), CancellationToken.None);
+
+        pass.ProcessedMisfiredTriggerCount.Should().Be(2, "both late rows were looked at");
+        A.CallTo(() => signaler.NotifyTriggerListenersMisfired(A<ITrigger>.That.Matches(x => x.Key.Name == "healthy"), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+        (await StateOf("orphaned")).Should().Be("ERROR");
+        (await WhyUnreadable("orphaned")).Should().Contain($"'{Group}.orphaned'").And.Contain("CAL_INT").And.Contain("QRTZ_SIMPROP_TRIGGERS");
+    }
+
+    /// <summary>
+    /// A late trigger stored as <c>BLOB</c> whose row in <c>QRTZ_BLOB_TRIGGERS</c> is missing is stored <c>ERROR</c>
+    /// too (#4603). Its read answered that there was no such trigger, so the pass skipped it on every pass, and it
+    /// stayed <c>WAITING</c> among the misfires each pass reads.
+    /// </summary>
+    [Test]
+    public async Task TheMisfirePassStoresALateBlobTriggerWithoutItsBlobRowErrorAndRecoversTheOthers()
+    {
+        await ScheduleRepeating("orphaned", now.AddMinutes(-10));
+        await ScheduleRepeating("healthy", now.AddMinutes(-5));
+        await StoreAsBlobWithoutItsBlobRow("orphaned");
+
+        RecoverMisfiredJobsResult pass = await store.DoRecoverMisfires(Guid.NewGuid(), CancellationToken.None);
+
+        pass.ProcessedMisfiredTriggerCount.Should().Be(2, "both late rows were looked at");
+        A.CallTo(() => signaler.NotifyTriggerListenersMisfired(A<ITrigger>.That.Matches(x => x.Key.Name == "healthy"), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+        (await StateOf("orphaned")).Should().Be("ERROR", "the pass meets it no more, where it skipped it on every pass");
+        (await WhyUnreadable("orphaned")).Should().Contain($"'{Group}.orphaned'").And.Contain("BLOB").And.Contain("QRTZ_BLOB_TRIGGERS");
     }
 
     [Test]
@@ -217,6 +276,58 @@ public sealed class UnreadableStoredTriggerSqliteTest
             .Build();
         trigger.ComputeFirstFireTimeUtc(null);
         await store.StoreTrigger(trigger, replaceExisting: false);
+    }
+
+    /// <summary>
+    /// A trigger on a calendar interval, whose schedule is stored in <c>QRTZ_SIMPROP_TRIGGERS</c> and read apart from
+    /// its trigger row.
+    /// </summary>
+    private async Task ScheduleCalendarInterval(string name, DateTimeOffset at)
+    {
+        IJobDetail job = await JobFor(name, job: null);
+        IOperableTrigger trigger = (IOperableTrigger) TriggerBuilder.Create()
+            .WithIdentity(name, Group)
+            .ForJob(job)
+            .StartAt(at)
+            .WithCalendarIntervalSchedule(x => x.WithInterval(1, IntervalUnit.Day))
+            .Build();
+        trigger.ComputeFirstFireTimeUtc(null);
+        await store.StoreTrigger(trigger, replaceExisting: false);
+    }
+
+    /// <summary>Takes a trigger's row out of its type table, as a damaged file can (#4603).</summary>
+    private async Task DeleteTypeRow(string typeTable, string name)
+    {
+        using SqliteConnection connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"DELETE FROM {typeTable} WHERE TRIGGER_NAME = @name";
+        command.Parameters.AddWithValue("@name", name);
+        (await command.ExecuteNonQueryAsync()).Should().Be(1, "the premise: the trigger had its type row");
+    }
+
+    /// <summary>
+    /// Leaves a stored simple trigger as a trigger stored as <c>BLOB</c> whose row in <c>QRTZ_BLOB_TRIGGERS</c> is
+    /// missing (#4603).
+    /// </summary>
+    private async Task StoreAsBlobWithoutItsBlobRow(string name)
+    {
+        using SqliteConnection connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "UPDATE QRTZ_TRIGGERS SET TRIGGER_TYPE = 'BLOB' WHERE TRIGGER_NAME = @name; "
+                              + "DELETE FROM QRTZ_SIMPLE_TRIGGERS WHERE TRIGGER_NAME = @name";
+        command.Parameters.AddWithValue("@name", name);
+        (await command.ExecuteNonQueryAsync()).Should().Be(2, "the premise: the trigger row is retyped and its simple row taken out");
+    }
+
+    /// <summary>
+    /// The failure a read of the trigger meets, which is the reason the store logs as it stores the trigger <c>ERROR</c>.
+    /// </summary>
+    private async Task<string> WhyUnreadable(string name)
+    {
+        Func<Task> read = () => store.RetrieveTrigger(new TriggerKey(name, Group));
+        return (await read.Should().ThrowAsync<JobPersistenceException>("the row still cannot be read")).Which.Message;
     }
 
     private async Task<IJobDetail> JobFor(string name, IJobDetail job)

@@ -756,4 +756,20 @@ internal interface INextVersionJobStore
     Task<string?> GetSharedExecutionGroup(
         JobKey jobKey,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The keys of the job's triggers, read without turning a stored trigger back into one, which
+    /// <c>DeleteJob</c> lists the triggers it unschedules with (#4603).
+    /// </summary>
+    /// <remarks>
+    /// A trigger whose stored row cannot be read back is listed all the same, so deleting its job deletes it,
+    /// where listing the job's triggers with <see cref="IJobStore.GetTriggersForJob" /> failed the delete. 4.x
+    /// lists them with <c>IJobStore.QueryTriggers</c> and a job filter.
+    /// </remarks>
+    /// <param name="jobKey">The job whose triggers to list.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The keys, none when the job has no triggers or is not stored.</returns>
+    Task<IReadOnlyCollection<TriggerKey>> GetTriggerKeysForJob(
+        JobKey jobKey,
+        CancellationToken cancellationToken = default);
 }
