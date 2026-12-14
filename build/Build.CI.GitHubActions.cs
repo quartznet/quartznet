@@ -326,9 +326,10 @@ namespace Quartz.Build
             PublishArtifacts = false;
             InvokedTargets = [nameof(ICompile.Compile), "IntegrationTest"];
             CacheKeyFiles = [];
-            // Fifteen since the clustered fixtures of 4.4 pushed the PostgreSQL and SQL Server legs past ten: the
-            // PostgreSQL one was already about eight minutes, and a leg cancelled at the limit reports nothing.
-            TimeoutMinutes = 15;
+            // Twenty-five, the Weasel leg's: by 4.11 the PostgreSQL leg takes about thirteen and a half minutes and
+            // the SQL Server one about twelve, and a slower runner took the SQL Server leg past fifteen. A leg
+            // cancelled at the limit reports nothing and has to be run again by hand.
+            TimeoutMinutes = 25;
             ConcurrencyCancelInProgress = true;
             ReadPermissions = [GitHubActionsPermissions.Contents];
         }
