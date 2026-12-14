@@ -358,6 +358,8 @@ On databases with schemas (such as Microsoft SQL Server), the prefix can include
 
 Tells AdoJobStore that all JobDataMap values are strings, so they are stored as name-value pairs instead of serialized objects in the BLOB column. This avoids the type versioning issues of serializing non-string types into a BLOB.
 
+Set it alike in every process over one store; see [what happens when two differ](../tutorial/job-stores.md#configuring-adojobstore-to-use-strings-as-jobdatamap-values).
+
 ### `quartz.jobStore.clustered`
 
 Set to `true` to enable clustering. Required when several Quartz instances use the same set of tables; otherwise you will experience havoc. See [Clustering](#clustering).

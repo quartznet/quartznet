@@ -117,6 +117,19 @@ Recommended: it greatly reduces the risk of type serialization issues.
     quartz.jobStore.useProperties = true
 ```
 
+Set it alike in every process over one store: each node, an admin process, a tool. Since 3.22.15, with a JSON serializer, when two differ:
+
+| Written with it | Read with it | What the job gets |
+|---|---|---|
+| off | on | Strings and nulls as stored. A number or a boolean as its invariant text, `123`, `12.34` or `True`, and one warning in the log per store. An array of strings, numbers and booleans as its elements by the same rule, joined with a comma: `p,7`. An object, such as a `Dictionary<string, string>`, or an array that holds an object or another array makes the map unreadable: the trigger is stored `ERROR`, and the logged error names the setting and the entry |
+| on | off | The strings stored. `GetInt`, `GetBoolean` and the other accessors parse them; a cast such as `(int) map["count"]` throws |
+
+* Before 3.22.15 a map written with the setting off and read with it on lost its numbers and booleans without a word. With Newtonsoft.Json an object value replaced the whole map.
+* A number is read as a `long` or a `double`, so `1.50` reads `1.5`, and a decimal loses the digits past a double's precision.
+* With Newtonsoft.Json a string that looks like a timestamp is read reformatted, whether or not the processes differ: `1982-06-28T01:01:01Z` as `1982-06-28T01:01:01.0000000+00:00`. Text without an offset gains the reading machine's.
+* A map that names a scan listener, the data of `FileScanJob` and `DirectoryScanJob`, is written and read typed whatever the setting.
+* A process with the setting on that writes the map back, as a job with `[PersistJobDataAfterExecution]` does, stores the strings.
+
 ### Choosing a serializer
 
 Quartz.NET supports binary and JSON serialization. Binary serialization is discouraged: future versions will not support it.
