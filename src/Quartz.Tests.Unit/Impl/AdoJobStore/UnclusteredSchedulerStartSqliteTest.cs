@@ -52,6 +52,10 @@ public sealed class UnclusteredSchedulerStartSqliteTest
     private const int WaitingForRecentCheckIns = 3526;
     private const int UnclusteredStartRefused = 3527;
 
+    /// <summary>Event ids of <c>ConfigurationLog</c>: the hosted service's failed start, and its stopping the host.</summary>
+    private const int DeferredStartFailed = 4038;
+    private const int StoppingHost = 4039;
+
     private static readonly DateTimeOffset Epoch = new(2031, 6, 17, 10, 0, 0, TimeSpan.Zero);
 
     private SqliteTestDatabase database = null!;
@@ -202,8 +206,9 @@ public sealed class UnclusteredSchedulerStartSqliteTest
     /// <summary>
     /// Under the hosted default, <c>AwaitApplicationStarted</c>, the start runs once the application has
     /// started, and a refusal fails that background start as any failure of a start does: the host goes on
-    /// running, the scheduler stays <see cref="SchedulerStatus.Created" />, nothing retries, and event 3527 is
-    /// what says why. What <c>operations.md</c> tells an operator to look for.
+    /// running, the scheduler stays <see cref="SchedulerStatus.Created" />, nothing retries, and events 3527 and
+    /// 4038 say why, the second naming the scheduler and carrying the refusal. What <c>operations.md</c> tells
+    /// an operator to look for.
     /// </summary>
     [Test]
     public async Task UnderTheHostedDefaultARefusedStartLeavesTheApplicationRunningAndTheSchedulerCreated()
@@ -211,24 +216,98 @@ public sealed class UnclusteredSchedulerStartSqliteTest
         Lifetime lifetime = new();
         QuartzHostedService hosted = new(lifetime, provider, new Monitor(new QuartzHostedServiceOptions()));
 
+        await RefuseTheHostedStart(hosted, lifetime);
+
+        scheduler.Status.Should().Be(SchedulerStatus.Created, "the refusal leaves the scheduler as it was, and nothing starts it again");
+        logs.Entries.Single(x => x.EventId.Id == UnclusteredStartRefused).Level.Should().Be(LogLevel.Error);
+        LogEntry failure = logs.Entries.Single(x => x.EventId.Id == DeferredStartFailed);
+        failure.Level.Should().Be(LogLevel.Error);
+        failure.Message.Should().Contain($"'{SchedulerName}'");
+        failure.Exception.Should().BeOfType<Quartz.Core.SchedulerStartRefusedException>();
+        Logged(StoppingHost).Should().Be(0, "Ignore, the default, keeps the application running");
+        lifetime.StopRequested.Should().BeFalse();
+
+        Func<Task> stop = () => hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        await stop.Should().NotThrowAsync("the host stops as it would after any start that failed in the background");
+    }
+
+    /// <summary>
+    /// The same refusal under <see cref="SchedulerStartFailureBehavior.StopHost" />: 4038, then 4039 and a request
+    /// to stop the host, whose stop shuts the scheduler down and then throws the refusal, so the process exits
+    /// non-zero.
+    /// </summary>
+    [Test]
+    public async Task UnderStopHostARefusedStartStopsTheHost_AndItsStopThrowsTheRefusal()
+    {
+        Lifetime lifetime = new();
+        QuartzHostedService hosted = new(
+            lifetime,
+            provider,
+            new Monitor(new QuartzHostedServiceOptions { StartFailureBehavior = SchedulerStartFailureBehavior.StopHost }));
+
+        await RefuseTheHostedStart(hosted, lifetime);
+
+        Logged(DeferredStartFailed).Should().Be(1);
+        logs.Entries.Single(x => x.EventId.Id == StoppingHost).Level.Should().Be(LogLevel.Critical);
+        lifetime.StopRequested.Should().BeTrue("StopHost asks the host to stop");
+
+        Func<Task> stop = () => hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        await stop.Should().ThrowAsync<Quartz.Core.SchedulerStartRefusedException>("the host's stop fails with the refusal, so it does not look like a clean stop");
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown, "the scheduler is shut down before the refusal is thrown");
+    }
+
+    /// <summary>
+    /// A scheduler the application shuts down while its hosted start waits for a clustered node's row: the
+    /// start ends cancelled by the store's shutdown, while the host's stopping token is unsignalled. Not a
+    /// failed start: no 4038, and <see cref="SchedulerStartFailureBehavior.StopHost" /> does not stop the host.
+    /// </summary>
+    [Test]
+    public async Task ASchedulerShutDownDuringTheHostedStartWaitIsNotAFailedStart()
+    {
+        Lifetime lifetime = new();
+        QuartzHostedService hosted = new(
+            lifetime,
+            provider,
+            new Monitor(new QuartzHostedServiceOptions { StartFailureBehavior = SchedulerStartFailureBehavior.StopHost }));
+
+        await hosted.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        lifetime.SetStarted();
+        await Until(() => Logged(WaitingForRecentCheckIns) > 0, hosted.startupTask!);
+
+        await scheduler.Shutdown().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Func<Task> deferred = () => hosted.startupTask!.WaitAsync(TimeSpan.FromSeconds(30));
+        await deferred.Should().NotThrowAsync("the clock never moved, so only the shutdown can have ended the wait, and the hosted service observes it");
+
+        Logged(DeferredStartFailed).Should().Be(0, "the application shut the scheduler down: nothing failed");
+        Logged(StoppingHost).Should().Be(0);
+        lifetime.StopRequested.Should().BeFalse();
+
+        Func<Task> stop = () => hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        await stop.Should().NotThrowAsync();
+    }
+
+    /// <summary>
+    /// Starts the hosted service, lets the application start, and has a clustered node check in while the start
+    /// waits, so the start is refused; returns once the hosted service has handled the refusal.
+    /// </summary>
+    private async Task RefuseTheHostedStart(QuartzHostedService hosted, Lifetime lifetime)
+    {
         await hosted.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         lifetime.SetStarted();
 
-        await Until(() => Logged(WaitingForRecentCheckIns) > 0, Task.Delay(Timeout.Infinite));
+        await Until(() => Logged(WaitingForRecentCheckIns) > 0, hosted.startupTask!);
         await WriteCheckIn("node-b", Epoch.AddSeconds(5));
         DateTime giveUp = DateTime.UtcNow.AddSeconds(30);
         while (Logged(UnclusteredStartRefused) == 0)
         {
             DateTime.UtcNow.Should().BeBefore(giveUp, "the start reads the rows each second and is refused on the advance");
             clock.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(20);
+            await Task.WhenAny(hosted.startupTask!, Task.Delay(20));
         }
 
-        scheduler.Status.Should().Be(SchedulerStatus.Created, "the refusal leaves the scheduler as it was, and nothing starts it again");
-        logs.Entries.Single(x => x.EventId.Id == UnclusteredStartRefused).Level.Should().Be(LogLevel.Error);
-
-        Func<Task> stop = () => hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
-        await stop.Should().NotThrowAsync("the host stops as it would after any start that failed in the background");
+        // The deferred start ends once it has logged the refusal and acted on it.
+        await hosted.startupTask!.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private async Task DriveClockUntil(Task start)
@@ -315,11 +394,11 @@ public sealed class UnclusteredSchedulerStartSqliteTest
 
         public CancellationToken ApplicationStopped => CancellationToken.None;
 
+        public bool StopRequested { get; private set; }
+
         public void SetStarted() => started.Cancel();
 
-        public void StopApplication()
-        {
-        }
+        public void StopApplication() => StopRequested = true;
     }
 
     private sealed class Monitor(QuartzHostedServiceOptions options) : IOptionsMonitor<QuartzHostedServiceOptions>

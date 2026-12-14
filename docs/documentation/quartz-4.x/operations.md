@@ -481,13 +481,16 @@ Nothing retries it. What that looks like depends on who started the scheduler:
 
 | Started by | What you see |
 |---|---|
-| `AddQuartzHostedService()`, with `AwaitApplicationStarted` on (the default) | The application runs without its scheduler. The start runs after the host has started and fails in the background, as a start whose recovery fails does. Event `3527`, and the health check's *Unhealthy*: "created but never started" |
+| `AddQuartzHostedService()`, with `AwaitApplicationStarted` on (the default) | The application runs without its scheduler. The start runs after the host has started and fails in the background, as a start whose recovery fails does. Event `3527`, then `4038` at error, which names the scheduler and carries the exception, and the health check's *Unhealthy*: "created but never started" |
+| The same, with `StartFailureBehavior = StopHost` | `3527` and `4038`, then `4039`: the host stops, shutting every scheduler down, and its stop throws the exception, so `RunAsync` throws and the process exits non-zero. See [When a scheduler fails to start](packages/hosted-services-integration.md#when-a-scheduler-fails-to-start) |
 | `AddQuartzHostedService()`, with `AwaitApplicationStarted = false` | The host fails to start, with the exception |
 | Your own `Start()` call | The exception |
 
 To recover, stop the clustered node or give every process the same clustering settings. Then restart the
 process, or call `Start()` again: the refused start set nothing up, so the next one runs in full. A start
-cancelled while it waits is a cancellation, and one a shutdown interrupts ends with it.
+cancelled while it waits is a cancellation, and one a shutdown interrupts ends with it; either can be started
+again in full. Under the hosted service neither is a failed start: a host that stops, or an application that
+shuts the scheduler down, during the wait gets no `4038`, and `StopHost` does not stop the host for it.
 
 ### Why there is no leader
 
