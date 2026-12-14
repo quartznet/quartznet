@@ -76,7 +76,8 @@ completed. So a step that throws must leave nothing a second run would duplicate
 misfire handler and check-in loop, and leaves the cluster. Starts run one at a time under `startGate`;
 `Shutdown` cancels a start in progress and waits for it within its own token, so a store's or plugin's start
 runs beside its shutdown only when it ignores its token past that; the ADO store's start-up then stops what it
-started (a fenced check of `shutdown`). A start never goes `Running` once a shutdown has claimed (`runningGate`). A call from inside the start (a plugin, a listener) is told apart through an `AsyncLocal` and does
+started (a fenced check of `shutdown`), and its first cluster check-in runs on the cluster manager's token,
+which the manager's `Shutdown` cancels and waits for. The three loops clear the start's marker as they begin. A start never goes `Running` once a shutdown has claimed (`runningGate`). A call from inside the start (a plugin, a listener) is told apart through an `AsyncLocal` and does
 not wait. Do not add a step that cannot be run again after it threw.
 
 A scheduler the application does not shut down itself is shut down by Quartz. The hosted service does it

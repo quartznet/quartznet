@@ -175,6 +175,36 @@ public sealed class FailedFirstStartSqliteTest
     }
 
     /// <summary>
+    /// A clustered store shut down during its first check-in, by a shutdown whose token ran out, as a host's stop
+    /// past its budget does: the check-in ends on the shutdown, no check-in thread is left, and no row either.
+    /// </summary>
+    /// <remarks>
+    /// The check-in loop's thread is a foreground one unless <c>UseBackgroundThreads</c> is set, so a thread left
+    /// here keeps the process from exiting after the host has stopped.
+    /// </remarks>
+    [Test]
+    public async Task AClusteredStoreShutDownDuringItsFirstCheckInLeavesNoThreadAndNoRow()
+    {
+        await Build(clustered: true);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        driverDelegate.HoldTheNextCheckInRead(entered, release);
+
+        Task start = scheduler.Start().AsTask();
+        await entered.Task.WaitAsync(patience);
+
+        await scheduler.Shutdown(cancellationToken: new CancellationToken(canceled: true)).AsTask().WaitAsync(patience);
+        release.TrySetResult();
+
+        Func<Task> ended = () => start.WaitAsync(patience);
+        await ended.Should().ThrowAsync<OperationCanceledException>();
+        store.ClusterManagers.Should().ContainSingle().Which.ThreadReleased.Should().BeTrue(
+            "the check-in returned after the shutdown, and a thread made then is released");
+        await Until(() => store.MisfireHandlers.TrueForAll(x => x.ScansEnded));
+        (await CheckInRow()).Should().BeNull("a node that never started leaves no row for its peers to recover");
+    }
+
+    /// <summary>
     /// A misfire handler whose loop never started, as one a failed start created and left, shuts down: its thread
     /// is released, and there is no loop to wait for.
     /// </summary>
@@ -490,6 +520,29 @@ public sealed class FailedFirstStartSqliteTest
         public int RecoveryRuns => Volatile.Read(ref recoveryRuns);
 
         public void FailRecoveryOnce() => Volatile.Write(ref failRecovery, 1);
+
+        private (TaskCompletionSource Entered, TaskCompletionSource Release)? holdCheckInRead;
+
+        /// <summary>
+        /// Holds the next read of the check-in rows, as a database that does not answer does, until released or until
+        /// the read's token is cancelled.
+        /// </summary>
+        public void HoldTheNextCheckInRead(TaskCompletionSource entered, TaskCompletionSource release) => holdCheckInRead = (entered, release);
+
+        public override async ValueTask<List<SchedulerStateRecord>> SelectSchedulerStateRecords(
+            ConnectionAndTransactionHolder conn,
+            string? instanceId,
+            CancellationToken cancellationToken = default)
+        {
+            if (holdCheckInRead is { } hold)
+            {
+                holdCheckInRead = null;
+                hold.Entered.TrySetResult();
+                await hold.Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return await base.SelectSchedulerStateRecords(conn, instanceId, cancellationToken).ConfigureAwait(false);
+        }
 
         public override ValueTask<int> UpdateTriggerStatesFromOtherStates(
             ConnectionAndTransactionHolder conn,

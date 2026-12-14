@@ -1525,8 +1525,8 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// </summary>
     /// <remarks>
     /// The scheduler waits for its store's start-up before it shuts the store down, but only within the
-    /// shutdown's token, and the first cluster check-in runs with none. A start-up that returns past that wait
-    /// would otherwise leave a loop running over a closed store. The loops are assigned before this fence, and
+    /// shutdown's token. A start-up that returns past that wait, its recovery or first check-in having ignored
+    /// or outlasted the cancellation, would otherwise leave a loop running over a closed store. The loops are assigned before this fence, and
     /// <see cref="Shutdown" /> reads them after its own, so one of the two always sees the other; a loop both
     /// stop is stopped once.
     /// </remarks>

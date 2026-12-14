@@ -311,6 +311,182 @@ public sealed class FailedFirstStartTest
     }
 
     /// <summary>
+    /// A standby that lands once a start has made the scheduler Running, and before the start has returned, leaves
+    /// the loop paused, as the status it reports says: the start had unpaused it before it said Running.
+    /// </summary>
+    [Test]
+    public async Task AStandbyAfterAStartWentRunningLeavesTheLoopPausedAsItSays()
+    {
+        IScheduler scheduler = await Build(nameof(AStandbyAfterAStartWentRunningLeavesTheLoopPausedAsItSays), inner => new FlakyStore(inner), []);
+        QuartzScheduler internals = Internals(scheduler);
+        (Task start, ManualResetEventSlim release) = await StartHeldOnceRunning(scheduler);
+        using (release)
+        {
+            await scheduler.Standby().AsTask().WaitAsync(patience);
+            release.Set();
+            await start.WaitAsync(patience);
+        }
+
+        scheduler.Status.Should().Be(SchedulerStatus.Standby);
+        internals.schedThread.Paused.Should().BeTrue("a scheduler in standby fires nothing, so its loop is paused");
+    }
+
+    /// <summary>
+    /// A standby that lands before the start has made the scheduler Running does nothing, and the start then runs:
+    /// the status and the loop agree the other way round too.
+    /// </summary>
+    [Test]
+    public async Task AStandbyBeforeAStartWentRunningLeavesItRunning()
+    {
+        RecordingPlugin[] plugins = Plugins(1);
+        plugins[0].Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IScheduler scheduler = await Build(nameof(AStandbyBeforeAStartWentRunningLeavesItRunning), inner => new FlakyStore(inner), plugins);
+        QuartzScheduler internals = Internals(scheduler);
+
+        Task start = scheduler.Start().AsTask();
+        await plugins[0].Held.Task.WaitAsync(patience);
+        await scheduler.Standby().AsTask().WaitAsync(patience);
+        scheduler.Status.Should().Be(SchedulerStatus.Created, "a scheduler that has not run has nothing to stand down");
+
+        plugins[0].Hold!.SetResult();
+        await start.WaitAsync(patience);
+
+        scheduler.Status.Should().Be(SchedulerStatus.Running);
+        internals.schedThread.Running.Should().BeTrue();
+        internals.schedThread.Paused.Should().BeFalse("a running scheduler's loop fires");
+    }
+
+    /// <summary>
+    /// A start that finds the scheduler Running returns at once, and finds its loop running: the start that made it
+    /// Running had started and unpaused the loop first.
+    /// </summary>
+    [Test]
+    public async Task AStartThatFindsTheSchedulerRunningFindsItsLoopRunning()
+    {
+        IScheduler scheduler = await Build(nameof(AStartThatFindsTheSchedulerRunningFindsItsLoopRunning), inner => new FlakyStore(inner), []);
+        QuartzScheduler internals = Internals(scheduler);
+        (Task first, ManualResetEventSlim release) = await StartHeldOnceRunning(scheduler);
+        using (release)
+        {
+            await scheduler.Start().AsTask().WaitAsync(patience);
+
+            internals.schedThread.Running.Should().BeTrue("the second start returned, so the scheduler is firing");
+            internals.schedThread.Paused.Should().BeFalse();
+
+            release.Set();
+            await first.WaitAsync(patience);
+        }
+    }
+
+    /// <summary>
+    /// A <c>SchedulerStarting</c> listener that shuts the scheduler down stops the start before the store is told
+    /// the scheduler started: a store shut down is never started after it.
+    /// </summary>
+    [Test]
+    public async Task AShutdownFromASchedulerStartingListenerStopsTheStartBeforeTheStore()
+    {
+        FlakyStore store = null!;
+        IScheduler scheduler = await Build(nameof(AShutdownFromASchedulerStartingListenerStopsTheStartBeforeTheStore), inner => store = new FlakyStore(inner), Plugins(1));
+        scheduler.ListenerManager.AddSchedulerListener(new ShutdownOnStarting());
+
+        Func<Task> start = () => scheduler.Start().AsTask().WaitAsync(patience);
+
+        await start.Should().ThrowAsync<OperationCanceledException>().WithMessage("*was shut down while it was starting*");
+        store.StartedCalls.Should().Be(0, "the store had been shut down, and a clustered one would write a check-in row nothing removes");
+        store.ShutdownCalls.Should().Be(1);
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown);
+    }
+
+    /// <summary>
+    /// And the same on a start after standby: the store is not told the scheduler resumed after it was shut down.
+    /// </summary>
+    [Test]
+    public async Task AShutdownFromASchedulerStartingListenerStopsAResumeBeforeTheStore()
+    {
+        FlakyStore store = null!;
+        IScheduler scheduler = await Build(nameof(AShutdownFromASchedulerStartingListenerStopsAResumeBeforeTheStore), inner => store = new FlakyStore(inner), []);
+        await scheduler.Start();
+        await scheduler.Standby();
+        scheduler.ListenerManager.AddSchedulerListener(new ShutdownOnStarting());
+
+        Func<Task> start = () => scheduler.Start().AsTask().WaitAsync(patience);
+
+        await start.Should().ThrowAsync<OperationCanceledException>().WithMessage("*was shut down while it was starting*");
+        store.ResumedCalls.Should().Be(0, "the store had been shut down");
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown);
+    }
+
+    /// <summary>
+    /// A job the loop fires while the start that launched the loop is still running is not inside that start: the
+    /// loop does not carry the start's marker, so a <c>Start</c> or <c>Shutdown</c> it calls waits like any other.
+    /// </summary>
+    [Test]
+    public async Task AJobFiredWhileItsStartStillRunsIsNotInsideThatStart()
+    {
+        Firings firings = new();
+        IScheduler scheduler = await Build(nameof(AJobFiredWhileItsStartStillRunsIsNotInsideThatStart), inner => new FlakyStore(inner), [], firings: firings);
+        await scheduler.ScheduleJob(
+            JobBuilder.Create<StartMarkerProbeJob>().WithIdentity("probe").Build(),
+            TriggerBuilder.Create().WithIdentity("probe").StartNow().Build());
+
+        // The start is held in its SchedulerStarted announcement, after the loop runs, until the job has fired.
+        scheduler.ListenerManager.AddSchedulerListener(new StartedWhen(firings.InsideStart.Task));
+
+        await scheduler.Start().AsTask().WaitAsync(patience);
+
+        (await firings.InsideStart.Task.WaitAsync(patience)).Should().BeFalse(
+            "the loop does not carry the marker of the start that launched it");
+    }
+
+    /// <summary>
+    /// Starts the scheduler on a thread of its own, held the moment it has made the scheduler Running, until released.
+    /// </summary>
+    private static async Task<(Task Start, ManualResetEventSlim Release)> StartHeldOnceRunning(IScheduler scheduler)
+    {
+        QuartzScheduler internals = Internals(scheduler);
+        TaskCompletionSource decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ManualResetEventSlim release = new();
+        internals.RunningDecidedForTesting = () =>
+        {
+            internals.RunningDecidedForTesting = null;
+            decided.TrySetResult();
+            release.Wait(patience);
+        };
+
+        Task start = Task.Run(() => scheduler.Start().AsTask());
+        await decided.Task.WaitAsync(patience);
+        return (start, release);
+    }
+
+    /// <summary>Shuts the scheduler down as it is told it is starting.</summary>
+    private sealed class ShutdownOnStarting : ISchedulerListener
+    {
+        public async ValueTask SchedulerStarting(IScheduler scheduler, CancellationToken cancellationToken = default)
+        {
+            await scheduler.Shutdown(cancellationToken: CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Holds the <c>SchedulerStarted</c> announcement until a task completes.</summary>
+    private sealed class StartedWhen(Task until) : ISchedulerListener
+    {
+        public async ValueTask SchedulerStarted(IScheduler scheduler, CancellationToken cancellationToken = default)
+        {
+            await until.WaitAsync(patience, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Records whether the job runs inside the start that is in progress.</summary>
+    public sealed class StartMarkerProbeJob(Firings firings) : IJob
+    {
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            firings.InsideStart.TrySetResult(Internals(context.Scheduler).IsInsideStartInProgress());
+            return default;
+        }
+    }
+
+    /// <summary>
     /// A shutdown whose token has run out does not wait for a start whose step ignores its token: it shuts down,
     /// and the start stops once the step returns, without going Running and without starting what came after it.
     /// </summary>
@@ -651,6 +827,9 @@ public sealed class FailedFirstStartTest
     public sealed class Firings
     {
         public TaskCompletionSource Fired { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Whether <see cref="StartMarkerProbeJob" /> ran inside the start in progress.</summary>
+        public TaskCompletionSource<bool> InsideStart { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     public sealed class RecordingJob(Firings firings) : IJob

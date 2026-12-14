@@ -118,13 +118,36 @@ internal sealed class QuartzScheduler
     /// plugins, the listeners. A call of <see cref="Start" /> or <see cref="Shutdown" /> from there must not
     /// wait on <see cref="startGate" />, which that start holds.
     /// </summary>
+    /// <remarks>
+    /// It flows, as any <see cref="AsyncLocal{T}" /> does, into work a step launches. The loops Quartz launches
+    /// clear it as they begin (<see cref="ForgetStartInProgress" />), as they clear <see cref="Activity.Current" />:
+    /// the firing loop, the misfire handler and the cluster check-in. Work a plugin or a store of somebody else's
+    /// launches keeps it, so a call from there while the start that launched it is still running does not wait.
+    /// That cannot deadlock, and that start stops at its next step if the call was a shutdown; once the start has
+    /// ended, the marker no longer matches and the call waits like any other.
+    /// </remarks>
     private static readonly AsyncLocal<object?> currentStart = new();
+
+    /// <summary>
+    /// Clears the marker of the start in progress for the calling flow: what a loop the start launched calls first,
+    /// since nothing it does belongs to that start.
+    /// </summary>
+    internal static void ForgetStartInProgress()
+    {
+        currentStart.Value = null;
+    }
 
     /// <summary>
     /// Makes a start's move to <see cref="SchedulerStatus.Running" /> and a shutdown's claim one decision, so
     /// that a start never goes Running once a shutdown has begun.
     /// </summary>
     private readonly Lock runningGate = new();
+
+    /// <summary>
+    /// Called by a start the moment it has made the scheduler Running, under <see cref="runningGate" />: a test holds a
+    /// start there to race a <see cref="Standby" /> or a second start against it. Null outside tests.
+    /// </summary>
+    internal Action? RunningDecidedForTesting { get; set; }
 
     // The first start's steps that have completed, each once: the job store's SchedulerStarted, then the
     // plugins in order, then the declared content's record. Read and written only under startGate.
@@ -445,7 +468,7 @@ internal sealed class QuartzScheduler
     /// work of its own that outlives it, the store's loops and a plugin's timers among them, and that work
     /// carries the value with it: once the start has ended, a call from there waits like any other.
     /// </remarks>
-    private bool IsInsideStartInProgress()
+    internal bool IsInsideStartInProgress()
     {
         return currentStart.Value is { } start && ReferenceEquals(start, startInProgress);
     }
@@ -481,12 +504,18 @@ internal sealed class QuartzScheduler
             }
             else
             {
+                // A SchedulerStarting listener may have shut the scheduler down, store included.
+                ThrowIfShutDownWhileStarting();
                 await resources.JobStore.SchedulerResumed(cancellationToken).ConfigureAwait(false);
             }
 
             // A shutdown that has begun, from inside this start or past its wait for it, may have torn down
             // what the steps set up: the scheduler must not run over it. Decided under the gate the
             // shutdown's claim takes, so that a start never goes Running once a shutdown has begun.
+            //
+            // The loop runs before the scheduler says it does. Standby takes no gate: one that reads Running
+            // pauses a loop that is already unpaused, and a start that finds Running finds the loop firing.
+            // Both calls are synchronous; starting the loop is idempotent, so a start after Standby is fine.
             lock (runningGate)
             {
                 if (Volatile.Read(ref shutdownInitiated) != 0)
@@ -494,13 +523,13 @@ internal sealed class QuartzScheduler
                     throw ShutDownWhileStarting(innerException: null);
                 }
 
+                schedThread.Start();
+                schedThread.TogglePause(pause: false);
+
                 initialStart ??= resources.TimeProvider.GetUtcNow();
                 status = SchedulerStatus.Running;
+                RunningDecidedForTesting?.Invoke();
             }
-
-            // Idempotent, so restarting after Standby is fine.
-            schedThread.Start();
-            schedThread.TogglePause(pause: false);
 
             if (logger.IsEnabled(LogLevel.Information))
             {
@@ -558,6 +587,9 @@ internal sealed class QuartzScheduler
     {
         if (!jobStoreStarted)
         {
+            // A SchedulerStarting listener may have shut the scheduler down: a store shut down is never started
+            // after it, where a clustered one would write a check-in row nothing removes.
+            ThrowIfShutDownWhileStarting();
             await resources.JobStore.SchedulerStarted(cancellationToken).ConfigureAwait(false);
             jobStoreStarted = true;
         }
@@ -1138,10 +1170,11 @@ internal sealed class QuartzScheduler
     /// </para>
     /// <para>
     /// The wait is bounded by the shutdown's token, as its wait for running jobs is, so a step that ignores its
-    /// token cannot hold a host's stop past its budget. Past it the shutdown goes on beside the step, and the
-    /// start stops once the step returns. The ADO store's start-up, the one step of Quartz's own that runs a
-    /// call without a token, the first cluster check-in, then finds the store shut down and stops what it
-    /// started. The source is left undisposed for that start, and holds no timer.
+    /// token cannot hold a host's stop past its budget; with no token it is not bounded. Past it the shutdown
+    /// goes on beside the step, and the start stops once the step returns. The ADO store's start-up then finds
+    /// the store shut down and stops what it started; its first cluster check-in runs on the cluster manager's
+    /// own token, which the store's shutdown cancels and waits for. The source is left undisposed for that
+    /// start, and holds no timer.
     /// </para>
     /// </remarks>
     private async ValueTask EndStartInProgress(CancellationToken cancellationToken)

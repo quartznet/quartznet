@@ -60,10 +60,27 @@ internal sealed class MisfireHandler
         cancellationToken = cancellationTokenSource.Token;
     }
 
+    /// <remarks>
+    /// The thread was made with the handler, and <see cref="Shutdown" /> releases it whenever it comes, so a
+    /// handler shut down before this, or while it queues the loop, has nothing left running; it only must not
+    /// queue the loop on a thread already released, which throws.
+    /// </remarks>
     public void Initialize()
     {
-        dispatch = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler);
-        task = dispatch.Unwrap();
+        if (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            dispatch = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler);
+            task = dispatch.Unwrap();
+        }
+        catch (TaskSchedulerException) when (Volatile.Read(ref shutdownEntered) == 1)
+        {
+            // A shutdown released the thread between the read above and the queueing.
+        }
     }
 
     /// <summary>
@@ -91,6 +108,9 @@ internal sealed class MisfireHandler
         // that lives as long as the process would file every span below under one trace, forever
         // (#3797). Cleared rather than flow-suppressed, which would take every other AsyncLocal with it.
         Activity.Current = null;
+
+        // Nor is this loop inside that start: a Start or Shutdown it reaches waits for it like any other.
+        Core.QuartzScheduler.ForgetStartInProgress();
 
         CancellationToken token = cancellationToken;
         while (!token.IsCancellationRequested)

@@ -382,6 +382,12 @@ public interface IScheduler : IAsyncDisposable
     /// for another node and one it had already fired is still run. What it does about the executions
     /// under way is <paramref name="waitForJobsToComplete" />'s answer.
     /// </para>
+    /// <para>
+    /// A <see cref="Start" /> in progress is cancelled first, and waited for before anything is torn down. A
+    /// step of it that ignores its token holds that wait until it returns: with no
+    /// <paramref name="cancellationToken" />, for as long as it takes. Pass a token, as a host's stop does, to
+    /// bound it; past it the shutdown goes on, and the start stops at its next step without running.
+    /// </para>
     /// </remarks>
     /// <param name="waitForJobsToComplete">
     /// if <see langword="true" /> the scheduler will not allow this method
@@ -391,10 +397,10 @@ public interface IScheduler : IAsyncDisposable
     /// to recover; one still working when that window closes is abandoned.
     /// </param>
     /// <param name="cancellationToken">
-    /// Bounds the wait for running jobs, so that a shutdown can be given a deadline. Cancelling it stops
-    /// the scheduler waiting; it does not cancel the jobs, and the shutdown itself always runs to the
-    /// end, so the job store, the plugins and the listeners are told the scheduler has stopped either
-    /// way.
+    /// Bounds the wait for running jobs, and for a start in progress, so that a shutdown can be given a
+    /// deadline. Cancelling it stops the scheduler waiting; it does not cancel the jobs, and the shutdown
+    /// itself always runs to the end, so the job store, the plugins and the listeners are told the
+    /// scheduler has stopped either way.
     /// </param>
     ValueTask Shutdown(bool waitForJobsToComplete = false, CancellationToken cancellationToken = default);
 
