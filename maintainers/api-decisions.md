@@ -234,3 +234,28 @@ table, each row a cron expression and a timeout. Decided in 4.10:
   job), a typed `TriggerDetailsUpdate` member and HTTP field (the data map is both), and a job-level key in
   the scheduling files.
 - **Not on 3.x**, which has `JobInterruptMonitorPlugin`'s `MaxRunTime`.
+
+## A firing's cancellation cause, and a timeout's type (#4587)
+
+`context.GetCancellationCause()` says why a firing's token was signalled, and a timeout fails with a
+`JobTimeoutException` under the `JobExecutionException`. Decided in 4.11:
+
+- **An extension returning an enum, not interface members**, for the reason `GetOccurrence` is one. A context
+  Quartz did not build answers `External` once its token is signalled and `None` before. It never throws.
+- **The first cause wins, recorded before the token is cancelled,** in the context's existing `interruption`
+  word, so a callback on the token reads it. The timeout middleware records it, then interrupts through the
+  public `InterruptFireInstance` as before: the token, `JobInterrupted` and the log are unchanged. The seam is an
+  internal member of `JobExecutionContextImpl`, as `HandedBack` is, not a new interface.
+- **The names.** `FiringCancellationCause` beside `FiringOrigin`. `None` is `0`, unlike `FiringOrigin`, because a
+  token nothing signalled has no cause. `Interrupt` is every caller's interrupt: the API, the dashboard, HTTP,
+  MCP, a `CancelPrevious` fire, and another node's request, which the running node delivers as an interrupt.
+  `Shutdown` includes a firing then handed back: the hand-back is what happened next. `External` is a linked
+  token or a context Quartz did not build, and a later request does not overwrite it.
+- **`JobTimeoutException` is the cause, not a subclass.** `JobExecutionException` stays sealed. The shape is
+  `JobReportedFailureException`'s, and `JobFailure` peels it, so `error.type`, the history and a pause reason
+  name the timeout. The job's `OperationCanceledException` stays under it for its stack trace, so
+  `GetBaseException()` still finds that cancellation: test the type. Both of the middleware's throws use it.
+  Its constructor is internal: Quartz is its only thrower, and a public one can be added later, not removed.
+- **Not added:** a value for a `CancelPrevious` supersession, which another node receives as a plain interrupt
+  request, so the two could not be told apart everywhere; the cause on the execution history or `FiringResult`.
+- **Not on 3.x.**

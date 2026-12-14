@@ -150,6 +150,51 @@ public sealed class NightlyRebuildJob : IJob
 
 #endregion
 
+#region sample_job_cancellation_cause
+
+public sealed class SyncJob(ILogger<SyncJob> logger) : IJob
+{
+    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Interrupt, Shutdown or Timeout: whichever asked first.
+            logger.LogInformation("Sync stopped: {Cause}", context.GetCancellationCause());
+            throw;
+        }
+    }
+}
+
+#endregion
+
+#region sample_job_timeout_listener
+
+public sealed class OverrunAlertListener(ILogger<OverrunAlertListener> logger) : IJobListener
+{
+    public string Name => "overrun-alert";
+
+    public ValueTask JobWasExecuted(IJobExecutionContext context, JobExecutionException? jobException, CancellationToken cancellationToken = default)
+    {
+        // A timeout is a failure whose cause is a JobTimeoutException carrying the budget.
+        if (jobException?.InnerException is JobTimeoutException timeout)
+        {
+            logger.LogError("{JobKey} ran past its {Timeout} budget", context.JobDetail.Key, timeout.Timeout);
+        }
+        else if (context.GetCancellationCause() == FiringCancellationCause.Shutdown)
+        {
+            logger.LogInformation("{JobKey} was stopped by a shutdown", context.JobDetail.Key);
+        }
+
+        return default;
+    }
+}
+
+#endregion
+
 /// <summary>
 /// A row of an application's own schedule table, for the trigger-level timeout sample.
 /// </summary>

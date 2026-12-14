@@ -111,11 +111,12 @@ public sealed class JobExecutionContextImpl : IInterruptableJobExecutionContext,
     private const int InterruptedByCaller = 1;
     private const int InterruptedByShutdown = 2;
     private const int HandedBackForRecovery = 3;
+    private const int InterruptedByTimeout = 4;
 
     /// <summary>
     /// Who first asked for this firing to stop, and whether it was then handed back for recovery: one of
-    /// the four constants above. An <see langword="int" /> beside <see cref="numRefires" /> rather than two
-    /// flags, so the context is no larger for it.
+    /// the five constants above. An <see langword="int" /> beside <see cref="numRefires" /> rather than
+    /// several flags, so the context is no larger for it.
     /// </summary>
     private int interruption;
 
@@ -616,12 +617,32 @@ public sealed class JobExecutionContextImpl : IInterruptableJobExecutionContext,
     }
 
     /// <summary>
-    /// Records who asked first, then cancels. A later request of either kind changes neither.
+    /// Records who asked first, then cancels: the record is there for the token's callbacks to read. A later
+    /// request of any kind changes nothing.
     /// </summary>
     private void Interrupt(int requestedBy)
     {
-        Interlocked.CompareExchange(ref interruption, requestedBy, NotInterrupted);
+        Claim(requestedBy);
         CancellationTokenSource.Cancel();
+    }
+
+    /// <summary>
+    /// Records <paramref name="requestedBy" /> as who asked this firing to stop, unless somebody already has
+    /// or the token is already signalled.
+    /// </summary>
+    /// <remarks>
+    /// A token already signalled with nothing recorded was signalled by the token
+    /// <see cref="LinkCancellation" /> linked, which was first and stays the answer. A request that races that
+    /// token's cancellation may still be recorded: the two arrived together, and either answer is true.
+    /// </remarks>
+    private void Claim(int requestedBy)
+    {
+        if (Volatile.Read(ref cancellationTokenSource) is { IsCancellationRequested: true })
+        {
+            return;
+        }
+
+        Interlocked.CompareExchange(ref interruption, requestedBy, NotInterrupted);
     }
 
     /// <summary>
@@ -637,6 +658,47 @@ public sealed class JobExecutionContextImpl : IInterruptableJobExecutionContext,
     /// records the firing as cancelled with a summary saying so.
     /// </summary>
     internal bool HandedBack => Volatile.Read(ref interruption) == HandedBackForRecovery;
+
+    /// <summary>
+    /// Records that the job timeout is what asks this firing to stop, unless something asked first, and
+    /// leaves the token alone.
+    /// </summary>
+    /// <remarks>
+    /// The timeout middleware calls this, then interrupts through <see cref="IScheduler.InterruptFireInstance" />
+    /// as an operator's interrupt does, so that the job's token, the
+    /// <see cref="ISchedulerListener.JobInterrupted(IScheduler, JobKey, string, CancellationToken)" /> notification
+    /// and the log stay what they were. That interrupt is a caller's, and this record, made first, outranks it.
+    /// Until the token is signalled <see cref="CancellationCause" /> still answers
+    /// <see cref="FiringCancellationCause.None" />.
+    /// </remarks>
+    internal void RecordTimeout() => Claim(InterruptedByTimeout);
+
+    /// <summary>
+    /// Why the token was signalled, as <see cref="JobExecutionContextCancellationExtensions.GetCancellationCause" />
+    /// answers it.
+    /// </summary>
+    /// <remarks>
+    /// The source is read where it is, not through <see cref="CancellationTokenSource" />, so asking does not
+    /// build one nobody has cancelled. The token is read before the record: whoever cancels it records first.
+    /// </remarks>
+    internal FiringCancellationCause CancellationCause
+    {
+        get
+        {
+            if (Volatile.Read(ref cancellationTokenSource) is not { IsCancellationRequested: true })
+            {
+                return FiringCancellationCause.None;
+            }
+
+            return Volatile.Read(ref interruption) switch
+            {
+                InterruptedByCaller => FiringCancellationCause.Interrupt,
+                InterruptedByShutdown or HandedBackForRecovery => FiringCancellationCause.Shutdown,
+                InterruptedByTimeout => FiringCancellationCause.Timeout,
+                _ => FiringCancellationCause.External
+            };
+        }
+    }
 
     /// <summary>
     /// Records that the run shell is handing this firing back for recovery. Only a firing a shutdown

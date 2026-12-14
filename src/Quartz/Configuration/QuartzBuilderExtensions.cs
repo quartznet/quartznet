@@ -1169,7 +1169,10 @@ public static class QuartzBuilderExtensions
     /// raises a <see cref="JobExecutionException" /> naming the budget, which is what makes a timeout a
     /// <em>failure</em>: without it an interrupt looks like a completed job, and the firing's
     /// <see cref="RetryPolicy" /> would never be consulted. With it, a timed-out firing is retried like
-    /// any other failure, and each attempt gets the whole budget again.
+    /// any other failure, and each attempt gets the whole budget again. Its cause is a
+    /// <see cref="JobTimeoutException" /> carrying the budget, and
+    /// <see cref="JobExecutionContextCancellationExtensions.GetCancellationCause" /> answers
+    /// <see cref="FiringCancellationCause.Timeout" /> for the firing.
     /// </para>
     /// <para>
     /// <strong>A job that ignores its token cannot be stopped.</strong> Cancellation is cooperative;

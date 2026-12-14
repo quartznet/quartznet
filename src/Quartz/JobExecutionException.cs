@@ -58,7 +58,11 @@ namespace Quartz;
 /// <c>JobExecutionException</c> → <c>JobExecutionProcessException</c> → your exception, so a listener
 /// that wants either shape unwraps until it finds what it knows. A failure the job reported through
 /// <see cref="JobRunReport.Failed" /> without throwing reaches it as <c>JobExecutionException</c> →
-/// <see cref="JobReportedFailureException" />, with the report's summary as the message.
+/// <see cref="JobReportedFailureException" />, with the report's summary as the message. A firing that ran
+/// past its job timeout reaches it as <c>JobExecutionException</c> → <see cref="JobTimeoutException" />,
+/// which carries the budget, with the timeout's sentence as both messages and the job's
+/// <see cref="OperationCanceledException" />, when it threw one, under the timeout: test
+/// <c>jobException.InnerException is JobTimeoutException</c>, not the base exception.
 /// </para>
 /// </remarks>
 /// <seealso cref="IJob" />
