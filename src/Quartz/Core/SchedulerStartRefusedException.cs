@@ -32,8 +32,4 @@ internal sealed class SchedulerStartRefusedException : SchedulerException
     internal SchedulerStartRefusedException(string message) : base(message)
     {
     }
-
-    internal SchedulerStartRefusedException(string message, Exception innerException) : base(message, innerException)
-    {
-    }
 }

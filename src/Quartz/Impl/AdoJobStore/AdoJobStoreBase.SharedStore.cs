@@ -61,6 +61,12 @@ internal abstract partial class AdoJobStoreBase
     private DateTimeOffset? lastWatchedAt;
 
     /// <summary>
+    /// Cancelled by <see cref="Shutdown" />, so that a start still waiting for a recent check-in ends with it
+    /// rather than waiting out a scheduler that is being torn down.
+    /// </summary>
+    private readonly CancellationTokenSource shutdownCancellation = new();
+
+    /// <summary>
     /// Refuses the start of a store that is not clustered while a clustered node checks in under its scheduler
     /// name, before its recovery touches that node's rows.
     /// </summary>
@@ -84,8 +90,10 @@ internal abstract partial class AdoJobStoreBase
     /// the same database and says what is wrong with it.
     /// </para>
     /// </remarks>
-    /// <exception cref="Core.SchedulerStartRefusedException">
-    /// A clustered node checked in while the start waited, or the start was cancelled while it waited.
+    /// <exception cref="Core.SchedulerStartRefusedException">A clustered node checked in while the start waited.</exception>
+    /// <exception cref="Core.SchedulerStartCancelledException">
+    /// The start was cancelled, or the store shut down, while it waited: a cancellation to the caller, after
+    /// which the scheduler can be started again.
     /// </exception>
     private async ValueTask RefuseStartBesideClusteredNode(CancellationToken cancellationToken)
     {
@@ -126,13 +134,15 @@ internal abstract partial class AdoJobStoreBase
         string instanceIds = string.Join(", ", recent);
         Logger.WaitingForRecentCheckIns(InstanceName, instanceIds, deadline);
 
+        using CancellationTokenSource waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownCancellation.Token);
+        CancellationToken waitToken = waitCancellation.Token;
         try
         {
             for (TimeSpan remaining = deadline - timeProvider.GetUtcNow(); remaining > TimeSpan.Zero; remaining = deadline - timeProvider.GetUtcNow())
             {
-                await Task.Delay(remaining < RecentCheckInPollInterval ? remaining : RecentCheckInPollInterval, timeProvider, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(remaining < RecentCheckInPollInterval ? remaining : RecentCheckInPollInterval, timeProvider, waitToken).ConfigureAwait(false);
 
-                rows = await ReadCheckIns(cancellationToken).ConfigureAwait(false);
+                rows = await ReadCheckIns(waitToken).ConfigureAwait(false);
                 if (rows is null)
                 {
                     continue;
@@ -154,14 +164,17 @@ internal abstract partial class AdoJobStoreBase
                 }
             }
         }
-        catch (OperationCanceledException e) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException e) when (waitToken.IsCancellationRequested)
         {
             // Nothing has been set up yet, so this is a start that did not happen rather than one that failed
-            // half-way: the scheduler stays startable, as it does for a refusal.
-            throw new Core.SchedulerStartRefusedException(
-                $"The start of the scheduler '{InstanceName}' was cancelled while it waited to see whether a clustered node still "
-                + $"checks in under its name ({instanceIds}).",
-                e);
+            // half-way: still a cancellation to the caller, and the scheduler stays startable, as it does after
+            // a refusal.
+            bool cancelled = cancellationToken.IsCancellationRequested;
+            throw new Core.SchedulerStartCancelledException(
+                (cancelled ? $"The start of the scheduler '{InstanceName}' was cancelled" : $"The scheduler '{InstanceName}' was shut down")
+                + $" while its start waited to see whether a clustered node still checks in under its name ({instanceIds}).",
+                e,
+                cancelled ? cancellationToken : shutdownCancellation.Token);
         }
 
         Logger.StartingAfterCheckInsLapsed(InstanceName, instanceIds);

@@ -1552,6 +1552,9 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     {
         shutdown = true;
 
+        // Ends a start that is still waiting to see whether a clustered node checks in (#4582).
+        await shutdownCancellation.CancelAsync().ConfigureAwait(false);
+
         if (misfireHandler is not null)
         {
             await misfireHandler.Shutdown().ConfigureAwait(false);
