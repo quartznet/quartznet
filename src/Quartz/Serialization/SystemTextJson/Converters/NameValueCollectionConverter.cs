@@ -10,10 +10,12 @@ namespace Quartz.Serialization.SystemTextJson.Converters;
 /// <remarks>
 /// The reader is the strings-mode job data reader, and <see cref="StoredProperties" /> holds the rules it
 /// shares with <c>Quartz.Serialization.Newtonsoft</c>'s twin: a number or a boolean is read as its string,
-/// and a value with no string form fails naming the setting.
+/// a map the store wrote typed is read typed, and a value with no string form fails naming the setting.
 /// </remarks>
 internal sealed class NameValueCollectionConverter : JsonConverter<NameValueCollection>
 {
+    private const string ArrayWithStructure = "an array that holds an object or an array";
+
     public override void Write(Utf8JsonWriter writer, NameValueCollection value, JsonSerializerOptions options)
     {
         writer.WriteStartObject();
@@ -51,21 +53,73 @@ internal sealed class NameValueCollectionConverter : JsonConverter<NameValueColl
                 case JsonTokenType.Null:
                     properties.Add(key, value: null);
                     break;
-                case JsonTokenType.Number when reader.TryGetInt64(out long integer):
-                    properties.AddConverted(key, integer);
+                case JsonTokenType.StartObject:
+                    JsonElement entry = JsonElement.ParseValue(ref reader);
+                    properties.AddStructure(key, "an object", () => JobDataValues.Read(entry));
                     break;
-                case JsonTokenType.Number:
-                    properties.AddConverted(key, reader.GetDouble());
-                    break;
-                case JsonTokenType.True:
-                case JsonTokenType.False:
-                    properties.AddConverted(key, reader.TokenType == JsonTokenType.True);
+                case JsonTokenType.StartArray:
+                    ReadArray(ref reader, key, properties);
                     break;
                 default:
-                    throw StoredProperties.NoStringForm(key, isArray: reader.TokenType == JsonTokenType.StartArray);
+                    // The typed value is what JobDataValues.Read answers for the token, the setting-off reader's.
+                    (string text, object typed) = ReadScalar(ref reader);
+                    properties.AddConverted(key, text, typed);
+                    break;
             }
         }
 
-        return properties;
+        return properties.Complete();
+    }
+
+    /// <summary>
+    /// An array of scalars as the values of one key, which <see cref="NameValueCollection" /> joins with a
+    /// comma.
+    /// </summary>
+    private static void ReadArray(ref Utf8JsonReader reader, string key, StoredProperties properties)
+    {
+        bool empty = true;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            empty = false;
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.String:
+                    properties.Add(key, reader.GetString());
+                    break;
+                case JsonTokenType.Null:
+                    properties.Add(key, value: null);
+                    break;
+                case JsonTokenType.StartObject:
+                case JsonTokenType.StartArray:
+                    JsonElement.ParseValue(ref reader);
+                    properties.AddStructure(key, ArrayWithStructure, typedValue: null);
+                    break;
+                default:
+                    properties.AddConvertedElement(key, ReadScalar(ref reader).Text);
+                    break;
+            }
+        }
+
+        if (empty)
+        {
+            properties.Add(key, string.Empty);
+        }
+    }
+
+    private static (string Text, object Typed) ReadScalar(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType is JsonTokenType.True or JsonTokenType.False)
+        {
+            bool value = reader.TokenType == JsonTokenType.True;
+            return (StoredProperties.Format(value), value);
+        }
+
+        if (reader.TryGetInt64(out long integer))
+        {
+            return (StoredProperties.Format(integer), integer is >= int.MinValue and <= int.MaxValue ? (object) (int) integer : integer);
+        }
+
+        double number = reader.GetDouble();
+        return (StoredProperties.Format(number), number);
     }
 }

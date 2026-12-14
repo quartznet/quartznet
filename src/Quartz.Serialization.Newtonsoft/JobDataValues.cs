@@ -217,6 +217,18 @@ internal static class JobDataValues
             reader.DateParseHandling = previous;
         }
 
+        return ReadObject(source, serializer);
+    }
+
+    /// <summary>
+    /// An object entry, loaded with its timestamps left as text, as the value a job reads: the type it
+    /// was written under, or a <c>Dictionary&lt;string, string&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    /// The strings-mode reader calls this too, for a map the store wrote typed (#4582).
+    /// </remarks>
+    internal static object? ReadObject(JObject source, JsonSerializer serializer)
+    {
         if (source[SystemTextJson.JobDataValues.TypeMarker] is not null)
         {
             return source.ToObject<object>(serializer);

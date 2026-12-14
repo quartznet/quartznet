@@ -27,6 +27,7 @@ using System.Text;
 
 using Quartz.Extensibility;
 using Quartz.Impl;
+using Quartz.Serialization.SystemTextJson;
 
 namespace Quartz.Tests.Unit.Simpl;
 
@@ -61,6 +62,9 @@ public sealed class StringModeJobDataReadTest
         yield return Case("whole double", "1.0", "1");
         yield return Case("decimal", "1.50", "1.5");
         yield return Case("beyond long", "12345678901234567890", "1.2345678901234567E+19");
+
+        // Rounded to nearest by both serializers: a cast from Json.NET's BigInteger truncated to ...955E+19.
+        yield return Case("ulong max", "18446744073709551615", "1.8446744073709552E+19");
         yield return Case("true", "true", "True");
         yield return Case("false", "false", "False");
         yield return Case("string", "\"home\"", "home");
@@ -134,6 +138,27 @@ public sealed class StringModeJobDataReadTest
         }
     }
 
+    /// <summary>
+    /// Where the typed readers do not answer the same from both sides, as <c>tutorial/job-stores.md</c>
+    /// says: <see cref="Convert" /> rounds and counts where the string does not parse.
+    /// </summary>
+    [Test]
+    public void TheAccessorsDivergeOnlyWhereTheDocumentationSays()
+    {
+        byte[] json = Encoding.UTF8.GetBytes("""{"fraction":2.5,"flag":true,"one":1}""");
+        JobDataMap typed = serializer.Deserialize<JobDataMap>(json)!;
+        NameValueCollection read = serializer.Deserialize<NameValueCollection>(json)!;
+        JobDataMap strings = new(read.AllKeys.ToDictionary(x => x!, x => (object?) read[x]));
+
+        typed.GetInt("fraction").Should().Be(2);
+        typed.GetLong("flag").Should().Be(1);
+        typed.GetBoolean("one").Should().BeTrue();
+
+        strings.Invoking(x => x.GetInt("fraction")).Should().Throw<Exception>();
+        strings.Invoking(x => x.GetLong("flag")).Should().Throw<Exception>();
+        strings.GetBoolean("one").Should().BeFalse();
+    }
+
     [Test]
     public void TheTextIsTheSameWhateverTheCulture()
     {
@@ -141,8 +166,10 @@ public sealed class StringModeJobDataReadTest
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fi-FI");
         try
         {
-            Read("""{"double":12.34,"exponent":1E+20}""")["double"].Should().Be("12.34",
-                "a decimal comma would be text no invariant reader parses back");
+            NameValueCollection read = Read("""{"double":12.34,"exponent":1E+20}""");
+
+            read["double"].Should().Be("12.34", "a decimal comma would be text no invariant reader parses back");
+            read["exponent"].Should().Be("1E+20", "and so would a culture's exponent");
         }
         finally
         {
@@ -151,7 +178,8 @@ public sealed class StringModeJobDataReadTest
     }
 
     [TestCase("""{"nested":{"one":"1"}}""", "an object", TestName = "{m}(object)")]
-    [TestCase("""{"nested":["one"]}""", "an array", TestName = "{m}(array)")]
+    [TestCase("""{"nested":["one",{"two":"2"}]}""", "an array that holds an object or an array", TestName = "{m}(array holding an object)")]
+    [TestCase("""{"nested":[1,["two"]]}""", "an array that holds an object or an array", TestName = "{m}(array holding an array)")]
     public void AValueWithNoStringFormFailsNamingTheSettingAndTheEntry(string json, string kind)
     {
         Action read = () => Read(json);
@@ -166,6 +194,62 @@ public sealed class StringModeJobDataReadTest
             .And.Contain("StoreJobDataAsStrings", "the setting, under the name of its typed option")
             .And.Contain("quartz.jobStore.useProperties", "and under its flat key")
             .And.Contain("with the setting off", "and how the map came to hold it");
+    }
+
+    /// <summary>
+    /// An array of scalars loaded on 4.10 as its strings joined with a comma, which is how a
+    /// <see cref="NameValueCollection" /> joins the values of one key; its numbers and booleans were dropped.
+    /// It keeps loading, each element read by the rule a scalar entry is.
+    /// </summary>
+    [TestCase("""["p","q"]""", "p,q", false, TestName = "{m}(strings)")]
+    [TestCase("""["p",null,"q"]""", "p,q", false, TestName = "{m}(strings and a null)")]
+    [TestCase("""[1,2.5,true]""", "1,2.5,True", true, TestName = "{m}(numbers and a boolean)")]
+    [TestCase("""["p",7]""", "p,7", true, TestName = "{m}(mixed)")]
+    [TestCase("""[]""", "", false, TestName = "{m}(empty)")]
+    public void AnArrayOfScalarsIsReadAsItsElementsJoined(string array, string expected, bool converted)
+    {
+        NameValueCollection properties = Read($$"""{"before":"a","tags":{{array}}}""");
+
+        properties.AllKeys.Should().Equal(["before", "tags"]);
+        properties["tags"].Should().Be(expected);
+        properties.Should().BeOfType<StoredProperties>().Which.FirstConvertedKey.Should().Be(converted ? "tags" : null,
+            "a converted element is a mismatch the store reports, a string is what 4.10 read too");
+    }
+
+    /// <summary>
+    /// A map that names a scan listener is written typed even with the setting on, so it is read typed:
+    /// what the setting-off reader of the same serializer reads, with nothing converted or refused.
+    /// </summary>
+    [TestCase("FILE_SCAN_LISTENER_NAME")]
+    [TestCase("DIRECTORY_SCAN_LISTENER_NAME")]
+    public void AMapThatNamesAScanListenerIsReadTyped(string listenerKey)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(
+            $$"""{"{{listenerKey}}":"inbox","MINIMUM_UPDATE_AGE":5000,"INCLUDE_SUB_DIRECTORIES":false,"ratio":0.5,"CURRENT_FILE_LIST":{"a.txt":"638000000000000000"},"note":null}""");
+
+        StoredProperties properties = serializer.Deserialize<NameValueCollection>(json).Should().BeOfType<StoredProperties>().Subject;
+
+        properties.FirstConvertedKey.Should().BeNull("nothing was converted: the map is read as it was written");
+        properties.TypedMap.Should().NotBeNull();
+        Dictionary<string, object?> typed = properties.TypedMap!;
+        JobDataMap expected = serializer.Deserialize<JobDataMap>(json)!;
+        typed.Keys.Should().BeEquivalentTo(expected.Keys);
+        foreach (KeyValuePair<string, object?> entry in expected)
+        {
+            // The typed answer is the setting-off reader's, value for value and type for type.
+            typed[entry.Key]?.GetType().Should().Be(entry.Value?.GetType(), entry.Key);
+            typed[entry.Key].Should().BeEquivalentTo(entry.Value, entry.Key);
+        }
+
+        typed["CURRENT_FILE_LIST"].Should().BeOfType<Dictionary<string, string>>();
+    }
+
+    [Test]
+    public void AMapOfStringsIsNeverReadTyped()
+    {
+        StoredProperties properties = Read("""{"FILE_SCAN_LISTENER_NAME":"inbox","where":"home"}""").Should().BeOfType<StoredProperties>().Subject;
+
+        properties.TypedMap.Should().BeNull("a map of strings reads the same either way, and costs nothing more to read");
     }
 
     /// <summary>

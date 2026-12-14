@@ -42,8 +42,9 @@ namespace Quartz.Impl.AdoJobStore;
 /// </summary>
 public partial class StdAdoDelegate : IDriverDelegate, IDbAccessor
 {
-    private const string FileScanListenerName = "FILE_SCAN_LISTENER_NAME";
-    private const string DirectoryScanListenerName = "DIRECTORY_SCAN_LISTENER_NAME";
+    // Shared with the strings-mode reader, which reads a map naming either typed, as it is written.
+    private const string FileScanListenerName = StoredProperties.FileScanListenerName;
+    private const string DirectoryScanListenerName = StoredProperties.DirectoryScanListenerName;
 
     private ILogger<StdAdoDelegate> logger = null!;
     private string tablePrefix = AdoConstants.DefaultTablePrefix;
@@ -452,12 +453,21 @@ public partial class StdAdoDelegate : IDriverDelegate, IDbAccessor
             return null;
         }
 
-        // A number or a boolean in a map read as strings was written by a process with the setting off
-        // (#4582). It is read as its string, and the disagreement is said once per store, not per read.
-        if (properties is StoredProperties { FirstConvertedKey: { } convertedKey }
-            && Interlocked.Exchange(ref jobDataReadAsStringsReported, 1) == 0)
+        if (properties is StoredProperties stored)
         {
-            logger.JobDataReadAsStrings(convertedKey);
+            // A map that names a scan listener was written typed whatever the setting (SerializeJobData),
+            // and the reader answered it typed: the read mirrors the write.
+            if (stored.TypedMap is { } typed)
+            {
+                return new JobDataMap(typed);
+            }
+
+            // Any other number or boolean in a map read as strings was written by a process with the
+            // setting off (#4582). It is read as its string, and that is said once per store, not per read.
+            if (stored.FirstConvertedKey is { } convertedKey && Interlocked.Exchange(ref jobDataReadAsStringsReported, 1) == 0)
+            {
+                logger.JobDataReadAsStrings(convertedKey);
+            }
         }
 
         return new JobDataMap(ConvertFromProperty(properties));

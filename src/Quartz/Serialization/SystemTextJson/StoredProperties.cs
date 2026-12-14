@@ -30,53 +30,139 @@ namespace Quartz.Serialization.SystemTextJson;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A store with the setting on writes nothing but strings (<c>StdAdoDelegate.ConvertToProperty</c>
-/// refuses anything else), so a number or a boolean in a map it reads was written by a process with
-/// the setting off (#4582). Such a token is read as the text <see cref="JobDataMap.PutAsString{T}" />
-/// stores for the value the setting-off reader would have handed back: an integer that fits a
-/// <see cref="long" /> as its digits, any other number as the <see cref="double" />'s shortest
-/// round-trip text, a boolean as <c>True</c> or <c>False</c>, all culture-invariant. So the typed
-/// readers answer the same whichever process wrote the map, and both serializers read one map alike.
-/// A decimal's trailing zeros and the digits past a double's precision are not kept, as the
-/// setting-off reader does not keep them either.
+/// A store with the setting on writes a map as strings (<c>StdAdoDelegate.ConvertToProperty</c> refuses
+/// anything else), with one exception: a map that names a scan listener, <see cref="FileScanListenerName" />
+/// or <see cref="DirectoryScanListenerName" />, is written typed whatever the setting
+/// (<c>StdAdoDelegate.SerializeJobData</c>), and holds a long, a bool and, once <c>DirectoryScanJob</c> has
+/// run, a <c>Dictionary&lt;string, string&gt;</c>. The read mirrors the write: such a map is answered as
+/// <see cref="TypedMap" />, the values the setting-off reader would have read, with nothing converted and
+/// nothing refused. Its typed values are kept only for the entries that are not strings, so a map of strings,
+/// the common case, costs nothing more.
 /// </para>
 /// <para>
-/// <see cref="FirstConvertedKey" /> is how the store learns that it read such a map, and says so once.
-/// The converters live in two assemblies, so the mark is a type of this one that both of them build.
+/// Any other number or boolean was written by a process with the setting off (#4582). It is read as the
+/// text <see cref="JobDataMap.PutAsString{T}" /> stores for the value the setting-off reader would have
+/// handed back: an integer that fits a <see cref="long" /> as its digits, any other number as the
+/// <see cref="double" />'s shortest round-trip text, a boolean as <c>True</c> or <c>False</c>, all
+/// culture-invariant. So both serializers read one map alike. An array of scalars is read as its
+/// elements, each by the same rule, joined with a comma, as <see cref="NameValueCollection" /> joins the
+/// values of one key. An object, or an array that holds one or another array, has no string form and is
+/// refused, naming the setting. <see cref="FirstConvertedKey" /> is how the store learns that it read
+/// such a map, and says so once.
+/// </para>
+/// <para>
+/// The converters live in two assemblies, so this is a type of this one that both of them build.
 /// </para>
 /// </remarks>
 internal sealed class StoredProperties : NameValueCollection
 {
+    /// <summary>The key <c>FileScanJob</c> names its listener under.</summary>
+    internal const string FileScanListenerName = "FILE_SCAN_LISTENER_NAME";
+
+    /// <summary>The key <c>DirectoryScanJob</c> names its listener under.</summary>
+    internal const string DirectoryScanListenerName = "DIRECTORY_SCAN_LISTENER_NAME";
+
+    private Dictionary<string, Func<object?>>? typedValues;
+    private JsonSerializationException? refusal;
+
     /// <summary>
-    /// The key of the first entry read from a token that was not a string, or <see langword="null" />
-    /// when every entry was a string or a null.
+    /// The key of the first entry read from a number or a boolean, or <see langword="null" /> when every
+    /// entry was a string or a null, or the map was read typed.
     /// </summary>
     public string? FirstConvertedKey { get; private set; }
 
-    /// <summary>Adds an entry read from a number token that fits a <see cref="long" />.</summary>
-    public void AddConverted(string key, long value) => AddConverted(key, value.ToString(CultureInfo.InvariantCulture));
+    /// <summary>
+    /// The map as the setting-off reader reads it, when it names a scan listener and so was written
+    /// typed; otherwise <see langword="null" />.
+    /// </summary>
+    public Dictionary<string, object?>? TypedMap { get; private set; }
 
-    /// <summary>Adds an entry read from any other number token.</summary>
-    public void AddConverted(string key, double value) => AddConverted(key, value.ToString(CultureInfo.InvariantCulture));
+    /// <summary>The text of an integer that fits a <see cref="long" />.</summary>
+    public static string Format(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>Adds an entry read from a boolean token, as <see cref="JobDataMap.PutAsString(string, bool)" /> writes it.</summary>
-    public void AddConverted(string key, bool value) => AddConverted(key, value.ToString());
+    /// <summary>The text of any other number.</summary>
+    public static string Format(double value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private void AddConverted(string key, string value)
+    /// <summary>The text of a boolean, as <see cref="JobDataMap.PutAsString(string, bool)" /> writes it.</summary>
+    public static string Format(bool value) => value.ToString();
+
+    /// <summary>Adds an entry read from a number or a boolean.</summary>
+    /// <param name="key">The entry's key.</param>
+    /// <param name="text">The value's text, from <see cref="Format(long)" /> and its overloads.</param>
+    /// <param name="typedValue">What the setting-off reader of this serializer reads the token as.</param>
+    public void AddConverted(string key, string text, object typedValue)
+    {
+        AddConvertedElement(key, text);
+        (typedValues ??= new Dictionary<string, Func<object?>>(StringComparer.Ordinal))[key] = () => typedValue;
+    }
+
+    /// <summary>Adds an element of an array, read from a number or a boolean.</summary>
+    public void AddConvertedElement(string key, string text)
     {
         FirstConvertedKey ??= key;
-        Add(key, value);
+        Add(key, text);
     }
 
     /// <summary>
-    /// The failure for an entry with no string form: an object or an array, which only a process with
-    /// the setting off writes.
+    /// Records an entry with no string form, refused when the map turns out not to name a scan listener.
     /// </summary>
     /// <param name="key">The entry's key.</param>
-    /// <param name="isArray">Whether the value is an array rather than an object.</param>
-    public static JsonSerializationException NoStringForm(string key, bool isArray)
+    /// <param name="kind">What it holds, for the message: "an object", or an array that holds structure.</param>
+    /// <param name="typedValue">
+    /// What the setting-off reader reads it as, asked only of a map that names a scan listener; an array,
+    /// which no writer puts in such a map, passes <see langword="null" /> and keeps what was read of it.
+    /// </param>
+    public void AddStructure(string key, string kind, Func<object?>? typedValue)
     {
-        string kind = isArray ? "an array" : "an object";
+        refusal ??= NoStringForm(key, kind);
+
+        // Keeps the key among AllKeys for the typed answer; a null among a key's values joins as nothing.
+        Add(key, value: null);
+        if (typedValue is not null)
+        {
+            (typedValues ??= new Dictionary<string, Func<object?>>(StringComparer.Ordinal))[key] = typedValue;
+        }
+    }
+
+    /// <summary>
+    /// Ends the read: answers a map that names a scan listener typed, and throws for an entry with no
+    /// string form in any other map.
+    /// </summary>
+    /// <exception cref="JsonSerializationException">The map holds an entry with no string form.</exception>
+    public StoredProperties Complete()
+    {
+        if (typedValues is null && refusal is null)
+        {
+            return this;
+        }
+
+        string?[] keys = AllKeys;
+        if (Array.Exists(keys, x => x is FileScanListenerName or DirectoryScanListenerName))
+        {
+            Dictionary<string, object?> typed = new(keys.Length);
+            foreach (string? key in keys)
+            {
+                typed[key!] = typedValues is not null && typedValues.TryGetValue(key!, out Func<object?>? read) ? read() : Get(key);
+            }
+
+            TypedMap = typed;
+            FirstConvertedKey = null;
+            return this;
+        }
+
+        if (refusal is not null)
+        {
+            throw refusal;
+        }
+
+        return this;
+    }
+
+    /// <summary>
+    /// The failure for an entry with no string form, which only a process with the setting off writes.
+    /// </summary>
+    private static JsonSerializationException NoStringForm(string key, string kind)
+    {
         return new JsonSerializationException(
             $"Job data entry '{key}' holds {kind}, which has no string form, and this job data map is read as strings, " +
             "as a store with StoreJobDataAsStrings on (the flat key quartz.jobStore.useProperties) reads it. " +
