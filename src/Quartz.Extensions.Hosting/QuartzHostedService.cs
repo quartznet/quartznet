@@ -23,10 +23,10 @@ public sealed class QuartzHostedService : IHostedService
     /// rather than holding the stop up, also when the stop comes without <c>ApplicationStopping</c>.
     /// </summary>
     /// <remarks>
-    /// Never disposed: a deferred start may still link to it after the stop, and it holds no timer, so the
-    /// collector takes it with the service.
+    /// Replaced at each <see cref="StartAsync" /> by <see cref="HostedSchedulerStart.RenewStopSignal" />, so
+    /// a start after a stop starts the scheduler again.
     /// </remarks>
-    private readonly CancellationTokenSource stopRequested = new CancellationTokenSource();
+    private CancellationTokenSource stopRequested = new CancellationTokenSource();
 
     private IScheduler? scheduler;
     internal Task? startupTask;
@@ -43,6 +43,9 @@ public sealed class QuartzHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // This start's own stop signal: the one before it may have been cancelled by a stop.
+        CancellationToken stop = HostedSchedulerStart.RenewStopSignal(ref stopRequested);
+
         // Read where the host can still hear about it, before the scheduler is built.
         HostedSchedulerStart.EnsureWaitable(options.Value.StartDelay);
 
@@ -55,7 +58,7 @@ public sealed class QuartzHostedService : IHostedService
             {
                 // Follow the pattern from BackgroundService.StartAsync: https://github.com/dotnet/runtime/blob/main/src/libraries/Microsoft.Extensions.Hosting.Abstractions/src/BackgroundService.cs
 
-                startupTask = AwaitStartupCompletionAndStartSchedulerAsync(scheduler, cancellationToken);
+                startupTask = AwaitStartupCompletionAndStartSchedulerAsync(scheduler, cancellationToken, stop);
 
                 // If the task completed synchronously, await it in order to bubble potential cancellation to the caller
                 // Otherwise, return, allowing application startup to complete
@@ -68,7 +71,7 @@ public sealed class QuartzHostedService : IHostedService
             {
                 // Not inline either: the host's start must not wait out the delay, which is counted from
                 // now. The host's start token still cancels it, as it cancelled StartDelayed's.
-                startupTask = StartSchedulerObservedAsync(scheduler, cancellationToken);
+                startupTask = StartSchedulerObservedAsync(scheduler, cancellationToken, stop);
             }
             else // Legacy mode: start jobs inline, where a failure fails the host's start
             {
@@ -82,10 +85,10 @@ public sealed class QuartzHostedService : IHostedService
         }
     }
 
-    private async Task AwaitStartupCompletionAndStartSchedulerAsync(IScheduler scheduler, CancellationToken startupCancellationToken)
+    private async Task AwaitStartupCompletionAndStartSchedulerAsync(IScheduler scheduler, CancellationToken startupCancellationToken, CancellationToken stop)
     {
         // A stop before the application has started ends the wait too; the start then starts nothing.
-        using var combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stopRequested.Token);
+        using var combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stop);
 
         await Task.Delay(Timeout.InfiniteTimeSpan, combinedCancellationSource.Token) // Wait "indefinitely", until startup completes or is aborted
             .ContinueWith(_ => { }, TaskContinuationOptions.OnlyOnCanceled) // Without an OperationCanceledException on cancellation
@@ -93,7 +96,7 @@ public sealed class QuartzHostedService : IHostedService
 
         if (!startupCancellationToken.IsCancellationRequested)
         {
-            await StartSchedulerObservedAsync(scheduler, applicationLifetime.ApplicationStopping).ConfigureAwait(false); // Startup has finished, but ApplicationStopping may still interrupt starting of the scheduler
+            await StartSchedulerObservedAsync(scheduler, applicationLifetime.ApplicationStopping, stop).ConfigureAwait(false); // Startup has finished, but ApplicationStopping may still interrupt starting of the scheduler
         }
     }
 
@@ -123,14 +126,14 @@ public sealed class QuartzHostedService : IHostedService
     /// task unobserved: see <see cref="HostedSchedulerStart.StartObserved" />.
     /// </summary>
     /// <remarks>
-    /// <c>ApplicationStopping</c>, a stop of this service and <paramref name="cancellationToken" /> each
-    /// cancel the start, which is then not a failure.
+    /// <c>ApplicationStopping</c>, <paramref name="stop" /> (a stop of this service) and
+    /// <paramref name="cancellationToken" /> each cancel the start, which is then not a failure.
     /// </remarks>
-    private async Task StartSchedulerObservedAsync(IScheduler scheduler, CancellationToken cancellationToken)
+    private async Task StartSchedulerObservedAsync(IScheduler scheduler, CancellationToken cancellationToken, CancellationToken stop)
     {
-        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, applicationLifetime.ApplicationStopping, stopRequested.Token);
+        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, applicationLifetime.ApplicationStopping, stop);
 
-        await HostedSchedulerStart.StartObserved(scheduler, options.Value.StartDelay, typeof(QuartzHostedService), stoppingSource.Token).ConfigureAwait(false);
+        await HostedSchedulerStart.StartObserved(scheduler, options.Value.StartDelay, stoppingSource.Token).ConfigureAwait(false);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

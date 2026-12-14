@@ -32,10 +32,10 @@ internal sealed class NamedSchedulerHostedService : IHostedService
     /// rather than holding the stop up, also when the stop comes without <c>ApplicationStopping</c>.
     /// </summary>
     /// <remarks>
-    /// Never disposed: a deferred start may still link to it after the stop, and it holds no timer, so the
-    /// collector takes it with the service.
+    /// Replaced at each <see cref="StartAsync" /> by <see cref="HostedSchedulerStart.RenewStopSignal" />, so
+    /// a start after a stop starts the schedulers again.
     /// </remarks>
-    private readonly CancellationTokenSource stopRequested = new CancellationTokenSource();
+    private CancellationTokenSource stopRequested = new CancellationTokenSource();
 
     internal Task? startupTask;
 
@@ -53,6 +53,9 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // This start's own stop signal: the one before it may have been cancelled by a stop.
+        CancellationToken stop = HostedSchedulerStart.RenewStopSignal(ref stopRequested);
+
         SchedulerNameRegistry? registry = serviceProvider.GetService<SchedulerNameRegistry>();
         if (registry == null || registry.Names.Count == 0)
         {
@@ -75,7 +78,7 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
             if (hostedServiceOptions.Value.AwaitApplicationStarted)
             {
-                startupTask = AwaitStartupCompletionAndStartSchedulersAsync(schedulers.ToArray(), cancellationToken);
+                startupTask = AwaitStartupCompletionAndStartSchedulersAsync(schedulers.ToArray(), cancellationToken, stop);
 
                 if (startupTask.IsCompleted)
                 {
@@ -86,7 +89,7 @@ internal sealed class NamedSchedulerHostedService : IHostedService
             {
                 // Not inline either: the host's start must not wait out the delay, which is counted from
                 // now. The host's start token still cancels it, as it cancelled StartDelayed's.
-                startupTask = StartSchedulersObservedAsync(schedulers.ToArray(), cancellationToken);
+                startupTask = StartSchedulersObservedAsync(schedulers.ToArray(), cancellationToken, stop);
             }
             else
             {
@@ -109,10 +112,10 @@ internal sealed class NamedSchedulerHostedService : IHostedService
         }
     }
 
-    private async Task AwaitStartupCompletionAndStartSchedulersAsync(IReadOnlyList<IScheduler> toStart, CancellationToken startupCancellationToken)
+    private async Task AwaitStartupCompletionAndStartSchedulersAsync(IReadOnlyList<IScheduler> toStart, CancellationToken startupCancellationToken, CancellationToken stop)
     {
         // A stop before the application has started ends the wait too; the starts then start nothing.
-        using CancellationTokenSource combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stopRequested.Token);
+        using CancellationTokenSource combinedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(startupCancellationToken, applicationLifetime.ApplicationStarted, stop);
 
         await Task.Delay(Timeout.InfiniteTimeSpan, combinedCancellationSource.Token)
             .ContinueWith(_ => { }, TaskContinuationOptions.OnlyOnCanceled)
@@ -121,7 +124,7 @@ internal sealed class NamedSchedulerHostedService : IHostedService
         if (!startupCancellationToken.IsCancellationRequested)
         {
             // Startup has finished, but ApplicationStopping may still interrupt starting of the schedulers
-            await StartSchedulersObservedAsync(toStart, applicationLifetime.ApplicationStopping).ConfigureAwait(false);
+            await StartSchedulersObservedAsync(toStart, applicationLifetime.ApplicationStopping, stop).ConfigureAwait(false);
         }
     }
 
@@ -154,15 +157,17 @@ internal sealed class NamedSchedulerHostedService : IHostedService
     /// </para>
     /// <para>
     /// Without a delay they start one after another, in registration order. With one, each waits it out on
-    /// its own, as each <see cref="IScheduler.StartDelayed" /> did. <c>ApplicationStopping</c>, a stop of
-    /// this service and <paramref name="cancellationToken" /> each cancel the starts still under way.
+    /// its own, as each <see cref="IScheduler.StartDelayed" /> did. <c>ApplicationStopping</c>,
+    /// <paramref name="stop" /> and <paramref name="cancellationToken" /> each cancel the starts still under
+    /// way.
     /// </para>
     /// </remarks>
     /// <param name="toStart">The schedulers, taken when <see cref="StartAsync" /> ran, which a stop clears.</param>
     /// <param name="cancellationToken">The host's start token, or <c>ApplicationStopping</c>.</param>
-    private async Task StartSchedulersObservedAsync(IReadOnlyList<IScheduler> toStart, CancellationToken cancellationToken)
+    /// <param name="stop">This start's stop signal, which a stop of this service cancels.</param>
+    private async Task StartSchedulersObservedAsync(IReadOnlyList<IScheduler> toStart, CancellationToken cancellationToken, CancellationToken stop)
     {
-        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, applicationLifetime.ApplicationStopping, stopRequested.Token);
+        using CancellationTokenSource stoppingSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, applicationLifetime.ApplicationStopping, stop);
         CancellationToken stopping = stoppingSource.Token;
 
         TimeSpan? delay = hostedServiceOptions.Value.StartDelay;
@@ -171,7 +176,7 @@ internal sealed class NamedSchedulerHostedService : IHostedService
             List<Task> delayed = new List<Task>(toStart.Count);
             foreach (IScheduler scheduler in toStart)
             {
-                delayed.Add(HostedSchedulerStart.StartObserved(scheduler, delay, typeof(NamedSchedulerHostedService), stopping));
+                delayed.Add(HostedSchedulerStart.StartObserved(scheduler, delay, stopping));
             }
 
             await Task.WhenAll(delayed).ConfigureAwait(false);
@@ -180,7 +185,7 @@ internal sealed class NamedSchedulerHostedService : IHostedService
         {
             foreach (IScheduler scheduler in toStart)
             {
-                await HostedSchedulerStart.StartObserved(scheduler, delay: null, typeof(NamedSchedulerHostedService), stopping).ConfigureAwait(false);
+                await HostedSchedulerStart.StartObserved(scheduler, delay: null, stopping).ConfigureAwait(false);
             }
         }
     }

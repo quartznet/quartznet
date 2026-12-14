@@ -736,14 +736,125 @@ public class QuartzHostedServiceTests
         scheduler.IsShutdown.Should().BeTrue("the stop always shuts the scheduler down, which also unbinds it from the repository");
     }
 
+    /// <summary>
+    /// A scheduler whose name cannot be read, as a <c>RemoteScheduler</c>'s cannot once its server is
+    /// unreachable, still has its failed start logged, rather than the name's failure thrown in its place.
+    /// </summary>
+    [Test]
+    public async Task ADeferredStartThatFails_IsLogged_AlsoWhenTheSchedulersNameCannotBeRead()
+    {
+        using LogRecording logs = LogRecording.Start();
+        MockApplicationLifetime lifetime = new MockApplicationLifetime();
+        IScheduler scheduler = A.Fake<IScheduler>();
+        A.CallTo(() => scheduler.SchedulerName).Throws(new SchedulerException("Error communicating with remote scheduler."));
+        A.CallTo(() => scheduler.Start(A<CancellationToken>._)).Throws(new InvalidOperationException(DatabaseDown));
+        QuartzHostedService hostedService = new QuartzHostedService(lifetime, FactoryOf(scheduler), Options.Create(new QuartzHostedServiceOptions()));
+
+        try
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+            lifetime.SetStarted();
+
+            Func<Task> deferred = () => hostedService.startupTask;
+            await deferred.Should().NotThrowAsync("reading the name for the log must not throw in place of the failure it reports");
+
+            LoggedEntry failure = logs.Errors.Should().ContainSingle().Subject;
+            failure.Exception.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(DatabaseDown);
+            failure.Message.Should().Contain("could not be read");
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// A stop before the application has started ends the wait for it, rather than waiting for an
+    /// <c>ApplicationStarted</c> that will not come.
+    /// </summary>
+    [Test]
+    public async Task StopAsync_BeforeTheApplicationHasStarted_EndsWithoutStartingTheScheduler()
+    {
+        using LogRecording logs = LogRecording.Start();
+        MockApplicationLifetime lifetime = new MockApplicationLifetime();
+        IScheduler scheduler = await SchedulerWhoseStart("stopped-before-the-application-started", _ => Task.CompletedTask);
+        QuartzHostedService hostedService = new QuartzHostedService(lifetime, FactoryOf(scheduler), Options.Create(new QuartzHostedServiceOptions()));
+
+        await hostedService.StartAsync(CancellationToken.None);
+        Task stop = hostedService.StopAsync(CancellationToken.None);
+
+        try
+        {
+            (await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(stop, "the stop ends the wait for the application to start");
+            await stop;
+
+            scheduler.IsShutdown.Should().BeTrue();
+            scheduler.IsStarted.Should().BeFalse("the stop came before the application started, so nothing started the scheduler");
+            logs.Errors.Should().BeEmpty();
+        }
+        finally
+        {
+            // Ends a wait the stop did not end, so a failure here leaves nothing running.
+            lifetime.SetStarted();
+        }
+    }
+
+    /// <summary>
+    /// A stop and then a start of the same service start the scheduler the factory builds anew, as a
+    /// <c>BackgroundService</c> starts again: each start has a stop signal of its own.
+    /// </summary>
+    [Test]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public async Task AStopAndThenAStart_StartTheRebuiltScheduler(bool awaitApplicationStarted, bool withStartDelay)
+    {
+        using ContainerLogRecording logs = new ContainerLogRecording();
+        MockApplicationLifetime lifetime = new MockApplicationLifetime();
+        StartPlugin plugin = new StartPlugin(_ => Task.CompletedTask);
+        await using ServiceProvider provider = DefaultScheduler(logs, plugin);
+        QuartzHostedService hostedService = new QuartzHostedService(lifetime, provider.GetRequiredService<ISchedulerFactory>(), Options.Create(new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = awaitApplicationStarted,
+            StartDelay = withStartDelay ? TimeSpan.FromMilliseconds(1) : null,
+        }));
+
+        try
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+            lifetime.SetStarted();
+            await hostedService.startupTask;
+            IScheduler first = plugin.Scheduler;
+            first.IsStarted.Should().BeTrue();
+
+            await hostedService.StopAsync(CancellationToken.None);
+            first.IsShutdown.Should().BeTrue();
+
+            await hostedService.StartAsync(CancellationToken.None);
+            await hostedService.startupTask;
+
+            IScheduler rebuilt = plugin.Scheduler;
+            rebuilt.Should().NotBeSameAs(first, "the factory builds the scheduler anew once the first one is shut down");
+            rebuilt.IsStarted.Should().BeTrue("a start after a stop starts the scheduler again");
+            rebuilt.InStandbyMode.Should().BeFalse();
+            logs.Errors.Should().BeEmpty();
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
     // The same, for NamedSchedulerHostedService, which starts the schedulers added with AddQuartz(name, ...).
     // Their schedulers are built by the container, which hands its logger factory to the process-wide
-    // LogProvider, so these record through Microsoft.Extensions.Logging and reset the provider after.
+    // LogProvider, so these record through Microsoft.Extensions.Logging and reset the provider after. Both
+    // services log under the public QuartzHostedService's category.
 
     [Test]
     public async Task ANamedSchedulersDeferredStartThatFails_IsLoggedOnceWithItsName_AndTheApplicationRunsOn()
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         MockApplicationLifetime lifetime = new MockApplicationLifetime();
         StartPlugin failing = new StartPlugin(_ => throw new InvalidOperationException(DatabaseDown));
         await using ServiceProvider provider = NamedSchedulers(logs, ("named-deferred-start-fails", failing));
@@ -773,7 +884,7 @@ public class QuartzHostedServiceTests
     [Test]
     public async Task ANamedSchedulersDeferredStartThatFails_DoesNotKeepTheNextOneFromStarting()
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         MockApplicationLifetime lifetime = new MockApplicationLifetime();
         StartPlugin failing = new StartPlugin(_ => throw new InvalidOperationException(DatabaseDown));
         SecondStartPlugin next = new SecondStartPlugin(_ => Task.CompletedTask);
@@ -806,7 +917,7 @@ public class QuartzHostedServiceTests
     [TestCase(false)]
     public async Task ANamedSchedulersDelayedStartThatFails_IsLogged(bool awaitApplicationStarted)
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         MockApplicationLifetime lifetime = new MockApplicationLifetime();
         StartPlugin failing = new StartPlugin(_ => throw new InvalidOperationException(DatabaseDown));
         await using ServiceProvider provider = NamedSchedulers(logs, ("named-delayed-start-fails", failing));
@@ -839,7 +950,7 @@ public class QuartzHostedServiceTests
     [Test]
     public async Task ANamedSchedulersStartCancelledBecauseTheApplicationIsStopping_IsNotLogged()
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         MockApplicationLifetime lifetime = new MockApplicationLifetime();
         TaskCompletionSource<bool> entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -883,7 +994,7 @@ public class QuartzHostedServiceTests
     [TestCase(true)]
     public async Task ANamedSchedulerTheApplicationShutDownBeforeItsDeferredStart_IsNeitherStartedNorLogged(bool withStartDelay)
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         MockApplicationLifetime lifetime = new MockApplicationLifetime();
         StartPlugin plugin = new StartPlugin(_ => Task.CompletedTask);
         await using ServiceProvider provider = NamedSchedulers(logs, ("named-shut-down-by-the-application", plugin));
@@ -915,7 +1026,7 @@ public class QuartzHostedServiceTests
     [Test]
     public async Task ANamedSchedulersInlineStartThatFails_StillThrowsFromStartAsync_LeavesTheRestUnstarted_AndShutsAllDown()
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         StartPlugin failing = new StartPlugin(_ => throw new InvalidOperationException(DatabaseDown));
         SecondStartPlugin next = new SecondStartPlugin(_ => Task.CompletedTask);
         await using ServiceProvider provider = NamedSchedulers(logs, ("inline-first-fails", failing), ("inline-second", next));
@@ -946,7 +1057,7 @@ public class QuartzHostedServiceTests
     [TestCase(false)]
     public async Task NamedStopAsync_AfterAFailedStart_ShutsTheSchedulersDown(bool awaitApplicationStarted)
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         MockApplicationLifetime lifetime = new MockApplicationLifetime();
         StartPlugin failing = new StartPlugin(_ => throw new InvalidOperationException(DatabaseDown));
         SecondStartPlugin next = new SecondStartPlugin(_ => Task.CompletedTask);
@@ -989,7 +1100,7 @@ public class QuartzHostedServiceTests
     [TestCase(false)]
     public async Task ANamedSchedulersStartDelayNoTimerWillWaitOut_IsRefusedByStartAsync(bool awaitApplicationStarted)
     {
-        using NamedLogRecording logs = new NamedLogRecording();
+        using ContainerLogRecording logs = new ContainerLogRecording();
         QuartzHostedServiceOptions options = new QuartzHostedServiceOptions
         {
             AwaitApplicationStarted = awaitApplicationStarted,
@@ -1015,11 +1126,96 @@ public class QuartzHostedServiceTests
         }
         finally
         {
-            // Started first, as a host does: a service that did not refuse is waiting for the application to
-            // start, which a stop alone does not end.
+            // Started first, as a host does before it stops.
             lifetime.SetStarted();
             await hostedService.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Test]
+    public async Task NamedStopAsync_BeforeTheApplicationHasStarted_EndsWithoutStartingTheSchedulers()
+    {
+        using ContainerLogRecording logs = new ContainerLogRecording();
+        MockApplicationLifetime lifetime = new MockApplicationLifetime();
+        StartPlugin plugin = new StartPlugin(_ => Task.CompletedTask);
+        await using ServiceProvider provider = NamedSchedulers(logs, ("named-stopped-before-the-application-started", plugin));
+        NamedSchedulerHostedService hostedService = NamedService(provider, lifetime, new QuartzHostedServiceOptions());
+
+        await hostedService.StartAsync(CancellationToken.None);
+        Task stop = hostedService.StopAsync(CancellationToken.None);
+
+        try
+        {
+            (await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(stop, "the stop ends the wait for the application to start");
+            await stop;
+
+            plugin.Scheduler.IsShutdown.Should().BeTrue();
+            plugin.Scheduler.IsStarted.Should().BeFalse("the stop came before the application started, so nothing started the scheduler");
+            logs.Errors.Should().BeEmpty();
+        }
+        finally
+        {
+            // Ends a wait the stop did not end, so a failure here leaves nothing running.
+            lifetime.SetStarted();
+        }
+    }
+
+    [Test]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public async Task ANamedSchedulersStopAndThenStart_StartTheRebuiltScheduler(bool awaitApplicationStarted, bool withStartDelay)
+    {
+        using ContainerLogRecording logs = new ContainerLogRecording();
+        MockApplicationLifetime lifetime = new MockApplicationLifetime();
+        StartPlugin plugin = new StartPlugin(_ => Task.CompletedTask);
+        await using ServiceProvider provider = NamedSchedulers(logs, ("named-restarted", plugin));
+        NamedSchedulerHostedService hostedService = NamedService(provider, lifetime, new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = awaitApplicationStarted,
+            StartDelay = withStartDelay ? TimeSpan.FromMilliseconds(1) : null,
+        });
+
+        try
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+            lifetime.SetStarted();
+            await hostedService.startupTask;
+            IScheduler first = plugin.Scheduler;
+            first.IsStarted.Should().BeTrue();
+
+            await hostedService.StopAsync(CancellationToken.None);
+            first.IsShutdown.Should().BeTrue();
+
+            await hostedService.StartAsync(CancellationToken.None);
+            await hostedService.startupTask;
+
+            IScheduler rebuilt = plugin.Scheduler;
+            rebuilt.Should().NotBeSameAs(first, "the factory builds the scheduler anew once the first one is shut down");
+            rebuilt.IsStarted.Should().BeTrue("a start after a stop starts the scheduler again");
+            rebuilt.InStandbyMode.Should().BeFalse();
+            logs.Errors.Should().BeEmpty();
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// A container with the default scheduler, as <c>AddQuartz()</c> registers it, with a plugin whose
+    /// start does what the test says. Its factory builds the scheduler anew once it is shut down.
+    /// </summary>
+    private static ServiceProvider DefaultScheduler(ContainerLogRecording logs, StartPlugin plugin)
+    {
+        ServiceCollection services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddLogging();
+        services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(logs);
+        services.AddSingleton(plugin.GetType(), plugin);
+        services.AddQuartz(q => q.SetProperty("quartz.plugin.start.type", plugin.GetType().AssemblyQualifiedName));
+        return services.BuildServiceProvider();
     }
 
     /// <summary>
@@ -1027,7 +1223,7 @@ public class QuartzHostedServiceTests
     /// whose start does what the test says. Each plugin must be of a type of its own: the factory resolves a
     /// plugin from the container by its type.
     /// </summary>
-    private static ServiceProvider NamedSchedulers(NamedLogRecording logs, params (string Name, StartPlugin Plugin)[] schedulers)
+    private static ServiceProvider NamedSchedulers(ContainerLogRecording logs, params (string Name, StartPlugin Plugin)[] schedulers)
     {
         ServiceCollection services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
@@ -1133,11 +1329,12 @@ public class QuartzHostedServiceTests
     }
 
     /// <summary>
-    /// Records what <see cref="NamedSchedulerHostedService" /> logs at error level or above, through the
-    /// container's logger factory, which the first named scheduler built makes the process-wide log
-    /// provider. Disposing it resets that provider.
+    /// Records what the hosted services log at error level or above under the category of the public
+    /// <see cref="QuartzHostedService" />, which both use, through the container's logger factory. The first
+    /// scheduler the container builds makes that factory the process-wide log provider; disposing this
+    /// resets it.
     /// </summary>
-    private sealed class NamedLogRecording : Microsoft.Extensions.Logging.ILoggerProvider
+    private sealed class ContainerLogRecording : Microsoft.Extensions.Logging.ILoggerProvider
     {
         private readonly List<LoggedEntry> errors = new List<LoggedEntry>();
 
@@ -1161,10 +1358,10 @@ public class QuartzHostedServiceTests
 
         private sealed class RecordingLogger : Microsoft.Extensions.Logging.ILogger
         {
-            private readonly NamedLogRecording owner;
+            private readonly ContainerLogRecording owner;
             private readonly string categoryName;
 
-            public RecordingLogger(NamedLogRecording owner, string categoryName)
+            public RecordingLogger(ContainerLogRecording owner, string categoryName)
             {
                 this.owner = owner;
                 this.categoryName = categoryName;
@@ -1181,7 +1378,7 @@ public class QuartzHostedServiceTests
                 Exception exception,
                 Func<TState, Exception, string> formatter)
             {
-                if (categoryName == typeof(NamedSchedulerHostedService).FullName && logLevel >= MelLogLevel.Error)
+                if (categoryName == typeof(QuartzHostedService).FullName && logLevel >= MelLogLevel.Error)
                 {
                     lock (owner.errors)
                     {

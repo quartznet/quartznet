@@ -34,6 +34,37 @@ internal static class HostedSchedulerStart
     }
 
     /// <summary>
+    /// Puts a new stop signal in place for a start, as <c>BackgroundService</c> does, and answers its token.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Called first thing in <c>StartAsync</c>. A stop cancels the signal of the start before it, so a start
+    /// after a stop needs one of its own, or every start it defers would find it cancelled and start nothing:
+    /// a stop and a start of the same service, which <c>ServiceCollectionSchedulerFactory</c> supports by
+    /// building the scheduler anew, would leave the new scheduler unstarted.
+    /// </para>
+    /// <para>
+    /// A start takes the token here, once, and hands it down, so a start it defers never reads a later signal,
+    /// nor a disposed one. The previous signal is disposed when a stop has cancelled it: nothing cancels it
+    /// again, and the starts that used it hold only its token, whose cancellation outlives the disposal. One
+    /// that no stop cancelled may still be what a start under way listens to, so it is left to the collector,
+    /// which is safe as it holds no timer.
+    /// </para>
+    /// </remarks>
+    internal static CancellationToken RenewStopSignal(ref CancellationTokenSource stopRequested)
+    {
+        CancellationTokenSource previous = stopRequested;
+        stopRequested = new CancellationTokenSource();
+
+        if (previous.IsCancellationRequested)
+        {
+            previous.Dispose();
+        }
+
+        return stopRequested.Token;
+    }
+
+    /// <summary>
     /// Starts a scheduler after <paramref name="delay" />, if there is one, and logs a start that fails
     /// rather than letting it fault a task nobody observes. Never throws.
     /// </summary>
@@ -46,15 +77,15 @@ internal static class HostedSchedulerStart
     /// <para>
     /// A start that <paramref name="stopping" /> cancels is not a failure, even when a store wraps the
     /// cancellation, and nor is the start of a scheduler the application has shut down itself. A failure is
-    /// logged once, at error level, under <paramref name="logCategory" />, and leaves the scheduler in
-    /// standby while the application runs on: nothing starts it again.
+    /// logged once, at error level, and leaves the scheduler in standby while the application runs on:
+    /// nothing starts it again. Both hosted services log it under the category of the public
+    /// <see cref="QuartzHostedService" />; the message names the scheduler.
     /// </para>
     /// </remarks>
     /// <param name="scheduler">The scheduler to start.</param>
     /// <param name="delay">How long to wait before starting it, or <see langword="null" />.</param>
-    /// <param name="logCategory">The hosted service that makes the start, whose logger reports a failure.</param>
     /// <param name="stopping">Signalled when the host is stopping, or the hosted service is.</param>
-    internal static async Task StartObserved(IScheduler scheduler, TimeSpan? delay, Type logCategory, CancellationToken stopping)
+    internal static async Task StartObserved(IScheduler scheduler, TimeSpan? delay, CancellationToken stopping)
     {
         // Avoid potential race conditions between ourselves and StopAsync, in case it has already made its attempt to stop the scheduler
         if (stopping.IsCancellationRequested)
@@ -90,9 +121,26 @@ internal static class HostedSchedulerStart
         {
             // Taken here rather than kept: the log provider is set when the scheduler factory first builds
             // a scheduler, after the hosted service is constructed.
-            LogProvider.GetLogger(logCategory).ErrorException(
-                $"Scheduler '{scheduler.SchedulerName}' failed to start after the host had started, and nothing will start it again",
+            LogProvider.GetLogger(typeof(QuartzHostedService)).ErrorException(
+                $"Scheduler '{NameOf(scheduler)}' failed to start after the host had started, and nothing will start it again",
                 e);
+        }
+    }
+
+    /// <summary>
+    /// The scheduler's name for the log, or a stand-in when it cannot be read: a <c>RemoteScheduler</c> reads
+    /// it from the server, which may be what failed, and the log must not throw in place of the failure it
+    /// reports.
+    /// </summary>
+    private static string NameOf(IScheduler scheduler)
+    {
+        try
+        {
+            return scheduler.SchedulerName;
+        }
+        catch (Exception)
+        {
+            return "(its name could not be read)";
         }
     }
 
