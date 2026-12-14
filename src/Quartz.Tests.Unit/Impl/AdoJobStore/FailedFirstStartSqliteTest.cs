@@ -152,6 +152,29 @@ public sealed class FailedFirstStartSqliteTest
     }
 
     /// <summary>
+    /// A start-up that returns after the store was shut down beside it, as one past the scheduler's wait for it
+    /// does, stops the loop it then started and fails as a start the shutdown ended.
+    /// </summary>
+    [Test]
+    public async Task AStartUpTheStoreWasShutDownBesideStopsWhatItStarted()
+    {
+        await Build(clustered: false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        store.HoldBeforeTheMisfireHandler(entered, release);
+
+        Task start = Task.Run(() => store.SchedulerStarted().AsTask());
+        await entered.Task.WaitAsync(patience);
+        await store.Shutdown();
+        release.Set();
+
+        Func<Task> ended = () => start.WaitAsync(patience);
+        await ended.Should().ThrowAsync<SchedulerStartCancelledException>().WithMessage("*shut down while its store was starting*");
+        store.RunningMisfireHandler.Should().BeNull("the start-up stopped the misfire handler it started after the store had shut down");
+        await Until(() => store.MisfireHandlers.TrueForAll(x => x.ScansEnded));
+    }
+
+    /// <summary>
     /// A misfire handler whose loop never started, as one a failed start created and left, shuts down: its thread
     /// is released, and there is no loop to wait for.
     /// </summary>
@@ -423,6 +446,11 @@ public sealed class FailedFirstStartSqliteTest
 
         public void FailOnceAfter(Stage stage) => Volatile.Write(ref failAfter, (int) stage);
 
+        private (TaskCompletionSource Entered, ManualResetEventSlim Release)? hold;
+
+        /// <summary>Blocks the start-up just before it creates the misfire handler, until released.</summary>
+        public void HoldBeforeTheMisfireHandler(TaskCompletionSource entered, ManualResetEventSlim release) => hold = (entered, release);
+
         internal override async ValueTask StartClusterManager()
         {
             await base.StartClusterManager();
@@ -432,6 +460,12 @@ public sealed class FailedFirstStartSqliteTest
 
         internal override void StartMisfireHandler()
         {
+            if (hold is { } held)
+            {
+                held.Entered.TrySetResult();
+                held.Release.Wait(patience);
+            }
+
             base.StartMisfireHandler();
             MisfireHandlers.Add(RunningMisfireHandler!);
             FailIf(Stage.AfterMisfireHandler);

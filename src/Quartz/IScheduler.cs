@@ -303,7 +303,7 @@ public interface IScheduler : IAsyncDisposable
     /// no listener is told the scheduler started, and the job store is not told it resumed, because
     /// neither happened. A start called while another is in progress waits for it, then goes on from where
     /// it stopped. <see cref="Shutdown(bool, CancellationToken)" /> cancels a start in progress and waits for
-    /// it to end.
+    /// it to end, within its own token; the start never completes once a shutdown has begun.
     /// </para>
     /// </remarks>
     /// <exception cref="SchedulerException">

@@ -163,8 +163,9 @@ the firings this node owns**, so `QueryFireInstances` can say which node runs wh
   calls it again, and must find nothing to duplicate or orphan (4.11).
 * **Work that committed may be remembered and skipped.** The persistent store does not run a recovery again
   that committed before its start failed: the scheduler has fired nothing since.
-* **It never runs beside `Shutdown`.** A shutdown cancels its token and waits for it to return. Honour the
-  token in any wait.
+* **A shutdown waits for it.** It cancels its token and waits for it to return, within the shutdown's own
+  token. Honour the token in any wait. A call that outlasts that finds `Shutdown` called beside it, and stops
+  what it started.
 * A store with nothing to set up, as `RAMJobStore`, has nothing to do.
 
 ## The contract that is easy to get wrong

@@ -120,6 +120,12 @@ internal sealed class QuartzScheduler
     /// </summary>
     private static readonly AsyncLocal<object?> currentStart = new();
 
+    /// <summary>
+    /// Makes a start's move to <see cref="SchedulerStatus.Running" /> and a shutdown's claim one decision, so
+    /// that a start never goes Running once a shutdown has begun.
+    /// </summary>
+    private readonly Lock runningGate = new();
+
     // The first start's steps that have completed, each once: the job store's SchedulerStarted, then the
     // plugins in order, then the declared content's record. Read and written only under startGate.
     private bool jobStoreStarted;
@@ -478,16 +484,23 @@ internal sealed class QuartzScheduler
                 await resources.JobStore.SchedulerResumed(cancellationToken).ConfigureAwait(false);
             }
 
-            // A shutdown called from inside this start did not wait for it, and has torn down what the
-            // steps set up: the loop must not start over it.
-            ThrowIfShutDownWhileStarting();
+            // A shutdown that has begun, from inside this start or past its wait for it, may have torn down
+            // what the steps set up: the scheduler must not run over it. Decided under the gate the
+            // shutdown's claim takes, so that a start never goes Running once a shutdown has begun.
+            lock (runningGate)
+            {
+                if (Volatile.Read(ref shutdownInitiated) != 0)
+                {
+                    throw ShutDownWhileStarting(innerException: null);
+                }
+
+                initialStart ??= resources.TimeProvider.GetUtcNow();
+                status = SchedulerStatus.Running;
+            }
 
             // Idempotent, so restarting after Standby is fine.
             schedThread.Start();
             schedThread.TogglePause(pause: false);
-
-            initialStart ??= resources.TimeProvider.GetUtcNow();
-            status = SchedulerStatus.Running;
 
             if (logger.IsEnabled(LogLevel.Information))
             {
@@ -949,13 +962,18 @@ internal sealed class QuartzScheduler
         CancellationToken cancellationToken = default)
     {
         // Atomic claim: two concurrent callers (say a hosted service's StopAsync and user code)
-        // must not both run the shutdown sequence — the steps below are not idempotent.
-        if (status == SchedulerStatus.Shutdown || Interlocked.Exchange(ref shutdownInitiated, 1) == 1)
+        // must not both run the shutdown sequence — the steps below are not idempotent. Under the gate a
+        // start goes Running under, so that one of the two decides: a start that has not gone Running by
+        // now never does.
+        lock (runningGate)
         {
-            return;
-        }
+            if (status == SchedulerStatus.Shutdown || Interlocked.Exchange(ref shutdownInitiated, 1) == 1)
+            {
+                return;
+            }
 
-        status = SchedulerStatus.ShuttingDown;
+            status = SchedulerStatus.ShuttingDown;
+        }
 
         try
         {
@@ -964,7 +982,7 @@ internal sealed class QuartzScheduler
                 logger.SchedulerShuttingDown(resources.GetUniqueIdentifier());
             }
 
-            await EndStartInProgress().ConfigureAwait(false);
+            await EndStartInProgress(cancellationToken).ConfigureAwait(false);
 
             // Firing stops here, but the scheduler does not pass through standby on its way down and no
             // listener is told that it did: a scheduler being torn down is not one waiting to be started
@@ -1118,8 +1136,15 @@ internal sealed class QuartzScheduler
     /// Called from inside the start, by a plugin or a listener, it does not wait: the start is waiting for
     /// it. The start stops when control returns to it, before its next step and before the loop starts.
     /// </para>
+    /// <para>
+    /// The wait is bounded by the shutdown's token, as its wait for running jobs is, so a step that ignores its
+    /// token cannot hold a host's stop past its budget. Past it the shutdown goes on beside the step, and the
+    /// start stops once the step returns. The ADO store's start-up, the one step of Quartz's own that runs a
+    /// call without a token, the first cluster check-in, then finds the store shut down and stops what it
+    /// started. The source is left undisposed for that start, and holds no timer.
+    /// </para>
     /// </remarks>
-    private async ValueTask EndStartInProgress()
+    private async ValueTask EndStartInProgress(CancellationToken cancellationToken)
     {
         await shutdownSignal.CancelAsync().ConfigureAwait(false);
 
@@ -1128,16 +1153,20 @@ internal sealed class QuartzScheduler
             return;
         }
 
-        await startGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         try
         {
             // No start reads the source from here on: one that takes the gate next finds the scheduler
             // shutting down before it reaches the source.
             shutdownSignal.Dispose();
-
-            // A start that completed in the moment before the signal reached it set Running; the shutdown
-            // that has begun is what is true.
-            status = SchedulerStatus.ShuttingDown;
         }
         finally
         {

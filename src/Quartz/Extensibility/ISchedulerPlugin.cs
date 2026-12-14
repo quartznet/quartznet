@@ -95,8 +95,9 @@ public interface ISchedulerPlugin
     /// before it throws.
     /// </para>
     /// <para>
-    /// <see cref="Shutdown" /> is called whether or not this ran, or completed, and never beside it: a
-    /// shutdown cancels <paramref name="cancellationToken" /> and waits for this to return.
+    /// <see cref="Shutdown" /> is called whether or not this ran, or completed. A shutdown cancels
+    /// <paramref name="cancellationToken" /> and waits for this to return, within the shutdown's own token,
+    /// before it calls <see cref="Shutdown" />.
     /// </para>
     /// </remarks>
     ValueTask Start(CancellationToken cancellationToken = default) => default;
@@ -112,8 +113,8 @@ public interface ISchedulerPlugin
     /// </para>
     /// <para>
     /// Called on every plugin the scheduler initialized, whether its <see cref="Start" /> completed, threw or
-    /// never ran, so it releases what <see cref="Initialize" /> set up as well as what a start did. Never
-    /// called while <see cref="Start" /> is running.
+    /// never ran, so it releases what <see cref="Initialize" /> set up as well as what a start did. Called once
+    /// a <see cref="Start" /> in progress has returned, unless that outlasts the shutdown's token.
     /// </para>
     /// </remarks>
     ValueTask Shutdown(CancellationToken cancellationToken = default) => default;

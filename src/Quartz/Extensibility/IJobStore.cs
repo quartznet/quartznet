@@ -108,9 +108,10 @@ public interface IJobStore
     /// over. A store with nothing to set up, as <see cref="Impl.RAMJobStore" />, has nothing to do.
     /// </para>
     /// <para>
-    /// It is never called beside <see cref="Shutdown" />: a shutdown cancels
-    /// <paramref name="cancellationToken" /> and waits for this to return before it shuts the store down.
-    /// Honour the token in any wait, so the shutdown is not held up.
+    /// A shutdown cancels <paramref name="cancellationToken" /> and waits for this to return before it shuts
+    /// the store down, within the shutdown's own token. Honour the token in any wait. A call that outlasts
+    /// that wait finds <see cref="Shutdown" /> called beside it, and stops what it started rather than leave
+    /// it running.
     /// </para>
     /// </remarks>
     ValueTask SchedulerStarted(CancellationToken cancellationToken = default);

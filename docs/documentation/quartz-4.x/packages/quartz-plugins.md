@@ -438,11 +438,11 @@ Implement them for work that needs a running scheduler, or resources to release 
 |---|---|
 | `Initialize` | Once, as the scheduler is built |
 | `Start` | On the first start, after the store's start-up, in the order the plugins were added. **Again after it threw**, by the next start; the plugins before it are not started again (4.11) |
-| `Shutdown` | Once, on every plugin, whether its `Start` completed, threw or never ran. Never while `Start` runs |
+| `Shutdown` | Once, on every plugin, whether its `Start` completed, threw or never ran. After a `Start` in progress has returned, unless it outlasts the shutdown's token |
 
 A `Start` that throws must leave nothing a second call would duplicate, such as a second timer or a job
 scheduled under a second name, or release it before it throws. A shutdown cancels `Start`'s token and waits
-for it to return.
+for it to return, within the shutdown's own token.
 
 Give your plugin an extension method on `IQuartzBuilder`, like the built-in ones: take an options object, apply
 it to the plugin, and register the plugin under its conventional name.

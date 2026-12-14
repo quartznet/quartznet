@@ -22,6 +22,7 @@
 #nullable enable
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 
 using Quartz.Core;
@@ -309,6 +310,135 @@ public sealed class FailedFirstStartTest
         listener.Started.Should().Be(1);
     }
 
+    /// <summary>
+    /// A shutdown whose token has run out does not wait for a start whose step ignores its token: it shuts down,
+    /// and the start stops once the step returns, without going Running and without starting what came after it.
+    /// </summary>
+    [Test]
+    public async Task AShutdownPastItsTokenDoesNotWaitForAStepThatIgnoresIt()
+    {
+        RecordingPlugin[] plugins = Plugins(3);
+        plugins[1].Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        plugins[1].HoldIgnoresToken = true;
+        IScheduler scheduler = await Build(nameof(AShutdownPastItsTokenDoesNotWaitForAStepThatIgnoresIt), inner => new FlakyStore(inner), plugins);
+
+        Task start = scheduler.Start().AsTask();
+        await plugins[1].Entered.Task.WaitAsync(patience);
+
+        await scheduler.Shutdown(cancellationToken: new CancellationToken(canceled: true)).AsTask().WaitAsync(patience);
+
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown, "the shutdown went on once its token had run out");
+        start.IsCompleted.Should().BeFalse("the premise: the plugin's start is still running");
+
+        plugins[1].Hold!.SetResult();
+        Func<Task> ended = () => start.WaitAsync(patience);
+        await ended.Should().ThrowAsync<OperationCanceledException>().WithMessage("*was shut down while it was starting*");
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown, "a start never goes Running once a shutdown has begun");
+        plugins[2].StartCalls.Should().Be(0);
+        Internals(scheduler).schedThread.Running.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The hosted service's deferred start fails and is logged as 4038, leaving the scheduler
+    /// <see cref="SchedulerStatus.Created" />; the application's own start then completes the first start, the
+    /// plugin that failed included, where 4.10 resumed without it.
+    /// </summary>
+    [Test]
+    public async Task ADeferredStartThatFailedIsCompletedByTheApplicationsNextStart()
+    {
+        RecordingPlugin[] plugins = Plugins(3);
+        plugins[1].FailStartOnce = true;
+        TestLifetime lifetime = new();
+        await using ServiceProvider provider = BuildHosted(nameof(ADeferredStartThatFailedIsCompletedByTheApplicationsNextStart), lifetime, plugins);
+        QuartzHostedService hosted = provider.GetServices<IHostedService>().OfType<QuartzHostedService>().Single();
+        IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        await hosted.StartAsync(CancellationToken.None);
+        lifetime.SetStarted();
+        await hosted.startupTask!.WaitAsync(patience);
+
+        scheduler.Status.Should().Be(SchedulerStatus.Created, "the deferred start failed, and the hosted service leaves the scheduler as it is");
+
+        await scheduler.Start().AsTask().WaitAsync(patience);
+
+        scheduler.Status.Should().Be(SchedulerStatus.Running);
+        plugins.Select(x => x.StartCalls).Should().Equal([1, 2, 1], "the start continued the first: the plugin that failed started again, and the one after it once");
+
+        await hosted.StopAsync(CancellationToken.None).WaitAsync(patience);
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown);
+    }
+
+    /// <summary>
+    /// The application starts the scheduler again after its deferred start failed, and the host stops while that
+    /// start runs: the stop's shutdown cancels it and waits for it, and the host's stop completes.
+    /// </summary>
+    [Test]
+    public async Task AStartTheApplicationRetriesIsEndedByTheHostsStop()
+    {
+        RecordingPlugin[] plugins = Plugins(3);
+        plugins[1].FailStartOnce = true;
+        TestLifetime lifetime = new();
+        await using ServiceProvider provider = BuildHosted(nameof(AStartTheApplicationRetriesIsEndedByTheHostsStop), lifetime, plugins);
+        QuartzHostedService hosted = provider.GetServices<IHostedService>().OfType<QuartzHostedService>().Single();
+        IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        await hosted.StartAsync(CancellationToken.None);
+        lifetime.SetStarted();
+        await hosted.startupTask!.WaitAsync(patience);
+
+        plugins[1].Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task retry = scheduler.Start().AsTask();
+        await plugins[1].Held.Task.WaitAsync(patience);
+
+        lifetime.StopApplication();
+        await hosted.StopAsync(CancellationToken.None).WaitAsync(patience);
+
+        Func<Task> ended = () => retry.WaitAsync(patience);
+        await ended.Should().ThrowAsync<OperationCanceledException>().WithMessage("*was shut down while it was starting*");
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown);
+        plugins[1].ShutdownBeganDuringStart.Should().BeFalse("the shutdown waited for the plugin's start to return");
+        plugins[2].StartCalls.Should().Be(0);
+    }
+
+    private static ServiceProvider BuildHosted(string name, TestLifetime lifetime, RecordingPlugin[] plugins)
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<IHostApplicationLifetime>(lifetime);
+        services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options => options.InstanceName = name);
+            foreach (RecordingPlugin plugin in plugins)
+            {
+                q.AddPlugin(_ => plugin, plugin.Name);
+            }
+        });
+        services.AddQuartzHostedService();
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class TestLifetime : IHostApplicationLifetime, IDisposable
+    {
+        private readonly CancellationTokenSource started = new();
+        private readonly CancellationTokenSource stopping = new();
+
+        public CancellationToken ApplicationStarted => started.Token;
+
+        public CancellationToken ApplicationStopping => stopping.Token;
+
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void SetStarted() => started.Cancel();
+
+        public void StopApplication() => stopping.Cancel();
+
+        public void Dispose()
+        {
+            started.Dispose();
+            stopping.Dispose();
+        }
+    }
+
     private static RecordingPlugin[] Plugins(int count)
     {
         return Enumerable.Range(0, count).Select(i => new RecordingPlugin("p" + i)).ToArray();
@@ -407,7 +537,13 @@ public sealed class FailedFirstStartTest
         /// <summary>Holds the start, in a wait its token ends, until it is set.</summary>
         public TaskCompletionSource? Hold { get; set; }
 
+        /// <summary>Whether the hold ignores the start's token, as a step that cannot be cancelled does.</summary>
+        public bool HoldIgnoresToken { get; set; }
+
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Set once a start is waiting on <see cref="Hold" />.</summary>
+        public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int StartCalls => Volatile.Read(ref startCalls);
 
@@ -434,7 +570,8 @@ public sealed class FailedFirstStartTest
                 Entered.TrySetResult();
                 if (Hold is not null)
                 {
-                    await Hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    Held.TrySetResult();
+                    await (HoldIgnoresToken ? Hold.Task : Hold.Task.WaitAsync(cancellationToken)).ConfigureAwait(false);
                 }
 
                 if (ShutDownTheSchedulerOnStart)

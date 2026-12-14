@@ -1507,6 +1507,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
 
             StartDueTriggerBacklog();
             StartMisfireHandler();
+            ThrowIfShutDownWhileStarting();
             schedulerRunning = true;
         }
         catch
@@ -1515,6 +1516,29 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
             // attempt may be left running for that one to duplicate or orphan.
             await StopWhatTheStartStarted().ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Fails a start-up that the store was shut down beside, once it has started its loops, so that the catch
+    /// in <see cref="SchedulerStarted" /> stops them.
+    /// </summary>
+    /// <remarks>
+    /// The scheduler waits for its store's start-up before it shuts the store down, but only within the
+    /// shutdown's token, and the first cluster check-in runs with none. A start-up that returns past that wait
+    /// would otherwise leave a loop running over a closed store. The loops are assigned before this fence, and
+    /// <see cref="Shutdown" /> reads them after its own, so one of the two always sees the other; a loop both
+    /// stop is stopped once.
+    /// </remarks>
+    private void ThrowIfShutDownWhileStarting()
+    {
+        Interlocked.MemoryBarrier();
+        if (shutdown)
+        {
+            throw new Core.SchedulerStartCancelledException(
+                $"The scheduler '{InstanceName}' was shut down while its store was starting.",
+                innerException: null,
+                new CancellationToken(canceled: true));
         }
     }
 
@@ -1621,6 +1645,14 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
 
         clusterManager = null;
         await manager.Shutdown().ConfigureAwait(false);
+
+        // A store shut down beside its start-up leaves the cluster in its own shutdown, which has closed the
+        // connections leaving needs.
+        if (shutdown)
+        {
+            return;
+        }
+
         bool checkInsEnded = manager.CheckInsEnded;
         await LeaveCluster(checkInsEnded, CancellationToken.None).ConfigureAwait(false);
         if (checkInsEnded)
@@ -1657,6 +1689,10 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     public virtual async ValueTask Shutdown(CancellationToken cancellationToken = default)
     {
         shutdown = true;
+
+        // Pairs with the fence in ThrowIfShutDownWhileStarting: a start-up running beside this either finds the
+        // flag, or left its loops where the reads below find them.
+        Interlocked.MemoryBarrier();
 
         // Ends a start that is still waiting to see whether a clustered node checks in (#4582).
         await CancelStartWaits().ConfigureAwait(false);

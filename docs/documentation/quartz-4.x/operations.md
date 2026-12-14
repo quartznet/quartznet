@@ -792,7 +792,9 @@ After `JobStore:MaxConsecutiveFireFailures` failures in a row (default 5), new i
 ### A start that fails
 
 A failed start throws and leaves the scheduler `Created`: it fires nothing, and `RunningSince` is empty.
-Fix the cause and call `Start()` again. The next start continues from the step that failed (4.11).
+Fix the cause and call `Start()` again. The next start continues from the step that failed (4.11). Under the
+hosted service, a start after the host has started that fails is logged as `4038`, and nothing starts it
+again: see [When a scheduler fails to start](packages/hosted-services-integration.md#when-a-scheduler-fails-to-start).
 
 A first start runs these steps in order, each once:
 
@@ -810,7 +812,7 @@ A first start runs these steps in order, each once:
 | The steps that completed | Not run again: a recovery that committed, a plugin that started |
 | A clustered node that had checked in | Leaves the cluster, as a shutdown does. Its next start checks in as a node joining |
 | `Shutdown()` with no start after it | Releases what the completed steps set up |
-| A shutdown during a start | Cancels it and waits for it to end, then shuts down |
+| A shutdown during a start | Cancels it and waits for it to end, within the shutdown's token, then shuts down. The start never completes |
 
 `SchedulerStarting` is raised on every start, `SchedulerStarted` once the start completes. Before 4.11,
 only a refused or cancelled start was continued like this. After any other failure, the next `Start()` took
