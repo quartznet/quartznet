@@ -45,9 +45,6 @@ public partial class Timeline : ComponentBase
     internal const string CollapsedGroupsStorageKey = "qz-timeline-collapsed";
     internal const string CollapsedJobsStorageKey = "qz-timeline-collapsed-jobs";
 
-    private TriggerActionTarget? _menuTarget;
-    private TimelineJobRef? _jobMenuTarget;
-    private bool _menuOpensUp;
     private TriggerActionTarget? _actionTarget;
     private TimelineJobRef? _jobActionTarget;
     private bool _showPausePrompt;
@@ -56,8 +53,8 @@ public partial class Timeline : ComponentBase
     private bool _showDeleteJobConfirm;
 
     /// <summary>
-    /// The actions button whose menu opened a dialog, which focus goes back to as it closes: the menu, and the item
-    /// pressed in it, are gone by then.
+    /// The actions button whose menu opened a dialog, which focus goes back to as it closes: the list, and the item
+    /// pressed in it, are hidden by then.
     /// </summary>
     private ElementReference? _actionsOpener;
 
@@ -333,79 +330,9 @@ public partial class Timeline : ComponentBase
     internal string TriggerPath(string group, string name) =>
         WithTimelineOrigin(DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name)));
 
-    internal bool IsMenuOpen(TimelineRow row, TimelineTriggerRow trigger) =>
-        _menuTarget is not null && SameTrigger(_menuTarget, row, trigger);
-
-    internal bool IsJobMenuOpen(TimelineRow row) =>
-        _jobMenuTarget is not null
-        && string.Equals(_jobMenuTarget.Row.JobGroup, row.JobGroup, StringComparison.Ordinal)
-        && string.Equals(_jobMenuTarget.Row.JobName, row.JobName, StringComparison.Ordinal);
-
-    /// <summary>True while an open job/trigger menu should render above its chevron.</summary>
-    internal bool MenuOpensUp => _menuOpensUp;
-
-    internal async Task ToggleTriggerMenuAsync(TimelineTriggerRef target, ElementReference anchor)
+    internal void PromptPause(TimelineTriggerRef target, ElementReference opener)
     {
-        _jobMenuTarget = null;
-        if (IsMenuOpen(target.Row, target.Trigger))
-        {
-            _menuTarget = null;
-            _menuOpensUp = false;
-            StateHasChanged();
-            return;
-        }
-
-        // Measure before opening: setting the target first would render the menu below, then flip after await.
-        bool opensUp = await MeasureMenuOpensUpAsync(anchor).ConfigureAwait(true);
-        _menuTarget = TriggerActionTarget.From(target.Row, target.Trigger);
-        _menuOpensUp = opensUp;
-        _actionsOpener = anchor;
-        StateHasChanged();
-    }
-
-    internal async Task ToggleJobMenuAsync(TimelineJobRef target, ElementReference anchor)
-    {
-        _menuTarget = null;
-        if (IsJobMenuOpen(target.Row))
-        {
-            _jobMenuTarget = null;
-            _menuOpensUp = false;
-            StateHasChanged();
-            return;
-        }
-
-        bool opensUp = await MeasureMenuOpensUpAsync(anchor).ConfigureAwait(true);
-        _jobMenuTarget = target;
-        _menuOpensUp = opensUp;
-        _actionsOpener = anchor;
-        StateHasChanged();
-    }
-
-    private async Task<bool> MeasureMenuOpensUpAsync(ElementReference anchor)
-    {
-        try
-        {
-            TimelineService.ActionsMenuSpace space = await Script.InvokeAsync<TimelineService.ActionsMenuSpace>(
-                    "quartzDashboardDom.actionsMenuSpace",
-                    anchor)
-                .ConfigureAwait(true);
-            return TimelineService.ActionsMenuOpensUp(space);
-        }
-        catch (JSException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            // Prerender / no circuit yet.
-            return false;
-        }
-    }
-
-    internal void PromptPause(TimelineTriggerRef target)
-    {
-        _menuTarget = null;
-        _jobMenuTarget = null;
+        _actionsOpener = opener;
         _actionTarget = TriggerActionTarget.From(target.Row, target.Trigger);
         _jobActionTarget = null;
         _pauseJob = false;
@@ -413,10 +340,9 @@ public partial class Timeline : ComponentBase
         StateHasChanged();
     }
 
-    internal void PromptPauseJob(TimelineJobRef target)
+    internal void PromptPauseJob(TimelineJobRef target, ElementReference opener)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
+        _actionsOpener = opener;
         _actionTarget = null;
         _jobActionTarget = target;
         _pauseJob = true;
@@ -426,8 +352,6 @@ public partial class Timeline : ComponentBase
 
     internal async Task ResumeTriggerAsync(TimelineTriggerRef target)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (!string.IsNullOrWhiteSpace(schedulerName))
         {
@@ -439,8 +363,6 @@ public partial class Timeline : ComponentBase
 
     internal async Task ResumeJobAsync(TimelineJobRef target)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (!string.IsNullOrWhiteSpace(schedulerName))
         {
@@ -452,8 +374,6 @@ public partial class Timeline : ComponentBase
 
     internal async Task ResetTriggerAsync(TimelineTriggerRef target)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (!string.IsNullOrWhiteSpace(schedulerName))
         {
@@ -465,8 +385,6 @@ public partial class Timeline : ComponentBase
 
     internal async Task RunNowAsync(TimelineTriggerRef target)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (!string.IsNullOrWhiteSpace(schedulerName))
         {
@@ -481,8 +399,6 @@ public partial class Timeline : ComponentBase
 
     internal async Task RunJobNowAsync(TimelineJobRef target)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (!string.IsNullOrWhiteSpace(schedulerName))
         {
@@ -493,19 +409,17 @@ public partial class Timeline : ComponentBase
         StateHasChanged();
     }
 
-    internal void PromptUnschedule(TimelineTriggerRef target)
+    internal void PromptUnschedule(TimelineTriggerRef target, ElementReference opener)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
+        _actionsOpener = opener;
         _actionTarget = TriggerActionTarget.From(target.Row, target.Trigger);
         _showUnscheduleConfirm = true;
         StateHasChanged();
     }
 
-    internal void PromptDeleteJob(TimelineJobRef target)
+    internal void PromptDeleteJob(TimelineJobRef target, ElementReference opener)
     {
-        _menuTarget = null;
-        _jobMenuTarget = null;
+        _actionsOpener = opener;
         _jobActionTarget = target;
         _showDeleteJobConfirm = true;
         StateHasChanged();
@@ -513,10 +427,8 @@ public partial class Timeline : ComponentBase
 
     private async void OnSchedulerChanged(object? sender, EventArgs e)
     {
-        // Drop A's rows and menus before LoadOperations / the new load await: ActiveSchedulerName
+        // Drop A's rows and dialogs before LoadOperations / the new load await: ActiveSchedulerName
         // is already B, so a Run now (or tick) in that gap must not still see A's keys.
-        _menuTarget = null;
-        _jobMenuTarget = null;
         _actionTarget = null;
         _jobActionTarget = null;
         _showPausePrompt = false;
@@ -543,12 +455,6 @@ public partial class Timeline : ComponentBase
 
     private Task OnPageChangedAsync(int page) =>
         NavigateAsync(State.Window, State.GroupFilter, page, State.PageSize, State.PanOffset);
-
-    private void OnMenuBackdropClicked()
-    {
-        _menuTarget = null;
-        _jobMenuTarget = null;
-    }
 
     private Task CancelPauseAsync()
     {
@@ -879,12 +785,6 @@ public partial class Timeline : ComponentBase
         return leftPath.Equals(rightPath, StringComparison.OrdinalIgnoreCase)
             && leftQuery.SequenceEqual(rightQuery);
     }
-
-    private static bool SameTrigger(TriggerActionTarget target, TimelineRow row, TimelineTriggerRow trigger) =>
-        string.Equals(target.JobGroup, row.JobGroup, StringComparison.Ordinal)
-        && string.Equals(target.JobName, row.JobName, StringComparison.Ordinal)
-        && string.Equals(target.TriggerGroup, trigger.Group, StringComparison.Ordinal)
-        && string.Equals(target.TriggerName, trigger.Name, StringComparison.Ordinal);
 
     private sealed record TriggerActionTarget(string JobGroup, string JobName, string TriggerGroup, string TriggerName)
     {

@@ -51,11 +51,6 @@
     }
 </div>
 
-@if (_menuTarget is not null || _jobMenuTarget is not null)
-{
-    <button type="button" class="qz-timeline-menu-backdrop" aria-label="Close actions" @onclick="OnMenuBackdropClicked"></button>
-}
-
 <PauseDialog IsOpen="@_showPausePrompt"
              ReturnFocus="@_actionsOpener"
              ReturnFocusFallback="@_heading"

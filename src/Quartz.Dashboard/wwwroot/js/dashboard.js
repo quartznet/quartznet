@@ -597,22 +597,6 @@
             observer.disconnect();
             stickyElement.classList.remove("qz-timeline-sticky-pinned");
             delete stickyElement.__qzTimelineStickyPin;
-        },
-
-        /**
-         * Space below and above a chevron for the Timeline actions menu. C# decides whether to flip
-         * (TimelineService.ActionsMenuOpensUp); the default menu height lives only there.
-         */
-        actionsMenuSpace: function (anchorElement) {
-            if (!anchorElement || typeof anchorElement.getBoundingClientRect !== "function") {
-                return { spaceBelow: 0, spaceAbove: 0 };
-            }
-
-            const rect = anchorElement.getBoundingClientRect();
-            return {
-                spaceBelow: window.innerHeight - rect.bottom,
-                spaceAbove: rect.top
-            };
         }
     };
 })();

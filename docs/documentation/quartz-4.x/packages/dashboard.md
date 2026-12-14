@@ -845,7 +845,9 @@ expanded again; the job heading and its status square stay visible.
 not paused; Resume when every live trigger is paused; neither when the row has only orphan bars. Each
 trigger's row carries **Run now**, **Pause**, **Resume**, **Reset error**, **Unschedule**, following the
 same authorization rules as the Triggers listing. A pause asks for an optional reason. Orphan bars from
-deleted triggers do not offer Pause, Unschedule, or Run now.
+deleted triggers do not offer Pause, Unschedule, or Run now. From 4.11 the menu is the **⋯** button the Jobs and
+Triggers rows have: it closes on Escape or on a click beside it, and the Timeline's header and scroll box no longer
+cut it short.
 
 **Job status.** Each job row carries a square status mark (trigger rows use circles): green when any
 live trigger is scheduled (Normal), amber when every pauseable trigger is paused, violet when any is

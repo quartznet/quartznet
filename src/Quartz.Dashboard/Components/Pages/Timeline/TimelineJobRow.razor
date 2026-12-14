@@ -8,7 +8,6 @@
 @if (Row is not null)
 {
     TimelineJobMenu menu = MenuFor(Row);
-    bool menuOpen = Page.IsJobMenuOpen(Row);
     bool collapsed = State.IsJobCollapsed(Row.Key);
     TimelineJobStatus jobStatus = TimelineJobStatusResolver.Resolve(Row);
     string? jobStatusTitle = jobStatus == TimelineJobStatus.None ? null : TimelineJobStatusResolver.Title(jobStatus);
@@ -47,40 +46,26 @@
             }
             @if (menu.Any)
             {
-                <div class="qz-timeline-actions @(menuOpen ? "qz-timeline-actions-open" : null) @(menuOpen && Page.MenuOpensUp ? "qz-timeline-actions-up" : null)">
-                    <button @ref="_actionsButton"
-                            type="button"
-                            class="qz-timeline-actions-btn"
-                            data-testid="timeline-job-actions"
-                            title="Job actions"
-                            aria-label="Job actions"
-                            aria-expanded="@(menuOpen ? "true" : "false")"
-                            @onclick="OnMenuToggledAsync"
-                            @onclick:stopPropagation="true">
-                        <DashboardIcon Name="chevron-down" />
-                    </button>
-                    @if (menuOpen)
+                <MenuButton Label="@("Actions for " + DisplayValueHelper.FormatKey(Row.JobGroup, Row.JobName))"
+                            TestId="timeline-job-actions"
+                            @ref="_menu">
+                    @if (menu.Run)
                     {
-                        <div class="qz-timeline-actions-menu" @onclick:stopPropagation="true">
-                            @if (menu.Run)
-                            {
-                                <button type="button" @onclick="OnRunClickedAsync">Trigger now</button>
-                            }
-                            @if (menu.Resume)
-                            {
-                                <button type="button" @onclick="OnResumeClickedAsync">Resume</button>
-                            }
-                            else if (menu.Pause)
-                            {
-                                <button type="button" @onclick="OnPauseClicked">Pause</button>
-                            }
-                            @if (menu.Delete)
-                            {
-                                <button type="button" class="qz-timeline-actions-danger" @onclick="OnDeleteClicked">Delete</button>
-                            }
-                        </div>
+                        <MenuItem OnClick="OnRunClickedAsync">Trigger now</MenuItem>
                     }
-                </div>
+                    @if (menu.Resume)
+                    {
+                        <MenuItem OnClick="OnResumeClickedAsync">Resume</MenuItem>
+                    }
+                    else if (menu.Pause)
+                    {
+                        <MenuItem OnClick="OnPauseClicked">Pause</MenuItem>
+                    }
+                    @if (menu.Delete)
+                    {
+                        <MenuItem OnClick="OnDeleteClicked">Delete</MenuItem>
+                    }
+                </MenuButton>
             }
         </div>
     </div>

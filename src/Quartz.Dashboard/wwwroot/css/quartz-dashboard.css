@@ -6054,16 +6054,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.qz-timeline-menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 5;
-    padding: 0;
-    border: none;
-    background: transparent;
-    cursor: default;
-}
-
 /* The Timeline's controls are the shared filter card's; its summary's figures tick, so they keep their width. */
 .qz-timeline-summary {
     margin: 0;
@@ -6423,84 +6413,26 @@ a.qz-timeline-chip:hover {
     overflow: visible;
 }
 
-.qz-timeline-actions {
-    position: relative;
+/* A job's or a trigger's MenuButton, beside its name: no taller than the name's chip, so the row keeps its height.
+   Its list is the shared popover, which the Timeline's sticky header and scroll box do not clip. */
+.qz-timeline-job-heading .qz-menu,
+.qz-timeline-field-name .qz-menu {
     flex: 0 0 auto;
 }
 
-.qz-timeline-actions-open {
-    z-index: 6;
-}
-
-.qz-timeline-actions-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.15rem;
-    height: 1.15rem;
+.qz-timeline-job-heading .qz-menu-button,
+.qz-timeline-field-name .qz-menu-button {
+    width: 1.5rem;
+    height: 1.5rem;
     min-height: 0;
     padding: 0;
-    border: none;
     border-radius: var(--qz-radius-sm);
-    background: transparent;
-    color: var(--qz-color-text-muted);
-    box-shadow: none;
-    cursor: pointer;
-    line-height: 0;
 }
 
-.qz-timeline-actions-btn .qz-icon {
+.qz-timeline-job-heading .qz-menu-button .qz-icon,
+.qz-timeline-field-name .qz-menu-button .qz-icon {
     width: 14px;
     height: 14px;
-}
-
-.qz-timeline-actions-btn:hover,
-.qz-timeline-actions-open .qz-timeline-actions-btn {
-    background: var(--qz-color-surface-hover);
-    border-color: var(--qz-color-border-strong);
-    color: var(--qz-color-text);
-    transform: none;
-    box-shadow: none;
-}
-
-.qz-timeline-actions-menu {
-    position: absolute;
-    top: calc(100% + 0.2rem);
-    right: 0;
-    z-index: 6;
-    min-width: 9rem;
-    display: flex;
-    flex-direction: column;
-    padding: 0.25rem;
-    background: var(--qz-color-surface);
-    border: 1px solid var(--qz-color-border-strong);
-    border-radius: var(--qz-radius-md);
-    box-shadow: var(--qz-shadow-md);
-}
-
-/* Opens above the chevron when the page measured no room below (last rows). */
-.qz-timeline-actions-up .qz-timeline-actions-menu {
-    top: auto;
-    bottom: calc(100% + 0.2rem);
-}
-
-.qz-timeline-actions-menu button {
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: var(--qz-radius-sm);
-    padding: 0.35rem 0.5rem;
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-}
-
-.qz-timeline-actions-menu button:hover {
-    background: var(--qz-color-surface-hover);
-}
-
-.qz-timeline-actions-danger {
-    color: var(--qz-color-danger);
 }
 
 .qz-timeline-field-name ::deep .qz-state-indicator {
