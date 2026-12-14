@@ -26,11 +26,11 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
     }
     else if (_calendar is null)
     {
-        <p class="qz-muted">Calendar not found.</p>
+        <p class="qz-muted" data-qz-main>Calendar not found.</p>
     }
     else
     {
@@ -78,11 +78,11 @@
         @if (_editing && CanEdit)
         {
             @* The editor holds the type, the zone and the rules, so the view of them is not drawn twice. *@
-            <CalendarEditor Calendar="@_calendar" CalendarName="@CalendarName" UsedBy="@_usedBy" ReturnFocusFallback="@_heading" OnSaved="OnCalendarSavedAsync" OnCancel="StopEditing" />
+            <CalendarEditor Main="true" Calendar="@_calendar" CalendarName="@CalendarName" UsedBy="@_usedBy" ReturnFocusFallback="@_heading" OnSaved="OnCalendarSavedAsync" OnCancel="StopEditing" />
         }
         else
         {
-            <CalendarExclusions Calendar="@_calendar" From="@_readAt" />
+            <CalendarExclusions Main="true" Calendar="@_calendar" From="@_readAt" />
         }
 
         @if (_baseChain.Count > 0)

@@ -1,0 +1,61 @@
+# Dashboard UI
+
+How a page of `Quartz.Dashboard` is laid out, and what holds it. The stylesheet's own comments say why each
+rule of `quartz-dashboard.css` is the way it is; this document is about a page's order and weight.
+
+`AGENTS.md` states each rule here in brief and routes to this document, which holds the full text
+and wins where the two differ.
+
+## Page anatomy
+
+**Every page leads with what the visitor came for.** A page added feature by feature ends with its content
+under its notes, its tiles and its rare actions: the History listing once started 1,023 px down.
+
+1. **One main content.** A page names one: a listing, a chart, the thing a detail page is about. Its element
+   carries `data-qz-main`.
+2. **Every settled state has exactly one.** The content, or what stands in for it: an `EmptyState`, an
+   `ErrorAlert`, a refusal, a "not found". `EmptyState`, `ErrorAlert`, `CalendarExclusions` and `CalendarEditor`
+   take `Main="true"` for that. A loading line carries none: the marker is what says the page has settled.
+3. **It starts on the first screen.** At 1440×900 the main content starts within 300 px of the window's top,
+   or within 340 px under a `FilterCard` of two rows. Only the page's own controls stand above it.
+4. **A notice that stays may push it down.** The budget is measured on the quiet page: the rows of the
+   notices listed below are subtracted.
+5. **A number is said once.** A figure a chart's header already gives is not a tile as well.
+
+## Shapes
+
+A page is one of three. A new page takes the shape of its kind, built from the same parts.
+
+| Shape | Pages | Layout |
+|---|---|---|
+| List | Jobs, Triggers, Calendars, Schedulers, History, Agenda, Action Log | `PageHeader`, a `FilterCard`, then the listing |
+| Detail | Job, Trigger, Calendar, Execution | `PageHeader`, the summary line with the key, the actions, then the thing itself |
+| Monitor | Overview, Currently Executing, Cluster, Timeline, Live Logs | `PageHeader`, what needs attention, then the rest |
+
+## Notices that stay visible
+
+Each changes how to read what is on screen, so it is drawn whole and is never folded, moved behind a
+control or cut:
+
+- The Agenda's fidelity sentence and its "first 1,000 fires" warning.
+- The Cluster page's "not clustered" note, and its mixed-versions warning.
+- The Overview's sentence for a window onto an attached store, and for a cluster.
+- "This node's runs only" (`HistoryScopeNote`) on History and the Timeline.
+- "Declared at start-up" (`DeclaredAtStartupNote`) in every editor of a trigger.
+- A refusal, and the outcome or the error of an action the visitor took.
+
+## Widths
+
+The dashboard is an operator's desktop tool. A change is checked at 1440, 1280, 1024 and 768 px wide, in
+both themes. **Phone widths are not a target**: the stylesheet's phone rules keep a page usable there, and
+nothing is designed, measured or reported for them.
+
+## What holds it
+
+| Guard | Holds |
+|---|---|
+| `PageAnatomyTest` | Each of the sixteen pages has one `[data-qz-main]` once it has read, one when its reads fail, and none while it reads |
+| `DashboardStylesheetTest.EveryPageDrawsItsTitleWithThePageHeader` | Every page draws its title with `PageHeader` and marks a main content |
+| `DashboardStylesheetTest.ThemeTokensPassAA` | Every colour pair a page draws passes WCAG AA in the four theme blocks |
+| A page's own bunit test | What precedes the main content in document order |
+| `quartz-ui-verifier` | Where `[data-qz-main]` starts in a real browser. bunit sees order, not pixels |

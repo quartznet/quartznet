@@ -29,14 +29,14 @@
     }
     else if (State.HistoryUnavailable)
     {
-        <p class="qz-muted" data-testid="timeline-history-unavailable">
+        <p class="qz-muted" data-testid="timeline-history-unavailable" data-qz-main>
             This scheduler runs in another process and its Quartz HTTP API does not serve execution
             history. Upgrade that host to see finished runs on the timeline.
         </p>
     }
     else if (!string.IsNullOrWhiteSpace(State.Error))
     {
-        <ErrorAlert Message="@State.Error" OnRetry="LoadTimelineAsync" />
+        <ErrorAlert Main="true" Message="@State.Error" OnRetry="LoadTimelineAsync" />
     }
     else
     {

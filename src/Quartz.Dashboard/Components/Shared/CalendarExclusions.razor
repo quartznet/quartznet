@@ -6,7 +6,7 @@
    and what it excludes next. Its time zone is said beside them, because every day and time here is read in it.
    A type of the application's own is named and not read: its rules are its code's. The base calendars it is
    layered over are the page's to draw, each with one of these. *@
-<div class="qz-calendar-exclusions" data-testid="calendar-exclusions">
+<div class="qz-calendar-exclusions" data-testid="calendar-exclusions" data-qz-main="@Main">
     <table class="qz-table qz-calendar-facts" data-testid="calendar-facts">
         <tbody>
             <tr>
@@ -132,6 +132,13 @@
 </div>
 
 @code {
+    /// <summary>
+    /// Whether this is the page's main content, as on Calendar Detail (maintainers/dashboard-ui.md): it then carries the
+    /// <c>data-qz-main</c> marker the content would.
+    /// </summary>
+    [Parameter]
+    public bool Main { get; set; }
+
     private CalendarKind _kind;
     private TimeZoneInfo? _timeZone;
 

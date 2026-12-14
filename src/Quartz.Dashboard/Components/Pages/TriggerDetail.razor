@@ -33,11 +33,11 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
     }
     else if (_trigger is null)
     {
-        <p class="qz-muted">Trigger not found.</p>
+        <p class="qz-muted" data-qz-main>Trigger not found.</p>
     }
     else
     {
@@ -140,7 +140,7 @@
                 .OrderBy(static check => check.Verdict == DiagnosisVerdict.Problem ? 0 : 1)
                 .ToList();
             List<DiagnosisCheck> others = checks.Where(static check => !check.HoldsBack).ToList();
-            <section class="qz-section qz-diagnosis" data-testid="trigger-diagnosis">
+            <section class="qz-section qz-diagnosis" data-testid="trigger-diagnosis" data-qz-main>
                 <h2>Why isn't it firing?</h2>
                 @if (findings.Count == 0)
                 {
@@ -179,7 +179,7 @@
             </section>
         }
 
-        <div class="qz-table-scroll">
+        <div class="qz-table-scroll" data-qz-main="@(_diagnosisFacts is null)">
         <table class="qz-table qz-properties-table">
             <tbody>
                 <tr><th>Type</th><td>@TriggerDisplay.TypeName(_trigger)</td></tr>

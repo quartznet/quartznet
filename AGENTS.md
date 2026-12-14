@@ -16,6 +16,7 @@ row names before writing code there. Where the two differ, the document wins.
 | `QuartzSchedulerThread`, `JobRunShell`, hosting and DI, `AddQuartz`, `QuartzSchedulerBuilder`, health checks, Aspire, legacy `quartz.*` keys, serializers, telemetry | [architecture.md](maintainers/architecture.md) |
 | An `IL2xxx` or `IL3xxx` warning, reflection, feature switches | [architecture.md](maintainers/architecture.md): "Trimming and AOT" |
 | Job stores, ADO.NET delegates, the database scripts, migrations | [persistence.md](maintainers/persistence.md) |
+| A dashboard page or component: what leads it, its states, its actions, its widths | [dashboard-ui.md](maintainers/dashboard-ui.md) |
 | Tests, coverage, benchmarks | [testing.md](maintainers/testing.md) |
 | Documentation pages and samples, package readmes, generated pages, the public API baselines, the migration guide | [documentation.md](maintainers/documentation.md), and `CONTRIBUTING.md`, "Writing style", for prose |
 | Porting between `3.x` and `main`, a `4.N.x` patch, release notes, tags | [branches-and-releases.md](maintainers/branches-and-releases.md) |

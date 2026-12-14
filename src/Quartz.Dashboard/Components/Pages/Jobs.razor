@@ -39,7 +39,7 @@
 
     @* Where focus goes when the control that had it is gone: a row's Delete takes its row away, and focus must not
        fall to the page's body. *@
-    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed jobs" data-testid="job-results" @ref="_results">
+    <section class="qz-focus-region qz-listing-results" tabindex="-1" aria-label="Listed jobs" data-testid="job-results" data-qz-main="@(!_isLoading)" @ref="_results">
     @if (_isLoading)
     {
         <LoadingSpinner />

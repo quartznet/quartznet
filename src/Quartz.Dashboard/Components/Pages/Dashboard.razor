@@ -34,11 +34,11 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="() => LoadDataAsync()" />
     }
     else if (_schedulerIsNotCreated)
     {
-        <p class="qz-muted">
+        <p class="qz-muted" data-qz-main>
             This scheduler is registered but has not been created, so there is nothing to show for it yet.
             <a href="@DashboardLink.To(Options.Value, "schedulers")">See every scheduler this process knows about</a>.
         </p>

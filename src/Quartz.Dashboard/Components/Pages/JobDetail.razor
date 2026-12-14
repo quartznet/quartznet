@@ -30,11 +30,11 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
+        <ErrorAlert Main="true" Message="@_error" NotFound="@_notFound" OnRetry="() => LoadDataAsync()" />
     }
     else if (_job is null)
     {
-        <p class="qz-muted">Job not found.</p>
+        <p class="qz-muted" data-qz-main>Job not found.</p>
     }
     else
     {
@@ -69,7 +69,7 @@
             </div>
         }
 
-        <div class="qz-table-scroll">
+        <div class="qz-table-scroll" data-qz-main>
             <table class="qz-table">
                 <tbody>
                     <tr><th>Type</th><td>@_job.JobType</td></tr>

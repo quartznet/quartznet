@@ -191,31 +191,31 @@
     {
         @* The target serves history, just not these filters: an older host would answer with rows they
            exclude, so the read is refused rather than shown as though it were filtered. *@
-        <p class="qz-muted" data-testid="history-filter-unsupported">@_filterUnsupported</p>
+        <p class="qz-muted" data-testid="history-filter-unsupported" data-qz-main>@_filterUnsupported</p>
     }
     else if (_historyUnavailable)
     {
         @* Not an error: the scheduler is answering, and what it is saying is that it keeps no history a
            reader here can ask for. A retry button would invite a reader to try again for something that
            will not arrive. *@
-        <p class="qz-muted" data-testid="history-unavailable">
+        <p class="qz-muted" data-testid="history-unavailable" data-qz-main>
             This scheduler runs in another process and its Quartz HTTP API does not serve execution
             history. Upgrade that host to read what it has run here.
         </p>
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="LoadDataAsync" />
     }
     else if (_totalCount == 0 && HasFilters)
     {
-        <EmptyState Icon="search-x" Title="No matching runs" Text="No execution history matched the current filters.">
+        <EmptyState Main="true" Icon="search-x" Title="No matching runs" Text="No execution history matched the current filters.">
             <button type="button" class="qz-button" @onclick="ClearFiltersAsync">Clear filters</button>
         </EmptyState>
     }
     else if (_totalCount == 0)
     {
-        <EmptyState Icon="history" Title="No runs yet" Text="No execution history yet. Run a job to populate history." />
+        <EmptyState Main="true" Icon="history" Title="No runs yet" Text="No execution history yet. Run a job to populate history." />
     }
     else
     {
@@ -253,7 +253,7 @@
 
         @* qz-history-table fixes every column's width but the two keys', which share the rest and wrap a long key
            rather than cut it. Below the width that gives each key its floor, the table scrolls inside its card. *@
-        <div class="qz-table-scroll qz-history-scroll">
+        <div class="qz-table-scroll qz-history-scroll" data-qz-main>
         <table class="qz-table qz-history-table">
             <thead>
                 <tr>

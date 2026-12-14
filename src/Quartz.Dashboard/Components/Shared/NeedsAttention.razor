@@ -14,7 +14,7 @@
    History's thirty. The jobs are GetJobHealth's answer (#4502): failing, a trigger in ERROR, or no success within the
    job's window. A source that cannot give it, a host older than 4.10 or a client of your own, gets the 4.9 failing
    jobs instead. A part whose source cannot answer is left out, as the Jobs page leaves out its columns. *@
-<section class="qz-section qz-needs-attention" data-testid="needs-attention">
+<section class="qz-section qz-needs-attention" data-testid="needs-attention" data-qz-main>
     <AutoRefresh Every="TimeSpan.FromSeconds(5)" Refresh="RefreshAsync" />
     <AutoRefresh Every="StatisticsRefreshInterval" Refresh="RefreshStatisticsAsync" />
     <h2>Needs attention</h2>

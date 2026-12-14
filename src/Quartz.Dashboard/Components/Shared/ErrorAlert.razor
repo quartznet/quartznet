@@ -3,7 +3,7 @@
    not filled red: it is a way on, not a danger. *@
 @if (!string.IsNullOrWhiteSpace(Message))
 {
-    <div class="qz-error-alert" role="alert">
+    <div class="qz-error-alert" role="alert" data-qz-main="@Main">
         <DashboardIcon Name="circle-alert" Class="qz-alert-icon" />
         <span>@Message</span>
         @if (OnRetry.HasDelegate && !NotFound)
@@ -19,6 +19,13 @@
 @code {
     [Parameter]
     public string? Message { get; set; }
+
+    /// <summary>
+    /// Whether this stands in for the page's main content (maintainers/dashboard-ui.md): it then carries the
+    /// <c>data-qz-main</c> marker the content would.
+    /// </summary>
+    [Parameter]
+    public bool Main { get; set; }
 
     [Parameter]
     public string? RetryText { get; set; } = "Retry";

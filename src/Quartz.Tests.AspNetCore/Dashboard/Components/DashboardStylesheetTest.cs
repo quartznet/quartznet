@@ -286,7 +286,7 @@ public class DashboardStylesheetTest
 
     /// <summary>
     /// Every page of the dashboard draws its title with PageHeader, so the title, the description and the actions are in
-    /// the same places on all of them.
+    /// the same places on all of them, and marks its main content, which <see cref="PageAnatomyTest" /> counts.
     /// </summary>
     [Test]
     public void EveryPageDrawsItsTitleWithThePageHeader()
@@ -301,6 +301,8 @@ public class DashboardStylesheetTest
             .Select(Path.GetFileName).Should().BeEmpty("each page's title is the PageHeader's");
         files.Where(static file => Regex.IsMatch(File.ReadAllText(file), @"<h1[\s>]"))
             .Select(Path.GetFileName).Should().BeEmpty("no page draws a title of its own");
+        files.Where(static file => !Regex.IsMatch(File.ReadAllText(file), @"data-qz-main|\bMain=""true"""))
+            .Select(Path.GetFileName).Should().BeEmpty("each page marks its main content, or what stands in for it (maintainers/dashboard-ui.md)");
     }
 
     /// <summary>

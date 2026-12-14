@@ -34,18 +34,18 @@
     }
     else if (_historyUnavailable)
     {
-        <p class="qz-muted" data-testid="execution-unavailable">
+        <p class="qz-muted" data-testid="execution-unavailable" data-qz-main>
             This scheduler runs in another process and its Quartz HTTP API does not serve single executions.
             Upgrade that host to read an execution's captured log here.
         </p>
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+        <ErrorAlert Main="true" Message="@_error" OnRetry="LoadDataAsync" />
     }
     else if (_entry is null)
     {
-        <p class="qz-muted" data-testid="execution-not-found">
+        <p class="qz-muted" data-testid="execution-not-found" data-qz-main>
             Execution not found. It may have been trimmed from the history since the listing was read.
         </p>
     }
@@ -81,7 +81,7 @@
         }
 
         @* Every value here can be a caller's or a job's text with no break point, so the cells wrap (qz-execution-table). *@
-        <table class="qz-table qz-execution-table">
+        <table class="qz-table qz-execution-table" data-qz-main>
             <tbody>
                 <tr><th>Job</th><td><KeyBadge GroupName="@_entry.JobGroup" ItemName="@_entry.JobName" /></td></tr>
                 <tr><th>Trigger</th><td><KeyBadge GroupName="@_entry.TriggerGroup" ItemName="@_entry.TriggerName" /></td></tr>
