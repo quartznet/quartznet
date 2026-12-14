@@ -333,6 +333,28 @@ public class RAMJobStoreQueryTest
     }
 
     /// <summary>
+    /// A job filter is read off the job's own triggers rather than every group's (#4603), and the other filters
+    /// still apply to them, the group's among them.
+    /// </summary>
+    [Test]
+    public async Task QueryTriggers_FiltersByJobAndGroup()
+    {
+        IJobDetail job = await AddJob("j1", "g");
+        IJobDetail other = await AddJob("j2", "g");
+        await AddTrigger("t1", "first", job.Key);
+        await AddTrigger("t2", "second", job.Key);
+        await AddTrigger("t3", "first", other.Key);
+
+        PagedResult<TriggerHeader> exact = await store.QueryTriggers(new TriggerQuery { Job = job.Key, Group = GroupMatcher<TriggerKey>.GroupEquals("first") });
+        PagedResult<TriggerHeader> prefixed = await store.QueryTriggers(new TriggerQuery { Job = job.Key, Group = GroupMatcher<TriggerKey>.GroupStartsWith("sec") });
+        PagedResult<TriggerHeader> unknownJob = await store.QueryTriggers(new TriggerQuery { Job = new JobKey("none", "g") });
+
+        exact.Items.Select(x => x.Key.Name).Should().Equal(["t1"]);
+        prefixed.Items.Select(x => x.Key.Name).Should().Equal(["t2"]);
+        unknownJob.Items.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// The filter behind the health check's stale-firing reading: with an instant in the past it is the
     /// overdue set, and the boundary is exclusive so a trigger due exactly then is not yet late.
     /// </summary>

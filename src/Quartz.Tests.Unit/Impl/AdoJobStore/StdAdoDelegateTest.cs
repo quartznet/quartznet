@@ -222,6 +222,52 @@ public class StdAdoDelegateTest
         Assert.That(trigger, Is.Null);
     }
 
+    /// <summary>
+    /// A blob trigger whose trigger row is still there when its blob row is not has lost its blob row, and the
+    /// read says so, where it answered that there was no such trigger (#4603).
+    /// </summary>
+    [Test]
+    public async Task ABlobTriggerStillStoredWithoutItsBlobRowFailsTheRead()
+    {
+        IDbProvider dbProvider = A.Fake<IDbProvider>();
+        DbCommand command = A.Fake<StubCommand>();
+        A.CallTo(() => dbProvider.Metadata).Returns(new DbMetadata());
+        A.CallTo(() => dbProvider.CreateCommand()).Returns(command);
+
+        DbDataReader dataReader = FakeReader();
+        A.CallTo(command).Where(x => x.Method.Name == "ExecuteDbDataReaderAsync")
+            .WithReturnType<Task<DbDataReader>>()
+            .Returns(dataReader);
+        A.CallTo(command).Where(x => x.Method.Name == "get_DbParameterCollection")
+            .WithReturnType<DbParameterCollection>()
+            .Returns(new StubParameterCollection());
+        A.CallTo(() => command.CommandText).Returns("");
+        A.CallTo(command).Where(x => x.Method.Name == "CreateDbParameter")
+            .WithReturnType<DbParameter>()
+            .Returns(new SqlParameter());
+
+        StdAdoDelegate adoDelegate = new();
+        adoDelegate.Initialize(new DriverDelegateContext
+        {
+            TablePrefix = "QRTZ_",
+            InstanceId = "TESTSCHED",
+            SchedulerName = "INSTANCE",
+            TypeLoader = new SimpleTypeLoader(),
+            UseProperties = false,
+            DbProvider = dbProvider
+        });
+
+        // The trigger row, no blob row, and the trigger row again when the read looks for it.
+        DescribeTriggerRow(dataReader, AdoConstants.TriggerTypeBlob);
+        A.CallTo(() => dataReader.ReadAsync(CancellationToken.None)).ReturnsNextFromSequence(true, false, true);
+
+        ConnectionAndTransactionHolder conn = new(A.Fake<DbConnection>(), A.Fake<DbTransaction>());
+        Func<Task> select = () => adoDelegate.SelectTrigger(conn, new TriggerKey("test")).AsTask();
+
+        (await select.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain("'DEFAULT.test'").And.Contain("BLOB").And.Contain("QRTZ_BLOB_TRIGGERS");
+    }
+
     [Test]
     public async Task TestSelectSimpleTriggerWithExceptionWithExtendedProps()
     {
@@ -280,16 +326,14 @@ public class StdAdoDelegateTest
         A.CallTo(() => dataReader[AdoConstants.ColumnTriggerType]).Returns(AdoConstants.TriggerTypeSimple);
         A.CallTo(() => dataReader[A<string>._]).Returns("1");
 
-        try
-        {
-            var conn = new ConnectionAndTransactionHolder(connection, transaction);
-            await adoDelegate.SelectTrigger(conn, new TriggerKey("test"));
-            Assert.Fail("Trigger selection should result in exception");
-        }
-        catch (InvalidOperationException e)
-        {
-            Assert.That(e, Is.SameAs(exception));
-        }
+        ConnectionAndTransactionHolder conn = new(connection, transaction);
+        Func<Task> select = () => adoDelegate.SelectTrigger(conn, new TriggerKey("test")).AsTask();
+
+        // The trigger is still stored, so its type row is missing: the read names the trigger, and keeps the type's
+        // own failure (#4603).
+        InvalidOperationException thrown = (await select.Should().ThrowAsync<InvalidOperationException>()).Which;
+        thrown.InnerException.Should().BeSameAs(exception);
+        thrown.Message.Should().Contain("'DEFAULT.test'");
 
         A.CallTo(() => persistenceDelegate.LoadExtendedTriggerProperties(A<ConnectionAndTransactionHolder>.Ignored, A<TriggerKey>.Ignored, CancellationToken.None)).MustHaveHappened();
     }

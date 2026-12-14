@@ -1241,8 +1241,15 @@ internal sealed class QuartzScheduler
         ValidateState();
 
         bool result = false;
-        var triggers = await GetTriggersOfJob(jobKey, cancellationToken).ConfigureAwait(false);
-        foreach (ITrigger trigger in triggers)
+
+        // The keys of the job's triggers, which a listing reads without turning a row back into a trigger: a trigger
+        // whose stored row cannot be read is deleted with its job, where reading the triggers failed the delete and
+        // left the job stored (#4603).
+        PagedResult<TriggerHeader> triggers = await resources.JobStore.QueryTriggers(
+            new TriggerQuery { Job = jobKey, Take = PagedQuery.All },
+            cancellationToken).ConfigureAwait(false);
+
+        foreach (TriggerHeader trigger in triggers.Items)
         {
             // A trigger listed above can be gone by now: a one-shot trigger that finished its last firing removes
             // itself, and another caller or node can remove one. Gone is what the delete wants, so it goes on (#322).

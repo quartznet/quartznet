@@ -85,6 +85,25 @@ public sealed class UnreadableStoredTriggerSqliteTest : UnreadableStoredTriggerS
             "the next round meets no unreadable row at all");
     }
 
+    /// <summary>
+    /// A trigger whose row in its type table is missing cannot be read either, and is parked the same way, with
+    /// a reason that names the trigger, its type and the table (#4603).
+    /// </summary>
+    [Test]
+    public async Task AnAcquisitionRoundStoresATriggerWithoutItsTypeRowErrorAndAcquiresTheOthers()
+    {
+        await ScheduleOneOff("orphaned", Epoch.AddSeconds(1));
+        await ScheduleOneOff("healthy", Epoch.AddSeconds(2));
+        await DeleteSimpleTriggerRow("orphaned");
+
+        List<IOperableTrigger> acquired = await Store.AcquireNextTriggers(Request());
+
+        acquired.Select(x => x.Key.Name).Should().Equal(["healthy"]);
+        (await StateOf("orphaned")).Should().Be("ERROR");
+        Logs.Entries.Single(x => x.EventId.Id == UnreadableTriggerParkedInError).Exception!.Message
+            .Should().Contain($"'{Group}.orphaned'").And.Contain("SIMPLE").And.Contain("QRTZ_SIMPLE_TRIGGERS");
+    }
+
     [Test]
     public async Task ARoundOfOneUnreadableTriggerParksItWithoutFailing()
     {
@@ -273,6 +292,17 @@ public abstract class UnreadableStoredTriggerSqliteTestBase
         command.Parameters.AddWithValue("@name", name);
         command.Parameters.AddWithValue("@next", nextFireTime.UtcTicks);
         (await command.ExecuteNonQueryAsync()).Should().Be(2, "the premise: both rows of the trigger are rewritten");
+    }
+
+    /// <summary>Takes a simple trigger's row out of its type table, as a damaged file can (#4603).</summary>
+    protected async Task DeleteSimpleTriggerRow(string name)
+    {
+        await using SqliteConnection connection = new(database.ConnectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM QRTZ_SIMPLE_TRIGGERS WHERE TRIGGER_NAME = @name";
+        command.Parameters.AddWithValue("@name", name);
+        (await command.ExecuteNonQueryAsync()).Should().Be(1, "the premise: the trigger had its type row");
     }
 
     protected async Task<string?> StateOf(string name)

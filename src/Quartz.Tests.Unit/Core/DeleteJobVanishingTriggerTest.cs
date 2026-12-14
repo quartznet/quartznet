@@ -127,7 +127,7 @@ public class DeleteJobVanishingTriggerTest
 
     /// <summary>
     /// Removes one trigger from the store right after listing it among its job's triggers, as a trigger finishing its
-    /// last firing would.
+    /// last firing would. <c>DeleteJob</c> lists them with <c>QueryTriggers</c>, which reads their keys alone (#4603).
     /// </summary>
     private sealed class TriggerRemovedAfterListingJobStore : DelegatingJobStore
     {
@@ -137,9 +137,9 @@ public class DeleteJobVanishingTriggerTest
 
         public TriggerKey? RemoveAfterListing { get; set; }
 
-        public override async ValueTask<List<IOperableTrigger>> GetTriggersForJob(JobKey jobKey, CancellationToken cancellationToken = default)
+        public override async ValueTask<PagedResult<TriggerHeader>> QueryTriggers(TriggerQuery query, CancellationToken cancellationToken = default)
         {
-            List<IOperableTrigger> listed = await base.GetTriggersForJob(jobKey, cancellationToken);
+            PagedResult<TriggerHeader> listed = await base.QueryTriggers(query, cancellationToken);
             if (RemoveAfterListing is { } key)
             {
                 RemoveAfterListing = null;
