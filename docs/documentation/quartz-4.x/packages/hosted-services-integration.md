@@ -66,6 +66,9 @@ await builder.Build().RunAsync();
 | `AwaitApplicationStarted` | `true` | Scheduler starts only after application startup completes |
 | `StartDelay` | none | Extra delay before start; counted from startup completion with `AwaitApplicationStarted` |
 | `AutoStart` | `true` | `false`: built, initialized and bound, but not started; see [below](#a-scheduler-the-application-starts-itself) |
+| `StartFailureBehavior` | `Ignore` | What a start after the host has started does when it fails: `Ignore` logs it, `StopHost` also stops the host; see [below](#when-a-scheduler-fails-to-start) (4.11) |
+
+Set them with `AddQuartzHostedService`. Quartz binds no configuration section or `quartz.*` key to them.
 
 Without `WaitForJobsToComplete`, the host stops while jobs are still running. Whether running jobs are also
 asked to stop is the scheduler's `ShutdownJobInterruption` setting.
@@ -116,6 +119,45 @@ builder.AddQuartzHostedService("reporting", options => options.AutoStart = false
   the hosted service, a scheduler the application does not shut down itself is shut down when its container
   is disposed: after the host's shutdown window, and without waiting for its jobs.
 - It is per scheduler: the example defers `reporting` and leaves the others to start with the host.
+
+## When a scheduler fails to start
+
+Whether a failed start fails the host depends on when the scheduler starts:
+
+| The scheduler | Starts | A failed start |
+|---|---|---|
+| `AwaitApplicationStarted = true` (the default), or with a `StartDelay` | After the host has started; the host does not wait for it | Logged as event [`4038`](../log-events.md), with the scheduler's name and the exception. Then as `StartFailureBehavior` says |
+| `AwaitApplicationStarted = false`, no `StartDelay` | Inside the host's start, in registration order | Fails the host's start: `StartAsync` throws. The schedulers after it are not started, and every created scheduler is shut down. `StartFailureBehavior` does not apply |
+
+`StartFailureBehavior`, per scheduler:
+
+| Value | After event `4038` |
+|---|---|
+| `Ignore` (default) | The application keeps running without the scheduler. It stays in `Created`, and nothing starts it again |
+| `StopHost` | Event `4039` (*Critical*), then `IHostApplicationLifetime.StopApplication()`. The host stops as on any other stop, shutting every scheduler down |
+
+<!-- snippet: sample_hosted_start_failure_stops_host -->
+```csharp
+builder.AddQuartz("billing", q => { });
+
+// The application is of no use without this scheduler: a start that fails after the host
+// has started stops the host, rather than leaving it running without the scheduler
+builder.AddQuartzHostedService("billing", options => options.StartFailureBehavior = SchedulerStartFailureBehavior.StopHost);
+```
+<!-- endSnippet -->
+
+- A start that fails after the host has started does not stop the other schedulers from starting.
+- A start cancelled because the host is stopping is not a failure, and is not logged.
+- `StopHost` sets no exit code. As with `BackgroundServiceExceptionBehavior.StopHost`, `RunAsync` returns
+  normally, and the process exits with the code `Main` returns.
+- Under `Ignore`, the [health check](#health-checks) reports the scheduler *unhealthy*.
+- `scheduler.Start()` retries a start in full only after a refused one (`SchedulerStartRefusedException`).
+  After any other failure, the retry skips the store's start-up work, such as recovery: restart the
+  application instead.
+- Before 4.11 such a failure was lost: the hosted service logged nothing, and with several schedulers the ones
+  after it were not started. A failed `StartDelay` start was logged only for a `SchedulerException`, as event
+  `1003`, without the scheduler's name.
+- `StartedAsync`, the hook, runs before any deferred start, so it cannot tell whether one failed.
 
 ## Health checks
 

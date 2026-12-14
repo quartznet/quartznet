@@ -64,6 +64,19 @@ public static class HostedServicesSamples
         #endregion
     }
 
+    public static void StopTheHostWhenAStartFails(IHostApplicationBuilder builder)
+    {
+        #region sample_hosted_start_failure_stops_host
+
+        builder.AddQuartz("billing", q => { });
+
+        // The application is of no use without this scheduler: a start that fails after the host
+        // has started stops the host, rather than leaving it running without the scheduler
+        builder.AddQuartzHostedService("billing", options => options.StartFailureBehavior = SchedulerStartFailureBehavior.StopHost);
+
+        #endregion
+    }
+
     public static void HealthCheck(IHostApplicationBuilder builder)
     {
         #region sample_hosted_health_check
