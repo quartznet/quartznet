@@ -46,7 +46,8 @@ public static class TriggerFiringOriginExtensions
     /// </summary>
     /// <remarks>
     /// The origin <see cref="FiringOccurrence.Origin" /> names when the trigger fires. A backfill of a manual
-    /// firing carries both marks and is a backfill.
+    /// firing carries both marks and is a backfill. A cluster's recovery trigger carries the data of the trigger
+    /// it recovers, so it answers the same origin and requester, as its firing does.
     /// </remarks>
     /// <param name="trigger">The trigger, as a store or <see cref="IScheduler.GetTrigger" /> handed it back.</param>
     /// <exception cref="ArgumentNullException"><paramref name="trigger" /> is <see langword="null" />.</exception>
