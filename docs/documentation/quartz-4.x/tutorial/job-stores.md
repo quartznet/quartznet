@@ -511,8 +511,12 @@ so they apply only the ages they state:
 
 * `Retention` set to 24 hours, its default, states nothing: configuration binding writes it back whether or not
   a key names it. The dashboard's `HistoryRetention`, changed from its default, states it.
-* Every other process, started or not, reads by its own ages as above. A process that only reads says so with
-  `UseClusterObserver()`.
+* To state exactly 24 hours, name every result in `RetentionByResult`, and `MisfireRetention`, at 24 hours.
+* **Its history store refuses writes.** `AddExecution` and `AddMisfire` throw `NotSupportedException`, saying it
+  only reads and why. A write would start this process sweeping the nodes' rows by its own ages. Quartz never
+  writes through it: an observer never starts, so it runs, misfires and skips nothing.
+* Every other process, started or not, reads by its own ages as above, and writes. A process that only reads says
+  so with `UseClusterObserver()`.
 
 ### Joining an existing transaction
 

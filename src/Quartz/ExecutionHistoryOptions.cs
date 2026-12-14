@@ -51,7 +51,9 @@ public sealed class ExecutionHistoryOptions
     /// attached store — writes and sweeps nothing, so what it shows is what the writing nodes keep. It
     /// applies an age only where it stated one: this, changed from its default, an entry of
     /// <see cref="RetentionByResult" />, or <see cref="MisfireRetention" />. Set to 24 hours, its default,
-    /// this states nothing.
+    /// this states nothing; to state exactly 24 hours, name every result in <see cref="RetentionByResult" />,
+    /// and <see cref="MisfireRetention" />, at 24 hours. Its history store refuses writes, so it never sweeps
+    /// the nodes' rows by these bounds.
     /// </para>
     /// </remarks>
     public TimeSpan Retention

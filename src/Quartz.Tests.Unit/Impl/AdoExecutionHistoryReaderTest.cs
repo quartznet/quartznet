@@ -208,6 +208,59 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
         (await Executions(history)).TotalCount.Should().Be(2,
             "an observer never starts, so it never writes or sweeps, and its default hides nothing");
         history.Should().BeOfType<AdoExecutionHistoryStore>().Which.OnlyReads.Should().BeTrue();
+
+        await ReadOnlyHistory.EveryWriteIsRefused(history, SchedulerName, $"its scheduler '{SchedulerName}' is a cluster observer");
+        (await RowCount()).Should().Be(2, "a refused write writes nothing");
+    }
+
+    [Test]
+    public async Task EveryWriteToAReaderIsRefusedAndWritesNothing()
+    {
+        await WriteAsANodeKeepingAMonth();
+        using AdoExecutionHistoryStore reader = ReaderOver(_ => { });
+
+        await ReadOnlyHistory.EveryWriteIsRefused(reader, SchedulerName, "UseClusterObserver()");
+
+        (await RowCount()).Should().Be(2, "no execution row was written");
+        (await MisfireRowCount()).Should().Be(1, "and no misfire row");
+        (await StatusRowCount()).Should().Be(1, "and no status: the node's one job is the only one");
+    }
+
+    [Test]
+    public async Task AStoreThatWritesStillAcceptsEveryWrite()
+    {
+        await WriteAsANodeKeepingAMonth();
+        using AdoExecutionHistoryStore writer = StoreOver(new SQLiteDelegate());
+
+        await writer.AddExecution(Execution(Start, "nightly") with { EntryId = "plain" });
+        await writer.AddExecution(Execution(Start, "nightly") with { EntryId = "with-trigger-status" }, triggerFinalized: false);
+        await writer.AddMisfire(Misfire(Start, "at-midnight"));
+
+        (await RowCount()).Should().Be(4, "a store without the observer flag writes, as before");
+        (await MisfireRowCount()).Should().Be(2);
+    }
+
+    /// <summary>
+    /// A refused write starts no sweep, so a reader that states a short window never trims the nodes' rows by it.
+    /// </summary>
+    /// <remarks>
+    /// The reader runs on the clock that fires timers. Had the write been taken, it would have started the sweep,
+    /// and with no check-in to defer to, the pass would have deleted both executions and the misfire, all older
+    /// than the hour this reader states once the clock moves on.
+    /// </remarks>
+    [Test]
+    public async Task AReaderNeverSweepsEvenAfterARefusedWrite()
+    {
+        await WriteAsANodeKeepingAMonth();
+        using AdoExecutionHistoryStore reader = ReaderOver(options => options.Retention = TimeSpan.FromHours(1), Clock);
+
+        await ReadOnlyHistory.EveryWriteIsRefused(reader, SchedulerName, "UseClusterObserver()");
+
+        Clock.Advance(TimeSpan.FromDays(1));
+        await reader.WaitForSweep();
+
+        (await RowCount()).Should().Be(2, "the reader never swept the nodes' executions by its own hour");
+        (await MisfireRowCount()).Should().Be(1, "nor their misfires");
     }
 
     [Test]
@@ -246,14 +299,18 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
     /// <summary>
     /// A store over the contract's database whose process is a cluster observer, bounded as the case says.
     /// </summary>
-    private AdoExecutionHistoryStore ReaderOver(Action<ExecutionHistoryOptions> configure)
+    /// <param name="configure">The reader's bounds.</param>
+    /// <param name="timeProvider">
+    /// The reader's clock: by default the contract's, but for timers, which it never fires.
+    /// </param>
+    private AdoExecutionHistoryStore ReaderOver(Action<ExecutionHistoryOptions> configure, TimeProvider? timeProvider = null)
     {
         ExecutionHistoryOptions options = new();
         configure(options);
-        return ReaderOver(Options.Create(options));
+        return ReaderOver(Options.Create(options), timeProvider);
     }
 
-    private AdoExecutionHistoryStore ReaderOver(IOptions<ExecutionHistoryOptions> options)
+    private AdoExecutionHistoryStore ReaderOver(IOptions<ExecutionHistoryOptions> options, TimeProvider? timeProvider = null)
     {
         IDbProvider dbProvider = new DbProvider("SQLite-Microsoft", database.ConnectionString);
         SQLiteDelegate driverDelegate = new();
@@ -271,7 +328,7 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
             driverDelegate,
             options,
             Options.Create(new QuartzSchedulerOptions { InstanceName = SchedulerName }),
-            new ClockWithoutHistorySweeps(Clock),
+            timeProvider ?? new ClockWithoutHistorySweeps(Clock),
             storeOptions: Options.Create(new AdoJobStoreOptions { ClusterObserver = true }));
 
         reader.OnlyReads.Should().BeTrue("the observer flag of the process's job store is what says it only reads");
@@ -282,5 +339,63 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
     {
         ExecutionStatistics statistics = await store.QueryExecutionStatistics(new ExecutionStatisticsQuery { SchedulerName = SchedulerName });
         return statistics.Buckets.Sum(bucket => bucket.RunCount);
+    }
+
+    private async Task<long> MisfireRowCount()
+    {
+        await using SqliteConnection connection = new(database.ConnectionString);
+        await connection.OpenAsync();
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM QRTZ_MISFIRE_HISTORY";
+
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
+}
+
+/// <summary>
+/// What a store that only reads answers to each write: a cluster observer's and a dashboard window's alike.
+/// </summary>
+internal static class ReadOnlyHistory
+{
+    /// <summary>
+    /// Asserts that each of the store's three writes is refused with <see cref="NotSupportedException" />, saying the
+    /// store only reads and why.
+    /// </summary>
+    /// <param name="store">The store that only reads.</param>
+    /// <param name="schedulerName">The scheduler the refused rows are for.</param>
+    /// <param name="because">A fragment of the reason the message must give.</param>
+    public static async Task EveryWriteIsRefused(IExecutionHistoryStore store, string schedulerName, string because)
+    {
+        ExecutionHistoryEntry execution = new(
+            SchedulerName: schedulerName,
+            SchedulerInstanceId: "admin",
+            JobGroup: "reports",
+            JobName: "nightly",
+            TriggerGroup: "nightly",
+            TriggerName: "at-midnight",
+            FiredAtUtc: DateTimeOffset.UtcNow,
+            Duration: TimeSpan.FromMilliseconds(5),
+            Succeeded: true,
+            ExceptionMessage: null);
+        MisfireHistoryEntry misfire = new(
+            SchedulerName: schedulerName,
+            SchedulerInstanceId: "admin",
+            TriggerGroup: "nightly",
+            TriggerName: "at-midnight",
+            JobKey: new JobKey("nightly", "reports"),
+            MisfiredAtUtc: DateTimeOffset.UtcNow,
+            ScheduledFireTimeUtc: DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        Func<Task> addExecution = async () => await store.AddExecution(execution);
+        Func<Task> addExecutionWithTriggerStatus = async () => await ((ITriggerStatusHistoryStore) store).AddExecution(execution, triggerFinalized: true);
+        Func<Task> addMisfire = async () => await store.AddMisfire(misfire);
+
+        await addExecution.Should().ThrowAsync<NotSupportedException>()
+            .WithMessage($"IExecutionHistoryStore.AddExecution is not supported: this execution history store only reads, because *{because}*");
+        await addExecutionWithTriggerStatus.Should().ThrowAsync<NotSupportedException>()
+            .WithMessage($"IExecutionHistoryStore.AddExecution is not supported: this execution history store only reads, because *{because}*");
+        await addMisfire.Should().ThrowAsync<NotSupportedException>()
+            .WithMessage($"IExecutionHistoryStore.AddMisfire is not supported: this execution history store only reads, because *{because}*");
     }
 }

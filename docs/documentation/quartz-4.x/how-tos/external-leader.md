@@ -187,7 +187,8 @@ builder.Services.AddQuartz(q =>
 * **It reads and writes by stored type name**: edits, pauses, reschedules, triggers and deletes. It need not
   reference your job assemblies.
 * **With `UseExecutionHistory()`, it shows the history the nodes keep.** It never writes or sweeps the history, so
-  it applies only the retention it states, from 4.11; its unstated 24 hours hides nothing. See
+  it applies only the retention it states, from 4.11; its unstated 24 hours hides nothing. Its history store
+  refuses `AddExecution` and `AddMisfire` with `NotSupportedException`. See
   [A process that only reads](../tutorial/job-stores.md#a-process-that-only-reads).
 * The flat key is `quartz.jobStore.clusterObserver`; in `appsettings.json`, `Quartz:JobStore:ClusterObserver`.
 

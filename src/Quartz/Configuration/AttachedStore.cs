@@ -392,7 +392,8 @@ internal sealed class AttachedStore : IAsyncDisposable
                 // and a second set of bounds nobody configured would be a page whose age limit nothing
                 // explained. A store that only reads, because a window writes and sweeps nothing: of those
                 // bounds it applies only the ages the application stated, so an unstated default never
-                // hides rows the nodes still keep (#4585).
+                // hides rows the nodes still keep (#4585), and it refuses writes, so this process never
+                // sweeps the nodes' rows by those bounds. The one store a window's history is read through.
                 History = new AdoExecutionHistoryStore(
                     provider,
                     driver,
@@ -401,7 +402,7 @@ internal sealed class AttachedStore : IAsyncDisposable
                     built.GetRequiredService<TimeProvider>(),
                     built.GetRequiredService<ILoggerFactory>())
                 {
-                    OnlyReads = true,
+                    ReadOnlyReason = $"it is a dashboard's window onto the attached store '{Target}', which runs nothing to record",
                 };
             }
 

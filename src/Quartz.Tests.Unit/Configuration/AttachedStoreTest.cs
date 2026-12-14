@@ -34,6 +34,7 @@ using Microsoft.Extensions.Options;
 using Quartz.Configuration;
 using Quartz.Extensibility;
 using Quartz.Impl.AdoJobStore;
+using Quartz.Tests.Unit.Impl;
 
 namespace Quartz.Tests.Unit.Configuration;
 
@@ -507,6 +508,36 @@ public sealed class AttachedStoreTest
         rows.TotalCount.Should().Be(shown, statedDays is null
             ? "a dashboard that stated no retention shows every row the nodes keep"
             : "a retention the dashboard's application stated is applied to what it shows");
+    }
+
+    /// <summary>
+    /// A window's history refuses every write, so the dashboard's process never records into the nodes' history
+    /// nor starts sweeping it by its own bounds.
+    /// </summary>
+    [Test]
+    public async Task AWindowsHistoryRefusesEveryWrite()
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true, history: true);
+        IExecutionHistoryStore nodeHistory = alpha.GetRequiredService<IExecutionHistoryStore>();
+        await nodeHistory.AddExecution(HistoryRow("alpha", DateTimeOffset.UtcNow.AddHours(-1)));
+
+        await using ServiceProvider application = Application(services => services.AddQuartzExecutionHistory());
+        await using AttachedStore store = new("prod", recipe =>
+        {
+            Recipe(recipe);
+            recipe.UseExecutionHistory();
+        }, application);
+        await store.Discover();
+
+        store.History.Should().BeOfType<AdoExecutionHistoryStore>().Which.OnlyReads.Should().BeTrue();
+        await ReadOnlyHistory.EveryWriteIsRefused(store.History!, "alpha", "it is a dashboard's window onto the attached store 'prod'");
+
+        PagedResult<ExecutionHistoryEntry> rows = await nodeHistory.QueryExecutions(new ExecutionHistoryQuery
+        {
+            SchedulerName = "alpha",
+            IncludeTotalCount = true,
+        });
+        rows.TotalCount.Should().Be(1, "the refused writes left the node's history as it was");
     }
 
     /// <summary>
