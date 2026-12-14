@@ -241,7 +241,7 @@ internal sealed class AttachedStore : IAsyncDisposable
 
                 try
                 {
-                    await runtime.Add(schedulerName, Recipe, SchedulerAddOptions.WithoutStarting, cancellationToken)
+                    await runtime.Add(schedulerName, quartz => Recipe(quartz, schedulerName), SchedulerAddOptions.WithoutStarting, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -295,9 +295,10 @@ internal sealed class AttachedStore : IAsyncDisposable
     }
 
     /// <summary>
-    /// What a window is: the cluster's store, no threads, and an observer's reading of the check-ins.
+    /// What a window is: the cluster's store, no threads, an observer's reading of the check-ins, and this
+    /// target's history.
     /// </summary>
-    private void Recipe(IQuartzBuilder quartz)
+    private void Recipe(IQuartzBuilder quartz, string schedulerName)
     {
         quartz.ConfigureScheduler(static options => options.InstanceId = WindowInstanceId);
 
@@ -305,6 +306,18 @@ internal sealed class AttachedStore : IAsyncDisposable
         // reaches the job store's start-up, and its recovery of the cluster's rows, before the thread
         // pool is asked for anything. The observer flag below is.
         quartz.UseThreadPool<ZeroSizeThreadPool>();
+
+        // The window's history is this target's, the one object ExecutionHistoryLookup answers for it, so its
+        // recorder, GetJobHealth and GetExecutionHistoryStore() read what the dashboard reads, by the ages the
+        // application stated, through a store that refuses writes (#4584, #4585). A store of the window's own
+        // container would know none of those ages. Registered before the store, so UseExecutionHistory()'s TryAdd
+        // keeps it; an instance, so the window's container never disposes it, and this stays its owner. The
+        // window's recorder is never told anything to write: its start is refused, and a resume applies no misfire
+        // while its scheduler is not running.
+        if (History is { } history)
+        {
+            quartz.Services.AddKeyedSingleton(schedulerName, history);
+        }
 
         quartz.UsePersistentStore(store =>
         {

@@ -144,6 +144,27 @@ public sealed class JobOutcomesSamples
         #endregion
     }
 
+    public static async Task ReachingTheHistory(IScheduler scheduler, CancellationToken cancellationToken)
+    {
+        #region sample_job_outcome_history_store
+
+        // The store the scheduler's recorder writes, or null when the scheduler keeps no history.
+        IExecutionHistoryStore? history = await scheduler.GetExecutionHistoryStore(cancellationToken);
+        if (history is null)
+        {
+            return;
+        }
+
+        // The store can hold other schedulers' rows, so every read names this one.
+        PagedResult<ExecutionHistoryEntry> latest = await history.QueryExecutions(
+            new ExecutionHistoryQuery { SchedulerName = scheduler.SchedulerName, Take = 20 },
+            cancellationToken);
+
+        #endregion
+
+        _ = latest;
+    }
+
     public static async Task ReadingAStatus(IExecutionHistoryStore history, string schedulerName)
     {
         #region sample_job_outcome_status

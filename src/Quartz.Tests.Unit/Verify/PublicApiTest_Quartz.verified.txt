@@ -2091,6 +2091,10 @@ namespace Quartz
         public SchedulerException(string message, System.Exception? innerException) { }
         public override string ToString() { }
     }
+    public static class SchedulerExecutionHistoryExtensions
+    {
+        public static System.Threading.Tasks.ValueTask<Quartz.Extensibility.IExecutionHistoryStore?> GetExecutionHistoryStore(this Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+    }
     public static class SchedulerFactoryExtensions
     {
         public static System.Threading.Tasks.ValueTask<Quartz.IScheduler> GetRequiredScheduler(this Quartz.ISchedulerFactory schedulerFactory, string schedulerName, System.Threading.CancellationToken cancellationToken = default) { }
@@ -4175,6 +4179,7 @@ namespace Quartz.Impl
     public class DelegatingScheduler : Quartz.IScheduler, System.IAsyncDisposable
     {
         // explicit interface implementation: Quartz.Impl.IBackfillingScheduler.Backfill(Quartz.TriggerKey, System.DateTimeOffset, System.DateTimeOffset, Quartz.BackfillOptions, System.Threading.CancellationToken)
+        // explicit interface implementation: Quartz.Impl.IExecutionHistoryScheduler.GetExecutionHistoryStore(System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IFireInstanceLogScheduler.ReadFireInstanceLog(Quartz.Impl.FireInstanceLogRequest, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IFiringWaitingScheduler.Watch(Quartz.TriggerKey, System.Threading.CancellationToken)
         // explicit interface implementation: Quartz.Impl.IJobHealthScheduler.GetJobHealth(Quartz.JobHealthQuery, System.Threading.CancellationToken)

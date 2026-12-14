@@ -310,6 +310,49 @@ spent one-off again throws `JobPersistenceException`: *The job (…) referenced 
 Store a job you expect to run again with `StoreDurably()`; `ScheduleJob<TJob, TInput>` already stores its job
 durably.
 
+## Reach the history
+
+`scheduler.GetExecutionHistoryStore()` hands out the store the scheduler's recorder writes (4.11). The reads on this
+page go through it:
+
+<!-- snippet: sample_job_outcome_history_store -->
+```csharp
+// The store the scheduler's recorder writes, or null when the scheduler keeps no history.
+IExecutionHistoryStore? history = await scheduler.GetExecutionHistoryStore(cancellationToken);
+if (history is null)
+{
+    return;
+}
+
+// The store can hold other schedulers' rows, so every read names this one.
+PagedResult<ExecutionHistoryEntry> latest = await history.QueryExecutions(
+    new ExecutionHistoryQuery { SchedulerName = scheduler.SchedulerName, Take = 20 },
+    cancellationToken);
+```
+<!-- endSnippet -->
+
+| The scheduler | Answers |
+|---|---|
+| With `AddQuartzExecutionHistory()`; under `QuartzSchedulerBuilder`, `q.Services.AddQuartzExecutionHistory()` | The in-memory history, the store the scheduler's container resolves |
+| With `UsePersistentStore(store => store.UseExecutionHistory())` | The [database history](../tutorial/job-stores.md#execution-history-in-the-database): every node's rows. With `UseClusterObserver()` as well, one that [only reads](../tutorial/job-stores.md#a-process-that-only-reads) |
+| Reached over HTTP or through a dashboard agent | A reader of the host's history. Its writers throw `NotSupportedException` |
+| A cluster target in the dashboard | The member it prefers. A target held across a re-election keeps its old member's |
+| A window onto a store the dashboard attached | The history the dashboard reads for it, which [only reads](../tutorial/job-stores.md#a-process-that-only-reads), when attached with `UseExecutionHistory()`; otherwise `null` |
+| No recorder, `MaxEntriesPerScheduler = 0`, or an `IScheduler` of your own | `null` |
+
+* It is the history `GetJobHealth`, `TriggerJobAndWait`, the dashboard and the HTTP API read: one history, whoever asks.
+* Name `scheduler.SchedulerName` in every query. The in-memory history keeps every scheduler of the container in one
+  store, and the database history every scheduler of the database.
+* Do not write to it. A row added there is read as a run the scheduler made, by the job's status, `GetJobHealth` and
+  the health check.
+  * A cluster observer's or a dashboard window's database history refuses the write with `NotSupportedException`:
+    it [only reads](../tutorial/job-stores.md#a-process-that-only-reads).
+  * On any other process, started or not, a write to the database history starts this process's
+    [sweep](../operations.md#who-sweeps-the-execution-history) of the shared tables, by its own
+    `ExecutionHistoryOptions`, 24 hours by default, which may delete rows the nodes still keep.
+* Do not dispose it: the recorder writes to it until the container is disposed.
+* The injected `IScheduler` builds its scheduler first if nothing has.
+
 ## Read a job's status
 
 <!-- snippet: sample_job_outcome_status -->

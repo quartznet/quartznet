@@ -541,6 +541,141 @@ public sealed class StoreAttachedTargetTest
                 + "window reads through it - in a sentence that parses");
     }
 
+    /// <summary>
+    /// The window itself answers <c>GetExecutionHistoryStore()</c> with the attached database's history, the rows
+    /// the dashboard reads for it (#4584).
+    /// </summary>
+    [Test]
+    public async Task AWindowHandsOutTheHistoryOfTheDatabaseItIsAWindowOnto()
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler);
+        await RecordExecution(node, "import");
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database);
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+
+        IExecutionHistoryStore? history = await window.GetExecutionHistoryStore();
+
+        history.Should().NotBeNull("the store was attached with UseExecutionHistory()");
+        PagedResult<ExecutionHistoryEntry> page = await history!.QueryExecutions(new ExecutionHistoryQuery { SchedulerName = ClusterScheduler });
+        page.Items.Should().ContainSingle("the node's row, in the database the window is onto")
+            .Which.Should().Match<ExecutionHistoryEntry>(entry => entry.JobName == "import" && entry.SchedulerInstanceId == NodeA);
+    }
+
+    /// <summary>
+    /// The window hands out the very history object the dashboard reads for it: the attached store's, which only
+    /// reads, so it applies only the ages the application stated (#4585). Not a store of the window's own container,
+    /// which knew no options and kept 24 hours (#4584 review). The nodes keep 30 days and the run is 3 days old: a
+    /// stated 30 days shows it, stating nothing bounds nothing and shows it, and a stated 2 days hides it, which a
+    /// store of the window's own container, knowing no stated age, would not.
+    /// </summary>
+    [TestCase(30, 1, TestName = "{m}(30 days stated)")]
+    [TestCase(null, 1, TestName = "{m}(nothing stated)")]
+    [TestCase(2, 0, TestName = "{m}(2 days stated)")]
+    public async Task AWindowHandsOutTheHistoryTheDashboardReads(int? statedRetentionDays, int expectedRows)
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler, historyRetention: TimeSpan.FromDays(30));
+        await RecordExecution(node, "import", firedAtUtc: DateTimeOffset.UtcNow.AddDays(-3));
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database, services =>
+        {
+            if (statedRetentionDays is { } days)
+            {
+                services.AddQuartzExecutionHistory(options => options.Retention = TimeSpan.FromDays(days));
+            }
+        });
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+        AttachedStores attached = dashboard.Provider.GetRequiredService<AttachedStores>();
+        IExecutionHistoryStore? lookedUp = ExecutionHistoryLookup.Find(
+            dashboard.Provider,
+            attached,
+            dashboard.Provider.GetRequiredService<IExecutionHistoryStore>(),
+            ClusterScheduler,
+            out _,
+            out _);
+
+        IExecutionHistoryStore? handedOut = await window.GetExecutionHistoryStore();
+
+        ExecutionHistoryQuery query = new() { SchedulerName = ClusterScheduler };
+        (await lookedUp!.QueryExecutions(query)).Items.Should().HaveCount(expectedRows, "what the dashboard shows of a run 3 days old");
+        (await handedOut!.QueryExecutions(query)).Items.Should().HaveCount(expectedRows,
+            "the window reads as the dashboard does, not by what a store of its own container knows");
+        handedOut.Should().BeSameAs(lookedUp, "one history for the window, whoever asks")
+            .And.BeSameAs(attached.HistoryFor(ClusterScheduler));
+        handedOut.Should().BeOfType<Quartz.Impl.AdoJobStore.AdoExecutionHistoryStore>()
+            .Which.OnlyReads.Should().BeTrue("the shared object is the attached store's, which only reads");
+    }
+
+    /// <summary>
+    /// Nothing a window does reaches its history's writers, which refuse (#4585): its start is refused before any
+    /// firing, skip or misfire could happen, and resuming a trigger whose fire time has passed applies no misfire,
+    /// because a store applies one on resume only while its scheduler runs. So its recorder is told nothing to write.
+    /// A write through the store it hands out is refused (#4584).
+    /// </summary>
+    [Test]
+    public async Task NothingAWindowDoesWritesItsHistory()
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler);
+        IScheduler nodeScheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        TriggerKey late = new("late", "nightly");
+        await nodeScheduler.ScheduleJob(TriggerBuilder.Create()
+            .WithIdentity(late)
+            .ForJob(new JobKey("nightly", "batch"))
+            .StartAt(DateTimeOffset.UtcNow.AddHours(-2))
+            .WithSimpleSchedule(x => x.WithInterval(TimeSpan.FromDays(1)).RepeatForever())
+            .Build());
+        await nodeScheduler.PauseTrigger(late);
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database);
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+        SchedulerErrors errors = new();
+        window.ListenerManager.AddSchedulerListener(errors);
+        window.ListenerManager.GetTriggerListeners().Should().Contain(listener => listener is Quartz.Impl.ExecutionHistoryPlugin,
+            "the window has a recorder, which would write a misfire it was told of");
+        DateTimeOffset? lateFireTime = (await window.GetTrigger(late))!.NextFireTimeUtc;
+
+        Func<Task> start = async () => await window.Start();
+        await start.Should().ThrowAsync<SchedulerException>("a window is a cluster observer, and its start is refused");
+        await window.ResumeTrigger(late);
+
+        (await window.GetTriggerState(late)).Should().Be(TriggerState.Normal);
+        (await window.GetTrigger(late))!.NextFireTimeUtc.Should().Be(lateFireTime, "no misfire was applied");
+        errors.Seen.Should().BeEmpty("the recorder was told of no misfire, so it wrote nothing and nothing was refused");
+
+        IExecutionHistoryStore history = (await window.GetExecutionHistoryStore())!;
+        Func<Task> write = async () => await history.AddMisfire(new MisfireHistoryEntry(
+            ClusterScheduler, AttachedStore.WindowInstanceId, late.Group, late.Name, new JobKey("nightly", "batch"), DateTimeOffset.UtcNow, lateFireTime));
+        await write.Should().ThrowAsync<NotSupportedException>().WithMessage("*window*");
+    }
+
+    private sealed class SchedulerErrors : ISchedulerListener
+    {
+        public List<string> Seen { get; } = [];
+
+        public ValueTask SchedulerError(IScheduler scheduler, SchedulerErrorContext error, CancellationToken cancellationToken = default)
+        {
+            Seen.Add(error.Message + " :: " + error.Exception?.Message);
+            return default;
+        }
+    }
+
+    /// <summary>
+    /// A window onto a store attached without <c>UseExecutionHistory()</c> hands out no history, as the dashboard
+    /// shows none for it, rather than this process's own (#4584).
+    /// </summary>
+    [Test]
+    public async Task AWindowOntoAStoreWithoutHistoryHandsOutNone()
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler);
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database, history: false);
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+
+        window.Should().NotBeNull();
+        (await window.GetExecutionHistoryStore()).Should().BeNull(
+            "the lookup refuses a window with no history rather than answering with this process's shared store");
+    }
+
     [Test]
     public async Task AWindowHasNoLiveEventStream()
     {
@@ -611,10 +746,16 @@ public sealed class StoreAttachedTargetTest
     /// A scheduler of another process: a real container, a real store, a job and a trigger in the shared
     /// database.
     /// </summary>
-    private async ValueTask<ServiceProvider> StartNode(string schedulerName)
+    private async ValueTask<ServiceProvider> StartNode(string schedulerName, TimeSpan? historyRetention = null)
     {
         ServiceCollection services = new();
         services.AddLogging();
+        if (historyRetention is { } retention)
+        {
+            // The node's own sweep starts at its first write, and would delete an older row by the default 24 hours.
+            services.AddQuartzExecutionHistory(options => options.Retention = retention);
+        }
+
         services.AddQuartz(quartz =>
         {
             quartz.ConfigureScheduler(options =>
@@ -655,7 +796,7 @@ public sealed class StoreAttachedTargetTest
     /// case is about what a window can read out of the database, and a real firing would make it about
     /// how long a job takes to start.
     /// </remarks>
-    private static ValueTask RecordExecution(IServiceProvider node, string jobName)
+    private static ValueTask RecordExecution(IServiceProvider node, string jobName, DateTimeOffset? firedAtUtc = null)
     {
         return node.GetRequiredService<IExecutionHistoryStore>().AddExecution(new ExecutionHistoryEntry(
             SchedulerName: ClusterScheduler,
@@ -664,7 +805,7 @@ public sealed class StoreAttachedTargetTest
             JobName: jobName,
             TriggerGroup: "nightly",
             TriggerName: "at-midnight",
-            FiredAtUtc: DateTimeOffset.UtcNow.AddMinutes(-1),
+            FiredAtUtc: firedAtUtc ?? DateTimeOffset.UtcNow.AddMinutes(-1),
             Duration: TimeSpan.FromSeconds(2),
             Succeeded: true,
             ExceptionMessage: null));

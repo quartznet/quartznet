@@ -35,7 +35,7 @@ namespace Quartz.Impl;
 /// <seealso cref="QuartzScheduler" />
 /// <author>James House</author>
 /// <author>Marko Lahma (.NET)</author>
-internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler
+internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSource, IFiringWaitingScheduler, IStartupDeclarationsScheduler, IFireInstanceLogScheduler, IJobHealthScheduler, IExecutionHistoryScheduler
 {
     internal readonly QuartzScheduler scheduler;
 
@@ -745,6 +745,17 @@ internal sealed partial class StdScheduler : IScheduler, ISharedExecutionGroupSo
     ValueTask<List<JobHealth>> IJobHealthScheduler.GetJobHealth(JobHealthQuery query, CancellationToken cancellationToken)
     {
         return JobHealthReading.Local(this, scheduler.resources, query, cancellationToken);
+    }
+
+    /// <summary>
+    /// The store this scheduler's recorder writes, which a wait for a firing and <c>GetJobHealth</c> read, or
+    /// <see langword="null" /> when it has no recorder or the history is switched off (#4584).
+    /// </summary>
+    ValueTask<IExecutionHistoryStore?> IExecutionHistoryScheduler.GetExecutionHistoryStore(CancellationToken cancellationToken)
+    {
+        return cancellationToken.IsCancellationRequested
+            ? ValueTask.FromCanceled<IExecutionHistoryStore?>(cancellationToken)
+            : new ValueTask<IExecutionHistoryStore?>(scheduler.resources.ExecutionHistory?.Invoke());
     }
 
     /// <summary>
