@@ -66,6 +66,11 @@ namespace Quartz.Impl.AdoJobStore;
 /// sweep's alone — each is a property of the whole cluster's feed rather than of one page, and answering
 /// it on every read would mean a window function six dialects spell differently.
 /// </para>
+/// <para>
+/// A store that only reads (see <see cref="OnlyReads" />) applies only the ages its process stated: a
+/// window left at its default bounds nothing there. It never writes, so it never sweeps, and its default
+/// would hide rows the writing nodes still keep (#4585).
+/// </para>
 /// </remarks>
 internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBufferedExecutionHistoryStore, ITriggerStatusHistoryStore, IDisposable, IAsyncDisposable
 {
@@ -228,7 +233,8 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// <param name="loggerFactory">Where a failed write or sweep is reported.</param>
     /// <param name="storeOptions">
     /// The scheduler's job store settings, of which a write-behind flush reads how transient failures are
-    /// retried. Without them it retries as the job store's defaults do.
+    /// retried, and whose <see cref="AdoJobStoreOptions.ClusterObserver" /> makes this a store that
+    /// <see cref="OnlyReads" />. Without them it retries as the job store's defaults do.
     /// </param>
     public AdoExecutionHistoryStore(
         IDbProvider dbProvider,
@@ -265,11 +271,31 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
         ownSchedulerName = schedulerOptions.Value.InstanceName;
         schedulers.TryAdd(ownSchedulerName, 0);
 
-        AdoJobStoreOptions retries = storeOptions?.Value ?? new AdoJobStoreOptions();
-        maxTransientRetries = retries.MaxTransientRetries;
-        transientRetryInterval = retries.TransientRetryInterval;
-        configuredIsTransient = retries.IsTransient;
+        AdoJobStoreOptions jobStore = storeOptions?.Value ?? new AdoJobStoreOptions();
+        maxTransientRetries = jobStore.MaxTransientRetries;
+        transientRetryInterval = jobStore.TransientRetryInterval;
+        configuredIsTransient = jobStore.IsTransient;
+        OnlyReads = jobStore.ClusterObserver;
     }
+
+    /// <summary>
+    /// Whether this store's process only reads the history: a cluster observer's, or a dashboard's window
+    /// onto an attached store, which <c>AttachedStore</c> says when it builds one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Such a store applies only the ages its process stated (see <see cref="LongestStatedWindow" />), where a
+    /// store that writes applies its whole <see cref="ExecutionHistoryOptions" />. Only a store that writes
+    /// sweeps, so a reader's default would hide rows the writing nodes still keep, and a dashboard showing a
+    /// day of a history kept for months is easily taken for lost history (#4585).
+    /// </para>
+    /// <para>
+    /// Known from what the process says about itself, never from whether it has written yet: a scheduler
+    /// that was never started is a writer, because nothing tells it apart from a node that has not fired
+    /// yet. An admin process says what it is with <c>UseClusterObserver()</c>.
+    /// </para>
+    /// </remarks>
+    internal bool OnlyReads { get; init; }
 
     /// <summary>
     /// How many executions make a write-behind batch. Internal so that a test can make a batch of a few.
@@ -719,11 +745,25 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     // Retention
     // ---------------------------------------------------------------------------------------------
 
-    /// <summary>The instant an execution stops being part of the history, whatever its result.</summary>
-    private DateTimeOffset ExecutionFloor() => Cutoff(timeProvider.GetUtcNow(), LongestWindow(historyOptions.Value));
+    /// <summary>
+    /// The instant an execution stops being part of the history, whatever its result: by the stated ages
+    /// alone when this store <see cref="OnlyReads" />.
+    /// </summary>
+    private DateTimeOffset ExecutionFloor()
+    {
+        ExecutionHistoryOptions bounds = historyOptions.Value;
+        return Cutoff(timeProvider.GetUtcNow(), OnlyReads ? LongestStatedWindow(bounds) : LongestWindow(bounds));
+    }
 
-    /// <summary>The instant a misfire stops being part of the history.</summary>
-    private DateTimeOffset MisfireFloor() => Cutoff(timeProvider.GetUtcNow(), MisfireWindow(historyOptions.Value));
+    /// <summary>
+    /// The instant a misfire stops being part of the history: by the stated age alone when this store
+    /// <see cref="OnlyReads" />.
+    /// </summary>
+    private DateTimeOffset MisfireFloor()
+    {
+        ExecutionHistoryOptions bounds = historyOptions.Value;
+        return Cutoff(timeProvider.GetUtcNow(), OnlyReads ? StatedMisfireWindow(bounds) : MisfireWindow(bounds));
+    }
 
     /// <summary>How long executions of <paramref name="result" /> are kept.</summary>
     private static TimeSpan WindowOf(ExecutionHistoryOptions bounds, JobRunResult result)
@@ -745,6 +785,47 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     }
 
     private static TimeSpan MisfireWindow(ExecutionHistoryOptions bounds) => bounds.MisfireRetention ?? bounds.Retention;
+
+    /// <summary>
+    /// The age a store that only reads bounds executions by: the longest of the ages its process stated, or
+    /// <see cref="TimeSpan.MaxValue" />, which keeps everything, when the window of any result is the default
+    /// nobody stated.
+    /// </summary>
+    /// <remarks>
+    /// Each result's window is its entry in <see cref="ExecutionHistoryOptions.RetentionByResult" />, else
+    /// <see cref="ExecutionHistoryOptions.Retention" /> once something changed it. Only the longest window
+    /// bounds a read, as for a store that writes, so one result left to an unstated default leaves every row
+    /// in view.
+    /// </remarks>
+    internal static TimeSpan LongestStatedWindow(ExecutionHistoryOptions bounds)
+    {
+        TimeSpan longest = TimeSpan.Zero;
+        foreach (JobRunResult result in knownResults)
+        {
+            if (!bounds.RetentionByResult.TryGetValue(result, out TimeSpan age))
+            {
+                if (!bounds.RetentionStated)
+                {
+                    return TimeSpan.MaxValue;
+                }
+
+                age = bounds.Retention;
+            }
+
+            longest = age > longest ? age : longest;
+        }
+
+        return longest;
+    }
+
+    /// <summary>
+    /// The age a store that only reads bounds misfires by: <see cref="ExecutionHistoryOptions.MisfireRetention" />,
+    /// else a stated <see cref="ExecutionHistoryOptions.Retention" />, else <see cref="TimeSpan.MaxValue" />.
+    /// </summary>
+    internal static TimeSpan StatedMisfireWindow(ExecutionHistoryOptions bounds)
+    {
+        return bounds.MisfireRetention ?? (bounds.RetentionStated ? bounds.Retention : TimeSpan.MaxValue);
+    }
 
     /// <summary>
     /// The oldest instant an age keeps. An age reaching past <see cref="DateTimeOffset.MinValue" /> —

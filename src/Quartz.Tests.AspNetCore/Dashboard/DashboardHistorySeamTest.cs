@@ -410,6 +410,32 @@ public sealed class DashboardHistorySeamTest
         history.MaxEntriesPerScheduler.Should().Be(20_000, "the configuration names no count bound");
     }
 
+    /// <summary>
+    /// A dashboard's <c>HistoryRetention</c> changed from its default states the history's retention, which a window
+    /// onto an attached store then applies; one bound from configuration without the key states nothing, so the
+    /// window shows every row the nodes keep (#4585).
+    /// </summary>
+    [TestCase(null, false)]
+    [TestCase("03:00:00", true)]
+    public void ADashboardStatesTheHistorysRetentionOnlyWhenItsOwnIsChanged(string? retention, bool stated)
+    {
+        Dictionary<string, string?> values = new() { ["Dashboard:ReadOnly"] = "true" };
+        if (retention is not null)
+        {
+            values["Dashboard:HistoryRetention"] = retention;
+        }
+
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+
+        ServiceCollection services = new();
+        services.AddQuartzDashboard();
+        services.AddOptions<QuartzDashboardOptions>().Bind(configuration.GetSection("Dashboard"));
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IOptions<ExecutionHistoryOptions>>().Value.RetentionStated.Should().Be(stated);
+    }
+
     private static void AddApplicationHistory(IServiceCollection services)
     {
         services.AddQuartzExecutionHistory(options =>

@@ -801,6 +801,10 @@ A zero or negative age or interval, or a negative count, fails at startup. The d
 five bounds by a sweep, from one node per cluster; see [Execution history in the database](../tutorial/job-stores.md#execution-history-in-the-database)
 and [Keep history by result](../how-tos/job-outcomes.md#keep-history-by-result).
 
+A process that only reads the database history, a cluster observer or a dashboard's window onto an attached store,
+applies only the ages it states, and an age left at its default hides nothing there. `Retention` set to 24 hours
+states nothing. See [A process that only reads](../tutorial/job-stores.md#a-process-that-only-reads).
+
 ## Listeners, calendars and plugins
 
 <!-- snippet: sample_reference_listeners_and_plugins -->
