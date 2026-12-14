@@ -34,6 +34,7 @@ using Microsoft.Extensions.Options;
 using Quartz.Configuration;
 using Quartz.Extensibility;
 using Quartz.Impl.AdoJobStore;
+using Quartz.Tests.Unit.Impl;
 
 namespace Quartz.Tests.Unit.Configuration;
 
@@ -467,12 +468,93 @@ public sealed class AttachedStoreTest
     }
 
     /// <summary>
+    /// A window's history shows what the nodes keep, bounded only by a retention the dashboard's application
+    /// stated (#4585).
+    /// </summary>
+    /// <remarks>
+    /// The nodes keep their history for 30 days. The window writes and sweeps nothing, so the 24 hours of
+    /// bounds nobody configured in the dashboard used to hide all but a day of it.
+    /// </remarks>
+    [TestCase(null, 2)]
+    [TestCase(2, 1)]
+    public async Task AWindowShowsTheHistoryTheNodesKeepUnlessItsApplicationStatedARetention(int? statedDays, int shown)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await using ServiceProvider alpha = await Node("alpha", schedule: true, history: true);
+        IExecutionHistoryStore nodeHistory = alpha.GetRequiredService<IExecutionHistoryStore>();
+        await nodeHistory.AddExecution(HistoryRow("alpha", now.AddHours(-1)));
+        await nodeHistory.AddExecution(HistoryRow("alpha", now.AddDays(-10)));
+
+        await using ServiceProvider application = Application(services => services.AddQuartzExecutionHistory(options =>
+        {
+            if (statedDays is { } days)
+            {
+                options.Retention = TimeSpan.FromDays(days);
+            }
+        }));
+        await using AttachedStore store = new("prod", recipe =>
+        {
+            Recipe(recipe);
+            recipe.UseExecutionHistory();
+        }, application);
+        await store.Discover();
+
+        PagedResult<ExecutionHistoryEntry> rows = await store.History!.QueryExecutions(new ExecutionHistoryQuery
+        {
+            SchedulerName = "alpha",
+            IncludeTotalCount = true,
+        });
+
+        rows.TotalCount.Should().Be(shown, statedDays is null
+            ? "a dashboard that stated no retention shows every row the nodes keep"
+            : "a retention the dashboard's application stated is applied to what it shows");
+    }
+
+    /// <summary>
+    /// A window's history refuses every write, so the dashboard's process never records into the nodes' history
+    /// nor starts sweeping it by its own bounds.
+    /// </summary>
+    [Test]
+    public async Task AWindowsHistoryRefusesEveryWrite()
+    {
+        await using ServiceProvider alpha = await Node("alpha", schedule: true, history: true);
+        IExecutionHistoryStore nodeHistory = alpha.GetRequiredService<IExecutionHistoryStore>();
+        await nodeHistory.AddExecution(HistoryRow("alpha", DateTimeOffset.UtcNow.AddHours(-1)));
+
+        await using ServiceProvider application = Application(services => services.AddQuartzExecutionHistory());
+        await using AttachedStore store = new("prod", recipe =>
+        {
+            Recipe(recipe);
+            recipe.UseExecutionHistory();
+        }, application);
+        await store.Discover();
+
+        store.History.Should().BeOfType<AdoExecutionHistoryStore>().Which.OnlyReads.Should().BeTrue();
+        await ReadOnlyHistory.EveryWriteIsRefused(store.History!, "alpha", "it is a dashboard's window onto the attached store 'prod'");
+
+        PagedResult<ExecutionHistoryEntry> rows = await nodeHistory.QueryExecutions(new ExecutionHistoryQuery
+        {
+            SchedulerName = "alpha",
+            IncludeTotalCount = true,
+        });
+        rows.TotalCount.Should().Be(1, "the refused writes left the node's history as it was");
+    }
+
+    /// <summary>
     /// A scheduler of another process, which is what leaves rows in the shared database.
     /// </summary>
-    private async ValueTask<ServiceProvider> Node(string schedulerName, bool schedule)
+    /// <param name="schedulerName">The scheduler's name.</param>
+    /// <param name="schedule">Whether it schedules a trigger, or stores a durable job alone.</param>
+    /// <param name="history">Whether it keeps its execution history in the database, for 30 days.</param>
+    private async ValueTask<ServiceProvider> Node(string schedulerName, bool schedule, bool history = false)
     {
         ServiceCollection services = new();
         services.AddLogging();
+        if (history)
+        {
+            services.AddQuartzExecutionHistory(options => options.Retention = TimeSpan.FromDays(30));
+        }
+
         services.AddQuartz(quartz =>
         {
             quartz.ConfigureScheduler(options => options.InstanceName = schedulerName);
@@ -480,6 +562,10 @@ public sealed class AttachedStoreTest
             {
                 store.UseSqlite(SqliteFactory.Instance, database.ConnectionString);
                 store.ProvisionSchema();
+                if (history)
+                {
+                    store.UseExecutionHistory();
+                }
             });
         });
 
@@ -581,6 +667,19 @@ public sealed class AttachedStoreTest
     {
         store.UseSqlite(SqliteFactory.Instance, database.ConnectionString);
     }
+
+    /// <summary>A run of the scheduled job, as a node's recorder writes one.</summary>
+    private static ExecutionHistoryEntry HistoryRow(string schedulerName, DateTimeOffset firedAt) => new(
+        SchedulerName: schedulerName,
+        SchedulerInstanceId: "node-a",
+        JobGroup: "batch",
+        JobName: "nightly",
+        TriggerGroup: "nightly",
+        TriggerName: "at-midnight",
+        FiredAtUtc: firedAt,
+        Duration: TimeSpan.FromMilliseconds(5),
+        Succeeded: true,
+        ExceptionMessage: null);
 
     private async Task<long> FiredRowCount()
     {

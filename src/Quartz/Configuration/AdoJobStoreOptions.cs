@@ -474,10 +474,16 @@ public sealed class AdoJobStoreOptions
     /// so observing one lists nothing.
     /// </para>
     /// <para>
-    /// It changes no writes: scheduling, pausing, triggering and deleting work as they do on any
-    /// scheduler that has not started. An interrupt is recorded for a firing on another node whose
+    /// It changes no writes to the schedule: scheduling, pausing, triggering and deleting work as they do
+    /// on any scheduler that has not started. An interrupt is recorded for a firing on another node whose
     /// check-in row is live and stamped 4.6 or later, clustered or not, and refused for any other,
     /// since no other node reads a request.
+    /// </para>
+    /// <para>
+    /// <strong>With <c>UseExecutionHistory()</c>, its history only reads</strong> (4.11). It shows every row
+    /// the nodes keep, bounded only by an age this process stated in <see cref="ExecutionHistoryOptions" />,
+    /// and its store refuses <c>AddExecution</c> and <c>AddMisfire</c> with <see cref="NotSupportedException" />:
+    /// a write would start this process sweeping the nodes' rows by its own bounds.
     /// </para>
     /// </remarks>
     public bool ClusterObserver { get; set; }

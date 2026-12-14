@@ -1333,7 +1333,9 @@ The window writes no check-in row and is never listed as a node; the Cluster pag
 - **`UseExecutionHistory()` on both sides.** The nodes must keep history in the database
   ([`UsePersistentStore(store => store.UseExecutionHistory())`](../tutorial/job-stores.md#execution-history-in-the-database)),
   and the attached store must say so too. Otherwise the History page says there is no history here. The window
-  never writes or sweeps history; retention stays with the nodes.
+  never writes or sweeps history; retention stays with the nodes. From 4.11 the window shows every row they keep,
+  bounded only by a retention the dashboard's application states (`AddQuartzExecutionHistory(…)` or
+  `HistoryRetention`); see [A process that only reads](../tutorial/job-stores.md#a-process-that-only-reads).
 - **The dashboard holds the database credentials**, as powerful as any node's. Whoever can open the dashboard can
   read and write the cluster's schedule. Use [`ReadOnly`](#read-only-mode) and
   [the authorization policies](#production-hardening), and do not attach a store across a trust boundary; that
@@ -1736,7 +1738,9 @@ The dashboard's `HistoryRetention` and `HistoryMaxEntriesPerScheduler` replace `
 their defaults they replace nothing; before 4.9.1 the defaults replaced the application's bounds.
 
 The age bound stops a quiet scheduler showing arbitrarily old executions. It is measured on the scheduler's
-`TimeProvider` and applies on read as well as write, so a scheduler that stops writing still forgets.
+`TimeProvider` and applies on read as well as write, so a scheduler that stops writing still forgets. A window onto an
+[attached store](#store-attached-targets) is the exception: it writes nothing, so from 4.11 it applies only an age you
+stated, and shows the database history the nodes keep.
 
 To keep history across restarts, register your own store before `AddQuartzDashboard` (the shipped registration
 is a `TryAdd`). Either seam works:

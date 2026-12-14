@@ -66,6 +66,13 @@ namespace Quartz.Impl.AdoJobStore;
 /// sweep's alone — each is a property of the whole cluster's feed rather than of one page, and answering
 /// it on every read would mean a window function six dialects spell differently.
 /// </para>
+/// <para>
+/// A store that only reads (see <see cref="OnlyReads" />) applies only the ages its process stated: a
+/// window left at its default bounds nothing there. It never writes, so it never sweeps, and its default
+/// would hide rows the writing nodes still keep (#4585). It refuses every write with
+/// <see cref="NotSupportedException" />, because a write starts the sweep, which would delete the nodes'
+/// rows by this process's bounds.
+/// </para>
 /// </remarks>
 internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBufferedExecutionHistoryStore, ITriggerStatusHistoryStore, IDisposable, IAsyncDisposable
 {
@@ -138,8 +145,9 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// </summary>
     /// <remarks>
     /// Seeded with the scheduler this store was built for and added to by every write, so a store
-    /// shared by several schedulers sweeps each of them. A node that only reads sweeps its own
-    /// scheduler and leaves the rest to whoever writes them.
+    /// shared by several schedulers sweeps each of them. The sweep starts with the first write, so a
+    /// store that has not written yet sweeps nothing, and a store that <see cref="OnlyReads" /> never
+    /// sweeps: it refuses every write.
     /// </remarks>
     private readonly ConcurrentDictionary<string, byte> schedulers = new(StringComparer.Ordinal);
 
@@ -228,7 +236,8 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// <param name="loggerFactory">Where a failed write or sweep is reported.</param>
     /// <param name="storeOptions">
     /// The scheduler's job store settings, of which a write-behind flush reads how transient failures are
-    /// retried. Without them it retries as the job store's defaults do.
+    /// retried, and whose <see cref="AdoJobStoreOptions.ClusterObserver" /> makes this a store that
+    /// <see cref="OnlyReads" />. Without them it retries as the job store's defaults do, and writes.
     /// </param>
     public AdoExecutionHistoryStore(
         IDbProvider dbProvider,
@@ -265,11 +274,51 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
         ownSchedulerName = schedulerOptions.Value.InstanceName;
         schedulers.TryAdd(ownSchedulerName, 0);
 
-        AdoJobStoreOptions retries = storeOptions?.Value ?? new AdoJobStoreOptions();
-        maxTransientRetries = retries.MaxTransientRetries;
-        transientRetryInterval = retries.TransientRetryInterval;
-        configuredIsTransient = retries.IsTransient;
+        AdoJobStoreOptions jobStore = storeOptions?.Value ?? new AdoJobStoreOptions();
+        maxTransientRetries = jobStore.MaxTransientRetries;
+        transientRetryInterval = jobStore.TransientRetryInterval;
+        configuredIsTransient = jobStore.IsTransient;
+        ReadOnlyReason = jobStore.ClusterObserver
+            ? $"its scheduler '{ownSchedulerName}' is a cluster observer (UseClusterObserver()), which never starts and so runs nothing to record"
+            : null;
     }
+
+    /// <summary>
+    /// Why this store only reads the history, completing "this store only reads, because …", or
+    /// <see langword="null" /> for a store that writes.
+    /// </summary>
+    /// <remarks>
+    /// Set by the constructor for a cluster observer's store, and by <c>AttachedStore</c> for a dashboard's
+    /// window onto an attached store, which names the store. See <see cref="OnlyReads" />.
+    /// </remarks>
+    internal string? ReadOnlyReason { get; init; }
+
+    /// <summary>
+    /// Whether this store's process only reads the history: a cluster observer's, or a dashboard's window
+    /// onto an attached store.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Such a store applies only the ages its process stated (see <see cref="LongestStatedWindow" />), where a
+    /// store that writes applies its whole <see cref="ExecutionHistoryOptions" />. Only a store that writes
+    /// sweeps, so a reader's default would hide rows the writing nodes still keep, and a dashboard showing a
+    /// day of a history kept for months is easily taken for lost history (#4585).
+    /// </para>
+    /// <para>
+    /// It refuses every write with <see cref="NotSupportedException" />, so it never starts the sweep. A write
+    /// would remember the scheduler and start the timer, and the pass would delete the nodes' rows by this
+    /// process's bounds: a window stated short, or by one <see cref="ExecutionHistoryOptions.RetentionByResult" />
+    /// entry, would trim the cluster's history to it. The election does not prevent that, because it defers
+    /// only to a live node whose instance id sorts lower. <see cref="Flush" /> stays harmless: a reader never
+    /// queues anything to write.
+    /// </para>
+    /// <para>
+    /// Known from what the process says about itself, never from whether it has written yet: a scheduler
+    /// that was never started is a writer, because nothing tells it apart from a node that has not fired
+    /// yet. An admin process says what it is with <c>UseClusterObserver()</c>.
+    /// </para>
+    /// </remarks>
+    internal bool OnlyReads => ReadOnlyReason is not null;
 
     /// <summary>
     /// How many executions make a write-behind batch. Internal so that a test can make a batch of a few.
@@ -287,6 +336,7 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// Folds the entry into its trigger's status as well, unless it was a manual run: a recorder that cannot say
     /// whether the trigger was finalized is taken to mean it was not.
     /// </remarks>
+    /// <exception cref="NotSupportedException">This store <see cref="OnlyReads" />.</exception>
     public ValueTask AddExecution(ExecutionHistoryEntry entry, CancellationToken cancellationToken = default)
     {
         return AddExecution(entry, triggerFinalized: false, cancellationToken);
@@ -311,9 +361,11 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// written here as above.
     /// </para>
     /// </remarks>
+    /// <exception cref="NotSupportedException">This store <see cref="OnlyReads" />.</exception>
     public async ValueTask AddExecution(ExecutionHistoryEntry entry, bool triggerFinalized, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        RefuseIfOnlyReads(nameof(AddExecution));
 
         Remember(entry.SchedulerName, entry.SchedulerInstanceId);
 
@@ -341,9 +393,11 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
         StartSweeping();
     }
 
+    /// <exception cref="NotSupportedException">This store <see cref="OnlyReads" />.</exception>
     public async ValueTask AddMisfire(MisfireHistoryEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        RefuseIfOnlyReads(nameof(AddMisfire));
 
         Remember(entry.SchedulerName, entry.SchedulerInstanceId);
 
@@ -587,7 +641,8 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// <inheritdoc />
     /// <remarks>
     /// Nothing to do without <see cref="ExecutionHistoryOptions.WriteBehindInterval" />, or before the first
-    /// write has created the queue.
+    /// write has created the queue, so nothing ever for a store that <see cref="OnlyReads" />: it is not refused,
+    /// because a cluster observer's recorder flushes at its shutdown as every scheduler's does.
     /// </remarks>
     public ValueTask Flush(CancellationToken cancellationToken = default)
     {
@@ -703,6 +758,22 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     }
 
     /// <summary>
+    /// Refuses a write to a store that <see cref="OnlyReads" />, before it remembers a scheduler or starts the
+    /// sweep.
+    /// </summary>
+    /// <param name="member">The write refused, for the message.</param>
+    private void RefuseIfOnlyReads(string member)
+    {
+        if (ReadOnlyReason is { } reason)
+        {
+            throw new NotSupportedException(
+                $"{nameof(IExecutionHistoryStore)}.{member} is not supported: this execution history store only reads, because "
+                + $"{reason}. History is recorded by the nodes that run the jobs, in their own stores, and a write here would "
+                + "start this process sweeping the shared history by its own retention.");
+        }
+    }
+
+    /// <summary>
     /// Adds a scheduler to the ones the sweep walks, and learns this node's instance id in its own.
     /// </summary>
     private void Remember(string schedulerName, string schedulerInstanceId)
@@ -719,11 +790,25 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     // Retention
     // ---------------------------------------------------------------------------------------------
 
-    /// <summary>The instant an execution stops being part of the history, whatever its result.</summary>
-    private DateTimeOffset ExecutionFloor() => Cutoff(timeProvider.GetUtcNow(), LongestWindow(historyOptions.Value));
+    /// <summary>
+    /// The instant an execution stops being part of the history, whatever its result: by the stated ages
+    /// alone when this store <see cref="OnlyReads" />.
+    /// </summary>
+    private DateTimeOffset ExecutionFloor()
+    {
+        ExecutionHistoryOptions bounds = historyOptions.Value;
+        return Cutoff(timeProvider.GetUtcNow(), OnlyReads ? LongestStatedWindow(bounds) : LongestWindow(bounds));
+    }
 
-    /// <summary>The instant a misfire stops being part of the history.</summary>
-    private DateTimeOffset MisfireFloor() => Cutoff(timeProvider.GetUtcNow(), MisfireWindow(historyOptions.Value));
+    /// <summary>
+    /// The instant a misfire stops being part of the history: by the stated age alone when this store
+    /// <see cref="OnlyReads" />.
+    /// </summary>
+    private DateTimeOffset MisfireFloor()
+    {
+        ExecutionHistoryOptions bounds = historyOptions.Value;
+        return Cutoff(timeProvider.GetUtcNow(), OnlyReads ? StatedMisfireWindow(bounds) : MisfireWindow(bounds));
+    }
 
     /// <summary>How long executions of <paramref name="result" /> are kept.</summary>
     private static TimeSpan WindowOf(ExecutionHistoryOptions bounds, JobRunResult result)
@@ -745,6 +830,47 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     }
 
     private static TimeSpan MisfireWindow(ExecutionHistoryOptions bounds) => bounds.MisfireRetention ?? bounds.Retention;
+
+    /// <summary>
+    /// The age a store that only reads bounds executions by: the longest of the ages its process stated, or
+    /// <see cref="TimeSpan.MaxValue" />, which keeps everything, when the window of any result is the default
+    /// nobody stated.
+    /// </summary>
+    /// <remarks>
+    /// Each result's window is its entry in <see cref="ExecutionHistoryOptions.RetentionByResult" />, else
+    /// <see cref="ExecutionHistoryOptions.Retention" /> once something changed it. Only the longest window
+    /// bounds a read, as for a store that writes, so one result left to an unstated default leaves every row
+    /// in view.
+    /// </remarks>
+    internal static TimeSpan LongestStatedWindow(ExecutionHistoryOptions bounds)
+    {
+        TimeSpan longest = TimeSpan.Zero;
+        foreach (JobRunResult result in knownResults)
+        {
+            if (!bounds.RetentionByResult.TryGetValue(result, out TimeSpan age))
+            {
+                if (!bounds.RetentionStated)
+                {
+                    return TimeSpan.MaxValue;
+                }
+
+                age = bounds.Retention;
+            }
+
+            longest = age > longest ? age : longest;
+        }
+
+        return longest;
+    }
+
+    /// <summary>
+    /// The age a store that only reads bounds misfires by: <see cref="ExecutionHistoryOptions.MisfireRetention" />,
+    /// else a stated <see cref="ExecutionHistoryOptions.Retention" />, else <see cref="TimeSpan.MaxValue" />.
+    /// </summary>
+    internal static TimeSpan StatedMisfireWindow(ExecutionHistoryOptions bounds)
+    {
+        return bounds.MisfireRetention ?? (bounds.RetentionStated ? bounds.Retention : TimeSpan.MaxValue);
+    }
 
     /// <summary>
     /// The oldest instant an age keeps. An age reaching past <see cref="DateTimeOffset.MinValue" /> —

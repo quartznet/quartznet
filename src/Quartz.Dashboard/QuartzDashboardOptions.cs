@@ -330,6 +330,12 @@ public sealed class QuartzDashboardOptions
     /// The default is <see cref="ExecutionHistoryOptions.Retention" />'s own, and it is not necessarily what the
     /// history keeps: read <see cref="ExecutionHistoryOptions" /> for that.
     /// </para>
+    /// <para>
+    /// A window onto an attached store writes and sweeps nothing, so it applies only a retention this process
+    /// stated: this, changed from its default, or one set through <c>AddQuartzExecutionHistory(configure)</c>.
+    /// Without either it shows every row the nodes keep. Its history store refuses writes, so this process
+    /// never sweeps the nodes' rows by either.
+    /// </para>
     /// </remarks>
     public TimeSpan HistoryRetention { get; set; } = ExecutionHistoryDefaults.Retention;
 

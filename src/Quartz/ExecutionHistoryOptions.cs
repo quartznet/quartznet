@@ -34,16 +34,53 @@ namespace Quartz;
 /// </remarks>
 public sealed class ExecutionHistoryOptions
 {
+    private TimeSpan retention = TimeSpan.FromHours(24);
+
     /// <summary>
     /// How far back the history reaches: 24 hours by default. The age of every result
     /// <see cref="RetentionByResult" /> does not name.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Applied when the history is read as well as when it is written, because a scheduler that has
     /// stopped running jobs never writes again — and it is exactly that scheduler whose page would
     /// otherwise keep showing executions from days ago.
+    /// </para>
+    /// <para>
+    /// A process that only reads the database history — a cluster observer, or a dashboard's window onto an
+    /// attached store — writes and sweeps nothing, so what it shows is what the writing nodes keep. It
+    /// applies an age only where it stated one: this, changed from its default, an entry of
+    /// <see cref="RetentionByResult" />, or <see cref="MisfireRetention" />. Set to 24 hours, its default,
+    /// this states nothing; to state exactly 24 hours, name every result in <see cref="RetentionByResult" />,
+    /// and <see cref="MisfireRetention" />, at 24 hours. Its history store refuses writes, so it never sweeps
+    /// the nodes' rows by these bounds.
+    /// </para>
     /// </remarks>
-    public TimeSpan Retention { get; set; } = TimeSpan.FromHours(24);
+    public TimeSpan Retention
+    {
+        get => retention;
+        set
+        {
+            if (value != retention)
+            {
+                RetentionStated = true;
+            }
+
+            retention = value;
+        }
+    }
+
+    /// <summary>
+    /// Whether anything gave <see cref="Retention" /> a value other than the one it held, as opposed to
+    /// leaving its default in place.
+    /// </summary>
+    /// <remarks>
+    /// "Changed" rather than "assigned", because an assignment says nothing here: configuration binding
+    /// writes every settable property back with the value its getter returned, whether or not the section
+    /// carries a key for it. Read by the database history of a process that only reads, which applies a
+    /// retention only when it was stated (#4585).
+    /// </remarks>
+    internal bool RetentionStated { get; private set; }
 
     /// <summary>
     /// How far back the history keeps executions with a given result, overriding

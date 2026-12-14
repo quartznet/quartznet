@@ -241,6 +241,11 @@ public interface IPersistentStoreBuilder
     /// with the lowest instance id in <c>QRTZ_SCHEDULER_STATE</c>.
     /// </para>
     /// <para>
+    /// A scheduler that also calls <c>UseClusterObserver()</c> only reads the history, so it applies only the
+    /// ages its process stated, and shows every row the nodes keep unless it stated one. Its store refuses
+    /// writes with <see cref="NotSupportedException" />, so the process never sweeps the nodes' rows.
+    /// </para>
+    /// <para>
     /// It also calls <c>AddQuartzExecutionHistory()</c> if nothing has, so the recorder and the bounds
     /// are in place. An application that registered an <see cref="Extensibility.IExecutionHistoryStore" />
     /// of its own keeps it: this replaces the shipped in-memory default and only that.

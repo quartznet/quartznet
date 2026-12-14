@@ -495,6 +495,29 @@ Differences from the in-memory history:
   so never writes again, would keep showing days-old executions.
 * Statuses are not capped by `MaxEntriesPerScheduler`; there is one per job.
 
+#### A process that only reads
+
+It shows what the nodes keep, from 4.11. A
+[cluster observer](../how-tos/external-leader.md#a-process-that-only-writes-the-schedule) and a dashboard's
+[window onto an attached store](../packages/dashboard.md#store-attached-targets) never write or sweep the history,
+so they apply only the ages they state:
+
+| The reader states | Executions it shows | Misfires it shows |
+|---|---|---|
+| Nothing | Every row the nodes keep | Every row the nodes keep |
+| `Retention`, anything but 24 hours | Within the longest of it and the `RetentionByResult` ages | Within `MisfireRetention`, else `Retention` |
+| `RetentionByResult` for some results, no `Retention` | Every row: the other results' age is the unstated default | Within `MisfireRetention`, else every row |
+| `RetentionByResult` for every result, no `Retention` | Within the longest of those ages | Within `MisfireRetention`, else every row |
+
+* `Retention` set to 24 hours, its default, states nothing: configuration binding writes it back whether or not
+  a key names it. The dashboard's `HistoryRetention`, changed from its default, states it.
+* To state exactly 24 hours, name every result in `RetentionByResult`, and `MisfireRetention`, at 24 hours.
+* **Its history store refuses writes.** `AddExecution` and `AddMisfire` throw `NotSupportedException`, saying it
+  only reads and why. A write would start this process sweeping the nodes' rows by its own ages. Quartz never
+  writes through it: an observer never starts, so it runs, misfires and skips nothing.
+* Every other process, started or not, reads by its own ages as above, and writes. A process that only reads says
+  so with `UseClusterObserver()`.
+
 ### Joining an existing transaction
 
 By default AdoJobStore opens its own connection and commits as soon as the scheduling operation is done.

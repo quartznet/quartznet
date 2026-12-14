@@ -390,14 +390,20 @@ internal sealed class AttachedStore : IAsyncDisposable
                 // Built over the probe's provider and delegate, and over the application's history
                 // bounds: what a dashboard shows of a cluster's history is the dashboard's window on it,
                 // and a second set of bounds nobody configured would be a page whose age limit nothing
-                // explained.
+                // explained. A store that only reads, because a window writes and sweeps nothing: of those
+                // bounds it applies only the ages the application stated, so an unstated default never
+                // hides rows the nodes still keep (#4585), and it refuses writes, so this process never
+                // sweeps the nodes' rows by those bounds. The one store a window's history is read through.
                 History = new AdoExecutionHistoryStore(
                     provider,
                     driver,
                     application.GetService<IOptions<ExecutionHistoryOptions>>() ?? Options.Create(new ExecutionHistoryOptions()),
                     Options.Create(new QuartzSchedulerOptions { InstanceName = ProbeSchedulerName }),
                     built.GetRequiredService<TimeProvider>(),
-                    built.GetRequiredService<ILoggerFactory>());
+                    built.GetRequiredService<ILoggerFactory>())
+                {
+                    ReadOnlyReason = $"it is a dashboard's window onto the attached store '{Target}', which runs nothing to record",
+                };
             }
 
             dbProvider = provider;
