@@ -75,6 +75,11 @@ An application on 4.10 compiles on 4.11 unchanged.
 | `HttpScheduler.RescheduleJobWith` | `Quartz.HttpClient`: sends the options with the reschedule to a 4.11 host, read once from its version; against an older host, keeps the pause in separate calls |
 | `RescheduleRequest.KeepPause` | `Quartz.Dashboard`, `bool`, `init`: the editor's reschedule keeps the pause through `IQuartzApiClient.RescheduleJob` |
 | HTTP API `keepPause`, `paused`, `pauseReason`, `pauseRequestedBy` | On the body of `POST …/triggers/{triggerGroup}/{triggerName}/reschedule`. A host older than 4.11 ignores them. See [A reschedule can keep a pause](packages/http-api.md#a-reschedule-can-keep-a-pause) |
+| `ExistingTriggerHandling` | Enum: `Default`, `Replace`, `Keep` — what a start does with a declared trigger the store holds (#4580). See [Keeping what an operator changed](how-tos/rescheduling-jobs.md#keeping-what-an-operator-changed) |
+| `SchedulingOptions.ExistingTriggers` | `ExistingTriggerHandling`, `Default`: for triggers only, so `Keep` replaces declared jobs and leaves stored triggers as they are. `Default` is 4.10's behaviour. Bound from `Quartz:Scheduling:ExistingTriggers` and the flat key `quartz.scheduler.existingTriggers`; an undefined value is refused at start-up |
+| `ITriggerConfigurator<TJob>.WithExistingTriggerHandling(ExistingTriggerHandling)` | Default interface member: one declared trigger's answer, over the scheduler's, in either direction. `TriggerBuilder<TJob>` implements it explicitly only, so it shows inside `AddQuartz` and not on a builder handed to `IScheduler`. A configurator of your own throws `NotSupportedException` |
+| `ExistingTriggerHandling` on a `Quartz:Schedule` trigger | The same answer in configuration, in any case. A standalone JSON or XML scheduling file ignores it: its processing directives decide |
+| Log event `5039` | Warning: a kept trigger whose declaration names another job goes on firing its stored job |
 
 ## Upgrading from 4.9 to 4.10
 

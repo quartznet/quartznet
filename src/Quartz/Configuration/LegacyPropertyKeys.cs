@@ -108,6 +108,12 @@ internal static class LegacyPropertyKeys
     /// needs the typed option.
     /// </remarks>
     internal const string SchedulerPruneUndeclaredInGroups = "quartz.scheduler.pruneUndeclaredInGroups";
+
+    /// <summary>
+    /// What a start does with a declared trigger whose key is stored, by name; the flat spelling of
+    /// <see cref="SchedulingOptions.ExistingTriggers" />.
+    /// </summary>
+    internal const string SchedulerExistingTriggers = "quartz.scheduler.existingTriggers";
     internal const string SchedulerContextPrefix = "quartz.context.key";
     internal const string ThreadPoolPrefix = "quartz.threadPool";
     internal const string ThreadPoolType = "quartz.threadPool.type";
@@ -200,6 +206,7 @@ internal static class LegacyPropertyKeys
         SchedulerDefaultMisfireHandling,
         SchedulerDefaultTimeZone,
         SchedulerPruneUndeclaredInGroups,
+        SchedulerExistingTriggers,
         SchedulerContextPrefix,
         ThreadPoolPrefix,
         TimeProviderType,

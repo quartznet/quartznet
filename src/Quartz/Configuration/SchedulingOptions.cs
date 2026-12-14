@@ -26,11 +26,18 @@ namespace Quartz;
 /// knows.
 /// </summary>
 /// <remarks>
-/// This is <see cref="QuartzOptions.Scheduling" />, and it governs every declared job and trigger,
-/// however it was declared: <c>AddJob</c> and <c>AddTrigger</c> inside <c>AddQuartz(…)</c>, the
-/// <c>Quartz:Scheduling</c> configuration section, and a scheduling file read by the XML or JSON
-/// plugin. It says nothing about <see cref="IScheduler" />'s own members, which take their own
+/// <para>
+/// This is <see cref="QuartzOptions.Scheduling" />, set in code or in the <c>Quartz:Scheduling</c>
+/// configuration section, and it governs the jobs and triggers declared to the container: <c>AddJob</c>,
+/// <c>AddTrigger</c> and <c>ScheduleJob</c> inside <c>AddQuartz(…)</c>, the <c>[CronTrigger]</c> and
+/// <c>[SimpleTrigger]</c> declarations, and the <c>Quartz:Schedule</c> section. A scheduling file read by
+/// the XML or JSON plugin answers these questions in its own processing directives, and
+/// <see cref="PruneUndeclaredInGroups" /> is the one member that counts what such a file declares.
+/// </para>
+/// <para>
+/// It says nothing about <see cref="IScheduler" />'s own members, which take their own
 /// <see cref="AddJobOptions" /> and <see cref="ScheduleJobOptions" />.
+/// </para>
 /// </remarks>
 public sealed class SchedulingOptions
 {
@@ -94,13 +101,39 @@ public sealed class SchedulingOptions
     public bool IgnoreDuplicates { get; set; }
 
     /// <summary>
+    /// What a start does with a declared trigger whose key is already stored, apart from its job:
+    /// <see cref="ExistingTriggerHandling.Keep" /> leaves it as stored, so an operator's change to it lasts,
+    /// while declared jobs are still replaced.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="ExistingTriggerHandling.Default" />, the default, is what every start did before 4.11:
+    /// <see cref="OverwriteExistingData" /> and <see cref="IgnoreDuplicates" /> answer for triggers as for jobs.
+    /// <see cref="ExistingTriggerHandling.Replace" /> and <see cref="ExistingTriggerHandling.Keep" /> answer for
+    /// triggers only; those two still answer for jobs. So <c>Keep</c> on its own replaces each declared job's
+    /// detail at every start (its type, durability, flags and data are code) and leaves each stored trigger
+    /// alone (its schedule, state, pause, data and calendar are the operator's after its first start).
+    /// </para>
+    /// <para>
+    /// A declared trigger the store does not hold is created, whatever this says: a trigger an operator deleted
+    /// is created again at the next start. A trigger of a declared job that no declaration names any more is not
+    /// touched; <see cref="PruneUndeclaredInGroups" /> deletes it. One trigger says otherwise with
+    /// <see cref="ITriggerConfigurator{TJob}.WithExistingTriggerHandling" />, in either direction.
+    /// </para>
+    /// <para>
+    /// An undefined value is refused at start-up. The flat key is <c>quartz.scheduler.existingTriggers</c>.
+    /// </para>
+    /// </remarks>
+    public ExistingTriggerHandling ExistingTriggers { get; set; }
+
+    /// <summary>
     /// Whether a replaced trigger hands its firing history to the trigger replacing it.
     /// </summary>
     /// <remarks>
-    /// Only consulted when <see cref="OverwriteExistingData" /> is on, since nothing is replaced
-    /// otherwise. The new trigger adopts the old one's last fire time, and computes its next fire time
-    /// from there rather than from its own start time — so restarting an application does not re-fire a
-    /// schedule that has already run.
+    /// Only consulted where a stored trigger is replaced: with <see cref="OverwriteExistingData" /> on, or
+    /// <see cref="ExistingTriggerHandling.Replace" /> said for the trigger. The new trigger adopts the old
+    /// one's last fire time, and computes its next fire time from there rather than from its own start
+    /// time — so restarting an application does not re-fire a schedule that has already run.
     /// </remarks>
     public bool ScheduleTriggerRelativeToReplacedTrigger { get; set; }
 

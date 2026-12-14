@@ -119,6 +119,42 @@ public sealed class DeclaredAtStartupTest
             "the in-memory store starts empty, so whatever the directives say, the declaration is what the next start stores");
     }
 
+    /// <summary>
+    /// A trigger the next start keeps as stored keeps an edit too, whether the scheduler or the trigger said so
+    /// (#4580): the dashboard's warning is not shown for it.
+    /// </summary>
+    [Test]
+    public async Task ATriggerTheNextStartKeepsIsNotStoredAgain([Values] bool saidByTheTrigger)
+    {
+        IScheduler scheduler = saidByTheTrigger
+            ? await Started(persistent: true, declaredHandling: ExistingTriggerHandling.Keep)
+            : await Started(persistent: true, scheduling: s => s.ExistingTriggers = ExistingTriggerHandling.Keep);
+
+        (await StartupDeclarations.IsDeclaredAtStartup(scheduler, declared)).Should().BeFalse(
+            "the next start leaves the stored trigger as it is, so an edit to it lasts");
+    }
+
+    [Test]
+    public async Task ATriggerThatSaysReplaceUnderKeepIsStoredAgain()
+    {
+        IScheduler scheduler = await Started(
+            persistent: true,
+            scheduling: s => s.ExistingTriggers = ExistingTriggerHandling.Keep,
+            declaredHandling: ExistingTriggerHandling.Replace);
+
+        (await StartupDeclarations.IsDeclaredAtStartup(scheduler, declared)).Should().BeTrue(
+            "the trigger's own Replace wins over the scheduler's Keep, so the next start stores it again");
+    }
+
+    [Test]
+    public async Task AStoreThatKeepsNothingStoresAKeptTriggerAgain()
+    {
+        IScheduler scheduler = await Started(persistent: false, scheduling: s => s.ExistingTriggers = ExistingTriggerHandling.Keep);
+
+        (await StartupDeclarations.IsDeclaredAtStartup(scheduler, declared)).Should().BeTrue(
+            "the in-memory store starts empty, so there is nothing to keep and the declaration is what the next start stores");
+    }
+
     [Test]
     public async Task APruningSchedulerAnswersFromTheRecordItPrunesWith()
     {
@@ -163,7 +199,10 @@ public sealed class DeclaredAtStartupTest
             .Build());
     }
 
-    private async Task<IScheduler> Started(bool persistent, Action<SchedulingOptions>? scheduling = null)
+    private async Task<IScheduler> Started(
+        bool persistent,
+        Action<SchedulingOptions>? scheduling = null,
+        ExistingTriggerHandling declaredHandling = ExistingTriggerHandling.Default)
     {
         if (persistent)
         {
@@ -186,7 +225,8 @@ public sealed class DeclaredAtStartupTest
             }
 
             q.AddJob<NoOpJob>(j => j.WithIdentity(job).StoreDurably());
-            q.AddTrigger(t => t.WithIdentity(declared).ForJob(job).WithCronSchedule("0 0 6 * * ?"));
+            q.AddTrigger(t => t.WithIdentity(declared).ForJob(job).WithCronSchedule("0 0 6 * * ?")
+                .WithExistingTriggerHandling(declaredHandling));
         });
 
         if (scheduling is not null)

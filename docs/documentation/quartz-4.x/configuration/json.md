@@ -299,6 +299,7 @@ turns one trigger off without editing the file.
 | `OverlapPolicy` | What happens when a firing comes due while the last one runs: `Skip`, `BufferOne`, `CancelPrevious`, `AllowAll` or `Default` — an [overlap policy](../how-tos/overlap-policy.md). Omitted: `Default` |
 | `MisfireThreshold` | How late the trigger may fire before it misfires, as a `TimeSpan`: `"00:15:00"` — its [own threshold](../tutorial/more-about-triggers.md#a-trigger-s-own-misfire-threshold). Omitted: the store's. 4.6 |
 | `JobTimeout` | How long a firing may run before it is interrupted, as a `TimeSpan`: `"00:10:00"`, or `"00:00:00"` for none — its [own job timeout](../tutorial/job-execution-middleware.md#timing-a-job-out), enforced once `AddJobTimeout` is called. Omitted: the job's, the job type's `[JobTimeout]` or the scheduler's default. A bare number is refused. 4.10 |
+| `ExistingTriggerHandling` | What a start does when the trigger is already stored: `Keep` leaves it as it is, `Replace` stores this one over it — [keeping what an operator changed](../how-tos/rescheduling-jobs.md#keeping-what-an-operator-changed). Omitted or `Default`: `Scheduling:ExistingTriggers`. The `Schedule` section only: a standalone file ignores it. 4.11 |
 | `StartTime` | ISO 8601 start time (e.g., `"2024-01-01T00:00:00Z"`) |
 | `StartTimeSecondsInFuture` | Start time as seconds from now (mutually exclusive with StartTime) |
 | `EndTime` | ISO 8601 end time |
@@ -489,6 +490,8 @@ jobs and triggers a file loads at start-up count as declared.
 | `OverwriteExistingData` | `true` | Replace existing jobs/triggers with the same identity; a replaced trigger keeps [its run state](../how-tos/rescheduling-jobs.md#what-a-start-keeps). The default applies only when the file does not carry `IgnoreDuplicates`. |
 | `IgnoreDuplicates` | `false` | Skip duplicates instead of failing. A file with this and no `OverwriteExistingData` gets overwriting turned off. |
 | `ScheduleTriggerRelativeToReplacedTrigger` | `false` | Time a replacing trigger from the old trigger's last fire time. |
+
+A file reads only its own directives: `Quartz:Scheduling`, `ExistingTriggers` included, does not reach it.
 
 ::: warning Declaring one key twice in a file is an error
 The directives describe how the file relates to the scheduler, not to itself. None of them suppresses the

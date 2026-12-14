@@ -129,6 +129,16 @@ public sealed class TriggerBuilder<[DynamicallyAccessedMembers(JobTypeMembers.Re
 
     private IScheduleBuilder? scheduleBuilder;
 
+    /// <summary>
+    /// What a start does with the declared trigger when its key is stored, as
+    /// <see cref="ITriggerConfigurator{TJob}.WithExistingTriggerHandling" /> said.
+    /// </summary>
+    /// <remarks>
+    /// Read by the registration that built the trigger and recorded beside it, never put on the trigger:
+    /// it is about the declaration, and a store has no use for it.
+    /// </remarks>
+    internal ExistingTriggerHandling ExistingTriggerHandling { get; private set; }
+
     internal TriggerBuilder(TimeProvider timeProvider)
     {
         this.timeProvider = timeProvider;
@@ -814,6 +824,18 @@ public sealed class TriggerBuilder<[DynamicallyAccessedMembers(JobTypeMembers.Re
     ITriggerConfigurator<TJob> ITriggerConfigurator<TJob>.WithOverlapPolicy(OverlapPolicy overlapPolicy) => WithOverlapPolicy(overlapPolicy);
 
     ITriggerConfigurator<TJob> ITriggerConfigurator<TJob>.WithMisfireThreshold(TimeSpan misfireThreshold) => WithMisfireThreshold(misfireThreshold);
+
+    // Explicit only: a builder handed to IScheduler is no declaration, so nothing would read it there.
+    ITriggerConfigurator<TJob> ITriggerConfigurator<TJob>.WithExistingTriggerHandling(ExistingTriggerHandling handling)
+    {
+        if (!Enum.IsDefined(handling))
+        {
+            Throw.ArgumentOutOfRangeException(nameof(handling), $"{handling} is not an {nameof(Quartz.ExistingTriggerHandling)} value.");
+        }
+
+        ExistingTriggerHandling = handling;
+        return this;
+    }
 
     ITriggerConfigurator<TJob> ITriggerConfigurator<TJob>.WithCalendarName(string? calendarName) => WithCalendarName(calendarName);
 

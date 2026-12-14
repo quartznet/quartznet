@@ -73,6 +73,36 @@ public static class ReschedulingJobsSamples
         #endregion
     }
 
+    public static void KeepingAnOperatorsEdits(IServiceCollection services, string connectionString)
+    {
+        #region sample_rescheduling_keep_existing_triggers
+
+        services.AddQuartz(q =>
+        {
+            q.UsePersistentStore(store => store.UseSqlServer(connectionString));
+
+            q.AddJob<ImportJob>(job => job.WithIdentity("import", "imports"));
+
+            // Created at the first start, the operator's from then on.
+            q.AddTrigger(trigger => trigger
+                .WithIdentity("import-hourly", "imports")
+                .ForJob("import", "imports")
+                .WithCronSchedule("0 0 * * * ?"));
+
+            // Stored over at every start, whatever the scheduler says.
+            q.AddTrigger(trigger => trigger
+                .WithIdentity("import-audit", "imports")
+                .ForJob("import", "imports")
+                .WithCronSchedule("0 0 3 * * ?")
+                .WithExistingTriggerHandling(ExistingTriggerHandling.Replace));
+        });
+
+        // Declared jobs are still replaced at every start; a declared trigger already stored is kept as it is.
+        services.Configure<QuartzOptions>(options => options.Scheduling.ExistingTriggers = ExistingTriggerHandling.Keep);
+
+        #endregion
+    }
+
     public static void PruningWhatTheCodeNoLongerDeclares(IServiceCollection services, string connectionString)
     {
         #region sample_rescheduling_prune_undeclared

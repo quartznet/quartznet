@@ -493,10 +493,11 @@ lasts until the next start.** The schedule editor, its *Reschedule* dialog and *
 - **Why.** With `OverwriteExistingData` on, the default, every start stores each `AddTrigger` and `ScheduleJob`
   registration, and each scheduling file, over the stored trigger. See
   [What a start keeps](../how-tos/rescheduling-jobs.md#what-a-start-keeps). To keep a change, make it in the
-  declaration.
+  declaration, or [keep stored triggers](../how-tos/rescheduling-jobs.md#keeping-what-an-operator-changed).
 - **Which triggers.** One a declaration names and stores over the stored copy. On the in-memory store, which keeps
-  nothing across starts, any declared trigger. With `IgnoreDuplicates` on a persistent store, the next start keeps
-  the stored trigger, so the edit lasts and nothing is said.
+  nothing across starts, any declared trigger. With `IgnoreDuplicates` on a persistent store, or from 4.11
+  `ExistingTriggerHandling.Keep` for the scheduler or the trigger, the next start keeps the stored trigger, so the
+  edit lasts and nothing is said.
 - **Only when the scheduler can tell.** In process, over HTTP and through an agent, from 4.9:
   `IQuartzApiClient.IsTriggerDeclaredAtStartup`. A window, a host or agent older than 4.9, and an
   `IQuartzApiClient` of your own that does not implement it, say nothing.

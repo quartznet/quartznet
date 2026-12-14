@@ -69,9 +69,9 @@ internal static class JsonSchedulingHelper
         }
 
         List<SwitchedOffTrigger> switchedOff = [];
-        foreach (ITrigger trigger in ReadTriggers(scheduleSection.GetSection("Triggers"), timeProvider, switchedOff))
+        foreach ((ITrigger trigger, ExistingTriggerHandling handling) in ReadTriggers(scheduleSection.GetSection("Triggers"), timeProvider, switchedOff))
         {
-            content.Add(trigger);
+            content.Add(trigger, handling);
         }
 
         foreach (SwitchedOffTrigger trigger in switchedOff)
@@ -164,9 +164,13 @@ internal static class JsonSchedulingHelper
     /// Receives each trigger whose schedule string is <c>-</c>, which is not built: see
     /// <see cref="NotSwitchedOff" />.
     /// </param>
-    internal static List<ITrigger> ReadTriggers(IConfigurationSection triggersSection, TimeProvider timeProvider, List<SwitchedOffTrigger> switchedOff)
+    /// <returns>
+    /// Each trigger, with what a start does with it when its key is stored: its <c>ExistingTriggerHandling</c>,
+    /// <see cref="ExistingTriggerHandling.Default" /> where it says none.
+    /// </returns>
+    internal static List<(ITrigger Trigger, ExistingTriggerHandling Handling)> ReadTriggers(IConfigurationSection triggersSection, TimeProvider timeProvider, List<SwitchedOffTrigger> switchedOff)
     {
-        var triggers = new List<ITrigger>();
+        var triggers = new List<(ITrigger Trigger, ExistingTriggerHandling Handling)>();
 
         if (!triggersSection.Exists())
         {
@@ -204,6 +208,9 @@ internal static class JsonSchedulingHelper
             OverlapPolicy overlapPolicy = SchedulingFileValues.ReadOverlapPolicy(NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.OverlapPolicy)]), $"JSON trigger '{name}'");
             TimeSpan? misfireThreshold = SchedulingFileValues.ReadMisfireThreshold(NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.MisfireThreshold)]), $"JSON trigger '{name}'");
             TimeSpan? jobTimeout = SchedulingFileValues.ReadJobTimeout(NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.JobTimeout)]), $"JSON trigger '{name}'");
+            ExistingTriggerHandling existingTriggerHandling = ParseExistingTriggerHandling(
+                NormalizeEmpty(triggerSection[nameof(JsonTriggerDefinition.ExistingTriggerHandling)]),
+                $"JSON trigger '{name}'");
             var priorityStr = triggerSection[nameof(JsonTriggerDefinition.Priority)];
             var startTimeStr = triggerSection[nameof(JsonTriggerDefinition.StartTime)];
             var startTimeFutureStr = triggerSection[nameof(JsonTriggerDefinition.StartTimeSecondsInFuture)];
@@ -310,7 +317,7 @@ internal static class JsonSchedulingHelper
                 }
             }
 
-            triggers.Add(trigger);
+            triggers.Add((trigger, existingTriggerHandling));
         }
 
         return triggers;
@@ -676,6 +683,11 @@ internal static class JsonSchedulingHelper
             scheduling.ScheduleTriggerRelativeToReplacedTrigger = ParseBool(relative, nameof(SchedulingOptions.ScheduleTriggerRelativeToReplacedTrigger));
         }
 
+        if (NormalizeEmpty(section[nameof(SchedulingOptions.ExistingTriggers)]) is { } existingTriggers)
+        {
+            scheduling.ExistingTriggers = ParseExistingTriggerHandling(existingTriggers, $"Quartz:Scheduling:{nameof(SchedulingOptions.ExistingTriggers)}");
+        }
+
         // An array, appended to rather than replaced: a group a callback or the flat key already listed is
         // listed once.
         foreach (IConfigurationSection group in section.GetSection(nameof(SchedulingOptions.PruneUndeclaredInGroups)).GetChildren())
@@ -688,6 +700,30 @@ internal static class JsonSchedulingHelper
     }
 
     private static string? NormalizeEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    /// <summary>
+    /// Reads an <see cref="ExistingTriggerHandling" /> by name, any case, <see cref="ExistingTriggerHandling.Default" />
+    /// when there is none.
+    /// </summary>
+    /// <remarks>
+    /// Checked against the defined values, as the flat key is: <see cref="Enum.TryParse{TEnum}(string, bool, out TEnum)" />
+    /// takes any number, and <c>7</c> would otherwise reach the start as a handling nobody defined.
+    /// </remarks>
+    private static ExistingTriggerHandling ParseExistingTriggerHandling(string? value, string context)
+    {
+        if (value is null)
+        {
+            return ExistingTriggerHandling.Default;
+        }
+
+        if (!Enum.TryParse(value, ignoreCase: true, out ExistingTriggerHandling handling) || !Enum.IsDefined(handling))
+        {
+            throw new SchedulerConfigException(
+                $"Invalid {nameof(ExistingTriggerHandling)} value '{value}' for {context}: expected {string.Join(", ", Enum.GetNames<ExistingTriggerHandling>())}.");
+        }
+
+        return handling;
+    }
 
     /// <summary>
     /// Reads a retry policy out of configuration, refusing one that cannot be read rather than

@@ -115,7 +115,8 @@ await scheduler.RescheduleJobWith(
 ## What a start keeps
 
 With `OverwriteExistingData` on, the default, every start re-applies each `AddTrigger` and `ScheduleJob`
-registration, and each scheduling file, over the trigger the store holds. The trigger keeps what it has done:
+registration, and each scheduling file, over the trigger the store holds, unless the trigger is
+[kept](#keeping-what-an-operator-changed). The trigger keeps what it has done:
 
 | State | Kept |
 |---|---|
@@ -143,6 +144,94 @@ registration, and each scheduling file, over the trigger the store holds. The tr
   the replace finds it moved and the start reads it again (4.8), so a fire time that ran is never put back.
   A trigger that fires between the read and the replace eight times in a row is left as stored, with warning
   `5038`; the start goes on, and the registration applies at the next start.
+
+## Keeping what an operator changed
+
+From 4.11, `SchedulingOptions.ExistingTriggers = ExistingTriggerHandling.Keep` leaves a declared trigger the
+store holds as it is, and declared jobs are still replaced. A trigger is the code's until its first start and
+the operator's after it, so a schedule changed in the dashboard survives a redeploy.
+
+<!-- snippet: sample_rescheduling_keep_existing_triggers -->
+```csharp
+services.AddQuartz(q =>
+{
+    q.UsePersistentStore(store => store.UseSqlServer(connectionString));
+
+    q.AddJob<ImportJob>(job => job.WithIdentity("import", "imports"));
+
+    // Created at the first start, the operator's from then on.
+    q.AddTrigger(trigger => trigger
+        .WithIdentity("import-hourly", "imports")
+        .ForJob("import", "imports")
+        .WithCronSchedule("0 0 * * * ?"));
+
+    // Stored over at every start, whatever the scheduler says.
+    q.AddTrigger(trigger => trigger
+        .WithIdentity("import-audit", "imports")
+        .ForJob("import", "imports")
+        .WithCronSchedule("0 0 3 * * ?")
+        .WithExistingTriggerHandling(ExistingTriggerHandling.Replace));
+});
+
+// Declared jobs are still replaced at every start; a declared trigger already stored is kept as it is.
+services.Configure<QuartzOptions>(options => options.Scheduling.ExistingTriggers = ExistingTriggerHandling.Keep);
+```
+<!-- endSnippet -->
+
+| `ExistingTriggerHandling` | A declared trigger the store holds |
+|---|---|
+| `Default` | As `OverwriteExistingData` and `IgnoreDuplicates` say, as for its job: replaced, passed over or refused |
+| `Replace` | Stored over at every start, keeping [what a start keeps](#what-a-start-keeps) |
+| `Keep` | Left as it is: schedule, state, pause, data, calendar and the job it fires |
+
+* **Set it on every node.** A node started without `Keep`, or on a version before 4.11, stores the declarations
+  over the operators' edits at its start, as every start did before.
+* **Jobs are not affected.** `OverwriteExistingData` and `IgnoreDuplicates` still decide for jobs, so `Keep`
+  alone replaces each declared job's type, durability, flags and data at every start. A job type that gains
+  `[DisallowConcurrentExecution]`, or a job that gains `RequireSuccessWithin`, reaches the stored job, and its
+  kept triggers fire it.
+* **One trigger can say otherwise**, in either direction: `WithExistingTriggerHandling(…)` in `AddTrigger` or
+  `ScheduleJob`, or `ExistingTriggerHandling` on a `Quartz:Schedule` trigger. `Default` takes the scheduler's
+  answer, and so does a `[CronTrigger]` or `[SimpleTrigger]` trigger.
+* **A missing trigger is created**: a trigger added to the code, and one an operator deleted. To remove a
+  trigger for good, remove its declaration.
+* **A trigger no declaration names is not touched.** Own its group with
+  [`PruneUndeclaredInGroups`](#removing-what-the-code-no-longer-declares) to delete it.
+* **A trigger keeps its stored job.** A kept trigger whose declaration names another job is warned of with
+  `5039`. A replaced one keeps its stored job too, with `5029`.
+* **A non-durable job declared without a trigger is refused**, whatever triggers the store holds for it.
+  Declare a job whose triggers are the operator's durable: deleting its last trigger deletes a non-durable job.
+* **The dashboard** shows no [declared at start-up](../packages/dashboard.md#a-trigger-declared-at-start-up)
+  warning for a kept trigger.
+* **Scheduling files are not affected.** An XML or JSON file's own processing directives decide for what it
+  declares.
+* The in-memory store keeps nothing across starts, so every declared trigger is created at each start.
+
+In `appsettings.json`, `Quartz:Scheduling:ExistingTriggers` takes `Default`, `Replace` or `Keep`, in any case,
+and so does a `Quartz:Schedule` trigger's `ExistingTriggerHandling`. The flat key is
+`quartz.scheduler.existingTriggers`. An undefined value is refused at start-up.
+
+```json
+{
+  "Quartz": {
+    "Scheduling": {
+      "ExistingTriggers": "Keep"
+    },
+    "Schedule": {
+      "Triggers": [
+        {
+          "Name": "import-audit",
+          "Group": "imports",
+          "JobName": "import",
+          "JobGroup": "imports",
+          "Cron": { "Expression": "0 0 3 * * ?" },
+          "ExistingTriggerHandling": "Replace"
+        }
+      ]
+    }
+  }
+}
+```
 
 ## Removing what the code no longer declares
 

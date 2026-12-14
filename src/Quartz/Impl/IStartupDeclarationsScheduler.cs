@@ -48,7 +48,8 @@ internal interface IStartupDeclarationsScheduler
     /// <returns>
     /// <see langword="true" /> when a declaration names the trigger and stores over the stored copy, as
     /// <see cref="SchedulingOptions.OverwriteExistingData" />, the default, does, or names it at all in a store
-    /// that keeps nothing across starts; <see langword="false" /> otherwise; <see langword="null" /> when the
+    /// that keeps nothing across starts; <see langword="false" /> otherwise, a trigger the declarations keep as
+    /// stored (<see cref="ExistingTriggerHandling.Keep" />) included; <see langword="null" /> when the
     /// scheduler cannot say.
     /// </returns>
     ValueTask<bool?> IsDeclaredAtStartup(TriggerKey triggerKey, CancellationToken cancellationToken = default);

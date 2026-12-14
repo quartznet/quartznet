@@ -74,6 +74,14 @@ internal sealed class JsonTriggerDefinition
     /// </summary>
     public string? JobTimeout { get; set; }
 
+    /// <summary>
+    /// What a start does with the trigger when its key is already stored: <c>Keep</c> leaves the stored one as it
+    /// is, <c>Replace</c> stores this one over it, and <c>Default</c> or absent takes the scheduler's
+    /// <c>Quartz:Scheduling:ExistingTriggers</c>. A setting about the declaration rather than the trigger, so it
+    /// is never stored.
+    /// </summary>
+    public string? ExistingTriggerHandling { get; set; }
+
     public DateTimeOffset? StartTime { get; set; }
     public int? StartTimeSecondsInFuture { get; set; }
     public DateTimeOffset? EndTime { get; set; }

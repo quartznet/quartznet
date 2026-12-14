@@ -245,6 +245,43 @@ public interface ITriggerConfigurator<[DynamicallyAccessedMembers(JobTypeMembers
     }
 
     /// <summary>
+    /// Say what a start does with this declared trigger when its key is already stored, in place of the
+    /// scheduler's <see cref="SchedulingOptions.ExistingTriggers" />.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="ExistingTriggerHandling.Keep" /> leaves the stored trigger as it is, so a schedule an operator
+    /// changed lasts past the next start; <see cref="ExistingTriggerHandling.Replace" /> stores the declaration
+    /// over it at every start; <see cref="ExistingTriggerHandling.Default" />, which a trigger has unless this is
+    /// called, takes the scheduler's answer. Either way the trigger is created when the store does not hold it,
+    /// and its job is replaced or not as the scheduler's options say.
+    /// </para>
+    /// <para>
+    /// Read where a declaration is applied: a trigger configured inside <c>AddQuartz(…)</c> with <c>AddTrigger</c>
+    /// or <c>ScheduleJob</c>. A <see cref="TriggerBuilder{TJob}" /> handed to <see cref="IScheduler" /> is no
+    /// declaration, so the builder has no public member of this name.
+    /// </para>
+    /// <para>
+    /// A default interface member, for the reason <see cref="StartAfter" /> is one.
+    /// <see cref="TriggerBuilder{TJob}" /> implements it.
+    /// </para>
+    /// </remarks>
+    /// <param name="handling">what a start does with the stored trigger</param>
+    /// <returns>the updated TriggerBuilder</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="handling" /> is not a defined value.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The implementation does not carry the handling to the declarations.
+    /// </exception>
+    ITriggerConfigurator<TJob> WithExistingTriggerHandling(ExistingTriggerHandling handling)
+    {
+        Throw.NotSupportedException(
+            $"{GetType().FullName} does not support existing-trigger handling; {nameof(WithExistingTriggerHandling)} was added in Quartz.NET 4.11 and this configurator has not implemented it.");
+        return this;
+    }
+
+    /// <summary>
     /// Set the time at which the Trigger will no longer fire - even if it's
     /// schedule has remaining repeats.
     /// </summary>

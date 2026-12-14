@@ -166,4 +166,13 @@ internal static partial class XmlSchedulingLog
     /// </remarks>
     [LoggerMessage(EventId = 5038, Level = LogLevel.Warning, Message = "Trigger {TriggerKey} fired while its declaration was being re-applied, {Attempts} times in a row; it is left as stored, and the declaration applies at the next start")]
     public static partial void DeclaredTriggerLeftAsStored(this ILogger logger, TriggerKey triggerKey, int attempts);
+
+    /// <remarks>
+    /// <see cref="ExistingTriggerHandling.Keep" /> leaves a stored trigger as it is, the job it fires included, so
+    /// a declaration that names another job does not reach it (#4580); a replace keeps the stored job too, and says
+    /// so with 5029. Usually a trigger moved to another job in code, or two declarations sharing a key; renaming the
+    /// trigger stores the declaration as a new one.
+    /// </remarks>
+    [LoggerMessage(EventId = 5039, Level = LogLevel.Warning, Message = "Declared trigger {TriggerKey} fires job {DeclaredJobKey}, but the stored trigger of that key fires job {StoredJobKey}; it is kept as stored, and goes on firing {StoredJobKey}")]
+    public static partial void KeptTriggerFiresAnotherJob(this ILogger logger, TriggerKey triggerKey, JobKey declaredJobKey, JobKey storedJobKey);
 }
