@@ -331,6 +331,7 @@ internal sealed class JobRunShell
                     {
                         context.StopRunClock();
                         jee.JobDetail = jobDetail;
+                        jee.ThrownByJob = true;
                         thrown = jee;
                         logger.JobThrewJobExecutionException(jobDetail.Key, jee);
                     }
@@ -365,7 +366,7 @@ internal sealed class JobRunShell
                     // tests the exception it is handed sees the failure. Built only for a reported failure,
                     // so a run that succeeded allocates nothing here.
                     JobExecutionException? jobExEx = thrown
-                        ?? (result == JobRunResult.Failed ? JobFailure.Reported(report!, jobDetail) : null);
+                        ?? (result == JobRunResult.Failed ? JobExecutionException.FromReport(report!, jobDetail) : null);
 
                     // A firing the shutdown cancelled, of a job that asked to be recovered, on a store set to
                     // recover such firings: the store stores a recovery trigger for it rather than completing

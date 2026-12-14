@@ -105,8 +105,8 @@ public sealed record JobRunReport : IJobRunReport
     /// <see cref="MaxItemsLength" /> of JSON, and counts every item.
     /// </para>
     /// <para>
-    /// Only this type carries items: <see cref="IJobRunReport" /> has no such member, so a report class of your own
-    /// records none.
+    /// A report class of your own carries items by implementing <see cref="IJobRunReport.Items" />, and they are
+    /// recorded the same way.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">The list holds a <see langword="null" /> item.</exception>

@@ -162,7 +162,7 @@ public sealed class ExecutionHistoryPluginTest
         context.Result = JobRunReport.FromItems(items, "nightly");
         context.Settle(ExecutionOutcome.Failed, retryScheduled: false);
 
-        ExecutionHistoryEntry row = await Record(context, JobFailure.Reported((IJobRunReport) context.Result!, context.JobDetail));
+        ExecutionHistoryEntry row = await Record(context, JobExecutionException.FromReport((IJobRunReport) context.Result!, context.JobDetail));
 
         row.Result.Should().Be(JobRunResult.Failed, "FromItems fails a run with a failed item");
         row.ItemCount.Should().Be(20);
@@ -267,7 +267,79 @@ public sealed class ExecutionHistoryPluginTest
 
         ExecutionHistoryEntry row = await Record(context);
 
-        row.ItemCount.Should().BeNull("only JobRunReport carries items: IJobRunReport gained no member");
+        row.ItemCount.Should().BeNull("IJobRunReport.Items answers null unless the class implements it");
+    }
+
+    [Test]
+    public async Task AReportOfYourOwnRecordsItsItems()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnItemsReport(() => [JobRunItem.Succeeded("globex"), JobRunItem.Failed("acme", "timed out")]);
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.ItemCount.Should().Be(2, "the recorder reads IJobRunReport.Items, not JobRunReport's alone (#4583)");
+        row.FailedItemCount.Should().Be(1);
+        row.Items.Should().Equal([JobRunItem.Failed("acme", "timed out"), JobRunItem.Succeeded("globex")], "failed first, as for JobRunReport");
+        row.Summary.Should().Be("1 of 2 items failed: acme. own");
+    }
+
+    [Test]
+    public async Task ANullItemInAReportOfYourOwnIsLeftOut()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnItemsReport(() => [JobRunItem.Failed("acme"), null!, JobRunItem.Succeeded("globex")]);
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.ItemCount.Should().Be(2, "a null is no item, and JobRunReport would have refused it where the job could see the error");
+        row.Items.Should().Equal([JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")]);
+        row.Summary.Should().Be("1 of 2 items failed: acme. own");
+    }
+
+    [Test]
+    public async Task TheItemsOfAReportOfYourOwnAreCutToWhatTheHistoryKeeps()
+    {
+        string longKey = new('k', JobRunReport.MaxItemKeyLength + 100);
+        string longMessage = new('m', JobRunReport.MaxItemMessageLength + 100);
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnItemsReport(() => Enumerable.Range(0, 2000).Select(i => JobRunItem.Failed(longKey + i, longMessage)).ToList());
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.ItemCount.Should().Be(2000, "the counts count every item");
+        row.FailedItemCount.Should().Be(2000);
+        row.Items.Should().NotBeEmpty().And.HaveCountLessThan(2000, "the rest is past the budget");
+        row.Items.Should().OnlyContain(x => x.Key.Length <= JobRunReport.MaxItemKeyLength && x.Message!.Length <= JobRunReport.MaxItemMessageLength);
+        ExecutionItemsWriter.Write(row.Items)!.Length.Should().BeLessThanOrEqualTo(JobRunReport.MaxItemsLength);
+    }
+
+    [Test]
+    public async Task AListOfYourOwnChangedAfterTheJobReturnedCostsTheRunItsItemsOnly()
+    {
+        List<JobRunItem> list = [JobRunItem.Failed("acme"), JobRunItem.Succeeded("globex")];
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnItemsReport(() => new StillFilling(list));
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Result.Should().Be(JobRunResult.Skipped, "the run is recorded");
+        row.Summary.Should().Be("own", "no tally of items that were never read");
+        row.ItemCount.Should().BeNull("a list that changed while it was read is no account of the run's items");
+        row.MetricsJson.Should().Be("{\"n\":1}");
+    }
+
+    [Test]
+    public async Task AnItemsGetterOfYourOwnThatThrowsCostsTheRunItsItemsOnly()
+    {
+        JobExecutionContextImpl context = Context();
+        context.Result = new OwnItemsReport(() => throw new InvalidOperationException("the report was disposed"));
+
+        ExecutionHistoryEntry row = await Record(context);
+
+        row.Result.Should().Be(JobRunResult.Skipped);
+        row.Summary.Should().Be("own");
+        row.ItemCount.Should().BeNull();
     }
 
     [Test]
@@ -1067,6 +1139,39 @@ public sealed class ExecutionHistoryPluginTest
         public string? Summary => "own";
 
         public IReadOnlyDictionary<string, object?>? Metrics { get; } = new Dictionary<string, object?> { ["n"] = 1 };
+    }
+
+    private sealed class OwnItemsReport(Func<IReadOnlyList<JobRunItem>?> items) : IJobRunReport
+    {
+        public JobRunResult Result => JobRunResult.Skipped;
+
+        public string? Summary => "own";
+
+        public IReadOnlyDictionary<string, object?>? Metrics { get; } = new Dictionary<string, object?> { ["n"] = 1 };
+
+        public IReadOnlyList<JobRunItem>? Items => items();
+    }
+
+    /// <summary>
+    /// A list the job goes on filling from a task it left running: an item is added while the recorder reads it, so
+    /// <see cref="List{T}" />'s enumerator throws, as it does for a real race.
+    /// </summary>
+    private sealed class StillFilling(List<JobRunItem> list) : IReadOnlyList<JobRunItem>
+    {
+        public int Count => list.Count;
+
+        public JobRunItem this[int index] => list[index];
+
+        public IEnumerator<JobRunItem> GetEnumerator()
+        {
+            foreach (JobRunItem item in list)
+            {
+                yield return item;
+                list.Add(JobRunItem.Succeeded("late-" + list.Count));
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>The input a typed one-off of <see cref="InputJob" /> carries.</summary>

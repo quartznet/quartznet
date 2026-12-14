@@ -33,7 +33,7 @@ namespace Quartz.Core;
 /// <para>
 /// A failure the job reported through <see cref="JobRunReport.Failed" /> without throwing is handed to the
 /// listeners as <c>JobExecutionException</c> → <see cref="JobReportedFailureException" />, built by
-/// <see cref="Reported" />, and is looked through the same way.
+/// <see cref="JobExecutionException.FromReport" />, and is looked through the same way.
 /// </para>
 /// </remarks>
 internal static class JobFailure
@@ -77,25 +77,10 @@ internal static class JobFailure
     /// Whether <paramref name="exception" /> is the run shell's account of a failure the job reported, rather
     /// than of one it threw.
     /// </summary>
-    internal static bool IsReported(JobExecutionException exception) => exception.InnerException is JobReportedFailureException;
-
-    /// <summary>
-    /// What the listeners are handed for a run whose report says it failed and that threw nothing: a
-    /// <see cref="JobExecutionException" /> with the summary as its message, whose cause is the never-thrown
-    /// <see cref="JobReportedFailureException" /> carrying the report.
-    /// </summary>
     /// <remarks>
-    /// The shape <see cref="JobExecutionException" />'s remarks teach for a cause of another kind, so a listener
-    /// written for a thrown failure reads this one too, and one that must tell them apart tests the cause.
+    /// The shape <see cref="JobExecutionException.FromReport" /> builds, unless the job threw it: a job that throws
+    /// that result threw, and its failure is retried as a thrown one, so the span and the history name it as one too.
     /// </remarks>
-    /// <param name="report">The report the job set, whose result is <see cref="JobRunResult.Failed" />.</param>
-    /// <param name="jobDetail">The job that ran, set as on an exception the job threw.</param>
-    internal static JobExecutionException Reported(IJobRunReport report, IJobDetail jobDetail)
-    {
-        JobReportedFailureException failure = new(report);
-        return new JobExecutionException(failure.Message, failure)
-        {
-            JobDetail = jobDetail
-        };
-    }
+    internal static bool IsReported(JobExecutionException exception)
+        => !exception.ThrownByJob && exception.InnerException is JobReportedFailureException;
 }

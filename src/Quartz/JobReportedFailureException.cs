@@ -28,7 +28,11 @@ namespace Quartz;
 /// Never thrown, so it has no stack trace: the job ended the run as it meant to. Its message is the report's
 /// <see cref="IJobRunReport.Summary" />, or a fixed sentence when the job gave none, and so is the message of the
 /// <see cref="JobExecutionException" /> around it. A listener that has to tell a reported failure from a thrown
-/// one tests <c>jobException.InnerException is JobReportedFailureException</c>.
+/// one tests <c>jobException.InnerException is JobReportedFailureException</c> and that
+/// <c>jobException.StackTrace</c> is <see langword="null" />: a job that throws what
+/// <see cref="JobExecutionException.FromReport" /> builds passes the first test, but it threw, its exception has a
+/// stack trace, and it is retried. <see cref="JobExecutionException.FromReport" /> builds what the listener is handed,
+/// for a test.
 /// </para>
 /// <para>
 /// A reported failure is a failure to every consumer: <see cref="IJobExecutionContext.Outcome" />, <c>OnFailure</c>

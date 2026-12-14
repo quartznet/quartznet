@@ -37,9 +37,15 @@ The compiler finds most of the 3.x → 4.0 work.
 
 An application on 4.10 compiles on 4.11 unchanged.
 
+| Changed | What to check |
+|---|---|
+| A report class of your own that already declares a public `IReadOnlyList<JobRunItem>` `Items`, nullable or not (#4583) | **Recompiled against 4.11, it implements `IJobRunReport.Items`**, so its items are recorded: counts on the history row, failed items first, and a tally such as `1 of 20 items failed: acme.` ahead of its summary, in the history and in the message `JobWasExecuted` is handed. A class without the property records no items, as before. See [Report items](how-tos/job-outcomes.md#report-items) |
+
 | Added | What it is |
 |---|---|
 | `TriggerFiringOriginExtensions.GetFiringOrigin(this ITrigger)`, `GetRequestedBy(this ITrigger)` | Why a stored trigger's firing runs, `Schedule`, `Manual` or `Backfill`, and who asked for a manual or backfill one, before it fires: what its `FiringOccurrence` will say (#4586). Read from the trigger's own data, so a trigger from `GetTriggersOfJob`, a store or `HttpScheduler` answers. See [Who asked for the run](how-tos/one-off-job.md#who-asked-for-the-run) |
+| `IJobRunReport.Items` | `IReadOnlyList<JobRunItem>?`, a default interface member answering `null`: a report's items, read through the interface rather than only from `JobRunReport` (#4583). Read once the job has returned, a `null` item left out; a list that throws while it is read costs the run its items only |
+| `JobExecutionException.FromReport(IJobRunReport, IJobDetail)` | What `IJobListener.JobWasExecuted` is handed for a run that reported a failure: the summary as the message, a `JobReportedFailureException` carrying the report as the cause, the job as `JobDetail`. The scheduler builds it with this method, so a test builds the same thing. A job that throws it threw, and is retried. See [Report or throw](how-tos/job-outcomes.md#report-or-throw) |
 
 ## Upgrading from 4.9 to 4.10
 
