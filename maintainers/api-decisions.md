@@ -175,6 +175,11 @@ deduplicates per occurrence. Decided in 4.8:
   recovery path copies: `FiringOccurrenceThroughAStoreTest` on both stores, `FiringOccurrenceRecoverySqliteTest`
   on all three recovery paths. The in-memory store has no recovery. A recovered retry or catch-up serves
   the time that attempt was due: #4272.
+- **A stored trigger answers too (#4586, 4.11).** `trigger.GetFiringOrigin()` and `trigger.GetRequestedBy()`,
+  extensions on `ITrigger`, for a page listing queued runs. `FiringOrigin` rather than an `IsManualFiring()`
+  flag, because a backfill's trigger carries a requester as well and the listing meets both; one enum
+  answers all three. They and `GetOccurrence` share one internal reading, so the stored trigger says what
+  its firing will; `SchedulerConstants.RequestedBy` stays internal (#4512).
 - **Not on 3.x.**
 
 ## A trigger's schedule in words (#4243)

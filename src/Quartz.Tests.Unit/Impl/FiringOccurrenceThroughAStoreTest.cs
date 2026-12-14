@@ -102,6 +102,36 @@ public sealed class FiringOccurrenceThroughAStoreTest : MisfireThroughAStoreTest
     }
 
     /// <summary>
+    /// A trigger read back from the store answers its origin and requester before it fires, as a page listing the
+    /// queued runs reads it, and the same as its firing's occurrence does after (#4586).
+    /// </summary>
+    [TestCase(FiringOrigin.Schedule, null)]
+    [TestCase(FiringOrigin.Manual, "alice")]
+    [TestCase(FiringOrigin.Backfill, "ops")]
+    public async Task AStoredTriggerReadBackAnswersItsOriginAndRequester(FiringOrigin origin, string expectedRequester)
+    {
+        foreach (MisfireStoreUnderTest store in await BothStores(Anchor()))
+        {
+            DateTimeOffset now = store.Clock.GetUtcNow();
+            string requestedBy = origin == FiringOrigin.Backfill ? "ops" : "alice";
+            (IJobDetail job, IOperableTrigger trigger, _) = await Given(store, origin, now, retryPolicy: null, requestedBy);
+
+            IOperableTrigger stored = await store.Store.GetTrigger(trigger.Key);
+            List<IOperableTrigger> ofJob = await store.Store.GetTriggersForJob(job.Key);
+
+            stored.Should().NotBeNull("{0} must hand back the trigger it stored", store.Name);
+            stored.GetFiringOrigin().Should().Be(origin, "{0}: the mark is on the trigger's data, which the store keeps", store.Name);
+            stored.GetRequestedBy().Should().Be(expectedRequester, "{0}: the requester rides beside the mark", store.Name);
+            ofJob.Should().ContainSingle().Which.GetRequestedBy().Should().Be(expectedRequester,
+                "{0}: the listing of a job's triggers reads the same", store.Name);
+
+            FiringOccurrence fired = OccurrenceOf(await Fire(store, trigger.Key));
+            fired.Origin.Should().Be(stored.GetFiringOrigin(), "{0}: the stored trigger and its firing agree", store.Name);
+            fired.RequestedBy.Should().Be(stored.GetRequestedBy(), "{0}: the stored trigger and its firing agree", store.Name);
+        }
+    }
+
+    /// <summary>
     /// Stores a trigger of the given origin due at <paramref name="now" />, and says which occurrence its
     /// firing serves.
     /// </summary>
@@ -109,7 +139,8 @@ public sealed class FiringOccurrenceThroughAStoreTest : MisfireThroughAStoreTest
         MisfireStoreUnderTest store,
         FiringOrigin origin,
         DateTimeOffset now,
-        RetryPolicy retryPolicy)
+        RetryPolicy retryPolicy,
+        string requestedBy = null)
     {
         string id = Guid.NewGuid().ToString("N");
         JobKey jobKey = new("job-" + id, Group);
@@ -153,6 +184,12 @@ public sealed class FiringOccurrenceThroughAStoreTest : MisfireThroughAStoreTest
                     .Build();
                 expected = slot;
                 break;
+        }
+
+        if (requestedBy is not null)
+        {
+            // On every origin, a scheduled one too: what a stored trigger answers is decided by its origin.
+            ManualFiring.StampRequester(trigger.JobDataMap, requestedBy);
         }
 
         await Store(store, job, trigger, now);
