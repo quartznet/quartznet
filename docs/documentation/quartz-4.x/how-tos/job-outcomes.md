@@ -173,8 +173,9 @@ Both are a failure to everything that hears of the run. Only a throw makes the s
 | Raises `TriggerRetriesExhausted` | Yes | No |
 | `ExceptionMessage`, `ExceptionType` on the history row | Set | `null`: the summary says it |
 
-* A listener tells the two apart with `jobException.InnerException is JobReportedFailureException`; its
-  `Report` is what the job set.
+* A listener tells the two apart with `jobException.InnerException is JobReportedFailureException` and a
+  `null` `jobException.StackTrace`; its `Report` is what the job set. A job that throws what `FromReport` builds
+  passes the first test, but it threw: its exception has a stack trace, and it is retried.
 * `JobExecutionException.FromReport(report, jobDetail)` (4.11) builds what the listener is handed, for a test of a
   listener or a retry policy. The scheduler builds it with the same method. A job that throws it threw: it is retried,
   and its history row and span name the exception.

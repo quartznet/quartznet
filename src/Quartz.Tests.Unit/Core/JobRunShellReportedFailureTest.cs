@@ -22,9 +22,11 @@
 #nullable enable
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.Diagnostics;
 using Quartz.Impl.Triggers;
 using Quartz.Listeners;
 
@@ -260,9 +262,25 @@ public sealed class JobRunShellReportedFailureTest
     [Test]
     public async Task AJobThatThrowsFromReportsResultThrew()
     {
+        List<Activity> spans = [];
+        using ActivityListener spanListener = new()
+        {
+            ShouldListenTo = static source => source.Name == QuartzInstrumentation.ActivitySourceName,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                lock (spans)
+                {
+                    spans.Add(activity);
+                }
+            }
+        };
+        ActivitySource.AddActivityListener(spanListener);
+
         Heard heard = new();
-        IScheduler scheduler = await Started(heard);
+        IScheduler scheduler = await Started(heard, q => q.ConfigureScheduler(options => options.RecordExceptionSpanEvents = true));
         JobKey job = await AddDurable<ThrowingFromReportJob>(scheduler, "throws-from-report");
+        JobKey reporting = await AddDurable<ReportingFailureJob>(scheduler, "reports-beside-the-throw");
 
         FiringResult result = await scheduler.TriggerJobAndWait(job, waitLimit);
 
@@ -274,6 +292,19 @@ public sealed class JobRunShellReportedFailureTest
         result.Execution!.ExceptionType.Should().Be("Quartz.JobReportedFailureException",
             "a thrown failure names what was thrown on its history row, where a reported one names nothing");
         result.Execution.ExceptionMessage.Should().Be(Summary);
+
+        await scheduler.TriggerJobAndWait(reporting, waitLimit);
+
+        lock (spans)
+        {
+            SpanOf(job).Events.Should().ContainSingle(e => e.Name == "exception",
+                "what the job threw has a stack trace, and the span keeps it as for any throw");
+            SpanOf(reporting).Events.Should().NotContain(e => e.Name == "exception",
+                "a reported failure was never thrown, so there is no stack trace for an event to carry");
+        }
+
+        Activity SpanOf(JobKey key) => spans.Should().ContainSingle(a => a.OperationName == "Quartz.Job.Execute"
+            && Equals(a.GetTagItem("quartz.job.name"), key.Name)).Subject;
     }
 
     [Test]

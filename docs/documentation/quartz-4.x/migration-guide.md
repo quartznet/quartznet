@@ -39,7 +39,7 @@ An application on 4.10 compiles on 4.11 unchanged.
 
 | Changed | What to check |
 |---|---|
-| A report class of your own that already declares `public IReadOnlyList<JobRunItem>? Items` (#4583) | **Recompiled against 4.11, it implements `IJobRunReport.Items`**, so its items are recorded: counts on the history row, failed items first, and a tally such as `1 of 20 items failed: acme.` ahead of its summary, in the history and in the message `JobWasExecuted` is handed. A class without the property records no items, as before. See [Report items](how-tos/job-outcomes.md#report-items) |
+| A report class of your own that already declares a public `IReadOnlyList<JobRunItem>` `Items`, nullable or not (#4583) | **Recompiled against 4.11, it implements `IJobRunReport.Items`**, so its items are recorded: counts on the history row, failed items first, and a tally such as `1 of 20 items failed: acme.` ahead of its summary, in the history and in the message `JobWasExecuted` is handed. A class without the property records no items, as before. See [Report items](how-tos/job-outcomes.md#report-items) |
 
 | Added | What it is |
 |---|---|
