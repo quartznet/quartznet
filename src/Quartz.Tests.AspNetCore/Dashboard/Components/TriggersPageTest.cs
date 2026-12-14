@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using AngleSharp.Dom;
 
 using Bunit;
@@ -86,12 +88,12 @@ public class TriggersPageTest
 
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
 
-        IElement listing = page.Find("section.qz-section [data-testid=triggers-listing]");
+        IElement listing = page.Find("[data-testid=triggers-listing]");
         listing.ClassList.Should().Contain("qz-triggers-listing");
         listing.QuerySelectorAll("table.qz-triggers-table").Should().ContainSingle("the table is the scroll container's, not the page's");
-        foreach (string column in new[] { "qz-col-schedule", "qz-col-previous-fire", "qz-col-execution-group", "qz-col-details" })
+        foreach (string column in new[] { "qz-col-schedule", "qz-col-previous-fire", "qz-col-execution-group" })
         {
-            page.FindAll("th." + column).Should().ContainSingle($"the {column} header is hidden with its cells");
+            page.FindAll("th." + column).Should().ContainSingle($"the {column} header is collapsed with its cells");
             page.FindAll("td." + column).Should().ContainSingle($"each row has a {column} cell");
         }
 
@@ -188,7 +190,7 @@ public class TriggersPageTest
     [Test]
     public void AFailedReloadKeepsTheListingAndMarksItStale()
     {
-        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2));
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 2, TriggerState.Paused));
         A.CallTo(() => context.Api.ResumeTrigger(A<string>._, A<TriggerKeyDto>._, A<CancellationToken>._)).Returns(true);
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
 
@@ -220,6 +222,7 @@ public class TriggersPageTest
         GivenTriggers([
             TestData.Dashboard.TriggerHeaders("nightly", 1)[0] with
             {
+                State = TriggerState.Paused,
                 NextFireTimeUtc = readAt.AddMinutes(3),
                 PreviousFireTimeUtc = readAt.AddHours(-2)
             }
@@ -917,8 +920,10 @@ public class TriggersPageTest
             page.WaitForElement("[data-testid=trigger-bulk-actions]");
         }
 
-        // Read off the control's first render, the only one that carries its reference.
-        string? control = Opener(page, opener).GetAttribute("blazor:elementreference");
+        // Read off the control's first render, the only one that carries its reference. A menu's item is gone with its
+        // list by the time its dialog closes, so that dialog is handed the menu's button.
+        IElement handed = opener == "a row's Unschedule" ? page.FindAll("td.qz-col-actions button.qz-menu-button")[0] : Opener(page, opener);
+        string? control = handed.GetAttribute("blazor:elementreference");
 
         Opener(page, opener).Click();
 
@@ -1017,6 +1022,121 @@ public class TriggersPageTest
         page.WaitForAssertion(() => page.Markup.Should().Contain("Pause 1 selected trigger?"));
     }
 
+    /// <summary>
+    /// The listing is one table, whatever the number of groups (maintainers/dashboard-ui.md): a group is a heading row
+    /// that spans it, with the group's selection box and its own actions, where each group was a card with a row of
+    /// buttons and a table head of its own.
+    /// </summary>
+    [Test]
+    public void TheListingIsOneTableWhoseGroupsAreHeadingRows()
+    {
+        GivenTriggers([.. TestData.Dashboard.TriggerHeaders("nightly", 2), .. TestData.Dashboard.TriggerHeaders("hourly", 1)]);
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.FindAll("table").Should().ContainSingle("one table and one row of column headings for the whole listing");
+        page.FindAll(".qz-section").Should().BeEmpty("a group is not a card of its own");
+        int columns = page.FindAll("thead th").Count;
+        IReadOnlyList<IElement> groups = page.FindAll("tbody[data-testid=trigger-group]");
+        groups.Should().HaveCount(2);
+        foreach (IElement group in groups)
+        {
+            IElement heading = group.QuerySelector("tr.qz-group-row > th")!;
+            heading.GetAttribute("scope").Should().Be("rowgroup", "it is the group's header for a screen reader");
+            heading.GetAttribute("colspan").Should().Be(columns.ToString(CultureInfo.InvariantCulture),
+                "it spans every column: one a narrow listing gives up is collapsed, not taken out of the table");
+            heading.QuerySelectorAll("h2").Should().ContainSingle();
+            heading.QuerySelectorAll("input.qz-select-group").Should().ContainSingle("the box that selects the group's rows is the group's");
+            heading.QuerySelectorAll(".qz-group-actions button").Select(button => button.TextContent.Trim())
+                .Should().Equal("Pause group", "Resume group");
+        }
+
+        page.FindAll("thead input").Should().BeEmpty("the column headings are the listing's, not one group's");
+        groups[0].QuerySelectorAll("tr.qz-row-link").Should().HaveCount(2);
+        groups[1].QuerySelectorAll("tr.qz-row-link").Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A row has one line of actions and says nothing twice: the key is the link to the trigger, as the row is, with no
+    /// "View details" beside it; its one button is Pause or Resume, whichever the trigger's state allows, and
+    /// Unschedule is in its menu, not red.
+    /// </summary>
+    [TestCase(TriggerState.Normal, "Pause")]
+    [TestCase(TriggerState.Error, "Pause")]
+    [TestCase(TriggerState.Paused, "Resume")]
+    public void ARowHasTheButtonItsStateAllowsAndAMenuAndItsKeyIsTheLink(TriggerState state, string button)
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1, state));
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.TextOfAll("thead th").Should().NotContain("Details");
+        page.Markup.Should().NotContain("View details");
+        IElement row = page.Find("tr.qz-row-link");
+        row.QuerySelector("td.qz-col-key a")!.GetAttribute("href").Should().EndWith("triggers/nightly/trigger-1");
+        IElement actions = row.QuerySelector("td.qz-col-actions .qz-actions")!;
+        actions.Children.Where(child => child.TagName == "BUTTON").Select(control => control.TextContent.Trim())
+            .Should().Equal([button], "Pause and Resume are never both offered to a trigger whose state is known");
+        actions.QuerySelectorAll(".qz-button-danger, .qz-button-danger-outline").Should().BeEmpty("red is the confirming button's");
+        actions.QuerySelectorAll(".qz-menu-popover .qz-menu-item").Select(item => item.TextContent.Trim()).Should().Equal("Unschedule");
+        actions.QuerySelector("button.qz-menu-button")!.GetAttribute("aria-label").Should().Be("More actions for nightly.trigger-1");
+    }
+
+    /// <summary>A source that does not say a trigger's state gets Pause as the row's button, and Resume in its menu.</summary>
+    [Test]
+    public void ARowWhoseStateIsNotKnownOffersPauseAndKeepsResumeInItsMenu()
+    {
+        GivenTriggers([TestData.Dashboard.TriggerHeaders("nightly", 1)[0] with { State = null }]);
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        IElement actions = page.Find("tr.qz-row-link td.qz-col-actions .qz-actions");
+        actions.Children.Where(child => child.TagName == "BUTTON").Select(control => control.TextContent.Trim()).Should().Equal("Pause");
+        actions.QuerySelectorAll(".qz-menu-popover .qz-menu-item").Select(item => item.TextContent.Trim()).Should().Equal("Resume", "Unschedule");
+    }
+
+    /// <summary>
+    /// Pausing a row's trigger turns its button into Resume, and it is the same element: the dialog gives focus back to
+    /// the button it was opened from, which is still there.
+    /// </summary>
+    [Test]
+    public void ThePausedRowsButtonIsTheOneThatPausedIt()
+    {
+        List<TriggerHeaderDto> listed = [.. TestData.Dashboard.TriggerHeaders("nightly", 1)];
+        GivenTriggers(listed);
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+        IElement pause = page.Find("td.qz-col-actions button.qz-row-pause");
+        pause.GetAttribute("blazor:elementreference").Should().NotBeNullOrEmpty("an element carries its reference on the render that creates it");
+        pause.TextContent.Trim().Should().Be("Pause");
+
+        listed[0] = listed[0] with { State = TriggerState.Paused };
+        pause.Click();
+        page.ConfirmPause();
+
+        page.WaitForAssertion(() => page.Find("td.qz-col-actions button.qz-row-pause").TextContent.Trim().Should().Be("Resume"));
+        page.Find("td.qz-col-actions button.qz-row-pause").GetAttribute("blazor:elementreference").Should().BeNullOrEmpty(
+            "the button was drawn again in place: one created in its stead would carry a reference of its own");
+    }
+
+    /// <summary>
+    /// The quick filters offer the states most looked for, and every state is behind More filters, which opens by
+    /// itself for a state the buttons cannot show as pressed, so what narrows the listing is never out of sight.
+    /// </summary>
+    [TestCase("Paused", false)]
+    [TestCase("Error", true)]
+    public void AStateTheButtonsDoNotOfferOpensMoreFilters(string state, bool buttoned)
+    {
+        GivenTriggers(TestData.Dashboard.TriggerHeaders("nightly", 1));
+        context.Navigate("/quartz/triggers?state=" + state);
+
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.WaitForAssertion(() => page.Find("#trigger-filter-state").GetAttribute("value").Should().Be(state));
+        page.Find("#trigger-filters-more").HasAttribute("hidden").Should().Be(buttoned);
+        page.FindAll(".qz-segmented [aria-pressed=true]").Select(pressed => pressed.TextContent.Trim())
+            .Should().Equal(buttoned ? [state] : []);
+    }
+
     private static IElement Opener(IRenderedComponent<Triggers> page, string opener)
     {
         return opener switch
@@ -1025,7 +1145,7 @@ public class TriggersPageTest
             "Unschedule selected" => page.Find(".qz-bulk-unschedule"),
             "a row's Pause" => page.FindAll("td.qz-col-actions button").First(button => button.TextContent.Trim() == "Pause"),
             "a row's Unschedule" => page.FindAll("td.qz-col-actions button").First(button => button.TextContent.Trim() == "Unschedule"),
-            _ => page.FindAll(".qz-section > .qz-group-actions button").Single(button => button.TextContent.Trim() == "Pause group")
+            _ => page.FindAll(".qz-group-row .qz-group-actions button").Single(button => button.TextContent.Trim() == "Pause group")
         };
     }
 
@@ -1102,7 +1222,8 @@ public class TriggersPageTest
 
         IRenderedComponent<Triggers> page = context.Render<Triggers>();
 
-        page.FindAll("th").Select(th => th.TextContent.Trim()).Should().ContainInOrder("Previous fire", "Last run", "State");
+        page.FindAll("thead th").Select(th => th.TextContent.Trim()).Should().ContainInOrder("Next fire", "Last run", "State")
+            .And.NotContain("Previous fire", "the last run dates the trigger's latest firing, so the listing has one of the two");
         page.FindAll("td.qz-col-last-run .qz-trigger-last-run").Select(Text).Should().Equal(
             "Failed 1.5 s 2m ago",
             "Succeeded 40 ms 3h ago");
@@ -1455,7 +1576,9 @@ public class TriggersPageTest
         page.Find("[data-testid=trigger-filters]").GetAttribute("role").Should().Be("search");
         page.Find(".qz-filter-card-quick [role=group]").GetAttribute("aria-label").Should().NotBeNullOrEmpty();
         page.FindAll(".qz-filter-card-row > .qz-filter-card-fields input, .qz-filter-card-row > .qz-filter-card-fields select")
-            .Select(static field => field.Id).Should().Equal(["trigger-filter-group", "trigger-filter-name", "trigger-filter-state"]);
+            .Select(static field => field.Id).Should().Equal(["trigger-filter-group", "trigger-filter-name"],
+                "the quick filters offer the states most looked for, and one way to choose a state is on show at a time");
+        page.Find("#trigger-filters-more #trigger-filter-state").Should().NotBeNull("every state is behind More filters");
         page.FindAll(".qz-filter-card-actions button").Select(static button => button.TextContent.Trim()).Should().Equal(["Apply", "Clear"]);
         page.Find("#trigger-filters-more #trigger-filter-calendar").Should().NotBeNull();
 

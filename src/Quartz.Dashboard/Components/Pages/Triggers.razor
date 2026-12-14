@@ -24,8 +24,9 @@
         </Actions>
     </PageHeader>
 
-    @* The states most looked for are one press away; the group and the name are the fields typed most; what a link from
-       a job, a calendar or the overview applies is behind More filters, which opens when one of them is applied. *@
+    @* The states most looked for are one press away; the group and the name are the fields typed most; every other
+       state, and what a link from a job, a calendar or the overview applies, is behind More filters, which opens when
+       one of them is applied. *@
     <FilterCard Label="Filter triggers" Id="trigger-filters" TestId="trigger-filters" MoreActive="@MoreFiltersApplied">
         <QuickFilters>
             <div class="qz-segmented" role="group" aria-label="Show triggers in">
@@ -48,6 +49,13 @@
                 <label class="qz-form-label" for="trigger-filter-name">Name</label>
                 <input id="trigger-filter-name" class="qz-input" placeholder="contains" @bind="_nameInput" />
             </div>
+        </ChildContent>
+        <Actions>
+            <button type="button" class="qz-button qz-button-primary qz-filter-apply" @onclick="ApplyFiltersAsync">Apply</button>
+            <button type="button" class="qz-button qz-filter-clear" disabled="@(_applied.IsEmpty)" @onclick="ClearFiltersAsync">Clear</button>
+        </Actions>
+        <MoreFields>
+            @* Every state, for the ones the buttons above do not offer: one way to choose a state is on show at a time. *@
             <div class="qz-form-group">
                 <label class="qz-form-label" for="trigger-filter-state">State</label>
                 <select id="trigger-filter-state" class="qz-select" @bind="_stateInput">
@@ -58,12 +66,6 @@
                     }
                 </select>
             </div>
-        </ChildContent>
-        <Actions>
-            <button type="button" class="qz-button qz-button-primary qz-filter-apply" @onclick="ApplyFiltersAsync">Apply</button>
-            <button type="button" class="qz-button qz-filter-clear" disabled="@(_applied.IsEmpty)" @onclick="ClearFiltersAsync">Clear</button>
-        </Actions>
-        <MoreFields>
             <div class="qz-form-group">
                 <label class="qz-form-label" for="trigger-filter-job-group">Job group</label>
                 <input id="trigger-filter-job-group" class="qz-input" placeholder="exactly" @bind="_jobGroupInput" />
@@ -167,159 +169,183 @@
     }
     else
     {
-        @foreach (IGrouping<string, TriggerHeaderDto> group in GroupedTriggers)
-        {
-            @* Keyed, as each row is, so the elements stay with their group and trigger when a read adds, takes away or
-               moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
-               another trigger would send focus back to the wrong row. *@
-            <section class="qz-section" @key="group.Key">
-                <h2>@group.Key</h2>
-                @if (CanPauseGroup || CanResumeGroup)
-                {
-                    <div class="qz-actions qz-group-actions">
-                        @if (CanPauseGroup)
-                        {
-                            <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
-                        }
-                        @if (CanResumeGroup)
-                        {
-                            <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
-                        }
-                    </div>
-                }
-                @* The listing's own scroll container, whose width the columns answer to: a narrow card hides the
-                   lower-priority columns and then scrolls the table inside itself, never the page. *@
-                <div class="qz-triggers-listing" data-testid="triggers-listing">
-                <table class="@(_runStatusesShown ? "qz-table qz-entity-table qz-triggers-table qz-with-last-run" : "qz-table qz-entity-table qz-triggers-table")">
-                    <thead>
-                        <tr>
-                            @if (CanSelect)
-                            {
-                                List<TriggerHeaderDto> groupRows = group.ToList();
-                                <th class="qz-col-select">
+        @* One table for the listing (maintainers/dashboard-ui.md): a group is a heading row of it, with the group's
+           selection box and its own actions, where it was a card with a heading, a row of buttons and a table head of
+           its own. The listing's own scroll container, whose width the columns answer to: a narrow one collapses the
+           lower-priority columns and then scrolls the table inside itself, never the page. *@
+        <div class="qz-triggers-listing" data-testid="triggers-listing">
+        <table class="@(_runStatusesShown ? "qz-table qz-entity-table qz-triggers-table qz-with-last-run" : "qz-table qz-entity-table qz-triggers-table")">
+            <thead>
+                <tr>
+                    @if (CanSelect)
+                    {
+                        <th class="qz-col-select"><span class="qz-sr-only">Select</span></th>
+                    }
+                    <th class="qz-col-key">Trigger</th>
+                    <th class="qz-col-schedule">Schedule</th>
+                    <th class="qz-col-fire qz-col-next-fire">Next fire</th>
+                    @* The last run dates the trigger's latest firing, as Previous fire does, so a listing has one of the two. *@
+                    @if (_runStatusesShown)
+                    {
+                        <th class="qz-col-last-run">Last run</th>
+                    }
+                    else
+                    {
+                        <th class="qz-col-fire qz-col-previous-fire">Previous fire</th>
+                    }
+                    <th class="qz-col-state">State</th>
+                    <th class="qz-col-execution-group">Execution Group</th>
+                    @if (HasRowActions)
+                    {
+                        <th class="qz-col-actions">Actions</th>
+                    }
+                </tr>
+            </thead>
+            @foreach (IGrouping<string, TriggerHeaderDto> group in GroupedTriggers)
+            {
+                List<TriggerHeaderDto> groupRows = group.ToList();
+                @* Keyed, as each row is, so the elements stay with their group and trigger when a read adds, takes away or
+                   moves rows: a dialog is handed the control that opened it by its key, and an element drawn again for
+                   another trigger would send focus back to the wrong row. *@
+                <tbody @key="group.Key" data-testid="trigger-group">
+                    <tr class="qz-group-row">
+                        <th colspan="@ColumnCount" scope="rowgroup">
+                            <div class="qz-group-heading">
+                                @if (CanSelect)
+                                {
                                     <input type="checkbox"
                                            class="qz-select-group"
                                            aria-label="@("Select every trigger of " + group.Key + " on this page")"
                                            checked="@AllSelected(groupRows)"
                                            @onchange="args => ToggleGroupSelection(groupRows, args)" />
-                                </th>
+                                }
+                                <h2>@group.Key</h2>
+                                @if (CanPauseGroup || CanResumeGroup)
+                                {
+                                    <div class="qz-actions qz-group-actions">
+                                        @if (CanPauseGroup)
+                                        {
+                                            <button type="button" class="qz-button" @ref="_groupPauseButtons[group.Key]" @onclick="() => PromptPauseGroup(group.Key)">Pause group</button>
+                                        }
+                                        @if (CanResumeGroup)
+                                        {
+                                            <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </th>
+                    </tr>
+                    @foreach (TriggerHeaderDto trigger in groupRows)
+                    {
+                        string triggerGroup = trigger.Group;
+                        string triggerName = trigger.Name;
+                        TriggerKeyDto triggerKey = new(triggerGroup, triggerName);
+                        bool paused = trigger.State == TriggerState.Paused;
+                        <tr @key="triggerKey"
+                            class="qz-row-link"
+                            tabindex="0"
+                            role="link"
+                            @onclick="() => NavigateToTrigger(triggerGroup, triggerName)"
+                            @onkeydown="args => OnTriggerRowKeyDown(args, triggerGroup, triggerName)">
+                            @if (CanSelect)
+                            {
+                                <td class="qz-col-select" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
+                                    <input type="checkbox"
+                                           class="qz-select-trigger"
+                                           aria-label="@("Select " + DisplayValueHelper.FormatKey(triggerGroup, triggerName))"
+                                           checked="@_selected.Contains(triggerKey)"
+                                           @onchange="args => ToggleSelection(triggerKey, args)" />
+                                </td>
                             }
-                            <th class="qz-col-key">Trigger</th>
-                            <th class="qz-col-schedule">Schedule</th>
-                            <th class="qz-col-fire qz-col-next-fire">Next fire</th>
-                            <th class="qz-col-fire qz-col-previous-fire">Previous fire</th>
+                            @* A key pressed on a control in the row is that control's, as the selection box's already is: only
+                               a key pressed on the row itself opens the trigger. *@
+                            <td class="qz-col-key" @onkeydown:stopPropagation="true">
+                                <a href="@GetTriggerPath(triggerGroup, triggerName)" @onclick:stopPropagation="true"><KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" /></a>
+                                @if (trigger.ContinuesAfter is { } parent)
+                                {
+                                    <div class="qz-muted qz-continues-after" title="@ContinuationTitle(trigger)">
+                                        after @DisplayValueHelper.FormatKey(parent.Group, parent.Name)
+                                    </div>
+                                }
+                                @* Shown in place of the Schedule column on a listing too narrow for both. *@
+                                <div class="qz-schedule-inline"><ScheduleCell Trigger="@trigger" /></div>
+                            </td>
+                            <td class="qz-col-schedule"><ScheduleCell Trigger="@trigger" /></td>
+                            <td class="qz-col-fire qz-col-next-fire"><FireTimeCell Time="@trigger.NextFireTimeUtc" Now="@_lastUpdatedAt.GetValueOrDefault()" Upcoming="true" /></td>
                             @if (_runStatusesShown)
                             {
-                                <th class="qz-col-last-run">Last run</th>
-                            }
-                            <th class="qz-col-state">State</th>
-                            <th class="qz-col-execution-group">Execution Group</th>
-                            <th class="qz-col-details">Details</th>
-                            @if (HasRowActions)
-                            {
-                                <th class="qz-col-actions">Actions</th>
-                            }
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (TriggerHeaderDto trigger in group)
-                        {
-                            string triggerGroup = trigger.Group;
-                            string triggerName = trigger.Name;
-                            TriggerKeyDto triggerKey = new(triggerGroup, triggerName);
-                            <tr @key="triggerKey"
-                                class="qz-row-link"
-                                tabindex="0"
-                                role="link"
-                                @onclick="() => NavigateToTrigger(triggerGroup, triggerName)"
-                                @onkeydown="args => OnTriggerRowKeyDown(args, triggerGroup, triggerName)">
-                                @if (CanSelect)
-                                {
-                                    <td class="qz-col-select" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
-                                        <input type="checkbox"
-                                               class="qz-select-trigger"
-                                               aria-label="@("Select " + DisplayValueHelper.FormatKey(triggerGroup, triggerName))"
-                                               checked="@_selected.Contains(triggerKey)"
-                                               @onchange="args => ToggleSelection(triggerKey, args)" />
-                                    </td>
-                                }
-                                @* A key pressed on a control in the row is that control's, as the selection box's already is: only
-                                   a key pressed on the row itself opens the trigger. *@
-                                <td class="qz-col-key" @onkeydown:stopPropagation="true">
-                                    <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
-                                    @if (trigger.ContinuesAfter is { } parent)
-                                    {
-                                        <div class="qz-muted qz-continues-after" title="@ContinuationTitle(trigger)">
-                                            after @DisplayValueHelper.FormatKey(parent.Group, parent.Name)
-                                        </div>
-                                    }
-                                    @* Shown in place of the Schedule column on a listing too narrow for both. *@
-                                    <div class="qz-schedule-inline"><ScheduleCell Trigger="@trigger" /></div>
+                                <td class="qz-col-last-run">
+                                    <TriggerRunCell Status="@_runStatuses.GetValueOrDefault(triggerKey)"
+                                                    Now="@_lastUpdatedAt.GetValueOrDefault()"
+                                                    FailuresHref="@GetFailuresPath(triggerGroup, triggerName)" />
                                 </td>
-                                <td class="qz-col-schedule"><ScheduleCell Trigger="@trigger" /></td>
-                                <td class="qz-col-fire qz-col-next-fire"><FireTimeCell Time="@trigger.NextFireTimeUtc" Now="@_lastUpdatedAt.GetValueOrDefault()" Upcoming="true" /></td>
+                            }
+                            else
+                            {
                                 <td class="qz-col-fire qz-col-previous-fire"><FireTimeCell Time="@trigger.PreviousFireTimeUtc" Now="@_lastUpdatedAt.GetValueOrDefault()" /></td>
+                            }
+                            <td class="qz-col-state">
+                                <StateIndicator State="@(trigger.State?.ToString())" />
+                                <PauseNote Pause="@trigger.Pause" />
                                 @if (_runStatusesShown)
                                 {
-                                    <td class="qz-col-last-run">
+                                    @* Shown in place of the Last run column on a listing too narrow for both. *@
+                                    <div class="qz-last-run-inline">
+                                        <span class="qz-last-run-caption">Last run</span>
                                         <TriggerRunCell Status="@_runStatuses.GetValueOrDefault(triggerKey)"
                                                         Now="@_lastUpdatedAt.GetValueOrDefault()"
                                                         FailuresHref="@GetFailuresPath(triggerGroup, triggerName)" />
-                                    </td>
+                                    </div>
                                 }
-                                <td class="qz-col-state">
-                                    <StateIndicator State="@(trigger.State?.ToString())" />
-                                    <PauseNote Pause="@trigger.Pause" />
-                                    @if (_runStatusesShown)
-                                    {
-                                        @* Shown in place of the Last run column on a listing too narrow for both. *@
-                                        <div class="qz-last-run-inline">
-                                            <span class="qz-last-run-caption">Last run</span>
-                                            <TriggerRunCell Status="@_runStatuses.GetValueOrDefault(triggerKey)"
-                                                            Now="@_lastUpdatedAt.GetValueOrDefault()"
-                                                            FailuresHref="@GetFailuresPath(triggerGroup, triggerName)" />
-                                        </div>
-                                    }
-                                </td>
-                                <td class="qz-col-execution-group">
-                                    @if (!string.IsNullOrEmpty(trigger.ExecutionGroup))
-                                    {
-                                        <span class="qz-badge">@trigger.ExecutionGroup</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="qz-muted">&mdash;</span>
-                                    }
-                                </td>
-                                <td class="qz-col-details" @onkeydown:stopPropagation="true">
-                                    <a class="qz-details-link" href="@GetTriggerPath(triggerGroup, triggerName)" @onclick:stopPropagation="true">View details</a>
-                                </td>
-                                @if (HasRowActions)
+                            </td>
+                            <td class="qz-col-execution-group">
+                                @if (!string.IsNullOrEmpty(trigger.ExecutionGroup))
                                 {
-                                    <td class="qz-col-actions" @onkeydown:stopPropagation="true">
-                                        <div class="qz-actions" @onclick:stopPropagation="true">
-                                            @if (CanPause)
-                                            {
-                                                <button type="button" class="qz-button" @ref="_rowPauseButtons[triggerKey]" @onclick="() => PromptPauseTrigger(triggerGroup, triggerName)">Pause</button>
-                                            }
-                                            @if (CanResume)
-                                            {
-                                                <button type="button" class="qz-button" @onclick="() => ResumeTrigger(triggerGroup, triggerName)">Resume</button>
-                                            }
-                                            @if (CanUnschedule)
-                                            {
-                                                <button type="button" class="qz-button qz-button-danger" @ref="_rowUnscheduleButtons[triggerKey]" @onclick="() => PromptUnschedule(triggerGroup, triggerName)">Unschedule</button>
-                                            }
-                                        </div>
-                                    </td>
+                                    <span class="qz-badge">@trigger.ExecutionGroup</span>
                                 }
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-                </div>
-            </section>
-        }
+                                else
+                                {
+                                    <span class="qz-muted">&mdash;</span>
+                                }
+                            </td>
+                            @if (HasRowActions)
+                            {
+                                @* One line of actions. The button is Pause or Resume, whichever the trigger's state allows, and
+                                   one element for both, so focus that a pause's dialog gives back finds the button it left,
+                                   now Resume. A source that does not say the state gets Pause, and Resume in the menu. The
+                                   menu holds Unschedule, an item like any other: red is the confirming button's. *@
+                                <td class="qz-col-actions" @onkeydown:stopPropagation="true">
+                                    <div class="qz-actions" @onclick:stopPropagation="true">
+                                        @if (paused ? CanResume : CanPause)
+                                        {
+                                            <button type="button"
+                                                    class="qz-button qz-row-pause"
+                                                    @ref="_rowPauseButtons[triggerKey]"
+                                                    @onclick="() => PauseOrResume(triggerGroup, triggerName, paused)">@(paused ? "Resume" : "Pause")</button>
+                                        }
+                                        @if (CanUnschedule || (trigger.State is null && CanResume))
+                                        {
+                                            <MenuButton Label="@("More actions for " + DisplayValueHelper.FormatKey(triggerGroup, triggerName))" @ref="_rowMenus[triggerKey]">
+                                                @if (trigger.State is null && CanResume)
+                                                {
+                                                    <MenuItem OnClick="() => ResumeTrigger(triggerGroup, triggerName)">Resume</MenuItem>
+                                                }
+                                                @if (CanUnschedule)
+                                                {
+                                                    <MenuItem OnClick="() => PromptUnschedule(triggerGroup, triggerName)">Unschedule</MenuItem>
+                                                }
+                                            </MenuButton>
+                                        }
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            }
+        </table>
+        </div>
 
         <Pagination TotalItems="@_totalTriggers"
                     PageSize="@_pageSize"
@@ -406,7 +432,7 @@
     // had it as the dialog opened: after a click that moves no focus, as Safari's on a button, that is the page's
     // heading, and the next Tab would go on from the top of the page.
     private readonly Dictionary<TriggerKeyDto, ElementReference> _rowPauseButtons = [];
-    private readonly Dictionary<TriggerKeyDto, ElementReference> _rowUnscheduleButtons = [];
+    private readonly Dictionary<TriggerKeyDto, MenuButton> _rowMenus = [];
     private readonly Dictionary<string, ElementReference> _groupPauseButtons = new(StringComparer.Ordinal);
     private ElementReference _bulkPauseButton;
     private ElementReference _bulkUnscheduleButton;
@@ -531,6 +557,12 @@
     private bool CanUnschedule => Can(Routes.UnscheduleJob);
 
     private bool HasRowActions => CanPause || CanResume || CanUnschedule;
+
+    /// <summary>
+    /// How many columns the listing has, which a group's heading row spans. A column a narrow listing gives up is
+    /// collapsed by the stylesheet, not taken out of the table, so the count holds at every width.
+    /// </summary>
+    private int ColumnCount => (CanSelect ? 1 : 0) + 6 + (HasRowActions ? 1 : 0);
 
     /// <summary>
     /// Whether rows can be selected: some bulk action is the visitor's to take.
@@ -1072,6 +1104,18 @@
         DashboardLink.NavigateTo(Navigation, Options.Value, TriggerAddress(group, name));
     }
 
+    /// <summary>What a row's one button does: resumes a paused trigger, and asks before pausing any other.</summary>
+    private Task PauseOrResume(string group, string name, bool paused)
+    {
+        if (paused)
+        {
+            return ResumeTrigger(group, name);
+        }
+
+        PromptPauseTrigger(group, name);
+        return Task.CompletedTask;
+    }
+
     private void PromptPauseTrigger(string group, string name)
     {
         _pauseOpener = _rowPauseButtons.TryGetValue(new TriggerKeyDto(group, name), out ElementReference opener) ? opener : null;
@@ -1161,16 +1205,20 @@
         return _applied.State == state ? "true" : "false";
     }
 
-    /// <summary>How many of the filters behind More filters narrow the listing: the job, the calendar and the fire time.</summary>
+    /// <summary>
+    /// How many of the filters behind More filters narrow the listing: a state the buttons do not offer, the job, the
+    /// calendar and the fire time. A state one of the buttons shows as pressed is not behind it.
+    /// </summary>
     private int MoreFiltersApplied =>
-        (_applied.JobGroup.Length > 0 ? 1 : 0)
+        (StateFilterIsUnbuttoned ? 1 : 0)
+        + (_applied.JobGroup.Length > 0 ? 1 : 0)
         + (_applied.JobName.Length > 0 ? 1 : 0)
         + (_applied.Calendar.Length > 0 ? 1 : 0)
         + (_applied.NextFireBefore is not null ? 1 : 0);
 
     private void PromptUnschedule(string group, string name)
     {
-        _unscheduleOpener = _rowUnscheduleButtons.TryGetValue(new TriggerKeyDto(group, name), out ElementReference opener) ? opener : null;
+        _unscheduleOpener = _rowMenus.TryGetValue(new TriggerKeyDto(group, name), out MenuButton? menu) ? menu.Button : null;
         _pendingGroup = group;
         _pendingName = name;
         _pendingTriggerKey = DisplayValueHelper.FormatKey(group, name);

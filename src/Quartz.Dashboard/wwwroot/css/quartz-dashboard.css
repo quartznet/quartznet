@@ -2651,12 +2651,6 @@
     white-space: nowrap;
 }
 
-.qz-entity-table th.qz-col-details,
-.qz-entity-table td.qz-col-details {
-    width: 140px;
-    white-space: nowrap;
-}
-
 .qz-entity-table th.qz-col-actions,
 .qz-entity-table td.qz-col-actions {
     width: 340px;
@@ -2845,10 +2839,15 @@
 /* The Triggers listing adds a schedule and two fire times to the key, state, execution group and actions.
    The key and the schedule share what the fixed columns leave, and the columns answer to the listing's own
    width, not the window's, so a collapsed sidebar counts. Each step below gives way before the key or the
-   schedule drops under about 200px: Details and Execution group first, then Previous fire; then the schedule
-   moves under the key; and past that the table scrolls inside its card rather than the page sideways. The
-   schedule wraps between words, a fire time between its date, its time and how far off it is, and the
-   actions take two rows until there is room for one. */
+   schedule drops under about 200px: Execution group first, then Previous fire; then the schedule moves under
+   the key; and past that the table scrolls inside its card rather than the page sideways. The schedule wraps
+   between words and a fire time between its date, its time and how far off it is. The actions are one button
+   and the row's menu, on one line at every width.
+
+   A column that gives way is collapsed, not taken out: no width, no padding, nothing drawn or read, and its
+   cells no text height, so they do not hold a row open. A group's heading row spans every column, and a cell
+   that spans a column whose cells are display: none keeps that column in a fixed layout, empty, at the key's
+   expense. Collapsed, the column is still there to span and takes nothing. */
 .qz-triggers-listing {
     position: relative;
     container: qz-triggers-listing / inline-size;
@@ -2896,15 +2895,16 @@
     overflow-wrap: anywhere;
 }
 
-.qz-triggers-table th.qz-col-details,
-.qz-triggers-table td.qz-col-details {
-    width: 104px;
-}
-
 .qz-triggers-table th.qz-col-actions,
 .qz-triggers-table td.qz-col-actions {
-    width: 220px;
-    white-space: normal;
+    width: 152px;
+    white-space: nowrap;
+}
+
+/* A row is as tall as its tallest cell and no taller: the key over its schedule, or a time over how far off it is. */
+.qz-triggers-table td {
+    padding-top: 6px;
+    padding-bottom: 6px;
 }
 
 .qz-fire-time {
@@ -2913,9 +2913,9 @@
     column-gap: var(--qz-space-xs);
 }
 
-/* The last run, as wide as a fire time and wrapping as one does: the result, the duration and how long ago each a
-   piece of its own, and the failing badge on a line under them. Under the state instead once the listing is too
-   narrow for both columns, as the schedule goes under the key. */
+/* The last run: the result, the duration and how long ago on one line, each a piece of its own that wraps where it
+   must, and the failing badge on a line under them, so a failing trigger's row is two lines tall, not four. Under the
+   state instead once the listing is too narrow for both columns, as the schedule goes under the key. */
 .qz-triggers-table td.qz-col-last-run,
 .qz-triggers-table .qz-last-run-inline {
     font-size: var(--qz-font-size-sm);
@@ -2924,7 +2924,7 @@
 
 .qz-triggers-table th.qz-col-last-run,
 .qz-triggers-table td.qz-col-last-run {
-    width: 132px;
+    width: 264px;
     padding-left: var(--qz-space-sm);
     padding-right: var(--qz-space-sm);
 }
@@ -2945,49 +2945,54 @@
     margin-top: 2px;
 }
 
-@container qz-triggers-listing (min-width: 1440px) {
-    .qz-triggers-table th.qz-col-actions,
-    .qz-triggers-table td.qz-col-actions {
-        width: 340px;
-    }
-}
-
-/* Every column needs 1272px with the key and the schedule at their floors. The trigger's own page shows what each
-   step hides. */
+/* The trigger's own page shows what each step collapses. */
 @container qz-triggers-listing (max-width: 1299px) {
-    .qz-triggers-table .qz-col-details,
-    .qz-triggers-table .qz-col-execution-group {
+    .qz-triggers-table th.qz-col-execution-group,
+    .qz-triggers-table td.qz-col-execution-group {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table td.qz-col-execution-group {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table td.qz-col-execution-group > * {
         display: none;
     }
 }
 
 @container qz-triggers-listing (max-width: 1079px) {
-    .qz-triggers-table .qz-col-previous-fire {
+    .qz-triggers-table th.qz-col-previous-fire,
+    .qz-triggers-table td.qz-col-previous-fire {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table td.qz-col-previous-fire {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table td.qz-col-previous-fire > * {
         display: none;
     }
 }
 
 /* A listing with a last-run column lays out its own way; one whose history keeps no trigger status lays out as 4.8
-   did. The last run dates the trigger's latest firing, as Previous fire did, and the whole row opens the trigger, as
-   Details did, so both go at every width. The width they leave goes to the key, the one column that cannot wrap, and
-   to the actions, which keep one row (300px) down to an 860px listing: the key has 18rem beside them from 1200px, and
-   below that the schedule moves under the key and leaves it the schedule's width as well. */
-.qz-triggers-table.qz-with-last-run .qz-col-details,
-.qz-triggers-table.qz-with-last-run .qz-col-previous-fire {
-    display: none;
-}
-
-@container qz-triggers-listing (min-width: 860px) {
-    .qz-triggers-table.qz-with-last-run th.qz-col-actions,
-    .qz-triggers-table.qz-with-last-run td.qz-col-actions {
-        width: 300px;
-    }
-}
-
-@container qz-triggers-listing (min-width: 1440px) {
-    .qz-triggers-table.qz-with-last-run th.qz-col-actions,
-    .qz-triggers-table.qz-with-last-run td.qz-col-actions {
-        width: 340px;
+   did. The last run dates the trigger's latest firing, as Previous fire did, so the page draws no Previous fire
+   column beside it. The width that leaves goes to the key, the one column that cannot wrap, and to the next fire,
+   whose date and time then share a line: the key has 18rem from 1200px, and below that the schedule moves under the
+   key and leaves it the schedule's width as well. */
+@container qz-triggers-listing (min-width: 1080px) {
+    .qz-triggers-table.qz-with-last-run th.qz-col-next-fire,
+    .qz-triggers-table.qz-with-last-run td.qz-col-next-fire {
+        width: 204px;
     }
 }
 
@@ -2998,13 +3003,39 @@
 }
 
 @container qz-triggers-listing (max-width: 1439px) {
-    .qz-triggers-table.qz-with-last-run .qz-col-execution-group {
+    .qz-triggers-table.qz-with-last-run th.qz-col-execution-group,
+    .qz-triggers-table.qz-with-last-run td.qz-col-execution-group {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-execution-group {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-execution-group > * {
         display: none;
     }
 }
 
 @container qz-triggers-listing (max-width: 1199px) {
-    .qz-triggers-table.qz-with-last-run .qz-col-schedule {
+    .qz-triggers-table.qz-with-last-run th.qz-col-schedule,
+    .qz-triggers-table.qz-with-last-run td.qz-col-schedule {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-schedule {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-schedule > * {
         display: none;
     }
 
@@ -3013,9 +3044,23 @@
     }
 }
 
-/* The last run never goes: it is what says whether the schedule still works. It moves under the state. */
-@container qz-triggers-listing (max-width: 1079px) {
-    .qz-triggers-table.qz-with-last-run .qz-col-last-run {
+/* The last run never goes: it is what says whether the schedule still works. It moves under the state, where the key
+   would otherwise drop under about 200px beside it. */
+@container qz-triggers-listing (max-width: 919px) {
+    .qz-triggers-table.qz-with-last-run th.qz-col-last-run,
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table.qz-with-last-run td.qz-col-last-run > * {
         display: none;
     }
 
@@ -3025,7 +3070,20 @@
 }
 
 @container qz-triggers-listing (max-width: 919px) {
-    .qz-triggers-table .qz-col-schedule {
+    .qz-triggers-table th.qz-col-schedule,
+    .qz-triggers-table td.qz-col-schedule {
+        width: 0;
+        padding: 0;
+        overflow: hidden;
+        visibility: hidden;
+    }
+
+    .qz-triggers-table td.qz-col-schedule {
+        font-size: 0;
+        line-height: 0;
+    }
+
+    .qz-triggers-table td.qz-col-schedule > * {
         display: none;
     }
 

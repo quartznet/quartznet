@@ -317,10 +317,14 @@ detail page.
 
 - `?state=` opens the trigger listing filtered, as the overview's histogram links do. Every other filter is a
   query parameter too; see [Filtering the listings](#filtering-the-listings).
-- From 4.11, the Jobs listing is one table. A group is a heading row of it, with the group's state and its
-  *Pause group*, *Resume group* and *Trigger group*. A job's key links to its page, as its whole row does, and
-  there is no *Details* column. A row offers *Trigger now* and a *⋯* menu with *Pause*, *Resume* and *Delete*.
-  No column is hidden at any width: below 1024 px the table scrolls inside its card.
+- From 4.11, the Jobs and Triggers listings are each one table. A group is a heading row of it, with its own
+  actions (*Pause group*, *Resume group* and, on Jobs, *Trigger group*), the group's state on Jobs and its
+  selection box on Triggers. A key links to the detail page, as the whole row does, and there is no *Details*
+  column.
+- From 4.11, a row has one line of actions. A job's row offers *Trigger now* and a *⋯* menu with *Pause*,
+  *Resume* and *Delete*. A trigger's row offers *Pause* or *Resume*, whichever applies, and a *⋯* menu with
+  *Unschedule*. *⋯* opens on a click or *Enter*, and *Escape* closes it.
+- On Jobs no column is hidden at any width: below 1024 px the table scrolls inside its card.
 - From 4.9, a listing never cuts a key short. One too long for its column wraps, first after the group's dot, then
   inside the name, and *Copy* stays beside it.
 - From 4.3, *Pause*, *Pause group* and *Pause all* ask for an optional reason, recorded with the signed-in
@@ -362,17 +366,17 @@ open gives the listing about 1120 px. The trigger's page shows everything a step
 
 | Listing narrower than | Without [*Last run*](#trigger-run-status) | With it |
 |---|---|---|
-| any width | | Details and Previous fire are hidden: the whole row opens the trigger, and the last run dates its latest firing |
-| 1440 px | The actions take two rows | Execution group is hidden; the trigger's key keeps 18rem |
-| 1300 px | Execution group and Details are hidden | |
+| any width | | There is no Previous fire: the last run dates the trigger's latest firing |
+| 1440 px | | Execution group is hidden; the trigger's key keeps 18rem |
+| 1300 px | Execution group is hidden | |
 | 1200 px | | The schedule moves under the trigger's key |
-| 1080 px | Previous fire is hidden | *Last run* moves under the state, captioned |
-| 920 px | The schedule moves under the trigger's key; below 748 px the table scrolls inside its card | Below 748 px the table scrolls inside its card |
-| 860 px | | The actions take two rows |
+| 1080 px | Previous fire is hidden | The next fire's date and time take a line each |
+| 920 px | The schedule moves under the trigger's key; below 748 px the table scrolls inside its card | *Last run* moves under the state, captioned; below 748 px the table scrolls inside its card |
 
-*Last run* adds 132 px, which the trigger's key, the one column that cannot wrap, would otherwise give. So with it
-Details and Previous fire go at every width, and the width they leave keeps the actions on one row and the key at
-18rem or more. *Last run* never goes: it says whether the schedule still works.
+*Last run* takes width, which the trigger's key, the one column that cannot wrap, would otherwise give. So with it
+there is no Previous fire, and the width that leaves keeps the key at 18rem or more. *Last run* never goes: it says
+whether the schedule still works. Before 4.11 a *Details* column and three action buttons took width as well, the
+actions wrapped onto two rows in a narrow listing, and *Last run* moved under the state from 1080 px.
 
 ### Upcoming fires
 
@@ -608,7 +612,8 @@ name, exactly), calendar, state, and *next fire before*. *Apply* reads them; pag
   *Error*, *Executing* and *Awaiting*, applied on a press. The fields used most are under them, and the rest
   are behind **More filters**, which opens by itself when one of them is applied, as a calendar's *Used by*
   link does:
-  - Triggers: job, calendar and *next fire before*.
+  - Triggers: job, calendar and *next fire before*; from 4.11 also *State*, with every state, which opens when a
+    state the quick filters do not offer is applied.
   - Execution History: exception type, outcome and origin.
   - Timeline: rows per page, *Jobs refresh* and *Triggers refresh*.
 

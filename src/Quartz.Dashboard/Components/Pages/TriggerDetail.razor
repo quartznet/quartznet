@@ -53,17 +53,14 @@
         </div>
 
         @* The actions the trigger's state allows (maintainers/dashboard-ui.md): Pause or Resume, whichever applies, and
-           Reset error state only for a trigger in error. The others apply in every state. *@
+           Reset error state only for a trigger in error. The others apply in every state. Pause and Resume are one
+           button, so focus that the pause's dialog gives back finds the button it left, now Resume. *@
         @if (ShowsPause || ShowsResume || ShowsReset || CanEdit || CanBackfill || CanSchedule || CanUnschedule)
         {
             <div class="qz-actions qz-detail-actions">
-                @if (ShowsPause)
+                @if (ShowsPause || ShowsResume)
                 {
-                    <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PromptPause">Pause</button>
-                }
-                @if (ShowsResume)
-                {
-                    <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
+                    <button type="button" class="qz-button" @ref="_pauseButton" @onclick="PauseOrResumeAsync">@(ShowsResume ? "Resume" : "Pause")</button>
                 }
                 @if (ShowsReset)
                 {
@@ -384,6 +381,17 @@
     private bool ShowsPause => CanPause && _triggerState != TriggerState.Paused;
 
     private bool ShowsResume => CanResume && _triggerState == TriggerState.Paused;
+
+    private Task PauseOrResumeAsync()
+    {
+        if (ShowsResume)
+        {
+            return ResumeAsync();
+        }
+
+        PromptPause();
+        return Task.CompletedTask;
+    }
 
     /// <summary>Only a trigger in error has an error state to reset.</summary>
     private bool ShowsReset => CanReset && _triggerState == TriggerState.Error;
