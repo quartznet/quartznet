@@ -308,10 +308,12 @@ internal sealed class AttachedStore : IAsyncDisposable
         quartz.UseThreadPool<ZeroSizeThreadPool>();
 
         // The window's history is this target's, the one object ExecutionHistoryLookup answers for it, so its
-        // recorder, GetJobHealth and GetExecutionHistoryStore() read the dashboard's history by the dashboard's
-        // bounds (#4584). A store of the window's own container would know no ExecutionHistoryOptions and keep 24
-        // hours. Registered before the store, so UseExecutionHistory()'s TryAdd keeps it; an instance, so the
-        // window's container never disposes it, and this stays its owner.
+        // recorder, GetJobHealth and GetExecutionHistoryStore() read what the dashboard reads, by the ages the
+        // application stated, through a store that refuses writes (#4584, #4585). A store of the window's own
+        // container would know none of those ages. Registered before the store, so UseExecutionHistory()'s TryAdd
+        // keeps it; an instance, so the window's container never disposes it, and this stays its owner. The
+        // window's recorder is never told anything to write: its start is refused, and a resume applies no misfire
+        // while its scheduler is not running.
         if (History is { } history)
         {
             quartz.Services.AddKeyedSingleton(schedulerName, history);

@@ -334,20 +334,22 @@ PagedResult<ExecutionHistoryEntry> latest = await history.QueryExecutions(
 | The scheduler | Answers |
 |---|---|
 | With `AddQuartzExecutionHistory()`; under `QuartzSchedulerBuilder`, `q.Services.AddQuartzExecutionHistory()` | The in-memory history, the store the scheduler's container resolves |
-| With `UsePersistentStore(store => store.UseExecutionHistory())` | The [database history](../tutorial/job-stores.md#execution-history-in-the-database): every node's rows |
+| With `UsePersistentStore(store => store.UseExecutionHistory())` | The [database history](../tutorial/job-stores.md#execution-history-in-the-database): every node's rows. With `UseClusterObserver()` as well, one that [only reads](../tutorial/job-stores.md#a-process-that-only-reads) |
 | Reached over HTTP or through a dashboard agent | A reader of the host's history. Its writers throw `NotSupportedException` |
 | A cluster target in the dashboard | The member it prefers. A target held across a re-election keeps its old member's |
-| A window onto a store the dashboard attached | The history the dashboard reads for it, by the application's `ExecutionHistoryOptions`, when attached with `UseExecutionHistory()`; otherwise `null` |
+| A window onto a store the dashboard attached | The history the dashboard reads for it, which [only reads](../tutorial/job-stores.md#a-process-that-only-reads), when attached with `UseExecutionHistory()`; otherwise `null` |
 | No recorder, `MaxEntriesPerScheduler = 0`, or an `IScheduler` of your own | `null` |
 
 * It is the history `GetJobHealth`, `TriggerJobAndWait`, the dashboard and the HTTP API read: one history, whoever asks.
 * Name `scheduler.SchedulerName` in every query. The in-memory history keeps every scheduler of the container in one
   store, and the database history every scheduler of the database.
 * Do not write to it. A row added there is read as a run the scheduler made, by the job's status, `GetJobHealth` and
-  the health check. A write to the database history also starts this process's
-  [sweep](../operations.md#who-sweeps-the-execution-history) of the shared tables, by this process's
-  `ExecutionHistoryOptions`, 24 hours by default: an administration process or a dashboard that writes there may
-  delete rows the nodes still keep.
+  the health check.
+  * A cluster observer's or a dashboard window's database history refuses the write with `NotSupportedException`:
+    it [only reads](../tutorial/job-stores.md#a-process-that-only-reads).
+  * On any other process, started or not, a write to the database history starts this process's
+    [sweep](../operations.md#who-sweeps-the-execution-history) of the shared tables, by its own
+    `ExecutionHistoryOptions`, 24 hours by default, which may delete rows the nodes still keep.
 * Do not dispose it: the recorder writes to it until the container is disposed.
 * The injected `IScheduler` builds its scheduler first if nothing has.
 

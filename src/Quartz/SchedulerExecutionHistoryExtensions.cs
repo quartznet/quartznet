@@ -50,8 +50,9 @@ public static class SchedulerExecutionHistoryExtensions
     /// writers throw <see cref="NotSupportedException" />. A cluster target answers with the member it prefers when
     /// asked: the dashboard re-elects that member each round and builds a new target, so a target held across a
     /// re-election keeps answering with the member it was built over. A dashboard window onto an attached store
-    /// answers with the history the dashboard reads for it, by the application's
-    /// <see cref="ExecutionHistoryOptions" />, when the store was attached with <c>UseExecutionHistory()</c>.
+    /// answers with the history the dashboard reads for it, when the store was attached with
+    /// <c>UseExecutionHistory()</c>. That history, and a cluster observer's, only reads: it applies only the ages the
+    /// application stated in <see cref="ExecutionHistoryOptions" />, and refuses writes.
     /// </para>
     /// <para>
     /// <see langword="null" /> when the scheduler has no recorder, while
@@ -68,9 +69,11 @@ public static class SchedulerExecutionHistoryExtensions
     ///   </description></item>
     ///   <item><description>
     ///   Do not write to it. A row added here is read as a run the scheduler made: by <c>GetJobHealth</c>, the job's
-    ///   run status, the health check, the dashboard and, with the database history, every node. And a write to the
-    ///   database history starts this process's sweep of the shared tables, which from then on may delete rows the
-    ///   nodes still keep: it sweeps by this process's <see cref="ExecutionHistoryOptions" />, 24 hours by default.
+    ///   run status, the health check, the dashboard and, with the database history, every node. The database
+    ///   history of a cluster observer (<c>UseClusterObserver()</c>) or a dashboard window refuses the write with
+    ///   <see cref="NotSupportedException" />, since it only reads. On any other process a write to the database
+    ///   history starts this process's sweep of the shared tables, which from then on may delete rows the nodes still
+    ///   keep: it sweeps by this process's <see cref="ExecutionHistoryOptions" />, 24 hours by default.
     ///   </description></item>
     ///   <item><description>
     ///   Do not dispose it. It lives as long as the scheduler's container, and the recorder writes to it until then.

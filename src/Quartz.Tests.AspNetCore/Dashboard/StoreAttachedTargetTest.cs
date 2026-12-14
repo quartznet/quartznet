@@ -563,24 +563,32 @@ public sealed class StoreAttachedTargetTest
     }
 
     /// <summary>
-    /// The window hands out the very history object the dashboard reads for it, bounded by the application's
-    /// <see cref="ExecutionHistoryOptions" />: not one of its own container, which knows no options and keeps 24 hours
-    /// (#4584 review).
+    /// The window hands out the very history object the dashboard reads for it: the attached store's, which only
+    /// reads, so it applies only the ages the application stated (#4585). Not a store of the window's own container,
+    /// which knew no options and kept 24 hours (#4584 review). The nodes keep 30 days and the run is 3 days old: a
+    /// stated 30 days shows it, stating nothing bounds nothing and shows it, and a stated 2 days hides it, which a
+    /// store of the window's own container, knowing no stated age, would not.
     /// </summary>
-    [Test]
-    public async Task AWindowHandsOutTheHistoryTheDashboardReadsWithTheApplicationsBounds()
+    [TestCase(30, 1, TestName = "{m}(30 days stated)")]
+    [TestCase(null, 1, TestName = "{m}(nothing stated)")]
+    [TestCase(2, 0, TestName = "{m}(2 days stated)")]
+    public async Task AWindowHandsOutTheHistoryTheDashboardReads(int? statedRetentionDays, int expectedRows)
     {
-        TimeSpan retention = TimeSpan.FromDays(30);
-        await using ServiceProvider node = await StartNode(ClusterScheduler, retention);
+        await using ServiceProvider node = await StartNode(ClusterScheduler, historyRetention: TimeSpan.FromDays(30));
         await RecordExecution(node, "import", firedAtUtc: DateTimeOffset.UtcNow.AddDays(-3));
 
-        await using DashboardHost dashboard = await DashboardHost.Attached(
-            database,
-            services => services.AddQuartzExecutionHistory(options => options.Retention = retention));
+        await using DashboardHost dashboard = await DashboardHost.Attached(database, services =>
+        {
+            if (statedRetentionDays is { } days)
+            {
+                services.AddQuartzExecutionHistory(options => options.Retention = TimeSpan.FromDays(days));
+            }
+        });
         IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+        AttachedStores attached = dashboard.Provider.GetRequiredService<AttachedStores>();
         IExecutionHistoryStore? lookedUp = ExecutionHistoryLookup.Find(
             dashboard.Provider,
-            dashboard.Provider.GetRequiredService<AttachedStores>(),
+            attached,
             dashboard.Provider.GetRequiredService<IExecutionHistoryStore>(),
             ClusterScheduler,
             out _,
@@ -589,10 +597,66 @@ public sealed class StoreAttachedTargetTest
         IExecutionHistoryStore? handedOut = await window.GetExecutionHistoryStore();
 
         ExecutionHistoryQuery query = new() { SchedulerName = ClusterScheduler };
-        (await lookedUp!.QueryExecutions(query)).Items.Should().ContainSingle("the dashboard keeps 30 days, and the run is 3 days old");
-        (await handedOut!.QueryExecutions(query)).Items.Should().ContainSingle(
-            "the window reads by the same bounds as the dashboard, not by a default its own container answers");
-        handedOut.Should().BeSameAs(lookedUp, "one history for the window, whoever asks");
+        (await lookedUp!.QueryExecutions(query)).Items.Should().HaveCount(expectedRows, "what the dashboard shows of a run 3 days old");
+        (await handedOut!.QueryExecutions(query)).Items.Should().HaveCount(expectedRows,
+            "the window reads as the dashboard does, not by what a store of its own container knows");
+        handedOut.Should().BeSameAs(lookedUp, "one history for the window, whoever asks")
+            .And.BeSameAs(attached.HistoryFor(ClusterScheduler));
+        handedOut.Should().BeOfType<Quartz.Impl.AdoJobStore.AdoExecutionHistoryStore>()
+            .Which.OnlyReads.Should().BeTrue("the shared object is the attached store's, which only reads");
+    }
+
+    /// <summary>
+    /// Nothing a window does reaches its history's writers, which refuse (#4585): its start is refused before any
+    /// firing, skip or misfire could happen, and resuming a trigger whose fire time has passed applies no misfire,
+    /// because a store applies one on resume only while its scheduler runs. So its recorder is told nothing to write.
+    /// A write through the store it hands out is refused (#4584).
+    /// </summary>
+    [Test]
+    public async Task NothingAWindowDoesWritesItsHistory()
+    {
+        await using ServiceProvider node = await StartNode(ClusterScheduler);
+        IScheduler nodeScheduler = await node.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        TriggerKey late = new("late", "nightly");
+        await nodeScheduler.ScheduleJob(TriggerBuilder.Create()
+            .WithIdentity(late)
+            .ForJob(new JobKey("nightly", "batch"))
+            .StartAt(DateTimeOffset.UtcNow.AddHours(-2))
+            .WithSimpleSchedule(x => x.WithInterval(TimeSpan.FromDays(1)).RepeatForever())
+            .Build());
+        await nodeScheduler.PauseTrigger(late);
+
+        await using DashboardHost dashboard = await DashboardHost.Attached(database);
+        IScheduler window = dashboard.Provider.GetRequiredService<ISchedulerRepository>().Lookup(ClusterScheduler)!;
+        SchedulerErrors errors = new();
+        window.ListenerManager.AddSchedulerListener(errors);
+        window.ListenerManager.GetTriggerListeners().Should().Contain(listener => listener is Quartz.Impl.ExecutionHistoryPlugin,
+            "the window has a recorder, which would write a misfire it was told of");
+        DateTimeOffset? lateFireTime = (await window.GetTrigger(late))!.NextFireTimeUtc;
+
+        Func<Task> start = async () => await window.Start();
+        await start.Should().ThrowAsync<SchedulerException>("a window is a cluster observer, and its start is refused");
+        await window.ResumeTrigger(late);
+
+        (await window.GetTriggerState(late)).Should().Be(TriggerState.Normal);
+        (await window.GetTrigger(late))!.NextFireTimeUtc.Should().Be(lateFireTime, "no misfire was applied");
+        errors.Seen.Should().BeEmpty("the recorder was told of no misfire, so it wrote nothing and nothing was refused");
+
+        IExecutionHistoryStore history = (await window.GetExecutionHistoryStore())!;
+        Func<Task> write = async () => await history.AddMisfire(new MisfireHistoryEntry(
+            ClusterScheduler, AttachedStore.WindowInstanceId, late.Group, late.Name, new JobKey("nightly", "batch"), DateTimeOffset.UtcNow, lateFireTime));
+        await write.Should().ThrowAsync<NotSupportedException>().WithMessage("*window*");
+    }
+
+    private sealed class SchedulerErrors : ISchedulerListener
+    {
+        public List<string> Seen { get; } = [];
+
+        public ValueTask SchedulerError(IScheduler scheduler, SchedulerErrorContext error, CancellationToken cancellationToken = default)
+        {
+            Seen.Add(error.Message + " :: " + error.Exception?.Message);
+            return default;
+        }
     }
 
     /// <summary>
