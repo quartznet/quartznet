@@ -48,8 +48,9 @@ public sealed class UnclusteredSchedulerStartSqliteTest
 {
     private const string SchedulerName = "orders";
 
-    /// <summary>Event id of <c>ClusterLog.WaitingForRecentCheckIns</c>.</summary>
+    /// <summary>Event ids of <c>ClusterLog</c>.</summary>
     private const int WaitingForRecentCheckIns = 3526;
+    private const int UnclusteredStartRefused = 3527;
 
     private static readonly DateTimeOffset Epoch = new(2031, 6, 17, 10, 0, 0, TimeSpan.Zero);
 
@@ -198,6 +199,38 @@ public sealed class UnclusteredSchedulerStartSqliteTest
         await hosted.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    /// Under the hosted default, <c>AwaitApplicationStarted</c>, the start runs once the application has
+    /// started, and a refusal fails that background start as any failure of a start does: the host goes on
+    /// running, the scheduler stays <see cref="SchedulerStatus.Created" />, nothing retries, and event 3527 is
+    /// what says why. What <c>operations.md</c> tells an operator to look for.
+    /// </summary>
+    [Test]
+    public async Task UnderTheHostedDefaultARefusedStartLeavesTheApplicationRunningAndTheSchedulerCreated()
+    {
+        Lifetime lifetime = new();
+        QuartzHostedService hosted = new(lifetime, provider, new Monitor(new QuartzHostedServiceOptions()));
+
+        await hosted.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        lifetime.SetStarted();
+
+        await Until(() => Logged(WaitingForRecentCheckIns) > 0, Task.Delay(Timeout.Infinite));
+        await WriteCheckIn("node-b", Epoch.AddSeconds(5));
+        DateTime giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (Logged(UnclusteredStartRefused) == 0)
+        {
+            DateTime.UtcNow.Should().BeBefore(giveUp, "the start reads the rows each second and is refused on the advance");
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(20);
+        }
+
+        scheduler.Status.Should().Be(SchedulerStatus.Created, "the refusal leaves the scheduler as it was, and nothing starts it again");
+        logs.Entries.Single(x => x.EventId.Id == UnclusteredStartRefused).Level.Should().Be(LogLevel.Error);
+
+        Func<Task> stop = () => hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        await stop.Should().NotThrowAsync("the host stops as it would after any start that failed in the background");
+    }
+
     private async Task DriveClockUntil(Task start)
     {
         DateTime giveUp = DateTime.UtcNow.AddSeconds(30);
@@ -274,11 +307,15 @@ public sealed class UnclusteredSchedulerStartSqliteTest
 
     private sealed class Lifetime : IHostApplicationLifetime
     {
-        public CancellationToken ApplicationStarted => CancellationToken.None;
+        private readonly CancellationTokenSource started = new();
+
+        public CancellationToken ApplicationStarted => started.Token;
 
         public CancellationToken ApplicationStopping => CancellationToken.None;
 
         public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void SetStarted() => started.Cancel();
 
         public void StopApplication()
         {

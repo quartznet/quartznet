@@ -468,6 +468,19 @@ that advances or appears meanwhile refuses the start, and the scheduler stays `C
 again once that node has gone. Rows that lapsed before the start cost nothing. Only an advancing check-in
 counts, because a recent row is also what a node that crashed, or this one's own clustered past, leaves.
 
+A refused start throws a `SchedulerException`, logs event `3527` at error, and leaves the scheduler `Created`.
+Nothing retries it. What that looks like depends on who started the scheduler:
+
+| Started by | What you see |
+|---|---|
+| `AddQuartzHostedService()`, with `AwaitApplicationStarted` on (the default) | The application runs without its scheduler. The start runs after the host has started and fails in the background, as a start whose recovery fails does. Event `3527`, and the health check's *Unhealthy*: "created but never started" |
+| `AddQuartzHostedService()`, with `AwaitApplicationStarted = false` | The host fails to start, with the exception |
+| Your own `Start()` call | The exception |
+
+To recover, stop the clustered node or give every process the same clustering settings. Then restart the
+process, or call `Start()` again: the refused start set nothing up, so the next one runs in full. A start
+cancelled while it waits is a cancellation, and one a shutdown interrupts ends with it.
+
 ### Why there is no leader
 
 Every node runs every cluster-wide duty, and each is safe however many nodes run it at once. A leader
