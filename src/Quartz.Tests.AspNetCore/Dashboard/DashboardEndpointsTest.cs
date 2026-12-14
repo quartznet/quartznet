@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.AspNetCore;
 using Quartz.Tests.AspNetCore.Dashboard.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard;
@@ -661,20 +662,26 @@ public class DashboardEndpointsTest
     }
 
     /// <summary>
-    /// A file the dashboard does not have stays a plain 404: a script or stylesheet request answered with a page of
-    /// HTML would be read as the file. A file the host serves itself under the dashboard's path is not taken either.
+    /// The "Page not found" is a fallback: it answers only what nothing else under the dashboard's path does. An
+    /// endpoint the host maps there is the host's, and a file the dashboard does not have stays a plain 404, since a
+    /// script or stylesheet request answered with a page of HTML would be read as the file.
     /// </summary>
     [Test]
-    public async Task AFileUnderTheDashboardThatIsNotThereIsAPlainNotFound()
+    public async Task WhatTheHostMapsOrAFileThatIsNotThereIsNotThePageNotFound()
     {
         await using WebApplication app = CreateApp(configureBuilder: builder => builder.Services.AddQuartz());
 
         app.UseAntiforgery();
+        app.MapGet("/quartz/custom/{**rest}", () => "the host's");
         app.MapQuartzDashboard().AllowAnonymous();
         await app.StartAsync();
         try
         {
             using HttpClient client = app.GetTestClient();
+
+            using HttpResponseMessage hosts = await client.GetAsync("/quartz/custom/report");
+            hosts.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await hosts.Content.ReadAsStringAsync()).Should().Be("the host's", "an endpoint the host maps under the path wins");
 
             using HttpResponseMessage response = await client.GetAsync("/quartz/missing.js");
             response.StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -697,7 +704,10 @@ public class DashboardEndpointsTest
         await using (WebApplication withPolicy = CreateApp(options => options.AuthorizationPolicy = "dashboard-policy"))
         {
             withPolicy.MapQuartzDashboard();
-            NotFoundEndpoint(withPolicy).Metadata.GetMetadata<IAuthorizeData>()!.Policy.Should().Be("dashboard-policy");
+            RouteEndpoint notFound = NotFoundEndpoint(withPolicy);
+            notFound.Metadata.GetMetadata<IAuthorizeData>()!.Policy.Should().Be("dashboard-policy");
+            notFound.Metadata.GetMetadata<QuartzEndpointMarker>().Should().NotBeNull(
+                "it answers with the layout, which names the schedulers, so the startup guard holds it to a stated authorization");
         }
 
         await using (WebApplication anonymous = CreateApp())

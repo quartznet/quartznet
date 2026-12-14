@@ -80,7 +80,7 @@
                         {
                             <th class="qz-col-succeeds-within">Succeeds within</th>
                         }
-                        @if (HasRowActions)
+                        @if (HasActions)
                         {
                             <th class="qz-col-actions">Actions</th>
                         }
@@ -200,10 +200,11 @@
                                         }
                                     </td>
                                 }
-                                @if (HasRowActions)
+                                @if (HasActions)
                                 {
                                     @* One line of actions: the one used most is a button, and the rest are in the row's menu. Delete
-                                       is an item like the others, and red only where it is confirmed. *@
+                                       is an item like the others, and red only where it is confirmed. A row the policy allows
+                                       nothing leaves its cell empty, where its group's heading row has actions. *@
                                     <td class="qz-col-actions" @onkeydown:stopPropagation="true">
                                         <div class="qz-actions" @onclick:stopPropagation="true">
                                             @if (CanTrigger)
@@ -394,10 +395,16 @@
     private bool HasRowActions => CanPause || CanResume || CanTrigger || CanDelete;
 
     /// <summary>
+    /// Whether the listing has an Actions column: for a row's actions, or a group's alone, which a policy can leave
+    /// when it takes every single-key one. The group's heading row draws its actions in that column's cell.
+    /// </summary>
+    private bool HasActions => HasRowActions || CanPauseGroup || CanResumeGroup;
+
+    /// <summary>
     /// How many columns the listing has, which a group's heading row spans. A column a narrow listing gives up is
     /// collapsed by the stylesheet, not taken out of the table, so the count holds at every width.
     /// </summary>
-    private int ColumnCount => 1 + (_statusesShown ? 3 : 0) + (_healthShown ? 1 : 0) + (HasRowActions ? 1 : 0);
+    private int ColumnCount => 1 + (_statusesShown ? 3 : 0) + (_healthShown ? 1 : 0) + (HasActions ? 1 : 0);
 
     private bool HasFilters => _filter.Length > 0 || _nameFilter.Length > 0;
 
