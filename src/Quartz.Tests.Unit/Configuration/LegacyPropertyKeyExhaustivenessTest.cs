@@ -126,6 +126,7 @@ public class LegacyPropertyKeyExhaustivenessTest
         "quartz.scheduler.batchTriggerAcquisitionMaxCount",
         "quartz.scheduler.defaultMisfireHandling",
         "quartz.scheduler.defaultTimeZone",
+        "quartz.scheduler.existingTriggers",
         "quartz.scheduler.idleWaitTime",
         "quartz.scheduler.instanceId",
         "quartz.scheduler.instanceName",

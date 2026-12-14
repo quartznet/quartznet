@@ -21,6 +21,12 @@ internal sealed class ContainerConfigurationProcessor : XmlSchedulingDataProcess
     private readonly List<SwitchedOffTrigger> switchedOff;
 
     /// <summary>
+    /// What a start does with each declared trigger whose registration said, when its key is stored. A key is
+    /// declared once, since a second declaration of it is refused, so the registrations' answers merge.
+    /// </summary>
+    private readonly Dictionary<TriggerKey, ExistingTriggerHandling> existingTriggerHandling;
+
+    /// <summary>
     /// Every job the registrations declare, those <see cref="WithoutJobsLeftUntriggered" /> leaves out
     /// included: a job is the declarations' whether or not it is stored.
     /// </summary>
@@ -56,6 +62,15 @@ internal sealed class ContainerConfigurationProcessor : XmlSchedulingDataProcess
         declaredJobKeys = declared.Select(static x => x.Key).ToList();
         jobs = WithoutJobsLeftUntriggered(declared, triggers, switchedOff);
         generatedIdentities = parts.Select(x => x.GeneratedIdentity).OfType<GeneratedIdentity>().ToList();
+
+        existingTriggerHandling = [];
+        foreach (ISchedulerContent part in parts)
+        {
+            foreach ((TriggerKey key, ExistingTriggerHandling handling) in part.ExistingTriggerHandling)
+            {
+                existingTriggerHandling[key] = handling;
+            }
+        }
     }
 
     /// <summary>
@@ -183,6 +198,17 @@ internal sealed class ContainerConfigurationProcessor : XmlSchedulingDataProcess
     public override bool OverwriteExistingData => options.Scheduling.EffectiveOverwriteExistingData;
     public override bool IgnoreDuplicates => options.Scheduling.IgnoreDuplicates;
     public override bool ScheduleTriggerRelativeToReplacedTrigger => options.Scheduling.ScheduleTriggerRelativeToReplacedTrigger;
+
+    /// <remarks>
+    /// The trigger's registration first, in either direction, then the scheduler's
+    /// <see cref="SchedulingOptions.ExistingTriggers" />.
+    /// </remarks>
+    protected override ExistingTriggerHandling ExistingTriggerHandlingOf(ITrigger trigger)
+    {
+        return existingTriggerHandling.TryGetValue(trigger.Key, out ExistingTriggerHandling handling)
+            ? handling
+            : options.Scheduling.ExistingTriggers;
+    }
 
     protected override List<IJobDetail> LoadedJobs => jobs;
     protected override List<ITrigger> LoadedTriggers => triggers;

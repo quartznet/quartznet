@@ -295,6 +295,24 @@ public sealed class PruneUndeclaredInGroupsTest
         logs.Entries.Where(x => x.EventId.Id is JobDeleted or TriggerUnscheduled).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A declared trigger the start keeps as stored is still the declarations' (#4580).
+    /// </summary>
+    [Test]
+    public async Task ATriggerKeptAsStoredIsNotPruned()
+    {
+        await Started(Declare(first, cron: "0 0 4 * * ?"));
+
+        IScheduler scheduler = await Started(
+            Declare(first, cron: "0 0 6 * * ?"),
+            owned: [Owned],
+            services: s => s.Configure<QuartzOptions>(o => o.Scheduling.ExistingTriggers = ExistingTriggerHandling.Keep));
+
+        ((ICronTrigger) (await scheduler.GetTrigger(first))!).CronExpressionString.Should().Be("0 0 4 * * ?",
+            "the start kept the stored copy, and a key kept is still declared");
+        logs.Entries.Where(x => x.EventId.Id is JobDeleted or TriggerUnscheduled).Should().BeEmpty();
+    }
+
     // (8)
     [Test]
     public async Task ASwitchedOffTriggerIsSwitchedOffRatherThanPruned()

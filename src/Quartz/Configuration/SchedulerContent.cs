@@ -46,6 +46,15 @@ internal interface ISchedulerContent
     /// from a chosen one afterwards: a job may be named with a GUID on purpose.
     /// </remarks>
     GeneratedIdentity? GeneratedIdentity { get; }
+
+    /// <summary>
+    /// What a start does with each of this registration's triggers when its key is stored, for the triggers
+    /// that said so; a trigger missing here takes the scheduler's <see cref="SchedulingOptions.ExistingTriggers" />.
+    /// </summary>
+    /// <remarks>
+    /// Beside the triggers rather than on them: it is about the declaration, and a store has no use for it.
+    /// </remarks>
+    IReadOnlyDictionary<TriggerKey, ExistingTriggerHandling> ExistingTriggerHandling { get; }
 }
 
 /// <summary>
@@ -62,6 +71,7 @@ internal sealed class SchedulerContent : ISchedulerContent
     private readonly List<IJobDetail> jobs = [];
     private readonly List<ITrigger> triggers = [];
     private readonly List<SwitchedOffTrigger> switchedOff = [];
+    private readonly Dictionary<TriggerKey, ExistingTriggerHandling> existingTriggerHandling = [];
 
     public IReadOnlyList<IJobDetail> Jobs => jobs;
 
@@ -70,6 +80,8 @@ internal sealed class SchedulerContent : ISchedulerContent
     public IReadOnlyList<SwitchedOffTrigger> SwitchedOffTriggers => switchedOff;
 
     public GeneratedIdentity? GeneratedIdentity { get; private set; }
+
+    public IReadOnlyDictionary<TriggerKey, ExistingTriggerHandling> ExistingTriggerHandling => existingTriggerHandling;
 
     public SchedulerContent Add(IJobDetail job)
     {
@@ -80,6 +92,23 @@ internal sealed class SchedulerContent : ISchedulerContent
     public SchedulerContent Add(ITrigger trigger)
     {
         triggers.Add(trigger);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a trigger, with what a start does with it when its key is stored.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Quartz.ExistingTriggerHandling.Default" /> records nothing: the trigger takes the scheduler's answer.
+    /// </remarks>
+    public SchedulerContent Add(ITrigger trigger, ExistingTriggerHandling handling)
+    {
+        triggers.Add(trigger);
+        if (handling != Quartz.ExistingTriggerHandling.Default)
+        {
+            existingTriggerHandling[trigger.Key] = handling;
+        }
+
         return this;
     }
 

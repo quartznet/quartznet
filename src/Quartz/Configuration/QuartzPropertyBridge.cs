@@ -641,7 +641,7 @@ internal static class QuartzPropertyBridge
     }
 
     /// <summary>
-    /// The one flat key of <see cref="QuartzOptions.Scheduling" />.
+    /// The flat keys of <see cref="QuartzOptions.Scheduling" />.
     /// </summary>
     /// <remarks>
     /// Run once with the properties <c>AddQuartz</c> was given and again with the bag the options were
@@ -650,6 +650,7 @@ internal static class QuartzPropertyBridge
     private static void MapScheduling(SchedulingOptions options, PropertyReader parser)
     {
         parser.Names(LegacyPropertyKeys.SchedulerPruneUndeclaredInGroups, name => AddIfAbsent(options.PruneUndeclaredInGroups, name));
+        parser.Enum<ExistingTriggerHandling>(LegacyPropertyKeys.SchedulerExistingTriggers, value => options.ExistingTriggers = value);
     }
 
     /// <summary>

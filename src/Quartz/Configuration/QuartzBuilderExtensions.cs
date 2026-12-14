@@ -227,9 +227,9 @@ public static class QuartzBuilderExtensions
 
         SchedulerContent.Register(builder.Services, builder.SchedulerName, serviceProvider =>
         {
-            (ITrigger trigger, bool identityGenerated) = BuildRegisteredTrigger(serviceProvider, configure);
+            (ITrigger trigger, bool identityGenerated, ExistingTriggerHandling handling) = BuildRegisteredTrigger(serviceProvider, configure);
 
-            SchedulerContent content = new SchedulerContent().Add(trigger);
+            SchedulerContent content = new SchedulerContent().Add(trigger, handling);
             if (identityGenerated)
             {
                 string registration = typeof(TJob) == typeof(IJob)
@@ -315,13 +315,13 @@ public static class QuartzBuilderExtensions
             string? configured = read(serviceProvider, configurationKey);
             bool switchedOff = ConfiguredSchedule.IsSwitchedOff(configured);
 
-            (ITrigger trigger, _) = BuildRegisteredTrigger<TJob>(
+            (ITrigger trigger, _, ExistingTriggerHandling handling) = BuildRegisteredTrigger<TJob>(
                 serviceProvider,
                 (services, triggerConfigurator) => configure(services, switchedOff ? null : configured, triggerConfigurator));
 
             return switchedOff
                 ? new SchedulerContent().Add(new SwitchedOffTrigger(trigger.Key, trigger.JobKey, configurationKey))
-                : new SchedulerContent().Add(trigger);
+                : new SchedulerContent().Add(trigger, handling);
         });
 
         return builder;
@@ -330,8 +330,11 @@ public static class QuartzBuilderExtensions
     /// <summary>
     /// Builds the trigger a container registration configures, refusing one that names no job.
     /// </summary>
-    /// <returns>The trigger, and whether its key was generated because it was given none.</returns>
-    private static (ITrigger Trigger, bool IdentityGenerated) BuildRegisteredTrigger<[DynamicallyAccessedMembers(JobTypeMembers.Required)] TJob>(
+    /// <returns>
+    /// The trigger, whether its key was generated because it was given none, and what a start does with it
+    /// when its key is stored.
+    /// </returns>
+    private static (ITrigger Trigger, bool IdentityGenerated, ExistingTriggerHandling Handling) BuildRegisteredTrigger<[DynamicallyAccessedMembers(JobTypeMembers.Required)] TJob>(
         IServiceProvider serviceProvider,
         Action<IServiceProvider, ITriggerConfigurator<TJob>> configure) where TJob : IJob
     {
@@ -349,7 +352,7 @@ public static class QuartzBuilderExtensions
                 + "or add the job and its trigger together with ScheduleJob<T>(...).");
         }
 
-        return (trigger, identityGenerated);
+        return (trigger, identityGenerated, c.ExistingTriggerHandling);
     }
 
     /// <summary>
@@ -434,7 +437,7 @@ public static class QuartzBuilderExtensions
                     + "ScheduleJob adds the job its trigger fires: leave ForJob out, or add the job with AddJob and the trigger with AddTrigger.");
             }
 
-            SchedulerContent content = new SchedulerContent().Add(jobDetail).Add(builtTrigger);
+            SchedulerContent content = new SchedulerContent().Add(jobDetail).Add(builtTrigger, triggerBuilder.ExistingTriggerHandling);
             if (identityGenerated)
             {
                 content.WithGeneratedIdentity($"ScheduleJob<{typeof(T).FullName}>", "trigger", builtTrigger.Key.ToString());
@@ -673,7 +676,7 @@ public static class QuartzBuilderExtensions
                 .Build();
 
             registry.Bind(RunningSchedulerName(serviceProvider, schedulerName), jobKey, binding);
-            return new SchedulerContent().Add(jobDetail).Add(builtTrigger);
+            return new SchedulerContent().Add(jobDetail).Add(builtTrigger, triggerBuilder.ExistingTriggerHandling);
         });
 
         return builder;

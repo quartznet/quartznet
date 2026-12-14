@@ -298,3 +298,29 @@ the store in the replace. Decided in 4.11:
   to resume a trigger by editing its schedule, and asking every time, rather than when the trigger was read as
   paused, keeps a pause made while the edit was open.
 - **Not on 3.x.**
+
+## Declared triggers kept as stored (#4580)
+
+`SchedulingOptions.ExistingTriggers = ExistingTriggerHandling.Keep` replaces declared jobs at every start and leaves a
+stored declared trigger as it is. Decided in 4.11:
+
+- **One enum for triggers, beside the two switches, not a pair of booleans.** `OverwriteExistingJobs` and
+  `OverwriteExistingTriggers` beside `OverwriteExistingData` would each contradict it. `Default` follows
+  `OverwriteExistingData` and `IgnoreDuplicates`, which still decide for jobs, so every 4.10 combination is unchanged
+  and no value contradicts either. The validator refuses an undefined value only.
+- **Per trigger, the same enum, in either direction.** `ITriggerConfigurator<TJob>.WithExistingTriggerHandling` is a
+  default interface member. `TriggerBuilder<TJob>` implements it explicitly only: a builder handed to `IScheduler` is no
+  declaration. The answer travels beside the trigger in `ISchedulerContent`, never on it, so nothing transient reaches a
+  store. `Quartz:Schedule` has the key too; `[CronTrigger]` and `[SimpleTrigger]` take the scheduler's answer.
+- **Left entirely alone.** Schedule, state, pause, data, calendar and the job it fires. A declaration naming another job
+  is warned of with 5039; a replace keeps the stored job as well, as `RescheduleJob` always has. A declared trigger the
+  store does not hold is created, one an operator deleted included.
+- **A replaced job detail keeps nothing of the stored one.** A declared job's data is code, as its type and flags are
+  (the issue's merge of the stored data map was not taken).
+- **The scheduling files keep their directives.** `SchedulingOptions` never reached them; a file's processing
+  directives decide, and the base processor answers `Default` for every trigger.
+- **`IsDeclaredAtStartup` answers per trigger**: true only for one the next start replaces, or any declared trigger on a
+  store that keeps nothing. Pruning still counts a kept trigger as declared.
+- **A trigger stored by another node in the start's race is replaced** as before: it was created a moment ago from the
+  same declarations, so there is no edit to keep.
+- **Not on 3.x.**

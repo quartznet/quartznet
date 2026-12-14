@@ -117,9 +117,9 @@ internal sealed class DeclaredContent
     /// <param name="jobKeys">The jobs it names.</param>
     /// <param name="triggerKeys">The triggers it names.</param>
     /// <param name="storesOverStored">
-    /// Whether it stores its triggers over the ones the store holds under the same keys, as
-    /// <see cref="SchedulingOptions.OverwriteExistingData" /> does; it does so at every start, so a change made
-    /// to one of them in between lasts until the next.
+    /// Whether it stores these triggers over the ones the store holds under the same keys, as
+    /// <see cref="SchedulingOptions.OverwriteExistingData" /> does unless <see cref="ExistingTriggerHandling.Keep" />
+    /// is said; it does so at every start, so a change made to one of them in between lasts until the next.
     /// </param>
     public void Declare(IEnumerable<JobKey> jobKeys, IEnumerable<TriggerKey> triggerKeys, bool storesOverStored)
     {

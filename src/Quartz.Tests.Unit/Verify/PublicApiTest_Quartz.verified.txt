@@ -579,6 +579,12 @@ namespace Quartz
         public Quartz.TriggerKey? Trigger { get; init; }
         public string? TriggerContains { get; init; }
     }
+    public enum ExistingTriggerHandling
+    {
+        Default = 0,
+        Replace = 1,
+        Keep = 2,
+    }
     public sealed record FireInstance : System.IEquatable<Quartz.FireInstance>
     {
         public FireInstance(string FireInstanceId, Quartz.TriggerKey TriggerKey, Quartz.JobKey? JobKey, string SchedulerInstanceId, Quartz.FireInstanceState State, System.DateTimeOffset FireTimeUtc, System.DateTimeOffset? ScheduledFireTimeUtc, string? ExecutionGroup) { }
@@ -1087,6 +1093,7 @@ namespace Quartz
         Quartz.ITriggerConfigurator<TJob> WithCalendarName(string? calendarName);
         Quartz.ITriggerConfigurator<TJob> WithDescription(string? description);
         Quartz.ITriggerConfigurator<TJob> WithExecutionGroup(string? executionGroup);
+        Quartz.ITriggerConfigurator<TJob> WithExistingTriggerHandling(Quartz.ExistingTriggerHandling handling); // default implementation
         Quartz.ITriggerConfigurator<TJob> WithIdentity(Quartz.TriggerKey key);
         Quartz.ITriggerConfigurator<TJob> WithIdentity(string name);
         Quartz.ITriggerConfigurator<TJob> WithIdentity(string name, string group);
@@ -2253,6 +2260,7 @@ namespace Quartz
     public sealed class SchedulingOptions
     {
         public SchedulingOptions() { }
+        public Quartz.ExistingTriggerHandling ExistingTriggers { get; set; }
         public bool IgnoreDuplicates { get; set; }
         public bool OverwriteExistingData { get; set; }
         public System.Collections.Generic.List<string> PruneUndeclaredInGroups { get; }
@@ -2406,6 +2414,7 @@ namespace Quartz
         // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithCalendarName(string)
         // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithDescription(string)
         // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithExecutionGroup(string)
+        // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithExistingTriggerHandling(Quartz.ExistingTriggerHandling)
         // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithIdentity(Quartz.TriggerKey)
         // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithIdentity(string)
         // explicit interface implementation: Quartz.ITriggerConfigurator<TJob>.WithIdentity(string, string)

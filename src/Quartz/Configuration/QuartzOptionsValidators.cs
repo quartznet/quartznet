@@ -855,8 +855,9 @@ internal sealed class QuartzOptionsValidator : IValidateOptions<QuartzOptions>
 }
 
 /// <summary>
-/// The one pair of <see cref="SchedulingOptions" /> values that cannot both be meant, and the groups
-/// <see cref="SchedulingOptions.PruneUndeclaredInGroups" /> may not own.
+/// The one pair of <see cref="SchedulingOptions" /> values that cannot both be meant, the groups
+/// <see cref="SchedulingOptions.PruneUndeclaredInGroups" /> may not own, and an
+/// <see cref="SchedulingOptions.ExistingTriggers" /> nobody defined.
 /// </summary>
 /// <remarks>
 /// <see cref="SchedulingOptions.IgnoreDuplicates" /> is read only when
@@ -865,6 +866,10 @@ internal sealed class QuartzOptionsValidator : IValidateOptions<QuartzOptions>
 /// asking for opposite things. Only an application that wrote both down is asking for both: the
 /// default is not a statement, and <see cref="SchedulingOptions.IgnoreDuplicates" /> on its own turns
 /// overwriting off rather than being ignored.
+/// <see cref="SchedulingOptions.ExistingTriggers" /> answers for triggers only, so no value of it contradicts
+/// either: <see cref="ExistingTriggerHandling.Keep" /> beside <see cref="SchedulingOptions.IgnoreDuplicates" />
+/// says for triggers what that already says, and <see cref="ExistingTriggerHandling.Replace" /> beside it
+/// replaces triggers while passing over jobs.
 /// </remarks>
 internal sealed class SchedulingOptionsValidator : IValidateOptions<SchedulingOptions>
 {
@@ -881,6 +886,13 @@ internal sealed class SchedulingOptionsValidator : IValidateOptions<SchedulingOp
                 + "IgnoreDuplicates alone to pass over duplicates instead — its default of true for "
                 + "OverwriteExistingData is a default rather than a statement, and setting IgnoreDuplicates "
                 + "turns it off — or drop IgnoreDuplicates. Only writing both down is refused.");
+        }
+
+        if (!Enum.IsDefined(options.ExistingTriggers))
+        {
+            (failures ??= []).Add(
+                $"SchedulingOptions.ExistingTriggers (Quartz:Scheduling:ExistingTriggers) is {options.ExistingTriggers}, which is not "
+                + $"one of {string.Join(", ", Enum.GetNames<ExistingTriggerHandling>())}.");
         }
 
         foreach (string group in options.PruneUndeclaredInGroups)

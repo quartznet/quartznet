@@ -156,6 +156,99 @@ internal class XmlSchedulingDataProcessor
     /// </summary>
     public virtual bool ScheduleTriggerRelativeToReplacedTrigger { get; set; }
 
+    /// <summary>
+    /// What a start does with <paramref name="trigger" /> when its key is stored, as its declaration says:
+    /// <see cref="ExistingTriggerHandling.Default" /> leaves it to <see cref="OverwriteExistingData" /> and
+    /// <see cref="IgnoreDuplicates" />.
+    /// </summary>
+    /// <remarks>
+    /// A scheduling file has no say of its own here, so the file processors answer
+    /// <see cref="ExistingTriggerHandling.Default" /> for every trigger and their directives decide;
+    /// <c>ContainerConfigurationProcessor</c> answers from the trigger's registration and the scheduler's
+    /// <see cref="SchedulingOptions.ExistingTriggers" />.
+    /// </remarks>
+    /// <param name="trigger">A declared trigger.</param>
+    protected virtual ExistingTriggerHandling ExistingTriggerHandlingOf(ITrigger trigger) => ExistingTriggerHandling.Default;
+
+    /// <summary>
+    /// What happens to a declared trigger whose key the store holds.
+    /// </summary>
+    private enum StoredTriggerAnswer
+    {
+        /// <summary>The declaration is stored over it, keeping what a re-applied trigger keeps.</summary>
+        Replace,
+
+        /// <summary>It is left as stored, because its declaration or the scheduler said <see cref="ExistingTriggerHandling.Keep" />.</summary>
+        Keep,
+
+        /// <summary>It is left as stored, because <see cref="IgnoreDuplicates" /> passes over every duplicate key.</summary>
+        PassOver,
+
+        /// <summary>The start fails: neither directive answers for a duplicate key.</summary>
+        Refuse,
+    }
+
+    private StoredTriggerAnswer AnswerForStored(ITrigger trigger)
+    {
+        return ExistingTriggerHandlingOf(trigger) switch
+        {
+            ExistingTriggerHandling.Replace => StoredTriggerAnswer.Replace,
+            ExistingTriggerHandling.Keep => StoredTriggerAnswer.Keep,
+            _ when OverwriteExistingData => StoredTriggerAnswer.Replace,
+            _ when IgnoreDuplicates => StoredTriggerAnswer.PassOver,
+            _ => StoredTriggerAnswer.Refuse,
+        };
+    }
+
+    /// <summary>
+    /// Whether the start stores <paramref name="trigger" /> over <paramref name="stored" />, the trigger the store
+    /// holds under its key; when it does not, says so in the log, or refuses the duplicate.
+    /// </summary>
+    /// <param name="trigger">The declared trigger.</param>
+    /// <param name="stored">The stored trigger of the same key.</param>
+    /// <param name="withItsJob">
+    /// Whether the trigger is met beside its own job's declaration, which logs a trigger passed over as 5024
+    /// rather than 5028, as each place always has.
+    /// </param>
+    /// <exception cref="ObjectAlreadyExistsException">Nothing answers for a duplicate key.</exception>
+    private bool ReplacesStored(IMutableTrigger trigger, ITrigger stored, bool withItsJob)
+    {
+        StoredTriggerAnswer answer = AnswerForStored(trigger);
+        if (answer == StoredTriggerAnswer.Replace)
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.ReschedulingJob(trigger.JobKey, trigger.Key);
+            }
+
+            return true;
+        }
+
+        if (answer == StoredTriggerAnswer.Refuse)
+        {
+            Throw.ObjectAlreadyExistsException(trigger);
+        }
+
+        // Kept as stored, the job it fires included, as a replace keeps it too (RescheduleJob keeps the job of
+        // the trigger it replaces, and 5029 warns of it there). Said for Keep only, so IgnoreDuplicates logs
+        // exactly what it always has.
+        if (answer == StoredTriggerAnswer.Keep && !stored.JobKey.Equals(trigger.JobKey))
+        {
+            logger.KeptTriggerFiresAnotherJob(trigger.Key, trigger.JobKey, stored.JobKey);
+        }
+
+        if (withItsJob)
+        {
+            logger.NotOverwritingExistingTriggerByKey(stored.Key);
+        }
+        else
+        {
+            logger.NotOverwritingExistingTrigger(stored.Key);
+        }
+
+        return false;
+    }
+
     protected virtual List<IJobDetail> LoadedJobs => new List<IJobDetail>(loadedJobs);
 
     protected virtual List<ITrigger> LoadedTriggers => new List<ITrigger>(loadedTriggers);
@@ -761,14 +854,18 @@ internal class XmlSchedulingDataProcessor
         // Before anything is stored, so a key passed over below is still recorded as declared: the
         // first start prunes the owned groups against these, when the scheduler keeps a record. A
         // declared trigger names its job, so that job is declared too, wherever it was stored from.
-        // With OverwriteExistingData, every start stores these triggers over the stored ones, which is
-        // what the dashboard warns an editor of (#4412).
+        // A trigger the start stores over the stored one does so at every start, which is what the
+        // dashboard warns an editor of (#4412); one it keeps, or passes over, leaves an edit in place.
         if (Configuration.DeclaredContent.Of(scheduler) is { } record)
         {
             record.Declare(
                 jobs.Select(static x => x.Key).Concat(triggers.Select(static x => x.JobKey)),
-                triggers.Select(static x => x.Key),
-                OverwriteExistingData);
+                triggers.Where(x => AnswerForStored(x) == StoredTriggerAnswer.Replace).Select(static x => x.Key),
+                storesOverStored: true);
+            record.Declare(
+                [],
+                triggers.Where(x => AnswerForStored(x) != StoredTriggerAnswer.Replace).Select(static x => x.Key),
+                storesOverStored: false);
             record.NeverPrune(jobGroupsToNeverDelete, triggerGroupsToNeverDelete);
         }
 
@@ -898,21 +995,9 @@ internal class XmlSchedulingDataProcessor
                         // In the store already, so a parent of a continuation from here on either way.
                         present.Add(trigger.Key);
 
-                        if (OverwriteExistingData)
+                        if (!ReplacesStored(trigger, dupeT, withItsJob: true))
                         {
-                            if (logger.IsEnabled(LogLevel.Debug))
-                            {
-                                logger.ReschedulingJob(trigger.JobKey, trigger.Key);
-                            }
-                        }
-                        else if (IgnoreDuplicates)
-                        {
-                            logger.NotOverwritingExistingTriggerByKey(dupeT.Key);
                             continue; // just ignore the trigger (and possibly job)
-                        }
-                        else
-                        {
-                            Throw.ObjectAlreadyExistsException(trigger);
                         }
 
                         if (!dupeT.JobKey.Equals(trigger.JobKey))
@@ -957,6 +1042,9 @@ internal class XmlSchedulingDataProcessor
                         }
                         catch (ObjectAlreadyExistsException)
                         {
+                            // Another node stored it between the read and this call, from the same declarations,
+                            // so it is replaced whatever ExistingTriggerHandling says: there is no edit of an
+                            // operator's in a trigger that was not there a moment ago.
                             if (logger.IsEnabled(LogLevel.Debug))
                             {
                                 logger.TriggerAlreadyExistedWillReschedule(trigger.Key, detail.Key);
@@ -986,21 +1074,9 @@ internal class XmlSchedulingDataProcessor
             {
                 present.Add(trigger.Key);
 
-                if (OverwriteExistingData)
+                if (!ReplacesStored(trigger, dupeT, withItsJob: false))
                 {
-                    if (logger.IsEnabled(LogLevel.Debug))
-                    {
-                        logger.ReschedulingJob(trigger.JobKey, trigger.Key);
-                    }
-                }
-                else if (IgnoreDuplicates)
-                {
-                    logger.NotOverwritingExistingTrigger(dupeT.Key);
                     continue; // just ignore the trigger
-                }
-                else
-                {
-                    Throw.ObjectAlreadyExistsException(trigger);
                 }
 
                 if (!dupeT.JobKey.Equals(trigger.JobKey))
