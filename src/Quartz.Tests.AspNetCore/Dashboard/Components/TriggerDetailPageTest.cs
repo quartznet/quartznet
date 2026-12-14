@@ -413,17 +413,18 @@ public class TriggerDetailPageTest
     }
 
     /// <summary>
-    /// The dialog's line reads as a sentence whatever the pause records, and says a trigger whose group is paused is
-    /// paused by its group rather than that it has a pause of its own. Wording only: every reschedule keeps the pause.
+    /// The dialog's line reads as a sentence whatever the pause records. A paused group is said as a fact of its own,
+    /// and the record keeps the ungrouped wording: the store cannot say whether the record is the trigger's or its
+    /// group's, so it is never put in the group's name. Wording only: every reschedule keeps the pause.
     /// </summary>
     [TestCase("vendor outage", "alice", false, "It is paused, and stays paused with its reason (vendor outage) and who asked (alice).")]
     [TestCase("vendor outage", null, false, "It is paused, and stays paused with its reason (vendor outage).")]
     [TestCase(null, "bob", false, "It is paused, and stays paused, as bob asked.")]
     [TestCase(null, null, false, "It is paused, and stays paused.")]
-    [TestCase("group freeze", "carol", true, "It is paused by its group (group freeze, as carol asked), and stays paused.")]
-    [TestCase("group freeze", null, true, "It is paused by its group (group freeze), and stays paused.")]
-    [TestCase(null, "carol", true, "It is paused by its group, as carol asked, and stays paused.")]
-    [TestCase(null, null, true, "It is paused by its group, and stays paused.")]
+    [TestCase("own trigger reason", "carol", true, "Its group is paused. It is paused, and stays paused with its reason (own trigger reason) and who asked (carol).")]
+    [TestCase("group freeze", null, true, "Its group is paused. It is paused, and stays paused with its reason (group freeze).")]
+    [TestCase(null, "carol", true, "Its group is paused. It is paused, and stays paused, as carol asked.")]
+    [TestCase(null, null, true, "Its group is paused. It is paused, and stays paused.")]
     public void TheDialogSaysWhatPauseIsKeptInASentence(string? reason, string? requestedBy, bool groupPaused, string expected)
     {
         GivenTrigger(TriggerOfKind("Simple"));
@@ -445,7 +446,7 @@ public class TriggerDetailPageTest
     }
 
     [Test]
-    public void ATriggerWhoseJobsGroupIsPausedIsSaidToBePausedByIt()
+    public void ATriggerWhoseJobsGroupIsPausedSaysSoBeforeTheRecord()
     {
         GivenTrigger(TriggerOfKind("Simple"));
         A.CallTo(() => context.Api.GetTriggerState(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._))
@@ -460,7 +461,7 @@ public class TriggerDetailPageTest
         page.Find("button.qz-schedule-save").Click();
 
         page.WaitForAssertion(() => page.Find("[data-testid=reschedule-keeps-pause]").TextContent.Trim().Should()
-            .Be("It is paused by its job's group (month end), and stays paused."));
+            .Be("Its job's group is paused. It is paused, and stays paused with its reason (month end)."));
     }
 
     /// <summary>

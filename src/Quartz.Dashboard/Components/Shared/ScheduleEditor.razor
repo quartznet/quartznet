@@ -175,9 +175,9 @@
     public bool JobGroupPaused { get; set; }
 
     /// <summary>
-    /// The dialog's line for a paused trigger, with what the kept pause records: the record the trigger answers, which is
-    /// its group's when it has none of its own. A trigger whose group is paused is said to be paused by it, rather than
-    /// to have a pause of its own, since the group keeps it paused whatever else does.
+    /// The dialog's line for a paused trigger, with what the kept pause records: the record the trigger answers, its own
+    /// or its group's. A paused group is said as a fact of its own, before the record: the store cannot say whose record
+    /// it is, so the record is never put in the group's name.
     /// </summary>
     private string KeepsPauseLine
     {
@@ -186,25 +186,17 @@
             string? reason = Pause?.Reason is { Length: > 0 } r ? r : null;
             string? who = Pause?.RequestedBy is { Length: > 0 } w ? w : null;
 
-            string? group = TriggerGroupPaused ? "its group" : JobGroupPaused ? "its job's group" : null;
-            if (group is not null)
-            {
-                return (reason, who) switch
-                {
-                    ({ } because, { } asker) => $"It is paused by {group} ({because}, as {asker} asked), and stays paused.",
-                    ({ } because, null) => $"It is paused by {group} ({because}), and stays paused.",
-                    (null, { } asker) => $"It is paused by {group}, as {asker} asked, and stays paused.",
-                    _ => $"It is paused by {group}, and stays paused.",
-                };
-            }
-
-            return (reason, who) switch
+            string kept = (reason, who) switch
             {
                 ({ } because, { } asker) => $"It is paused, and stays paused with its reason ({because}) and who asked ({asker}).",
                 ({ } because, null) => $"It is paused, and stays paused with its reason ({because}).",
                 (null, { } asker) => $"It is paused, and stays paused, as {asker} asked.",
                 _ => "It is paused, and stays paused.",
             };
+
+            return TriggerGroupPaused ? "Its group is paused. " + kept
+                : JobGroupPaused ? "Its job's group is paused. " + kept
+                : kept;
         }
     }
 
