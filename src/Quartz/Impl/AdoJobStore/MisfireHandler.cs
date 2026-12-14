@@ -32,6 +32,12 @@ internal sealed class MisfireHandler
     /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
     private Task? task;
 
+    /// <summary>
+    /// The loop's start on its thread, which <see cref="task" /> unwraps: still waiting to run once
+    /// <see cref="Shutdown" /> has disposed the thread, it never runs.
+    /// </summary>
+    private Task<Task>? dispatch;
+
     // Timeout for waiting for the misfire handler task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(1);
@@ -56,16 +62,27 @@ internal sealed class MisfireHandler
 
     public void Initialize()
     {
-        task = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        dispatch = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler);
+        task = dispatch.Unwrap();
     }
 
     /// <summary>
     /// Whether the scan loop has ended, or never started, so that no scan of this handler runs any more.
     /// </summary>
     /// <remarks>
-    /// Asked once <see cref="Shutdown" /> has returned, as <see cref="ClusterManager.CheckInsEnded" /> is.
+    /// Asked once <see cref="Shutdown" /> has returned, as <see cref="ClusterManager.CheckInsEnded" /> is. A
+    /// loop its thread had not picked up when <see cref="Shutdown" /> disposed the thread never runs, and is
+    /// never completed either; one picked up in that moment finds its token cancelled and scans nothing.
     /// </remarks>
-    public bool ScansEnded => task is null || task.IsCompleted;
+    public bool ScansEnded => task is null || task.IsCompleted || NeverRuns(dispatch, cancellationToken);
+
+    /// <summary>
+    /// Whether a loop cancelled before its thread started it: it will scan or check in nothing.
+    /// </summary>
+    internal static bool NeverRuns(Task<Task>? dispatch, CancellationToken loopToken)
+    {
+        return loopToken.IsCancellationRequested && dispatch?.Status is TaskStatus.Created or TaskStatus.WaitingToRun;
+    }
 
     private async Task Run()
     {

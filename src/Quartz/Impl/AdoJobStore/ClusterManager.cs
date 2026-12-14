@@ -35,6 +35,9 @@ internal sealed class ClusterManager
     /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
     private Task? task;
 
+    /// <summary>The loop's start on its thread, which <see cref="task" /> unwraps.</summary>
+    private Task<Task>? dispatch;
+
     // Timeout for waiting for the cluster manager task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(1);
@@ -83,7 +86,8 @@ internal sealed class ClusterManager
         string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
 
         taskScheduler = new QueuedTaskScheduler(threadCount: 1, threadPriority: ThreadPriority.AboveNormal, threadName: threadName, useForegroundThreads: !jobStoreSupport.UseBackgroundThreads);
-        task = Task.Factory.StartNew(() => Run(cancellationToken), cancellationToken, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        dispatch = Task.Factory.StartNew(() => Run(cancellationToken), cancellationToken, TaskCreationOptions.HideScheduler, taskScheduler);
+        task = dispatch.Unwrap();
     }
 
     /// <summary>
@@ -91,9 +95,10 @@ internal sealed class ClusterManager
     /// </summary>
     /// <remarks>
     /// Asked once <see cref="Shutdown" /> has returned. It waits a second for the loop and then gives up
-    /// on it, and a check-in that outlived the wait still writes this node's row.
+    /// on it, and a check-in that outlived the wait still writes this node's row. A loop its thread had not
+    /// picked up when the thread was disposed never runs, as <see cref="MisfireHandler.ScansEnded" /> says.
     /// </remarks>
-    public bool CheckInsEnded => task is null || task.IsCompleted;
+    public bool CheckInsEnded => task is null || task.IsCompleted || MisfireHandler.NeverRuns(dispatch, cancellationToken);
 
     /// <remarks>
     /// One-shot: the token source is released at the end, and a source that has been released answers

@@ -180,6 +180,27 @@ public sealed class FailedFirstStartSqliteTest
         manager.CheckInsEnded.Should().BeTrue();
     }
 
+    /// <summary>
+    /// A loop its thread never picked up, as one a start that failed at once after queueing it leaves when the store
+    /// disposes the thread, has ended once its token is cancelled: it never runs, and is never completed either.
+    /// </summary>
+    [Test]
+    public void ALoopCancelledBeforeItsThreadStartedItNeverRuns()
+    {
+        Task<Task> queued = new(() => Task.CompletedTask);
+        queued.Start(new NeverRunningScheduler());
+        using CancellationTokenSource loop = new();
+
+        MisfireHandler.NeverRuns(queued, loop.Token).Should().BeFalse("a loop still queued may yet run while its token is not cancelled");
+
+        loop.Cancel();
+
+        queued.Status.Should().Be(TaskStatus.WaitingToRun, "the premise: the thread never picked it up");
+        MisfireHandler.NeverRuns(queued, loop.Token).Should().BeTrue("picked up now, it finds its token cancelled and does nothing");
+        MisfireHandler.NeverRuns(Task.FromResult(Task.CompletedTask), loop.Token).Should().BeFalse("a loop that started is judged by its own completion");
+        MisfireHandler.NeverRuns(dispatch: null, loop.Token).Should().BeFalse("a loop never created is judged by its missing task");
+    }
+
     private async Task FailThenStart(Stage stage, bool clustered)
     {
         await Build(clustered);
@@ -460,6 +481,18 @@ public sealed class FailedFirstStartSqliteTest
 
             return base.DeleteFiredTriggers(conn, query, cancellationToken);
         }
+    }
+
+    /// <summary>A task scheduler that takes tasks and never runs them, as a disposed dispatch thread does.</summary>
+    private sealed class NeverRunningScheduler : TaskScheduler
+    {
+        protected override IEnumerable<Task> GetScheduledTasks() => [];
+
+        protected override void QueueTask(Task task)
+        {
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
     }
 
     /// <summary>A connection provider that refuses every connection while the database is down.</summary>
