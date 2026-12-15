@@ -80,19 +80,36 @@ internal sealed class StringKeyDirtyFlagMapConverter : JsonConverter
             return serializer.Deserialize<object>(reader);
         }
 
+        return ReadObject(LoadObject(reader), serializer);
+    }
+
+    /// <summary>
+    /// Loads the object the reader stands at, with its timestamps left as text.
+    /// </summary>
+    internal static JObject LoadObject(JsonReader reader)
+    {
         DateParseHandling previous = reader.DateParseHandling;
         reader.DateParseHandling = DateParseHandling.None;
 
-        JObject source;
         try
         {
-            source = JObject.Load(reader);
+            return JObject.Load(reader);
         }
         finally
         {
             reader.DateParseHandling = previous;
         }
+    }
 
+    /// <summary>
+    /// An object entry as the value a job reads: the type it was written under, or a
+    /// <c>Dictionary&lt;string, string&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    /// The strings-mode reader calls this too, for a map the store wrote typed (#4582).
+    /// </remarks>
+    internal static object? ReadObject(JObject source, JsonSerializer serializer)
+    {
         if (source[TypeMarker] != null)
         {
             return source.ToObject<object>(serializer);

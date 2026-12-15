@@ -275,6 +275,12 @@ public partial class StdAdoDelegate
     /// </summary>
     /// <param name="data">The data.</param>
     /// <returns>the serialized data as byte array</returns>
+    /// <remarks>
+    /// With <c>UseProperties</c> on, a map that names a scan listener is still written typed, and the
+    /// strings-mode reader reads such a map typed to match (<c>StoredProperties</c>). A delegate that overrides
+    /// which maps it writes typed has to keep the read in step: a map written typed and read as strings has its
+    /// numbers and booleans converted, and an object in it refused.
+    /// </remarks>
     public virtual byte[]? SerializeJobData(JobDataMap data)
     {
         if (data.Count == 0)
