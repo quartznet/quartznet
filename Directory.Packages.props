@@ -390,6 +390,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.353" />
+    <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.354" />
   </ItemGroup>
 </Project>
