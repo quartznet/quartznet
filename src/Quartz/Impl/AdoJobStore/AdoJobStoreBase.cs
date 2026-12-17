@@ -956,6 +956,12 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 var objectCount = await ExecuteWithoutLock<int>(conn => ValidateSchemaWithOptionalTables(conn, cancellationToken), cancellationToken).ConfigureAwait(false);
                 Logger.SchemaValidated(objectCount);
             }
+            catch (Exception ex) when (IsSchemaValidationTimeout(ex))
+            {
+                throw new SchedulerException(
+                    "Database schema validation timed out. "
+                    + "Check database availability and query performance.", ex);
+            }
             catch (Exception ex)
             {
                 // Every answer named, in the order a reader wants them: upgrade a 3.x schema, have
@@ -1345,6 +1351,21 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 }
             }
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool IsSchemaValidationTimeout(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is TimeoutException
+                || (Delegate is SqlServerDelegate
+                    && TransientErrorDetector.HasErrorNumber(current, static number => number == -2)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
