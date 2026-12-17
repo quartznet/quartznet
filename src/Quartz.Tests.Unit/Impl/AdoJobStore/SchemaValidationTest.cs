@@ -261,4 +261,49 @@ public sealed class SchemaValidationTest
 
         return messages;
     }
+
+    [Test]
+    public async Task AValidationTimeoutDoesNotRecommendSchemaChanges()
+    {
+        ServiceCollection services = new();
+        services.AddQuartz(q => q.UsePersistentStore(store =>
+        {
+            store.UseDriverDelegate<TimingOutDelegate>();
+            store.UseSqlite(SqliteFactory.Instance, database.ConnectionString);
+        }));
+
+        container = services.BuildServiceProvider();
+
+        Func<Task> act = async () =>
+            await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        SchedulerException failure =
+            (await act.Should().ThrowAsync<SchedulerException>()).Which;
+
+        failure.Message.Should().Contain("schema validation timed out")
+            .And.NotContain("migration")
+            .And.NotContain("database/tables")
+            .And.NotContain("ProvisionSchema");
+
+        failure.GetBaseException().Should().BeOfType<SqlTimeoutException>();
+    }
+
+    private sealed class TimingOutDelegate : SqlServerDelegate
+    {
+        public override ValueTask<int> ValidateSchema(
+            ConnectionAndTransactionHolder conn,
+            CancellationToken cancellationToken = default)
+        {
+            throw new JobPersistenceException(
+                "Unable to query against table QRTZ_JOB_DETAILS",
+                new SqlTimeoutException());
+        }
+    }
+
+    private sealed class SqlTimeoutException : System.Data.Common.DbException
+    {
+        public SqlError[] Errors { get; } = [new SqlError(-2)];
+    }
+
+    private sealed record SqlError(int Number);
 }
