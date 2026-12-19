@@ -640,6 +640,17 @@ public class DashboardStylesheetTest
 
     private static string Stylesheet() => File.ReadAllText(HistoryPageTest.DashboardStylesheet());
 
+    /// <summary>
+    /// An empty state's words wrap inside its card, a key with no space in it as well: a missing job's page names the
+    /// key, and at 768 px a long one ran out of the card on both sides.
+    /// </summary>
+    [TestCase(".qz-empty-state-title")]
+    [TestCase(".qz-empty-state-text")]
+    public void AnEmptyStatesWordsWrapInsideItsCard(string selector)
+    {
+        Rules(Stylesheet(), selector).Should().ContainSingle().Which.Should().Contain("overflow-wrap: anywhere;");
+    }
+
     private static List<string> Rules(string css, string selector)
     {
         return Regex.Matches(css, "(?m)^" + Regex.Escape(selector) + @" \{([^}]*)\}")

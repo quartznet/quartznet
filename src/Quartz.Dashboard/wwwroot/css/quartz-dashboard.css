@@ -4653,18 +4653,23 @@
     height: 18px;
 }
 
+/* Its words wrap inside the card, a key with no space in it as well: a missing job's page names the key, and a long
+   one ran out of the card on both sides in a 768px window. */
 .qz-empty-state-title {
     margin: 0;
+    max-width: 100%;
     font-size: var(--qz-font-size-base);
     font-weight: var(--qz-font-weight-semibold);
     color: var(--qz-color-text);
+    overflow-wrap: anywhere;
 }
 
 .qz-empty-state-text {
     margin: 0;
-    max-width: 60ch;
+    max-width: min(60ch, 100%);
     font-size: var(--qz-font-size-sm);
     color: var(--qz-color-text-secondary);
+    overflow-wrap: anywhere;
 }
 
 .qz-empty-state-actions {
