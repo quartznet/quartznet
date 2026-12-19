@@ -135,7 +135,7 @@ public class PageAnatomyTest
     [TestCase(typeof(JobDetail), "Job not found", "Job 'reports.nightly' was not found.", "quartz/jobs", false)]
     [TestCase(typeof(TriggerDetail), "Trigger not found", Gone, "quartz/triggers", true)]
     [TestCase(typeof(CalendarDetail), "Calendar not found", Gone, "quartz/calendars", true)]
-    [TestCase(typeof(ExecutionDetail), null, "Execution not found", null, false)]
+    [TestCase(typeof(ExecutionDetail), "Execution not found", "Execution 'run-1' was not found: it may have been trimmed from the history since the listing was read.", "quartz/history", false)]
     public void AThingThatIsNotThereIsSaidByThePagesOneMainContent(Type page, string? header, string card, string? listing, bool asAnError)
     {
         KeyNotFoundException gone = new(Gone);

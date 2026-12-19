@@ -77,7 +77,9 @@ public class DetailTabTitleTest
         IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
             .AddChildContent<JobDetail>(page => page.Add(x => x.Group, "reports").Add(x => x.Name, "nightly")));
 
-        document.WaitForAssertion(() => Titles(document).Should().Equal(["reports.nightly · Job · Quartz.NET"]));
+        // Read once the job is drawn: a page still loading reads "Job Detail" too.
+        document.WaitForAssertion(() => document.Find("[data-testid=detail-summary]").Should().NotBeNull());
+        Titles(document).Should().Equal(["reports.nightly · Job · Quartz.NET"]);
         document.Find("h1").TextContent.Should().Be("Job Detail", "the heading stays as it was; the tab is what several of are open");
     }
 
@@ -120,10 +122,11 @@ public class DetailTabTitleTest
     }
 
     /// <summary>
-    /// Until the run is read, or when it is not there, the tab says what kind of page it is.
+    /// A run that is not there has no job to name: the tab says the page is an execution that was not found, as its
+    /// heading does.
     /// </summary>
     [Test]
-    public void AnExecutionNotReadNamesThePageAlone()
+    public void AnExecutionThatIsNotThereSaysSoInItsTab()
     {
         A.CallTo(() => context.Api.GetExecution(A<string>._, A<string>._, A<CancellationToken>._))
             .Returns((DashboardHistoryEntry?) null);
@@ -131,7 +134,8 @@ public class DetailTabTitleTest
         IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
             .AddChildContent<ExecutionDetail>(page => page.Add(x => x.EntryId, "missing")));
 
-        document.WaitForAssertion(() => Titles(document).Should().Equal(["Execution · Quartz.NET"]));
+        document.WaitForAssertion(() => Titles(document).Should().Equal(["Execution not found · Quartz.NET"]));
+        document.Find("h1").TextContent.Should().Be("Execution not found");
     }
 
     private static List<string> Titles(IRenderedComponent<TestHeadAndBody> document)

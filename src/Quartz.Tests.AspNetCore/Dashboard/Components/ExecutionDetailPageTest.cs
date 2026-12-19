@@ -724,8 +724,10 @@ public class ExecutionDetailPageTest
         IRenderedComponent<ExecutionDetail> page = Render("trimmed");
 
         page.WaitForAssertion(() =>
-            page.Find("[data-testid=execution-not-found]").TextContent.Should().Contain("trimmed from the history",
+            page.Find("[data-testid=not-found]").TextContent.Should().Contain("Execution 'trimmed' was not found: it may have been trimmed from the history",
                 "a row the retention sweep took is the ordinary reason a link from an old listing finds nothing"));
+        page.Find("[data-testid=page-header] h1").TextContent.Should().Be("Execution not found");
+        page.Find("[data-testid=not-found] a").GetAttribute("href").Should().Be("quartz/history");
     }
 
     [Test]

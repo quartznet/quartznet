@@ -18,8 +18,8 @@ under its notes, its tiles and its rare actions: the History listing once starte
    take `Main="true"` for that. A loading line carries none: the marker is what says the page has settled.
    A thing that is not there is not an error: a detail page says it with `NotFoundState`, which offers the
    thing's listing and no *Retry*, and an address that names no page gets the router's "Page not found".
-   The state is said once: the header and the tab say "Job not found", and the card under them says what was
-   looked for.
+   The state is said once, on every detail page: the header and the tab say "Job not found", and the card under
+   them says what was looked for.
 3. **It starts on the first screen.** At 1440×900 the main content starts within 300 px of the window's top,
    or within 340 px under a `FilterCard` of two rows. Only the page's own controls stand above it.
 4. **A notice that stays may push it down.** The budget is measured on the quiet page: the rows of the

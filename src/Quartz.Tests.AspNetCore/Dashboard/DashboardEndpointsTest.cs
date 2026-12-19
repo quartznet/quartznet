@@ -624,12 +624,14 @@ public class DashboardEndpointsTest
     /// <summary>
     /// An address under the dashboard that names no page is the dashboard's own "Page not found", in its layout,
     /// with status 404: it was an empty 404 from the host, since no endpoint matched it and the dashboard's router
-    /// never ran. A known page still wins, and so does a deeper address that only looks like one.
+    /// never ran. A known page still wins, and so does a deeper address that only looks like one. The page names the
+    /// address as the reader typed it, its escapes undone, and its tab says "Page not found" as every page names itself.
     /// </summary>
-    [TestCase(null, "/quartz/nosuchpage")]
-    [TestCase(null, "/quartz/jobs/reports/nightly/more")]
-    [TestCase("/my-api/quartz", "/my-api/quartz/nosuchpage")]
-    public async Task AnAddressThatNamesNoPageIsTheDashboardsPageNotFound(string? dashboardPath, string address)
+    [TestCase(null, "/quartz/nosuchpage", "/quartz/nosuchpage")]
+    [TestCase(null, "/quartz/jobs/reports/nightly/more", "/quartz/jobs/reports/nightly/more")]
+    [TestCase(null, "/quartz/no%20such", "/quartz/no such")]
+    [TestCase("/my-api/quartz", "/my-api/quartz/nosuchpage", "/my-api/quartz/nosuchpage")]
+    public async Task AnAddressThatNamesNoPageIsTheDashboardsPageNotFound(string? dashboardPath, string address, string named)
     {
         await using WebApplication app = CreateApp(
             options => options.DashboardPath = dashboardPath ?? QuartzDashboardOptions.DefaultDashboardPath,
@@ -648,8 +650,9 @@ public class DashboardEndpointsTest
             string body = await response.Content.ReadAsStringAsync();
             body.Should().Contain("class=\"qz-content\"", "the page is drawn inside the dashboard's layout");
             body.Should().MatchRegex("<h1[^>]*>Page not found</h1>", "the header says what the page is");
-            body.Should().MatchRegex("data-qz-main[^>]*>[\\s\\S]*The dashboard has no page at " + Regex.Escape(address) + "\\.",
+            body.Should().MatchRegex("data-qz-main[^>]*>[\\s\\S]*The dashboard has no page at " + Regex.Escape(named) + "\\.",
                 "the empty state, the page's main content, says what was asked for");
+            PageTitleTest.Titles(body).Should().Equal(["Page not found · Quartz.NET"], "the tab names the page, as every page's does");
             Regex.Matches(body, "data-qz-main").Should().ContainSingle("it is the page's one main content");
             body.Should().Contain("Go to the Overview");
             body.Should().Contain("_framework/blazor.web.js", "the page starts the circuit, so its sidebar and links work");
