@@ -647,9 +647,11 @@ public class DashboardEndpointsTest
             response.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
             string body = await response.Content.ReadAsStringAsync();
             body.Should().Contain("class=\"qz-content\"", "the page is drawn inside the dashboard's layout");
-            body.Should().MatchRegex("data-qz-main[^>]*>[\\s\\S]*Page not found", "the empty state is the page's main content");
+            body.Should().MatchRegex("<h1[^>]*>Page not found</h1>", "the header says what the page is");
+            body.Should().MatchRegex("data-qz-main[^>]*>[\\s\\S]*The dashboard has no page at " + Regex.Escape(address) + "\\.",
+                "the empty state, the page's main content, says what was asked for");
             Regex.Matches(body, "data-qz-main").Should().ContainSingle("it is the page's one main content");
-            body.Should().Contain("Return to Dashboard");
+            body.Should().Contain("Go to the Overview");
             body.Should().Contain("_framework/blazor.web.js", "the page starts the circuit, so its sidebar and links work");
 
             using HttpResponseMessage page = await client.GetAsync((dashboardPath ?? QuartzDashboardOptions.DefaultDashboardPath) + "/jobs");

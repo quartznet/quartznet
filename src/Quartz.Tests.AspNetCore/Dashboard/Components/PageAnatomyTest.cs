@@ -127,17 +127,18 @@ public class PageAnatomyTest
     /// <summary>
     /// A thing that is not there is said by an empty state, which is then the page's one main content: a bare sentence
     /// under the title was not one, and a red alert with nothing to press was not either. The scheduler says so by a
-    /// <see cref="KeyNotFoundException" />, whose words name the key it looked for, or by answering nothing; a detail
-    /// page with a listing offers the way to it.
+    /// <see cref="KeyNotFoundException" />, whose words name the key it looked for, or by answering nothing. A detail page
+    /// with a listing says it once: its header and tab say the thing is not found, where they said "Job Detail" over the
+    /// card, and the card says what was looked for, in the scheduler's words where it said any, with the way to the listing.
     /// </summary>
-    [TestCase(typeof(JobDetail), "Job not found", "quartz/jobs", true)]
-    [TestCase(typeof(JobDetail), "Job not found", "quartz/jobs", false)]
-    [TestCase(typeof(TriggerDetail), "Trigger not found", "quartz/triggers", true)]
-    [TestCase(typeof(CalendarDetail), "Calendar not found", "quartz/calendars", true)]
-    [TestCase(typeof(ExecutionDetail), "Execution not found", null, false)]
-    public void AThingThatIsNotThereIsSaidByThePagesOneMainContent(Type page, string title, string? listing, bool asAnError)
+    [TestCase(typeof(JobDetail), "Job not found", Gone, "quartz/jobs", true)]
+    [TestCase(typeof(JobDetail), "Job not found", "Job 'reports.nightly' was not found.", "quartz/jobs", false)]
+    [TestCase(typeof(TriggerDetail), "Trigger not found", Gone, "quartz/triggers", true)]
+    [TestCase(typeof(CalendarDetail), "Calendar not found", Gone, "quartz/calendars", true)]
+    [TestCase(typeof(ExecutionDetail), null, "Execution not found", null, false)]
+    public void AThingThatIsNotThereIsSaidByThePagesOneMainContent(Type page, string? header, string card, string? listing, bool asAnError)
     {
-        KeyNotFoundException gone = new("'reports.nightly' was not found in scheduler 'Test'.");
+        KeyNotFoundException gone = new(Gone);
         if (asAnError)
         {
             A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._)).Throws(gone);
@@ -158,11 +159,12 @@ public class PageAnatomyTest
 
         rendered.WaitForAssertion(() => rendered.FindAll(Main).Should().ContainSingle());
         IElement main = rendered.FindAll(Main).Single();
-        main.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be(title);
+        main.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be(card, "the card says what was looked for");
         rendered.FindAll(".qz-error-alert").Should().BeEmpty("a thing that is not there is not a failure a retry can change");
-        if (asAnError)
+        if (header is not null)
         {
-            main.QuerySelector(".qz-empty-state-text")!.TextContent.Should().Be(gone.Message, "the scheduler's words name the key it looked for");
+            rendered.Find("[data-testid=page-header] h1").TextContent.Should().Be(header, "the header says what the page is");
+            main.TextContent.Should().NotContain(header, "the card does not say it again");
         }
 
         if (listing is not null)
@@ -171,9 +173,13 @@ public class PageAnatomyTest
         }
     }
 
+    /// <summary>What the scheduler says of a key it does not hold, in these cases.</summary>
+    private const string Gone = "'reports.nightly' was not found in scheduler 'Test'.";
+
     /// <summary>
-    /// An address under the dashboard that names no page is the router's "Page not found", drawn in the layout, and it
-    /// is the page's one main content, with the way to the Overview.
+    /// An address under the dashboard that names no page is the router's "Page not found", drawn in the layout. Its
+    /// header says so, as every page's does, and its one main content says what was asked for, with the way to the
+    /// Overview: the heading and the card said "Not Found" and "Page not found" one over the other.
     /// </summary>
     [Test]
     public void AnAddressThatNamesNoPageIsTheRoutersOneMainContent()
@@ -183,7 +189,9 @@ public class PageAnatomyTest
         IRenderedComponent<Routes> routes = context.Render<Routes>();
 
         routes.WaitForAssertion(() => routes.FindAll(Main).Should().ContainSingle()
-            .Which.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("Page not found"));
+            .Which.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("The dashboard has no page at /quartz/nosuchpage."));
+        routes.Find("[data-testid=page-header] h1").TextContent.Should().Be("Page not found");
+        routes.Find("[data-qz-main] a").TextContent.Should().Be("Go to the Overview");
         routes.Find(".qz-content").Should().NotBeNull("it is drawn in the layout");
     }
 
@@ -199,7 +207,7 @@ public class PageAnatomyTest
         NavigationManager navigation = context.Services.GetRequiredService<NavigationManager>();
         navigation.NavigateTo("quartz/nosuchpage");
         IRenderedComponent<Routes> routes = context.Render<Routes>();
-        routes.WaitForAssertion(() => routes.Find(".qz-empty-state-title").TextContent.Should().Be("Page not found"));
+        routes.WaitForAssertion(() => routes.Find("[data-testid=page-header] h1").TextContent.Should().Be("Page not found"));
         DashboardLayout layout = routes.FindComponent<DashboardLayout>().Instance;
 
         navigation.NavigateTo("quartz/jobs");

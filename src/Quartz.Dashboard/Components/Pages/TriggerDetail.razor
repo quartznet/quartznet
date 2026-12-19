@@ -17,7 +17,7 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <PageHeader Title="Trigger Detail" TabTitle="@DashboardTitle.Detail(DisplayValueHelper.FormatKey(Group, Name), "Trigger")" HeadingCaptured="heading => _heading = heading">
+    <PageHeader Title="@(ShowsNotFound ? NotFoundTitle : "Trigger Detail")" TabTitle="@DashboardTitle.Detail(DisplayValueHelper.FormatKey(Group, Name), ShowsNotFound ? NotFoundTitle : "Trigger")" HeadingCaptured="heading => _heading = heading">
         <Actions>
             @* Not while the details editor is open: a read hands it a new trigger, which starts its form again. *@
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@(_refreshing || _editing)" />
@@ -33,7 +33,7 @@
     }
     else if (_notFound)
     {
-        <NotFoundState Title="Trigger not found" Text="@_error" ListingPath="triggers" ListingLabel="All triggers" />
+        <NotFoundState Message="@NotFoundMessage" ListingPath="triggers" ListingLabel="All triggers" />
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
@@ -41,7 +41,7 @@
     }
     else if (_trigger is null)
     {
-        <NotFoundState Title="Trigger not found" ListingPath="triggers" ListingLabel="All triggers" />
+        <NotFoundState Message="@NotFoundMessage" ListingPath="triggers" ListingLabel="All triggers" />
     }
     else
     {
@@ -311,6 +311,20 @@
 
     /// <summary>Whether <see cref="_error" /> says the thing is not there, which a retry cannot change.</summary>
     private bool _notFound;
+
+    private const string NotFoundTitle = "Trigger not found";
+
+    /// <summary>
+    /// Whether the page says the trigger is not there, as the scheduler's error or an answer of nothing: the header and
+    /// the tab say so, and the card under them says what was looked for.
+    /// </summary>
+    private bool ShowsNotFound => !_isLoading && (_notFound || (_trigger is null && string.IsNullOrWhiteSpace(_error)));
+
+    /// <summary>What was looked for, in the scheduler's words where it said any.</summary>
+    private string NotFoundMessage => _notFound && !string.IsNullOrWhiteSpace(_error)
+        ? _error
+        : "Trigger '" + DisplayValueHelper.FormatKey(Group, Name) + "' was not found.";
+
     private ITrigger? _trigger;
     private TriggerState _triggerState = TriggerState.None;
     private PauseInfo? _pause;

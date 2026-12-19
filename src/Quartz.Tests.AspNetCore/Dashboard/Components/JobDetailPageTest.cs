@@ -285,7 +285,8 @@ public class JobDetailPageTest
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "gone"));
 
-        page.WaitForAssertion(() => page.Find("[data-testid=not-found]").TextContent.Should().Contain("was not found"));
+        page.WaitForAssertion(() => page.Find("[data-testid=not-found]").TextContent.Should().Contain("Job 'billing.gone' was not found."));
+        page.Find("[data-testid=page-header] h1").TextContent.Should().Be("Job not found", "the header says what the page is");
         page.Find("[data-testid=not-found] a").GetAttribute("href").Should().Be("quartz/jobs");
         page.FindAll(".qz-error-alert").Should().BeEmpty("a thing that is not there is not a failure");
         page.Find("[data-testid=not-found]").QuerySelectorAll("button").Should().BeEmpty("a retry cannot change a not found");

@@ -19,10 +19,11 @@
     }
     else
     {
+        @* The header says what the page is, in the tab as well; the card says what was asked for, once. *@
         <div class="qz-page">
-            <h1>Not Found</h1>
-            <EmptyState Main="true" Icon="search-x" Title="Page not found" Text="The requested page was not found.">
-                <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Return to Dashboard</a>
+            <PageHeader Title="Page not found" />
+            <EmptyState Main="true" Icon="search-x" Title="@NoPageAt">
+                <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Go to the Overview</a>
             </EmptyState>
         </div>
     }
@@ -31,6 +32,9 @@
 @code
 {
     private RouteData? _routeData;
+
+    /// <summary>What was asked for: the path of an address that names no page of the dashboard.</summary>
+    private string NoPageAt => "The dashboard has no page at " + Uri.UnescapeDataString(new Uri(Navigation.Uri).AbsolutePath) + ".";
 
     protected override void OnInitialized()
     {

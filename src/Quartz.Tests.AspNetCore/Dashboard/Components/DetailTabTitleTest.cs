@@ -42,8 +42,8 @@ public class DetailTabTitleTest
         context = new DashboardComponentContext();
         context.WithScheduler();
 
-        // What the pages read is not what these cases are about: each answers that the thing is gone, and the tab still
-        // names it from the address the reader followed.
+        // Each answers that the thing is gone: the tab still names it from the address the reader followed, and says it
+        // is not found, as the heading does.
         A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
             .Throws(new KeyNotFoundException("gone"));
         A.CallTo(() => context.Api.GetTrigger(A<string>._, A<TriggerKeyDto>._, A<CancellationToken>._))
@@ -62,6 +62,21 @@ public class DetailTabTitleTest
         IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
             .AddChildContent<JobDetail>(page => page.Add(x => x.Group, "reports").Add(x => x.Name, "nightly")));
 
+        document.WaitForAssertion(() => Titles(document).Should().Equal(["reports.nightly · Job not found · Quartz.NET"]));
+        document.Find("h1").TextContent.Should().Be("Job not found", "a page that loaded would read Job Detail");
+    }
+
+    /// <summary>A job that is there: the tab names it, then the kind of thing it is, and the heading is the page's.</summary>
+    [Test]
+    public void AJobThatIsThereNamesItInTheTabAndThePageInTheHeading()
+    {
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(new JobDetailDto("nightly", "reports", "Quartz.Tests.AspNetCore.Support.DummyJob", Description: null, Durable: true,
+                RequestsRecovery: false, ConcurrentExecutionDisallowed: false, PersistJobDataAfterExecution: false, JobDataMap: new JobDataMap()));
+
+        IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
+            .AddChildContent<JobDetail>(page => page.Add(x => x.Group, "reports").Add(x => x.Name, "nightly")));
+
         document.WaitForAssertion(() => Titles(document).Should().Equal(["reports.nightly · Job · Quartz.NET"]));
         document.Find("h1").TextContent.Should().Be("Job Detail", "the heading stays as it was; the tab is what several of are open");
     }
@@ -72,8 +87,8 @@ public class DetailTabTitleTest
         IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
             .AddChildContent<TriggerDetail>(page => page.Add(x => x.Group, "reports").Add(x => x.Name, "nightly-trigger")));
 
-        document.WaitForAssertion(() => Titles(document).Should().Equal(["reports.nightly-trigger · Trigger · Quartz.NET"]));
-        document.Find("h1").TextContent.Should().Be("Trigger Detail");
+        document.WaitForAssertion(() => Titles(document).Should().Equal(["reports.nightly-trigger · Trigger not found · Quartz.NET"]));
+        document.Find("h1").TextContent.Should().Be("Trigger not found");
     }
 
     [Test]
@@ -82,8 +97,8 @@ public class DetailTabTitleTest
         IRenderedComponent<TestHeadAndBody> document = context.Render<TestHeadAndBody>(parameters => parameters
             .AddChildContent<CalendarDetail>(page => page.Add(x => x.CalendarName, "holidays")));
 
-        document.WaitForAssertion(() => Titles(document).Should().Equal(["holidays · Calendar · Quartz.NET"]));
-        document.Find("h1").TextContent.Should().Be("Calendar Detail");
+        document.WaitForAssertion(() => Titles(document).Should().Equal(["holidays · Calendar not found · Quartz.NET"]));
+        document.Find("h1").TextContent.Should().Be("Calendar not found");
     }
 
     /// <summary>
