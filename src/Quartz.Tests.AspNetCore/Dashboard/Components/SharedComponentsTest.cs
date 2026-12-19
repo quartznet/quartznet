@@ -114,22 +114,22 @@ public class SharedComponentsTest
     }
 
     /// <summary>
-    /// A thing the scheduler does not hold is not a failure: no retry brings it back. The page says so as its main
-    /// content, with the scheduler's words, which name the key it looked for, and the way on, the thing's listing.
+    /// A thing the scheduler does not hold is not a failure: no retry brings it back. Under a header that says it is not
+    /// found, the page's main content says what was looked for, in the scheduler's words, which name the key, and the
+    /// way on, the thing's listing.
     /// </summary>
     [Test]
     public void AThingThatIsNotThereIsSaidWithTheWayToItsListing()
     {
         IRenderedComponent<NotFoundState> notFound = context.Render<NotFoundState>(parameters => parameters
-            .Add(x => x.Title, "Job not found")
-            .Add(x => x.Text, "Job 'billing.gone' was not found.")
+            .Add(x => x.Message, "Job 'billing.gone' was not found.")
             .Add(x => x.ListingPath, "jobs")
             .Add(x => x.ListingLabel, "All jobs"));
 
         IElement state = notFound.Find("[data-testid=not-found]");
         state.HasAttribute("data-qz-main").Should().BeTrue("it stands in for the page's main content");
-        state.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("Job not found");
-        state.QuerySelector(".qz-empty-state-text")!.TextContent.Should().Be("Job 'billing.gone' was not found.");
+        state.QuerySelector(".qz-empty-state-title")!.TextContent.Should().Be("Job 'billing.gone' was not found.");
+        state.QuerySelectorAll(".qz-empty-state-text").Should().BeEmpty("one line says it; the header says that it is not found");
         IElement link = state.QuerySelector("a")!;
         link.GetAttribute("href").Should().Be("quartz/jobs");
         link.TextContent.Should().Be("All jobs");

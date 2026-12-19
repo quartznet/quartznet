@@ -16,7 +16,7 @@
 <div class="qz-page">
     @* Refresh reads the run again, for one whose log or result was still being written when the page opened. Not for a
        target that serves no single executions: asking again will not make it serve them. *@
-    <PageHeader Title="Execution" TabTitle="@DashboardTitle.Detail(_entry is null ? null : DisplayValueHelper.FormatKey(_entry.JobGroup, _entry.JobName), "Execution")">
+    <PageHeader Title="@(ShowsNotFound ? NotFoundTitle : "Execution")" TabTitle="@DashboardTitle.Detail(_entry is null ? null : DisplayValueHelper.FormatKey(_entry.JobGroup, _entry.JobName), ShowsNotFound ? NotFoundTitle : "Execution")">
         <Actions>
             @if (!_historyUnavailable)
             {
@@ -46,11 +46,9 @@
     }
     else if (_entry is null)
     {
-        <EmptyState Main="true"
-                    Icon="search-x"
-                    Title="Execution not found"
-                    Text="It may have been trimmed from the history since the listing was read."
-                    TestId="execution-not-found" />
+        <NotFoundState Message="@("Execution '" + EntryId + "' was not found: it may have been trimmed from the history since the listing was read.")"
+                       ListingPath="history"
+                       ListingLabel="Execution history" />
     }
     else
     {
@@ -238,6 +236,14 @@
     private string? _error;
     private bool _historyUnavailable;
     private DashboardHistoryEntry? _entry;
+
+    private const string NotFoundTitle = "Execution not found";
+
+    /// <summary>
+    /// Whether the page says the run is not in the history: the header and the tab say so, and the card under them says
+    /// which run was looked for and why it may be gone.
+    /// </summary>
+    private bool ShowsNotFound => !_isLoading && !_historyUnavailable && string.IsNullOrWhiteSpace(_error) && _entry is null;
     private List<KeyValuePair<string, string>> _metrics = [];
     private bool _running;
     private bool _jobGone;

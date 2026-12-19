@@ -14,7 +14,7 @@
 @inject IServiceProvider Services
 
 <div class="qz-page">
-    <PageHeader Title="Calendar Detail" TabTitle="@DashboardTitle.Detail(CalendarName, "Calendar")" HeadingCaptured="heading => _heading = heading">
+    <PageHeader Title="@(ShowsNotFound ? NotFoundTitle : "Calendar Detail")" TabTitle="@DashboardTitle.Detail(CalendarName, ShowsNotFound ? NotFoundTitle : "Calendar")" HeadingCaptured="heading => _heading = heading">
         <Actions>
             <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
         </Actions>
@@ -26,7 +26,7 @@
     }
     else if (_notFound)
     {
-        <NotFoundState Title="Calendar not found" Text="@_error" ListingPath="calendars" ListingLabel="All calendars" />
+        <NotFoundState Message="@NotFoundMessage" ListingPath="calendars" ListingLabel="All calendars" />
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
@@ -34,7 +34,7 @@
     }
     else if (_calendar is null)
     {
-        <NotFoundState Title="Calendar not found" ListingPath="calendars" ListingLabel="All calendars" />
+        <NotFoundState Message="@NotFoundMessage" ListingPath="calendars" ListingLabel="All calendars" />
     }
     else
     {
@@ -133,6 +133,20 @@
 
     /// <summary>Whether <see cref="_error" /> says the thing is not there, which a retry cannot change.</summary>
     private bool _notFound;
+
+    private const string NotFoundTitle = "Calendar not found";
+
+    /// <summary>
+    /// Whether the page says the calendar is not there, as the scheduler's error or an answer of nothing: the header and
+    /// the tab say so, and the card under them says what was looked for.
+    /// </summary>
+    private bool ShowsNotFound => !_isLoading && (_notFound || (_calendar is null && string.IsNullOrWhiteSpace(_error)));
+
+    /// <summary>What was looked for, in the scheduler's words where it said any.</summary>
+    private string NotFoundMessage => _notFound && !string.IsNullOrWhiteSpace(_error)
+        ? _error
+        : "Calendar '" + CalendarName + "' was not found.";
+
     private ICalendar? _calendar;
 
     /// <summary>The calendars the one on screen is layered over, nearest first.</summary>

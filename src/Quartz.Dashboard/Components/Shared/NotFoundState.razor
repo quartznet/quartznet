@@ -17,21 +17,21 @@
 @using Quartz.Dashboard.Components
 @inject IOptions<QuartzDashboardOptions> Options
 
-@* What a detail page says for a thing the scheduler does not hold: the page's main content, with what the scheduler
-   said and the way on, the thing's listing. It is not an error: no retry brings the thing back, and Refresh stays in
-   the header for a reader who thinks otherwise. *@
-<EmptyState Main="true" Icon="search-x" Title="@Title" Text="@Text" TestId="not-found">
+@* What a detail page says for a thing the scheduler does not hold: the page's main content, under a header that says
+   the thing is not found, with what was looked for and the way on, the thing's listing. It says what, not again that:
+   the header and the tab have said that. It is not an error: no retry brings the thing back, and Refresh stays in the
+   header for a reader who thinks otherwise. *@
+<EmptyState Main="true" Icon="search-x" Title="@Message" TestId="not-found">
     <a href="@DashboardLink.To(Options.Value, ListingPath)" class="qz-button">@ListingLabel</a>
 </EmptyState>
 
 @code {
-    /// <summary>What is not there: <c>Job not found</c>.</summary>
+    /// <summary>
+    /// What was looked for and is not there, in the scheduler's words where it said any, which name the key and the
+    /// scheduler: <c>Job 'reports.nightly' was not found in scheduler 'Main'.</c>
+    /// </summary>
     [Parameter, EditorRequired]
-    public string Title { get; set; } = string.Empty;
-
-    /// <summary>What the scheduler said, which names the key it looked for, if it said anything.</summary>
-    [Parameter]
-    public string? Text { get; set; }
+    public string Message { get; set; } = string.Empty;
 
     /// <summary>The listing's path under the dashboard: <c>jobs</c>.</summary>
     [Parameter, EditorRequired]
