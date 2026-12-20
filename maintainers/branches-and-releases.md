@@ -22,7 +22,7 @@ before assuming the feature is missing.
 | Its own `AGENTS.md` (shorter, no size test) governs | Read it after switching; this tree's rules are `main`'s |
 | `IJob.Execute` and the other async members return `Task`, with no `CancellationToken` parameter on `IJob` | Adjust signatures; keep the bodies |
 | `Quartz` targets `net462;net472;net8.0;net9.0;net10.0;netstandard2.0`, and `Quartz.Tests.Unit` targets `net10.0;net472` | Run the unit tests on both frameworks; `net472` runs on Windows only |
-| No `Directory.Packages.props`: versions are inline in each project | Add a package version in the project, not centrally |
+| No central package versions: versions are inline in each project. The root `Directory.Packages.props` only turns central management off, and the empty root `Directory.Build.targets` beside it keeps a 3.x worktree inside this checkout from importing `main`'s files | Add a package version in the project, not centrally |
 | `Assert` is a global alias of NUnit's `ClassicAssert` | Use `.Should()` only, so a test file can be the same on both branches |
 | `BinaryObjectSerializer` still ships, and `BinaryFormatter` matches fields by name | A `[Serializable]` auto-property that gains logic uses the `field` keyword, never a renamed backing field |
 | `Quartz.Extensions.DependencyInjection` and `Quartz.Extensions.Hosting` are separate packages | `migration-guide.md`'s appendix maps each type back |
