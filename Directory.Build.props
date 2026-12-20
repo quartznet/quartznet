@@ -157,6 +157,8 @@
       it measured before, and leaves out Quartz.Tests.AspNetCore.Host, which is test code.
     -->
     <None Include="$(MSBuildThisFileDirectory)testconfig.json" Link="$(AssemblyName).testconfig.json" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <!-- Where Snapshot (Quartz.Tests.Unit/Snapshot.cs) reads and writes the project's snapshots. -->
+    <AssemblyMetadata Include="SnapshotDirectory" Value="$(MSBuildProjectDirectory)\Verify" />
   </ItemGroup>
 
 </Project>

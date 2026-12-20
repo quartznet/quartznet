@@ -86,10 +86,7 @@ public sealed class MeterCatalogueTest
                 .AppendLine(instrument.Description ?? "-");
         }
 
-        await Verify(rendered.ToString(), extension: "txt")
-            .UseDirectory("../Verify")
-            .UseFileName("MeterCatalogueTest_Instruments")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(rendered.ToString(), "MeterCatalogueTest_Instruments");
     }
 
     /// <summary>

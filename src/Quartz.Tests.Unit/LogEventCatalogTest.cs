@@ -101,10 +101,7 @@ public class LogEventCatalogTest
             + $"Ranges for {name}: "
             + string.Join(", ", Ranges.Where(x => x.Owner == name).Select(x => $"{x.From}-{x.To} ({x.Area})")));
 
-        await Verify(Format(events), extension: "txt")
-            .UseDirectory("Verify")
-            .UseFileName($"LogEventCatalogTest_{name}")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(Format(events), $"LogEventCatalogTest_{name}");
     }
 
     private static List<LogEvent> Read(Assembly assembly)

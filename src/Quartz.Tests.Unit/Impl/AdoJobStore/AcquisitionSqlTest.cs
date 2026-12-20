@@ -40,10 +40,7 @@ public class AcquisitionSqlTest
             statements.AppendLine();
         }
 
-        await Verify(statements.ToString(), extension: "txt")
-            .UseDirectory("../../Verify")
-            .UseFileName("AcquisitionSqlTest_NoExclusions")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(statements.ToString(), "AcquisitionSqlTest_NoExclusions");
     }
 
     [Test]
@@ -64,10 +61,7 @@ public class AcquisitionSqlTest
             statements.AppendLine();
         }
 
-        await Verify(statements.ToString(), extension: "txt")
-            .UseDirectory("../../Verify")
-            .UseFileName("AcquisitionSqlTest_MisfireRecovery")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(statements.ToString(), "AcquisitionSqlTest_MisfireRecovery");
     }
 
     [Test]
@@ -78,10 +72,7 @@ public class AcquisitionSqlTest
         // Placement is what makes "no per-dialect SQL change" true: every dialect splices its row
         // limit into the projection or around the whole statement, so a clause that landed after
         // ORDER BY - or inside the projection - would break one of them without breaking the rest.
-        await Verify(sql, extension: "txt")
-            .UseDirectory("../../Verify")
-            .UseFileName("AcquisitionSqlTest_FourExclusions")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(sql, "AcquisitionSqlTest_FourExclusions");
     }
 
     /// <summary>
@@ -130,10 +121,7 @@ public class AcquisitionSqlTest
             }
         }
 
-        await Verify(statements.ToString(), extension: "txt")
-            .UseDirectory("../../Verify")
-            .UseFileName("AcquisitionSqlTest_ExecutionGroupRouting")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(statements.ToString(), "AcquisitionSqlTest_ExecutionGroupRouting");
     }
 
     [Test]

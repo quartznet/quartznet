@@ -88,10 +88,7 @@ public class PublicApiTest
 
         var publicApi = PublicApiRendering.Annotate(assembly.GeneratePublicApi(options), assembly);
 
-        await Verify(publicApi, extension: "txt")
-            .UseDirectory("Verify")
-            .UseFileName($"PublicApiTest_{name}")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(publicApi, $"PublicApiTest_{name}");
     }
 
     /// <summary>

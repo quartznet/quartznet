@@ -23,10 +23,7 @@ public class RouteAccessTableTest
                 .AppendLine(route.Template);
         }
 
-        await Verify(rendered.ToString(), extension: "txt")
-            .UseDirectory("../Verify")
-            .UseFileName("RouteAccessTableTest_Routes")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(rendered.ToString(), "RouteAccessTableTest_Routes");
     }
 
     /// <summary>

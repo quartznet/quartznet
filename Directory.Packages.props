@@ -58,6 +58,7 @@
     <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
+    <PackageVersion Include="DiffPlex" Version="1.9.0" />
     <PackageVersion Include="FakeItEasy" Version="9.0.1" />
     <PackageVersion Include="FirebirdSql.Data.FirebirdClient" Version="10.3.4" />
     <!--
@@ -200,10 +201,6 @@
     <PackageVersion Include="Testcontainers.Oracle" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
-    <!--
-      32.0.1 is the last Verify without a licence check; .github/dependabot.yml says why it stays there.
-    -->
-    <PackageVersion Include="Verify.NUnit" Version="32.0.1" />
     <PackageVersion Include="WolverineFx" Version="6.64.2" />
     <PackageVersion Include="WolverineFx.Postgresql" Version="6.64.2" />
     <PackageVersion Include="WolverineFx.SqlServer" Version="6.64.2" />

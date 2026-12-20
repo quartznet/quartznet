@@ -56,7 +56,7 @@ public class DeclaredJobsSimpleTriggerTest
         run.Generated.Should().Contain(".RepeatForever()", "an unwritten RepeatCount is -1, which a hand-written registration spells RepeatForever()");
         run.Generated.Should().Contain(".WithIdentity(\"PollJob\")", "a job naming nothing is named after its class, and its first schedule after the job");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_SimpleTrigger");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_SimpleTrigger");
     }
 
     [Test]
@@ -86,7 +86,7 @@ public class DeclaredJobsSimpleTriggerTest
             .And.Contain("global::Quartz.SimpleTriggerMisfireInstruction.NextWithRemainingCount",
                 "the misfire instruction is the simple trigger family's, not the cron one's");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_SimpleTriggerEveryProperty");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_SimpleTriggerEveryProperty");
     }
 
     [Test]
@@ -109,7 +109,7 @@ public class DeclaredJobsSimpleTriggerTest
         run.Generated.Should().Contain(".WithRepeatCount(0)", "a repeat count of zero is one firing, which is a schedule too")
             .And.Contain("(global::Quartz.SimpleTriggerMisfireInstruction) 42");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_SimpleAndCronSchedules");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_SimpleAndCronSchedules");
     }
 
     [Test]
@@ -124,7 +124,7 @@ public class DeclaredJobsSimpleTriggerTest
         run.Generated.Should().NotContain("System.Reflection").And.NotContain("Type.GetType",
             "the read is a service lookup, which a trimmed or native publish keeps");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_SimpleTriggerConfigurationKey");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_SimpleTriggerConfigurationKey");
     }
 
     /// <summary>

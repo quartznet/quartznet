@@ -81,6 +81,7 @@
     <PackageReference Include="AppAny.Quartz.EntityFrameworkCore.Migrations.SqlServer" />
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="AwesomeAssertions.Analyzers" />
+    <PackageReference Include="DiffPlex" />
     <PackageReference Include="FakeItEasy" />
     <PackageReference Include="FirebirdSql.Data.FirebirdClient" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
@@ -109,7 +110,6 @@
     <PackageReference Include="NCrontab" />
     <PackageReference Include="Npgsql.DependencyInjection" />
     <PackageReference Include="PublicApiGenerator" />
-    <PackageReference Include="Verify.NUnit" />
   </ItemGroup>
 
   <ItemGroup>

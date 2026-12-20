@@ -54,7 +54,7 @@ public class DeclaredJobsGeneratorTest
         run.Diagnostics.Should().BeEmpty("a job declared with nothing but [QuartzJob] is a complete declaration");
         run.Generated.Should().Contain(".StoreDurably(true)", "a job no trigger points at is deleted as soon as it is stored unless it is durable");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_JobWithNoSchedule");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_JobWithNoSchedule");
     }
 
     [Test]
@@ -76,7 +76,7 @@ public class DeclaredJobsGeneratorTest
             "the first schedule is named after the job, because that is what a single trigger would have been called by hand");
         run.Generated.Should().NotContain(".StoreDurably", "a job three triggers point at needs no durability to survive");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_ThreeSchedules");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_ThreeSchedules");
     }
 
     [Test]
@@ -107,7 +107,7 @@ public class DeclaredJobsGeneratorTest
 
         run.Diagnostics.Should().BeEmpty();
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_EveryProperty");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_EveryProperty");
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ public class DeclaredJobsGeneratorTest
         run.Generated.Should().Contain("if (builder.SchedulerName == \"reporting\")",
             "a job naming a scheduler is registered on that one and skipped by every other, the unnamed one included");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_NamedScheduler");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_NamedScheduler");
     }
 
     [Test]

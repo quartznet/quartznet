@@ -50,7 +50,7 @@ row names before writing code there. Where the two differ, the document wins.
   project are `net10.0` applications, so the .NET 10 runtime has to be installed beside it.
 - **License headers** — source files include Apache 2.0 license region at the top.
 - **UTF-8 without a byte-order mark** — everything under `src/`, whatever its extension;
-  `SourceEncodingTest` fails a file that starts with one; Verify's `*.verified.*` and `*.received.*` files are the exemption.
+  `SourceEncodingTest` fails a file that starts with one; snapshot files (`*.verified.*`, `*.received.*`) are the exemption: they keep the mark Verify wrote, so they still compare line for line with `3.x`'s.
   A script that writes a source file uses Python's `encoding="utf-8"` — never `utf-8-sig` — or
   PowerShell's `-Encoding utf8NoBOM`.
 
@@ -106,7 +106,7 @@ Integration tests need a running Docker daemon (Testcontainers provisions the da
 
 The unit workflow runs `dotnet fallout VerifyMigrations VerifySchema Compile UnitTest BenchmarkSmoke WolverineSmoke ExamplesSmoke ContainerSmoke PublishTrimmed PublishAot`; run the whole list before a pull request that touches a project file, a migration or a benchmark, with `PublishAot` from a shell whose `PATH` has the Visual Studio installer folder (ILCompiler shells out to `vswhere`).
 
-The test framework is **NUnit** with **AwesomeAssertions** and **FakeItEasy** for mocking. Some tests use **Verify.NUnit** for snapshot testing. A bunit read after `.Click()` or `.Change()` is a `WaitForAssertion`. SQL is a `static readonly` constant built from `StdAdoConstants.TablePrefixSubst` and substituted at the command site — Sonar fails the gate (S2077) on interpolation there.
+The test framework is **NUnit** with **AwesomeAssertions** and **FakeItEasy** for mocking. Snapshot tests call `Snapshot.Verify`, a small helper on DiffPlex (testing.md, "Snapshots"); Verify itself stays out: from version 33 its licence is one the repository does not take. A bunit read after `.Click()` or `.Change()` is a `WaitForAssertion`. SQL is a `static readonly` constant built from `StdAdoConstants.TablePrefixSubst` and substituted at the command site — Sonar fails the gate (S2077) on interpolation there.
 
 **Use AwesomeAssertions (`.Should()`) rather than NUnit's `Assert`** in anything new; testing.md shows the
 forms. Sonar's coverage gate counts the unit projects only (testing.md).

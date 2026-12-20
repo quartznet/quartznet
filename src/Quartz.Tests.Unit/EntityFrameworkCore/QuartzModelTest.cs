@@ -51,9 +51,7 @@ public sealed class QuartzModelTest
     {
         await using EntityFrameworkCoreContext context = EntityFrameworkCoreContext.Quartz(dialect);
 
-        await Verify(context.Database.GenerateCreateScript().Replace("\r\n", "\n", StringComparison.Ordinal), extension: "sql")
-            .UseDirectory("../Verify")
-            .UseFileName($"QuartzModelTest_CreateScript_{dialect}");
+        await Snapshot.Verify(context.Database.GenerateCreateScript().Replace("\r\n", "\n", StringComparison.Ordinal), $"QuartzModelTest_CreateScript_{dialect}", "sql");
     }
 
     /// <summary>
