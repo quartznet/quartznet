@@ -61,15 +61,19 @@ internal static class Snapshot
 
     /// <summary>
     /// The project's <c>Verify</c> folder, written into the test assembly by <c>Directory.Build.props</c>.
-    /// <c>[CallerFilePath]</c> would do only while the compiler leaves source paths unmapped.
+    /// <c>[CallerFilePath]</c> would do only while the compiler leaves source paths unmapped, which CI does not:
+    /// Verify's build props turned the mapping off for the test projects, and nothing does since.
     /// </summary>
     private static readonly string SnapshotDirectory =
         typeof(Snapshot).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(x => x.Key == "SnapshotDirectory").Value!;
 
+    /// <summary>The path of <c>Verify/{name}.verified.{extension}</c>, for a test that reads a snapshot another one writes.</summary>
+    public static string VerifiedPath(string name, string extension) => Path.Combine(SnapshotDirectory, $"{name}.verified.{extension}");
+
     /// <summary>Compares <paramref name="actual" /> with <c>Verify/{name}.verified.{extension}</c>.</summary>
     public static async Task Verify(string actual, string name, string extension = "txt")
     {
-        string verifiedPath = Path.Combine(SnapshotDirectory, $"{name}.verified.{extension}");
+        string verifiedPath = VerifiedPath(name, extension);
         string receivedPath = Path.Combine(SnapshotDirectory, $"{name}.received.{extension}");
 
         actual = Normalize(actual);

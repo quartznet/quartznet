@@ -1,5 +1,4 @@
 using System.Net;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -46,17 +45,11 @@ public sealed class ProblemDetailsFactoryTest
         ProblemDetailsDto problem = ProblemDetailsFactory.Create(ProblemDetailsFactory.Classify(exception, includeStackTrace: false));
         byte[] written = JsonSerializer.SerializeToUtf8Bytes(problem, HttpApiJsonContext.Default.ProblemDetailsDto);
 
-        JsonNode expected = JsonNode.Parse(File.ReadAllText(SnapshotPath(snapshot)))!;
+        JsonNode expected = JsonNode.Parse(File.ReadAllText(Snapshot.VerifiedPath($"WireFormatSnapshotTest_{snapshot}", "json")))!;
         JsonNode actual = JsonNode.Parse(written)!;
 
         JsonNode.DeepEquals(actual, expected).Should().BeTrue(
             $"the agent's {snapshot} is the API's, and the factory wrote {actual.ToJsonString()} where the snapshot holds {expected.ToJsonString()}");
-    }
-
-    /// <summary>The snapshot beside this source file, found from it rather than from the output directory.</summary>
-    private static string SnapshotPath(string snapshot, [CallerFilePath] string sourceFile = "")
-    {
-        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!, "..", "Verify", $"WireFormatSnapshotTest_{snapshot}.verified.json"));
     }
 
     /// <summary>
