@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    3.x keeps package versions in each project, not centrally. This file is here so that MSBuild's search for a
+    Directory.Packages.props stops at this repository's root: without it, a 3.x checkout inside a main checkout
+    (an agent's worktree under .alta/worktrees or .claude/worktrees) took main's central versions and failed to restore.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>
