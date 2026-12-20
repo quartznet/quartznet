@@ -195,6 +195,10 @@ public class StoreFormatSourceGenerationTest
         NameValueCollection? restoredProperties = serializer.Deserialize<NameValueCollection>(serializer.Serialize(properties));
         restoredProperties.Should().BeEquivalentTo(properties,
             "under useProperties the store writes a job data map as a NameValueCollection, so that is a blob shape too");
+
+        // What the reader hands back is its own subclass, written as object by its runtime type.
+        NameValueCollection? writtenAgain = serializer.Deserialize<NameValueCollection>(serializer.Serialize(restoredProperties!));
+        writtenAgain.Should().BeEquivalentTo(properties, "a collection the reader handed back writes back without reflection too");
     }
 
     [Test]
