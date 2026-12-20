@@ -1,0 +1,7 @@
+<Project>
+  <!--
+    Empty on purpose. MSBuild imports the first Directory.Build.targets it finds above a project, and this one stops
+    the search at this repository's root: without it, a 3.x checkout inside a main checkout (an agent's worktree under
+    .alta/worktrees or .claude/worktrees) imported main's targets. build/ keeps its own.
+  -->
+</Project>
