@@ -1110,23 +1110,13 @@ public class WireFormatSnapshotTest : WebApiTest
         return body;
     }
 
-    private static SettingsTask VerifyBody(string body, [CallerMemberName] string testMethod = "")
+    /// <summary>
+    /// The body as the API wrote it, indented and nothing else: a value's JSON type, an empty job data map
+    /// and the instants TestData.Wire fixes are all part of the contract the snapshot pins.
+    /// </summary>
+    private static Task VerifyBody(string body, [CallerMemberName] string testMethod = "")
     {
-        return VerifyJson(body)
-            // strict JSON, so that the snapshot keeps the one thing a relaxed rendering drops: whether a
-            // value went out as a string or as a number. A job data map entry's JSON type is part of the
-            // contract - the reader branches on it.
-            .UseStrictJson()
-            // an empty job data map is a field the API emits and its readers parse, so it belongs in the
-            // snapshot; Verify drops empty collections unless told not to
-            .DontIgnoreEmptyCollections()
-            // the instants in these bodies are fixed by TestData.Wire, and pinning them is the point -
-            // Verify's default scrubbing would replace them with placeholders
-            .DontScrubDateTimes()
-            .DontScrubGuids()
-            .UseDirectory("../Verify")
-            .UseFileName($"WireFormatSnapshotTest_{testMethod}")
-            .DisableRequireUniquePrefix();
+        return Snapshot.VerifyJson(body, $"WireFormatSnapshotTest_{testMethod}");
     }
 
     private static TriggerHeader TriggerHeaderFor(ITrigger trigger, TriggerState state) => new(

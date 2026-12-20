@@ -22,9 +22,10 @@ public class SourceEncodingTest
     private static readonly string[] NotSearched = ["bin", "obj", "node_modules", "TestResults", ".vs"];
 
     /// <summary>
-    /// Verify writes its snapshots with a byte-order mark. They are its output rather than ours, so
-    /// stripping one only means the next regeneration puts it back and this test fights the tool. So is
-    /// the <c>.received.</c> file a failed snapshot leaves beside one, which git ignores: without the
+    /// Snapshots start with a byte-order mark, which <see cref="Snapshot" /> writes because the Verify
+    /// library it replaced did: <c>3.x</c> still writes its copies of the public API baselines with Verify,
+    /// and a mark on one side only would show as a changed first line in every <c>git diff</c> between the
+    /// branches. Exempt too is the <c>.received.</c> file a failed snapshot leaves beside one, which git ignores: without the
     /// exemption, a snapshot test failing in one test project fails this test too when it runs later in
     /// the same checkout, as a runtime leg that runs every project does.
     /// </summary>
@@ -52,7 +53,7 @@ public class SourceEncodingTest
             + Environment.NewLine
             + "Save the file as \"UTF-8\" rather than \"UTF-8 with signature\"; from Python write it with "
             + "encoding=\"utf-8\", never utf-8-sig; from PowerShell with -Encoding utf8NoBOM. Files named "
-            + $"{string.Join(" or ", SnapshotMarkers.Select(x => $"*{x}*"))} are exempt, because Verify writes the mark and would put it straight back");
+            + $"{string.Join(" or ", SnapshotMarkers.Select(x => $"*{x}*"))} are exempt, because the snapshot helper writes the mark and would put it straight back");
     }
 
     private static bool StartsWithByteOrderMark(FileInfo file)

@@ -159,11 +159,7 @@ public abstract class SchedulerAuthorizationEndpointTest
 
         string body = await response.Content.ReadAsStringAsync();
 
-        await VerifyJson(body)
-            .UseStrictJson()
-            .UseDirectory("../Verify")
-            .UseFileName("SchedulerAuthorizationEndpointTest_ForbiddenProblemDetailsBody")
-            .DisableRequireUniquePrefix();
+        await Snapshot.VerifyJson(body, "SchedulerAuthorizationEndpointTest_ForbiddenProblemDetailsBody");
     }
 
     /// <summary>

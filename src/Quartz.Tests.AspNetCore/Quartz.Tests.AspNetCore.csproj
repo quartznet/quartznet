@@ -25,12 +25,14 @@
       projects, because the fixtures that needed it are spread across all three.
     -->
     <Compile Include="..\Quartz.Tests.Unit\SqliteTestDatabase.cs" Link="SqliteTestDatabase.cs" />
+    <Compile Include="..\Quartz.Tests.Unit\Snapshot.cs" Link="Snapshot.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="AwesomeAssertions.Analyzers" />
     <PackageReference Include="bunit" />
+    <PackageReference Include="DiffPlex" />
     <PackageReference Include="FakeItEasy" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <!-- A file-backed SQLite database is what lets the HTTP API and dashboard fixtures run their
@@ -43,7 +45,6 @@
     <!-- The MCP client Quartz.Mcp's tests call the endpoint with, at the server's floor. -->
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="PublicApiGenerator" />
-    <PackageReference Include="Verify.NUnit" />
   </ItemGroup>
 
   <ItemGroup>

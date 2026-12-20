@@ -10,6 +10,7 @@
   <ItemGroup>
     <Using Include="AwesomeAssertions" />
     <Using Include="NUnit.Framework" />
+    <Using Include="Quartz.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,11 +23,14 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(MicrosoftCodeAnalysisVersion)" />
     <!--
       The generated registration is snapshotted rather than asserted on line by line: what matters
-      about it is the whole file, and a diff is how a reviewer reads a change to one. Same library,
-      same Verify/ folder convention and same *.verified.* byte-order-mark exemption as the two
-      larger test projects.
+      about it is the whole file, and a diff is how a reviewer reads a change to one. Same helper and
+      same Verify/ folder as the other test projects with snapshots.
     -->
-    <PackageReference Include="Verify.NUnit" />
+    <PackageReference Include="DiffPlex" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Quartz.Tests.Unit\Snapshot.cs" Link="Snapshot.cs" />
   </ItemGroup>
 
   <ItemGroup>

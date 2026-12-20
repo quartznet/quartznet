@@ -92,12 +92,7 @@ public sealed class SchedulerEventWireFormatTest
         // for the response itself.
         string frames = await Read(reader, events.Count + 1);
 
-        await Verify(WithoutTheOpeningHeartbeat(frames))
-            .UseDirectory("../Verify")
-            .UseFileName("SchedulerEventWireFormatTest_EveryKindOnTheWire")
-            .DontScrubDateTimes()
-            .DontScrubGuids()
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(WithoutTheOpeningHeartbeat(frames), "SchedulerEventWireFormatTest_EveryKindOnTheWire");
     }
 
     /// <summary>

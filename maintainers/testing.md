@@ -41,6 +41,35 @@ Assert.ThrowsAsync<SchedulerConfigException>(async () => await factory.GetSchedu
 NUnit's `Assert` still appears in older tests; leave it alone unless you are already editing that
 code, and use AwesomeAssertions for anything new.
 
+## Snapshots
+
+A test that pins a whole rendering — a public API baseline, a log event catalogue, a generated file, an
+HTTP body — compares it with a file under its project's `Verify/` folder:
+
+```csharp
+await Snapshot.Verify(rendered, "MeterCatalogueTest_Instruments");          // Verify/MeterCatalogueTest_Instruments.verified.txt
+await Snapshot.Verify(script, $"QuartzModelTest_CreateScript_{dialect}", "sql");
+await Snapshot.VerifyJson(body, "WireFormatSnapshotTest_CronTriggerBody");    // indented two spaces
+```
+
+`Snapshot` (`src/Quartz.Tests.Unit/Snapshot.cs`, linked into each test project with snapshots) compares
+exactly but for line endings, and on a difference fails with the changed lines and writes the text it
+got to the `*.received.*` file beside the snapshot. Read the diff; if the change is intended, accept it
+by moving the received file over the verified one, or all of them at once:
+
+```shell
+# PowerShell
+Get-ChildItem src -Recurse -Filter *.received.* | ForEach-Object { Move-Item $_.FullName ($_.FullName -replace '\.received\.', '.verified.') -Force }
+# bash
+find src -name '*.received.*' -not -path '*/bin/*' -not -path '*/obj/*' | while read -r f; do mv "$f" "${f/.received./.verified.}"; done
+```
+
+A new snapshot starts the same way: the first run fails and leaves the received file to read and rename.
+Snapshots are written as UTF-8 with a byte-order mark, which `SourceEncodingTest` exempts, because
+`3.x` writes its copies of the baselines with the Verify library and a mark on one side only would show
+in every `git diff` between the branches. Verify itself is not used here: from version 33 its licence is
+one the repository does not take, and the helper is what replaced it.
+
 ## Coverage
 
 SonarCloud's new-code condition — 80 % of new lines — reads only what `dotnet fallout Compile UnitTest

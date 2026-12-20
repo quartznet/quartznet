@@ -68,7 +68,7 @@ public class DeclaredJobsConfigurationKeyTest
         run.Generated.Should().NotContain("System.Reflection").And.NotContain("Type.GetType",
             "the read is a service lookup, which a trimmed or native publish keeps");
 
-        await Verify(run.Generated!, extension: "txt").UseDirectory("Verify").UseFileName("DeclaredJobsGeneratorTest_ConfigurationKey");
+        await Snapshot.Verify(run.Generated!, "DeclaredJobsGeneratorTest_ConfigurationKey");
     }
 
     [Test]

@@ -279,10 +279,7 @@ public sealed class TracingJobStoreTest
             rendered.AppendLine(name);
         }
 
-        await Verify(rendered.ToString(), extension: "txt")
-            .UseDirectory("../Verify")
-            .UseFileName("TracingJobStoreTest_SpanNames")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(rendered.ToString(), "TracingJobStoreTest_SpanNames");
     }
 
     /// <summary>

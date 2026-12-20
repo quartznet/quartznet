@@ -49,12 +49,11 @@ public sealed class QuartzMigrationBuilderTest
             ? string.Join("\n\n", context.Sql(context.Migration(m => m.MoveQuartzTablesFromAppAny(configure))))
             : "-- refused: " + Refusal(() => context.Migration(m => m.MoveQuartzTablesFromAppAny(configure)));
 
-        await Verify(
-                "-- CompleteQuartzSchema\n\n" + (complete.Count == 0 ? "-- nothing" : string.Join("\n\n", complete))
-                + "\n\n-- MoveQuartzTablesFromAppAny\n\n" + move,
-                extension: "sql")
-            .UseDirectory("../Verify")
-            .UseFileName($"QuartzMigrationBuilderTest_{dialect}");
+        await Snapshot.Verify(
+            "-- CompleteQuartzSchema\n\n" + (complete.Count == 0 ? "-- nothing" : string.Join("\n\n", complete))
+            + "\n\n-- MoveQuartzTablesFromAppAny\n\n" + move,
+            $"QuartzMigrationBuilderTest_{dialect}",
+            "sql");
     }
 
     /// <summary>

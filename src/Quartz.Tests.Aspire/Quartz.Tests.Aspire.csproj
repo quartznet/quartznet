@@ -23,13 +23,14 @@
   <ItemGroup>
     <!-- Rendered as the other two baselines are, by the annotator the three projects share. -->
     <Compile Include="..\Quartz.Tests.Unit\PublicApiRendering.cs" Link="PublicApiRendering.cs" />
+    <Compile Include="..\Quartz.Tests.Unit\Snapshot.cs" Link="Snapshot.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="AwesomeAssertions.Analyzers" />
+    <PackageReference Include="DiffPlex" />
     <PackageReference Include="PublicApiGenerator" />
-    <PackageReference Include="Verify.NUnit" />
   </ItemGroup>
 
   <ItemGroup>

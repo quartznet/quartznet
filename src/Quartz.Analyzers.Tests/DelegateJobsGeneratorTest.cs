@@ -602,7 +602,7 @@ public class DelegateJobsGeneratorTest
         // the snapshot is the same on every machine. TheInterceptorNamesTheCallItReplaces decodes it.
         string scrubbed = Regex.Replace(run.Generated!, "InterceptsLocation\\((\\d+), \"[^\"]*\"\\)", "InterceptsLocation($1, \"{data}\")");
 
-        return Verify(scrubbed, extension: "txt").UseDirectory("Verify").UseFileName("DelegateJobsGeneratorTest_" + name);
+        return Snapshot.Verify(scrubbed, "DelegateJobsGeneratorTest_" + name);
     }
 
     /// <summary>

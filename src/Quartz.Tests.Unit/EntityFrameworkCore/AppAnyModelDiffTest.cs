@@ -93,9 +93,7 @@ public sealed class AppAnyModelDiffTest
         Section(text, "completed: CompleteQuartzSchema, which the move ends with",
             move.OfType<SqlOperation>().Select(MigrationOperationText.Describe));
 
-        await Verify(text.ToString(), extension: "txt")
-            .UseDirectory("../Verify")
-            .UseFileName($"AppAnyModelDiffTest_{dialect}");
+        await Snapshot.Verify(text.ToString(), $"AppAnyModelDiffTest_{dialect}");
     }
 
     /// <summary>

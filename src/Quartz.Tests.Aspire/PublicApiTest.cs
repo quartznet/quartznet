@@ -37,9 +37,6 @@ public sealed class PublicApiTest
 
         string publicApi = PublicApiRendering.Annotate(assembly.GeneratePublicApi(options), assembly);
 
-        await Verify(publicApi, extension: "txt")
-            .UseDirectory("Verify")
-            .UseFileName($"PublicApiTest_{assembly.GetName().Name}")
-            .DisableRequireUniquePrefix();
+        await Snapshot.Verify(publicApi, $"PublicApiTest_{assembly.GetName().Name}");
     }
 }

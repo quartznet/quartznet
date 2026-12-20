@@ -740,17 +740,7 @@ public class JsonObjectSerializerTest
             using var reader = new StringReader(Encoding.UTF8.GetString(data));
             var json = await reader.ReadToEndAsync();
 
-            var verifier = Verify(json, extension: "txt")
-                .UseDirectory("../Verify")
-                .UseFileName($"JsonObjectSerializerTest_{testMethod}")
-                .DisableRequireUniquePrefix();
-
-            if (Debugger.IsAttached)
-            {
-                verifier = verifier.AutoVerify();
-            }
-
-            await verifier;
+            await Snapshot.Verify(json, $"JsonObjectSerializerTest_{testMethod}");
         }
     }
 
