@@ -126,7 +126,7 @@ Set it alike in every process over one store: each node, an admin process, a too
 
 * Before 3.22.15 a map written with the setting off and read with it on lost its numbers and booleans without a word. With Newtonsoft.Json an object value replaced the whole map.
 * A number is read as a `long` or a `double`, so `1.50` reads `1.5`, and a decimal loses the digits past a double's precision.
-* With Newtonsoft.Json a string that looks like a timestamp is read reformatted, whether or not the processes differ: `1982-06-28T01:01:01Z` as `1982-06-28T01:01:01.0000000+00:00`. Text without an offset gains the reading machine's.
+* With Newtonsoft.Json a string that looks like a timestamp does not come back as stored. With the setting on it is read reformatted: `1982-06-28T01:01:01Z` as `1982-06-28T01:01:01.0000000+00:00`. With it off it is read as a `DateTimeOffset`. Text without an offset gains the reading machine's.
 * A map that names a scan listener, the data of `FileScanJob` and `DirectoryScanJob`, is written and read typed whatever the setting.
 * A process with the setting on that writes the map back, as a job with `[PersistJobDataAfterExecution]` does, stores the strings.
 
