@@ -938,7 +938,7 @@ this". From 4.4, a pause given a reason carries it in the message as `reason: â€
   and *MCP* for a tool of the [MCP endpoint](mcp.md). Every API change and every refusal for a role is entered, with
   the caller's name and the operation's name (`PauseTrigger`); an MCP change and an MCP change refused are entered the
   same way, and a read through MCP is not. A client that names itself is shown under the badge, on one line cut
-  short when long, and in full in the tooltip as *Client, as stated*: MCP's `clientInfo` (`claude-code/2.1`), or the
+  short when long, and in full in the tooltip as *Client, as stated*: MCP's `clientInfo` (`ops-agent/2.1`), or the
   `User-Agent`'s first product token. A screen reader reads it with *(as stated)*. The client is the client's own
   claim and decides nothing; the identity is the user. The **Via** filter above the table reads one surface alone.
 - An API entry's message is what the dashboard's own button would have written: a pause's `reason: â€¦`, a

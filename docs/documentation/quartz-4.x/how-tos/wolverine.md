@@ -47,7 +47,7 @@ A transport delay applies to one message; a recurrence is a rule that outlives i
 | NServiceBus | scheduler [deprecated](https://docs.particular.net/nservicebus/upgrades/7to8/) in favour of sagas and schedulers such as Hangfire, Quartz and FluentScheduler |
 | Rebus | none |
 | [Brighter](https://brightercommand.gitbook.io/paramore-brighter-documentation/scheduler/brighterschedulersupport) | "at this time" and "after this delay"; cron left to the backend, Quartz being one |
-| MassTransit | a cron parser in its [Job Service](https://masstransit.io/documentation/patterns/job-consumers) since 2024; still ships `MassTransit.Quartz`, which [needs Quartz.NET 3.x](../packages/quartz-3rd-party-plugins.md#message-buses) |
+| MassTransit | a cron parser in its [Job Service](https://masstransit.io/documentation/patterns/job-consumers) since 2024; still ships `MassTransit.Quartz`, which [needs Quartz.NET 3.x](../migration-guide.md#masstransit-quartz-needs-3-x) |
 | Wolverine | `opts.Schedules` since 6.34: a cron deciding *when* an occurrence is published |
 
 [Comparison](../comparison.md) has the full side-by-side, including Hangfire, TickerQ and Coravel.
@@ -344,9 +344,8 @@ public static void RequireDeduplication(WolverineOptions opts)
 
 * **Don't reuse a name registered with `opts.Schedules`.** The two would share deduplication ids, metric
   tags and dead letters.
-* **CritterWatch's [Schedule Explorer](https://critterwatch.jasperfx.net/ui/schedule-explorer) does not
-  list this schedule.** It lists `opts.Schedules` registrations. The handler's spans and metrics carry the
-  name all the same.
+* **Wolverine does not list this schedule.** It is not an `opts.Schedules` registration, so nothing that
+  reads those sees it. The handler's spans and metrics carry the name all the same.
 * **The firing's trace holds the whole run.** A Quartz firing is a
   [trace root](../packages/opentelemetry-integration.md#how-the-spans-are-shaped-into-traces), so the
   publish and the handler land in its trace, as they land under `wolverine.recurring.occurrence` for a
@@ -719,8 +718,7 @@ the trigger then waits for the next sweep.
 * **It does not replace Wolverine's scheduling.** Use `ScheduleAsync` and `TimeoutMessage` for delayed
   messages and saga timeouts, and `opts.Schedules` (6.34+) for recurring publishes that may skip missed
   runs. Use Quartz for a misfire policy, a calendar, a backfill, priorities, node affinity, a per-trigger
-  retry policy, changes while running, or execution history. Both have a dashboard: CritterWatch's Schedule
-  Explorer shows `opts.Schedules`.
+  retry policy, changes while running, or execution history.
 
 ## See also
 

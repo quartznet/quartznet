@@ -78,6 +78,9 @@ Each is in brief here and in full in the document named.
 - **A new setting is a typed option plus a `QuartzPropertyBridge` entry**, never a `quartz.*` string read
   somewhere else (architecture.md).
 - **Release notes are the GitHub release.** There is no changelog file (branches-and-releases.md).
+- **The documentation advertises no commercial product**: no listing, link or price for one, a vendor's
+  integration of its own product included. Microsoft's platform, the shipped databases and facts about a
+  compared alternative are the exceptions (documentation.md).
 
 ## Build & Test
 

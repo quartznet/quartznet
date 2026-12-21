@@ -9,6 +9,22 @@ and wins where the two differ.
 - **`docs/documentation/quartz-3.x/` must keep the old names.** Only update `quartz-4.x/`.
 - **Pages are reference, not essays.** Follow `CONTRIBUTING.md`'s "Writing style": answer first, short
   sentences, tables over paragraphs, no quotations. Cut words, never facts.
+- **The documentation advertises no commercial product or service.** It does not list, link to or
+  recommend one, nor a vendor's free edition of one or the vendor's own integration package for it, and it
+  quotes no prices. A listing reads as a recommendation, and there is no fair way to list every vendor. The
+  exceptions:
+  - Microsoft's platform: .NET, Azure, Visual Studio and VS Code, Aspire.
+  - The databases Quartz ships scripts for, and their vendors' documentation.
+  - An alternative the reader compares or migrates from (`comparison.md`, the "Coming from" pages): what it
+    does, its licence, and which of its features need a paid licence. Link its documentation, source or
+    licence file, never a pricing or sales page.
+  - Prior art: one line on how another system does something, linked to its documentation.
+  - What a reader needs to follow a page: a prerequisite named beside its free alternatives, such as a
+    container runtime, or a known bug in a tool they use.
+- **`packages/quartz-3rd-party-plugins.md` lists a package** that is under an OSI-approved licence, is not
+  published by the vendor of a commercial product it integrates, and is released for the Quartz major the
+  page covers or carries a warning naming the major it needs. A vendor asking to list its own integration
+  is declined ([#4578](https://github.com/quartznet/quartznet/issues/4578)).
 - **Heading fragments are checked with VuePress's slugger, not GitHub's.** `npm run docs:check-links`
   checks them on every docs pull request: `Quartz.Core` is `#quartz-core`, not `#quartzcore`.
   markdownlint's MD051 is off, and its fragment suggestions 404. `npm run docs:check-links-test` is
