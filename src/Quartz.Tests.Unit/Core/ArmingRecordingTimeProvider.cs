@@ -20,6 +20,15 @@ public sealed record TimerArming(int Timer, TimeSpan DueTime);
 /// <c>ClusterManagerTest</c>'s own recorder was fixed for.
 /// </para>
 /// <para>
+/// And it is recorded only once the thread that armed the timer has read the clock again, because that
+/// read is where the arming code decides whether to wait. The scheduling loop arms its timer and then
+/// looks at the clock, to catch one that moved before the timer took. A test that advanced in between
+/// sent it down that path: it went round without waiting, and the timer's callback, which the advance
+/// ran, could land after the next round's drain and end the loop's next wait at once. That is how
+/// <c>SchedulerLoopBlockedRetryTest</c> saw 800 ms where its backoff said 1.6 s. Recorded at the read,
+/// an arming means its waiter is past the check and parked.
+/// </para>
+/// <para>
 /// <see cref="Fire" /> runs a timer's callback without its clock, which is what a timer that comes due
 /// just after something else ended the wait it was armed for looks like to whoever was waiting.
 /// </para>
@@ -31,6 +40,12 @@ public sealed class ArmingRecordingTimeProvider : TimeProvider
     private readonly List<(TimerCallback Callback, object State)> callbacks = [];
     private readonly List<TimerArming> armings = [];
     private readonly List<(Func<TimerArming, bool> Match, int Count, TaskCompletionSource Source)> waiters = [];
+
+    /// <summary>
+    /// The arming this thread made last and has not read the clock since, recorded by that read.
+    /// </summary>
+    [ThreadStatic]
+    private static (ArmingRecordingTimeProvider Owner, int Timer, TimeSpan DueTime)? unrecorded;
 
     public ArmingRecordingTimeProvider(FakeTimeProvider clock)
     {
@@ -74,6 +89,10 @@ public sealed class ArmingRecordingTimeProvider : TimeProvider
     {
         DateTimeOffset now = clock.GetUtcNow() + Skew;
         Skew += StepPerRead;
+
+        // After the reading is taken: an advance the record lets through is one this reading missed,
+        // which is the moment the arming code goes on to wait.
+        RecordUnrecorded();
         return now;
     }
 
@@ -142,6 +161,34 @@ public sealed class ArmingRecordingTimeProvider : TimeProvider
         entry.Callback(entry.State);
     }
 
+    /// <summary>
+    /// Holds an arming back until this thread next reads the clock, recording any it still holds first.
+    /// </summary>
+    private void RecordAtNextRead(int timer, TimeSpan dueTime)
+    {
+        if (dueTime == Timeout.InfiniteTimeSpan)
+        {
+            return;
+        }
+
+        if (unrecorded is { } earlier)
+        {
+            unrecorded = null;
+            earlier.Owner.Record(earlier.Timer, earlier.DueTime);
+        }
+
+        unrecorded = (this, timer, dueTime);
+    }
+
+    private void RecordUnrecorded()
+    {
+        if (unrecorded is { } arming && arming.Owner == this)
+        {
+            unrecorded = null;
+            Record(arming.Timer, arming.DueTime);
+        }
+    }
+
     private void Record(int timer, TimeSpan dueTime)
     {
         if (dueTime == Timeout.InfiniteTimeSpan)
@@ -195,7 +242,7 @@ public sealed class ArmingRecordingTimeProvider : TimeProvider
                 onArming();
             }
 
-            owner.Record(index, dueTime);
+            owner.RecordAtNextRead(index, dueTime);
             return changed;
         }
 
