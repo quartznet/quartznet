@@ -840,12 +840,10 @@ public partial class StdAdoDelegate : IDriverDelegate, IDbAccessor
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// The statements are <see cref="StdAdoConstants.SchemaTableProbes" /> and
-    /// <see cref="StdAdoConstants.MigratedColumnProbes" />, which read no row.
-    /// </remarks>
     public virtual async ValueTask<int> ValidateSchema(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken = default)
     {
+        // The statements ask whether each name resolves and read no row; StdAdoConstants.SchemaTableProbes
+        // says why that matters.
         foreach ((string tableName, string probe) in StdAdoConstants.SchemaTableProbes)
         {
             try
