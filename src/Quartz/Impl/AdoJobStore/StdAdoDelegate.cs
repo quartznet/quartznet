@@ -732,10 +732,15 @@ public partial class StdAdoDelegate : StdAdoConstants, IDriverDelegate, IDbAcces
     /// </summary>
     public virtual async Task<int> ValidateSchema(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken)
     {
+        // WHERE 1 = 0 is a syntax every dialect takes and a plan every one of them answers without
+        // reading a row: what is being asked is whether the table resolves, not what is in it. A probe
+        // that read the table waited behind any row another node held locked, and on a clustered SQL
+        // Server without READ_COMMITTED_SNAPSHOT it timed out and refused to start a node whose schema
+        // was complete (#4609).
         foreach (var tableName in AllTableNames)
         {
             var targetTable = $"{tablePrefix}{tableName}";
-            var sql = $"SELECT 1 FROM {targetTable}";
+            var sql = $"SELECT 1 FROM {targetTable} WHERE 1 = 0";
 
             try
             {
