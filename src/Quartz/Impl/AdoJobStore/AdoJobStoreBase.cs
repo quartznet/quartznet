@@ -956,6 +956,19 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 var objectCount = await ExecuteWithoutLock<int>(conn => ValidateSchemaWithOptionalTables(conn, cancellationToken), cancellationToken).ConfigureAwait(false);
                 Logger.SchemaValidated(objectCount);
             }
+            catch (Exception ex) when (IsTransient(ex) || TransientErrorDetector.IsSqlServerCommandTimeout(ex))
+            {
+                string error = "Database schema validation"
+                               + (string.IsNullOrEmpty(TablePrefix) ? "" : $" under table prefix '{TablePrefix}'")
+                               + " did not complete: the database timed out or failed before it answered,"
+                               + " so nothing is known to be missing and no migration is needed."
+                               + " See the inner exception for the failed statement."
+                               + " Check that the database is reachable and that nothing holds locks on the Quartz tables,"
+                               + " or raise AdoJobStoreOptions.CommandTimeout (legacy key quartz.jobStore.commandTimeout)."
+                               + " Setting SchemaProvisioning to None skips this check.";
+
+                throw new SchedulerException(error, ex);
+            }
             catch (Exception ex)
             {
                 // Every answer named, in the order a reader wants them: upgrade a 3.x schema, have
