@@ -155,8 +155,15 @@ internal static class TransientErrorDetector
     }
 
     /// <summary>
-    /// Detects a SQL Server command timeout anywhere in the exception chain.
+    /// Whether <paramref name="exception" />, or anything it wraps, is SQL Server's command timeout,
+    /// error -2: the statement did not finish within the command timeout.
     /// </summary>
+    /// <remarks>
+    /// Not among the transient errors, and on purpose: a write that timed out may have committed, so
+    /// retrying it is not safe (the note at the end of the SQL Server list below). It is here for a
+    /// caller asking whether a schema object exists, to whom a statement that timed out has answered
+    /// nothing.
+    /// </remarks>
     internal static bool IsSqlServerCommandTimeout(Exception exception)
     {
         for (Exception? candidate = exception; candidate is not null; candidate = candidate.InnerException)

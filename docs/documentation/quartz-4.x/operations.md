@@ -30,9 +30,10 @@ for this:
 - They are additive: columns and tables are added, never dropped or narrowed. Indexes are the one thing a
   migration removes; see [A mixed 3.x and 4.0 window](#a-mixed-3-x-and-4-0-window).
 
-**A node refuses to start against a schema it cannot use.** The store runs `SELECT 1` against every table
-it needs, and `SELECT <column> … WHERE 1 = 0` for each column 4.x added to a table 3.x already had. A
-missing one fails with `SchedulerException: Database schema validation failed`, naming it and the
+**A node refuses to start against a schema it cannot use.** The store runs `SELECT 1 … WHERE 1 = 0` against
+every table it needs, and `SELECT <column> … WHERE 1 = 0` for each column 4.x added to a table 3.x already
+had. Each asks whether the name resolves and reads no row, so a row another node holds locked cannot block
+it. A missing one fails with `SchedulerException: Database schema validation failed`, naming it and the
 migration script to run.
 
 - If validation times out or the database connection is lost, startup fails with a message
