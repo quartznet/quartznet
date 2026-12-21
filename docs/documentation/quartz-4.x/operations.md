@@ -35,6 +35,9 @@ it needs, and `SELECT <column> … WHERE 1 = 0` for each column 4.x added to a t
 missing one fails with `SchedulerException: Database schema validation failed`, naming it and the
 migration script to run.
 
+- If validation times out or the database connection is lost, startup fails with a message
+  saying that schema validation did not complete. Quartz cannot determine whether anything
+  is missing, so it does not recommend a migration.
 - It checks that a column resolves, not its type or width: a wrongly declared hand-built column still
   fails on the first statement that binds it.
 - `JobStore:SchemaProvisioning = None` turns the check off. There is no good reason to.

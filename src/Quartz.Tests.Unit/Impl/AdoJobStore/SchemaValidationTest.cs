@@ -21,6 +21,8 @@
 
 #nullable enable
 
+using System.Data.Common;
+
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -249,6 +251,86 @@ public sealed class SchemaValidationTest
         return await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
     }
 
+    /// <summary>
+    /// A database failure leaves the schema unknown, so validation must
+    /// report the failure without recommending schema changes.
+    /// </summary>
+    [TestCaseSource(nameof(ValidationFailures))]
+    public async Task AValidationTimeoutDoesNotRecommendSchemaChanges(DbException cause)
+    {
+        ServiceCollection services = new();
+        services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options =>
+            {
+                options.InstanceName = nameof(AValidationTimeoutDoesNotRecommendSchemaChanges) + cause.GetType().Name;
+                options.InstanceId = "one";
+            });
+
+            q.UsePersistentStore(store =>
+            {
+                store.UseDriverDelegate<FailingValidationDelegate>();
+                store.UseSqlite(SqliteFactory.Instance, database.ConnectionString);
+            });
+        });
+
+        container = services.BuildServiceProvider();
+
+        Func<Task> act = async () =>
+            await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+
+        FailingValidationDelegate.Failure.Value = cause;
+        SchedulerException failure;
+
+        try
+        {
+            failure = (await act.Should().ThrowAsync<SchedulerException>(
+                "because the scheduler cannot start without completing validation")).Which;
+        }
+        finally
+        {
+            FailingValidationDelegate.Failure.Value = null;
+        }
+
+        failure.Message.Should().Contain(
+            "Database schema validation under table prefix 'QRTZ_' did not complete",
+            "because the operator needs to know which schema check failed");
+
+        failure.Message.Should().Contain(
+            "nothing is known to be missing and no migration is needed",
+            "because the database failure prevents a schema assessment");
+
+        failure.Message.Should().Contain("AdoJobStoreOptions.CommandTimeout",
+            "because the operator may need to allow more time for validation");
+
+        failure.Message.Should().Contain("quartz.jobStore.commandTimeout",
+            "because existing applications may use the legacy configuration key");
+
+        failure.Message.Should().Contain("SchemaProvisioning to None",
+            "because the operator can explicitly skip validation");
+
+        failure.Message.Should().NotContain("database/tables",
+            "because a failed probe does not justify running migration scripts");
+
+        failure.Message.Should().NotContain("ProvisionSchema",
+            "because the required tables may already exist");
+
+        failure.GetBaseException().Should().BeSameAs(cause.GetBaseException(),
+            "because the original database failure must remain available for diagnosis");
+    }
+
+    private static IEnumerable<TestCaseData> ValidationFailures()
+    {
+        yield return new TestCaseData(new SqlTimeoutException())
+            .SetName("SqlServerCommandTimeout");
+
+        yield return new TestCaseData(new WrappedTimeoutException())
+            .SetName("WrappedDatabaseTimeout");
+
+        yield return new TestCaseData(new SqliteException("database is locked", 5))
+            .SetName("SqliteDatabaseLocked");
+    }
+
     /// <summary>Every message in an exception chain, outermost first.</summary>
     private static List<string> MessagesOf(Exception exception)
     {
@@ -261,4 +343,33 @@ public sealed class SchemaValidationTest
 
         return messages;
     }
+
+    private sealed class FailingValidationDelegate : StdAdoDelegate
+    {
+        public static readonly AsyncLocal<DbException?> Failure = new();
+
+        public override ValueTask<int> ValidateSchema(
+            ConnectionAndTransactionHolder conn,
+            CancellationToken cancellationToken = default)
+        {
+            throw new JobPersistenceException(
+                "Unable to query against table QRTZ_JOB_DETAILS",
+                Failure.Value!);
+        }
+    }
+
+    private sealed class WrappedTimeoutException : DbException
+    {
+        public WrappedTimeoutException()
+            : base("Exception while reading from stream", new TimeoutException())
+        {
+        }
+    }
+
+    private sealed class SqlTimeoutException : DbException
+    {
+        public SqlError[] Errors { get; } = [new SqlError(-2)];
+    }
+
+    private sealed record SqlError(int Number);
 }
