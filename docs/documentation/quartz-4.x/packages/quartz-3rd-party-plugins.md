@@ -3,8 +3,8 @@
 title: 3rd Party Plugins for Quartz
 ---
 
-Packages by other authors that integrate with Quartz.NET. The Quartz.NET project does not maintain them; each
-states its own Quartz version compatibility.
+Open-source packages by community authors that integrate with Quartz.NET. The Quartz.NET project does not
+maintain them; each states its own Quartz version compatibility.
 
 ## Migrations
 
@@ -26,15 +26,6 @@ says what the first apply changes.
 
 ## Database Implementations
 
-### [Quartz.NET-RavenDB](https://github.com/ravendb/quartznet-RavenDB)
-
-Job store on RavenDB.
-
-### [QuartzRedisJobStore](https://github.com/icyice80/QuartzRedisJobStore)
-
-Job store on Redis, using StackExchange.Redis. A port of
-[quartz-redis-jobstore](https://github.com/jlinn/quartz-redis-jobstore); it does not support Redis Cluster.
-
 ### [Quartz.NET-CosmosDB](https://github.com/Oriflame/cosmosdb-quartznet)
 
 Job store on Azure Cosmos DB.
@@ -42,6 +33,18 @@ Job store on Azure Cosmos DB.
 ### [Quartz.NET-MongoDB](https://github.com/glucaci/mongodb-quartz-net)
 
 Job store on MongoDB.
+
+::: warning Neither has a Quartz.NET 4.0 release yet
+As of 2026-12-21, both latest releases are built against 3.x:
+
+- `Quartz.Spi.CosmosDbJobStore` 1.1.0 depends on `Quartz` 3.6.2.
+- `Quartz.Spi.MongoDbJobStore` 3.1.0 depends on `Quartz` 3.0.4.
+
+A 3.x store implements `Quartz.Spi.IJobStore`. 4.0
+[moved the interface to `Quartz.Extensibility`](../migration-guide.md#quartz-spi-and-quartz-simpl-were-renamed)
+and changed its members, so a 3.x store does not load into a 4.x scheduler.
+[Custom Job Store](../how-tos/custom-job-store.md) shows the 4.x interface.
+:::
 
 ## Dependency Injection
 
@@ -71,41 +74,6 @@ Both call `IScheduler.GetMetaData()`, `IScheduler.GetCurrentlyExecutingJobs()` a
 bind to the host's `Quartz` assembly, so the mismatch fails when the dashboard is served, not at compile time.
 
 [`Quartz.Dashboard`](dashboard.md), from this repository, is built against 4.0.
-:::
-
-## Message buses
-
-### [MassTransit.Quartz](https://www.nuget.org/packages/MassTransit.Quartz)
-
-MassTransit's message scheduler, on Quartz.NET.
-
-::: warning It needs Quartz.NET 3.x
-As of 2026-09-26:
-
-| Version | Depends on `Quartz` and `Quartz.Extensions.Hosting` | On Quartz.NET 4.x |
-|---|---|---|
-| 9.2.2 | `>= 3.22.0`, no upper bound | fails |
-| 8.5.10, the latest 8.x | `>= 3.18.1`, no upper bound | fails |
-
-The open-source `develop` branch builds against 3.18.1
-([`Directory.Packages.props`](https://github.com/MassTransit/MassTransit/blob/develop/Directory.Packages.props)).
-Neither range has an upper bound, so a project that references `Quartz` 4.x gets 4.x under a package
-compiled against the 3.x API. Both versions fail the same way:
-
-- **`Quartz` 4.x alone:** `AddQuartz` and `AddQuartzHostedService` fail with `CS0121`. MassTransit.Quartz
-  brings the 3.x `Quartz.Extensions.Hosting` and `Quartz.Extensions.DependencyInjection` with it, so there
-  is no package reference to remove.
-- **With the empty 4.x `Quartz.Extensions.Hosting` too:** the build succeeds and the host fails to start
-  with `FileNotFoundException: Could not load file or assembly 'Quartz.Extensions.Hosting, Version=3.22.0.0'`
-  (`3.18.1.0` on 8.x).
-
-Keep the application on Quartz.NET 3.x. Pin it below 4.0, so that a 4.x package anywhere in the graph
-fails the restore with `NU1605` instead of the run:
-
-```xml
-<PackageReference Include="Quartz" Version="[3.22.0, 4.0)" />
-```
-
 :::
 
 ## Schedules

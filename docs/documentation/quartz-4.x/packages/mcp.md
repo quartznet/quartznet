@@ -275,12 +275,6 @@ the host's bearer tokens only.
 
 ## Connecting a client
 
-Claude Code:
-
-```shell
-claude mcp add --transport http quartz https://ops.example.com/quartz-mcp --header "Authorization: Bearer $QUARTZ_TOKEN"
-```
-
 VS Code, `.vscode/mcp.json`:
 
 ```json
@@ -314,7 +308,7 @@ application/json, text/event-stream` and the bearer header.
 > **Agent:** It failed on a database timeout and the trigger is in ERROR, so it will not fire again until reset. Reset
 > it?
 >
-> **User:** Yes. → `reset_trigger_from_error {…}`: `applied: true` (the Action Log shows *alice · MCP · claude-code*)
+> **User:** Yes. → `reset_trigger_from_error {…}`: `applied: true` (the Action Log shows *alice · MCP · ops-agent*)
 >
 > **User:** Then move it to 03:00. → `reschedule {…, cronExpression: "0 0 3 * * ?"}`: a preview, *Every day at 02:00 →
 > Every day at 03:00 (Europe/Helsinki); next: 2026-11-25T01:00:00Z, …*, and a `confirmationToken`
@@ -325,5 +319,6 @@ application/json, text/event-stream` and the bearer header.
 
 ## Wolverine schedules
 
-A trigger Wolverine creates is a Quartz trigger, and the tools act on it as on any other. CritterWatch owns Wolverine's
-schedules: change them there, so the two do not disagree.
+A trigger Wolverine creates is a Quartz trigger, and the tools act on it as on any other. A schedule registered with
+`opts.Schedules` is [Wolverine's own](../how-tos/wolverine.md#wolverine-s-own-schedules), not a Quartz trigger: the tools
+do not see it, and it changes where it is registered.

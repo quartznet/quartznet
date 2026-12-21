@@ -259,7 +259,7 @@ jobs:
           # bootstrap.scss's own manifest of partials; css:S8776 and css:S8757 are asked of its
           # mixins. Upgrading Bootstrap is how those change, and the finding says nothing a reviewer
           # of a Quartz pull request can act on. The five that were not Bootstrap were in
-          # docs/old_news.html, and are fixed rather than excused.
+          # docs/old_news.html, which was fixed and has since been deleted.
           dotnet-sonarscanner begin \
             /k:"quartznet_quartznet" \
             /o:"quartznet" \

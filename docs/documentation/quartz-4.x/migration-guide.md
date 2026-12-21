@@ -14,7 +14,7 @@ If you are a new user starting with the latest version, you don't need to follow
 | You are upgrading | Read first |
 |---|---|
 | A running 3.x deployment | [Upgrading a running deployment](#upgrading-a-running-deployment). Two of its seven steps happen while you are still on 3.x |
-| An application that references `MassTransit.Quartz` | Stay on 3.x: it does not run on 4.x. See [Message buses](packages/quartz-3rd-party-plugins.md#message-buses) |
+| An application that references `MassTransit.Quartz` | Stay on 3.x: it does not run on 4.x. See [`MassTransit.Quartz` needs 3.x](#masstransit-quartz-needs-3-x) |
 | An application's code from 3.x | [Package Changes](#package-changes): the first error a mixed 3.x/4.x project shows is a package problem. Then [The road from 3.x, phase by phase](#the-road-from-3-x-phase-by-phase) |
 | An F# application | [Upgrading an F# project](#upgrading-an-f-project) first. F# reports the same upgrade as more errors than it has causes |
 | From a 4.0 alpha or beta | [Appendix: if you ran a 4.0 pre-release](#appendix-if-you-ran-a-4-0-pre-release) |
@@ -1695,7 +1695,7 @@ The other seven are `ITriggerConfigurator`, `JobFactoryOptions` and `SchedulingO
 
 **Fix: remove the three package references.** Both errors go with them. A 3.x one that another package
 brings in, as `MassTransit.Quartz` does, has no reference to remove; see
-[Message buses](packages/quartz-3rd-party-plugins.md#message-buses).
+[`MassTransit.Quartz` needs 3.x](#masstransit-quartz-needs-3-x).
 
 `Quartz.Extensions.DependencyInjection`, `Quartz.Extensions.Hosting`, and `Quartz.Serialization.SystemTextJson` have been merged into the main `Quartz` package:
 
@@ -1744,6 +1744,34 @@ events, so on 4.x it produces no spans, silently. Remove it and add
 
 ```diff
 - <PackageReference Include="OpenTelemetry.Instrumentation.Quartz" Version="1.*" />
+```
+
+### `MassTransit.Quartz` needs 3.x
+
+Keep an application that references `MassTransit.Quartz` on Quartz.NET 3.x. As of 2026-09-26:
+
+| Version | Depends on `Quartz` and `Quartz.Extensions.Hosting` | On Quartz.NET 4.x |
+|---|---|---|
+| 9.2.2 | `>= 3.22.0`, no upper bound | fails |
+| 8.5.10, the latest 8.x | `>= 3.18.1`, no upper bound | fails |
+
+The open-source `develop` branch builds against 3.18.1
+([`Directory.Packages.props`](https://github.com/MassTransit/MassTransit/blob/develop/Directory.Packages.props)).
+Neither range has an upper bound, so a project that references `Quartz` 4.x gets 4.x under a package
+compiled against the 3.x API. Both versions fail the same way:
+
+* **`Quartz` 4.x alone:** `AddQuartz` and `AddQuartzHostedService` fail with `CS0121`. MassTransit.Quartz
+  brings the 3.x `Quartz.Extensions.Hosting` and `Quartz.Extensions.DependencyInjection` with it, so there
+  is no package reference to remove.
+* **With the empty 4.x `Quartz.Extensions.Hosting` too:** the build succeeds and the host fails to start
+  with `FileNotFoundException: Could not load file or assembly 'Quartz.Extensions.Hosting, Version=3.22.0.0'`
+  (`3.18.1.0` on 8.x).
+
+Pin `Quartz` below 4.0, so that a 4.x package anywhere in the graph fails the restore with `NU1605`
+instead of the run:
+
+```xml
+<PackageReference Include="Quartz" Version="[3.22.0, 4.0)" />
 ```
 
 ### `Quartz.Aspire` is new
