@@ -42,6 +42,36 @@ internal static class StdAdoConstants
     public const string TablePrefixSubst = "{0}";
 
     /// <summary>
+    /// The statements that ask whether the schema is there: one for each table, and for each column
+    /// 4.x added to a table 3.x already had, one for its table and one for the column.
+    /// </summary>
+    /// <remarks>
+    /// <c>WHERE 1 = 0</c> on every one, a syntax every dialect takes and a plan every one of them
+    /// answers without reading a row: what is being asked is whether the name resolves, not what is
+    /// under it. A table probe that read the table used to wait behind any row another node held
+    /// locked, and on a clustered SQL Server without READ_COMMITTED_SNAPSHOT it timed out and refused
+    /// to start a node whose schema was complete (#4609). Schema validation sends them, and so does
+    /// provisioning when it asks whose schema it has found.
+    /// </remarks>
+    internal static readonly (string Table, string Probe)[] SchemaTableProbes =
+    [
+        .. AdoConstants.AllTableNames.Select(t => (t, Invariant($"SELECT 1 FROM {TablePrefixSubst}{t} WHERE 1 = 0")))
+    ];
+
+    /// <inheritdoc cref="SchemaTableProbes" />
+    internal static readonly (string Table, string Column, string Migration, string TableProbe, string ColumnProbe)[] MigratedColumnProbes =
+    [
+        .. AdoConstants.MigratedColumnNames.Select(c =>
+        (
+            c.Table,
+            c.Column,
+            c.Migration,
+            Invariant($"SELECT 1 FROM {TablePrefixSubst}{c.Table} WHERE 1 = 0"),
+            Invariant($"SELECT {c.Column} FROM {TablePrefixSubst}{c.Table} WHERE 1 = 0")
+        ))
+    ];
+
+    /// <summary>
     /// Escape character for the group-name patterns <c>StdAdoDelegate.ToSqlLikeClause</c> produces, so
     /// that a group literally named <c>50%</c> or <c>a_b</c> matches itself instead of acting as a
     /// wildcard.

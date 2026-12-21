@@ -956,18 +956,9 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 var objectCount = await ExecuteWithoutLock<int>(conn => ValidateSchemaWithOptionalTables(conn, cancellationToken), cancellationToken).ConfigureAwait(false);
                 Logger.SchemaValidated(objectCount);
             }
-            catch (Exception ex) when (IsTransient(ex) || TransientErrorDetector.IsSqlServerCommandTimeout(ex))
+            catch (Exception ex) when (SaysNothingAboutTheSchema(ex))
             {
-                string error = "Database schema validation"
-                               + (string.IsNullOrEmpty(TablePrefix) ? "" : $" under table prefix '{TablePrefix}'")
-                               + " did not complete: the database timed out or failed before it answered,"
-                               + " so nothing is known to be missing and no migration is needed."
-                               + " See the inner exception for the failed statement."
-                               + " Check that the database is reachable and that nothing holds locks on the Quartz tables,"
-                               + " or raise AdoJobStoreOptions.CommandTimeout (legacy key quartz.jobStore.commandTimeout)."
-                               + " Setting SchemaProvisioning to None skips this check.";
-
-                throw new SchedulerException(error, ex);
+                throw SchemaCheckDidNotComplete(ex);
             }
             catch (Exception ex)
             {
@@ -1080,9 +1071,19 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         // Whose schema is this? A table that is here and short of a column 4.x needs was made by
         // something that is not 4.x — a 3.x deployment, in every case that matters — and creating the
         // tables it has not got would leave a scheduler that starts, says it is provisioned and fires
-        // nothing. Asked once and not retried: a table arrives with its columns, so this answer does
-        // not change while a peer finishes the script.
-        List<string> foreignColumns = await MissingMigratedColumns(cancellationToken).ConfigureAwait(false);
+        // nothing. Asked once, outside the creation loop below: a table arrives with its columns, so
+        // this answer does not change while a peer finishes the script. A probe the database did not
+        // answer is another matter: the store retries it as any call that failed for a passing reason,
+        // and one it still has not answered fails the start rather than reading as "not there".
+        List<string> foreignColumns;
+        try
+        {
+            foreignColumns = await MissingMigratedColumns(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (SaysNothingAboutTheSchema(ex))
+        {
+            throw SchemaCheckDidNotComplete(ex);
+        }
 
         if (foreignColumns.Count > 0)
         {
@@ -1153,7 +1154,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Written the way <see cref="MigratedColumnProbes" /> is, and for the same two reasons. The
+    /// Written the way <see cref="StdAdoConstants.MigratedColumnProbes" /> is, and for the same two reasons. The
     /// statement is a constant carrying the table-prefix placeholder, built once from
     /// <see cref="AdoConstants.OptionalTableNames" /> and <see cref="AdoConstants.OptionalColumnNames" />
     /// and substituted at the command site, so no command text here is composed from anything but
@@ -1277,26 +1278,6 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     }
 
     /// <summary>
-    /// For each column 4.x added to a table 3.x already had: a probe for the table, and a probe for
-    /// the column. Written the way every statement in this store is written — a constant carrying the
-    /// table-prefix placeholder, substituted once and remembered.
-    /// </summary>
-    /// <remarks>
-    /// <c>WHERE 1 = 0</c> because what is being asked is whether the name resolves, not what is under
-    /// it, and no engine plans a scan to answer that.
-    /// </remarks>
-    private static readonly (string Table, string Column, string TableProbe, string ColumnProbe)[] MigratedColumnProbes =
-    [
-        .. AdoConstants.MigratedColumnNames.Select(c =>
-        (
-            c.Table,
-            c.Column,
-            $"SELECT 1 FROM {StdAdoConstants.TablePrefixSubst}{c.Table} WHERE 1 = 0",
-            $"SELECT {c.Column} FROM {StdAdoConstants.TablePrefixSubst}{c.Table} WHERE 1 = 0"
-        ))
-    ];
-
-    /// <summary>
     /// Every migration whose columns are probed, once each, oldest folder first.
     /// </summary>
     private static readonly string[] MigrationTemplates =
@@ -1309,11 +1290,13 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// </summary>
     /// <remarks>
     /// A table that is not there is not an answer to this question — that is the ordinary state of a
-    /// database waiting to be provisioned — so a table whose own probe fails is skipped rather than
-    /// counted. Deliberately not on the delegate: a delegate that owns tables of its own validates
-    /// them, and nothing about this decision improves for knowing about those. The statements take no
-    /// parameters, so they need nothing the delegate does to a command beyond the connection this
-    /// unit of work is on.
+    /// database waiting to be provisioned — so a table whose own probe says it is not there is skipped
+    /// rather than counted. A probe the database did not answer says neither, and ends the question
+    /// with that failure (<see cref="SaysNothingAboutTheSchema" />): read as "not there", a timeout on
+    /// a column of a complete 4.x schema refused it as one 3.x made (#4609). Deliberately not on the
+    /// delegate: a delegate that owns tables of its own validates them, and nothing about this
+    /// decision improves for knowing about those. The statements take no parameters, so they need
+    /// nothing the delegate does to a command beyond the connection this unit of work is on.
     /// </remarks>
     private async ValueTask<List<string>> MissingMigratedColumns(CancellationToken cancellationToken)
     {
@@ -1321,14 +1304,14 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         {
             List<string> missing = [];
 
-            foreach ((string table, string column, string tableProbe, string columnProbe) in MigratedColumnProbes)
+            foreach ((string table, string column, _, string tableProbe, string columnProbe) in StdAdoConstants.MigratedColumnProbes)
             {
-                if (!await Resolves(conn, tableProbe).ConfigureAwait(false))
+                if (!await Resolves(conn, tableProbe, $"{TablePrefix}{table}").ConfigureAwait(false))
                 {
                     continue;
                 }
 
-                if (!await Resolves(conn, columnProbe).ConfigureAwait(false))
+                if (!await Resolves(conn, columnProbe, $"{TablePrefix}{table}.{column}").ConfigureAwait(false))
                 {
                     missing.Add($"{TablePrefix}{table}.{column}");
                 }
@@ -1336,7 +1319,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
 
             return missing;
 
-            async Task<bool> Resolves(ConnectionAndTransactionHolder holder, string probe)
+            async Task<bool> Resolves(ConnectionAndTransactionHolder holder, string probe, string name)
             {
                 try
                 {
@@ -1352,12 +1335,49 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                     await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
                     return true;
                 }
-                catch (Exception)
+                catch (Exception failure) when (SaysNothingAboutTheSchema(failure))
+                {
+                    // As a JobPersistenceException, so a transient failure is retried as any other
+                    // store call's is; a timeout fails the start with itself.
+                    throw new JobPersistenceException($"Unable to tell whether {name} exists: {failure.Message}", failure);
+                }
+                catch (Exception failure) when (!IsCallerCancellation(failure, cancellationToken))
                 {
                     return false;
                 }
             }
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether a statement that asked whether a schema object exists failed without answering: the
+    /// database timed out, dropped the connection or was too busy, rather than saying the name does
+    /// not resolve.
+    /// </summary>
+    /// <remarks>
+    /// The store's own verdict on a transient failure, the application's included, and SQL Server's
+    /// command timeout besides, which that verdict leaves out because a write that timed out may have
+    /// committed. A probe writes nothing.
+    /// </remarks>
+    private bool SaysNothingAboutTheSchema(Exception failure)
+        => IsTransient(failure) || TransientErrorDetector.IsSqlServerCommandTimeout(failure);
+
+    /// <summary>
+    /// The failure of a schema check the database did not answer, whether validation's or
+    /// provisioning's: nothing is known to be missing, so it names no migration.
+    /// </summary>
+    private SchedulerException SchemaCheckDidNotComplete(Exception cause)
+    {
+        string error = "Database schema validation"
+                       + (string.IsNullOrEmpty(TablePrefix) ? "" : $" under table prefix '{TablePrefix}'")
+                       + " did not complete: the database timed out or failed before it answered,"
+                       + " so nothing is known to be missing and no migration is needed."
+                       + " See the inner exception for the failed statement."
+                       + " Check that the database is reachable and that nothing holds locks on the Quartz tables,"
+                       + " or raise AdoJobStoreOptions.CommandTimeout (legacy key quartz.jobStore.commandTimeout)."
+                       + " Setting SchemaProvisioning to None skips this check.";
+
+        return new SchedulerException(error, cause);
     }
 
     /// <summary>
