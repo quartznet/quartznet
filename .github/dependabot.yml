@@ -158,8 +158,10 @@ updates:
         versions: [">= 10.0.0"]
       - dependency-name: "WolverineFx*"
         versions: [">= 7.0.0"]
-    # Dependencies are matched against groups in the order they are declared here,
-    # and each dependency ends up in the first group it matches.
+    # Dependabot's NuGet updater puts an id in every group whose patterns match it, whatever the order
+    # here and whatever GitHub's documentation says about the first match (dependabot-core#17294), and
+    # each of those groups then opens a pull request that bumps it. So no id may match two groups: a group
+    # whose pattern reaches an id another group owns names that id in its exclude-patterns.
     groups:
       # The Fallout build orchestrator.
       build-tooling:
@@ -182,6 +184,8 @@ updates:
           - "MELT"
           - "GitHubActionsTestLogger"
           - "BenchmarkDotNet*"
+        exclude-patterns:
+          - "*.Analyzers"
       # Compile-time only tooling: analyzers and source generators.
       analyzers:
         patterns:
@@ -189,9 +193,8 @@ updates:
           - "Meziantou.Analyzer"
           - "Microsoft.CodeAnalysis*"
       # EF Core and the providers Quartz.EntityFrameworkCore's tests build its model under that take EF Core at a
-      # patch of its own line, so they move together. Declared ahead of database-providers, whose Npgsql* would
-      # otherwise take the PostgreSQL provider. The one shipped floor, Microsoft.EntityFrameworkCore.Relational, is
-      # ignored above.
+      # patch of its own line, so they move together. The one shipped floor, Microsoft.EntityFrameworkCore.Relational,
+      # is ignored above.
       entity-framework-core:
         patterns:
           - "Microsoft.EntityFrameworkCore*"
@@ -212,18 +215,20 @@ updates:
           - "FirebirdSql.Data.FirebirdClient"
           - "FirebirdSql.EntityFrameworkCore*"
           - "StackExchange.Redis"
+        exclude-patterns:
+          - "Npgsql.EntityFrameworkCore*"
+      # Microsoft.Extensions.Logging* is not here: dotnet/runtime versions it in lockstep with the rest of
+      # Microsoft.Extensions.*, so it moves with microsoft.
       logging:
         patterns:
           - "Serilog*"
           - "NLog*"
-          - "Microsoft.Extensions.Logging*"
       telemetry:
         patterns:
           - "OpenTelemetry*"
       # Aspire's hosting packages and client integration, used by the Aspire example. They ship as one
       # version on Aspire's own release cadence rather than the .NET runtime's, so they move
-      # together. Declared ahead of `microsoft` because Aspire also publishes under
-      # `Microsoft.Extensions.*` names, and the first matching group here is the one that wins.
+      # together.
       aspire:
         patterns:
           - "Aspire.*"
@@ -248,6 +253,11 @@ updates:
           - "Microsoft.AspNetCore.*"
           - "Microsoft.Bcl.*"
           - "System.*"
+        exclude-patterns:
+          - "Microsoft.AspNetCore.Mvc.Testing"
+          - "Microsoft.Extensions.Diagnostics.Testing"
+          - "Microsoft.Extensions.TimeProvider.Testing"
+          - "System.Data.SQLite*"
       # Web/API packages used by the samples and the server host.
       web:
         patterns:
