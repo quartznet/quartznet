@@ -21,11 +21,18 @@
 
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+
+using FakeItEasy;
 
 using Quartz.Impl.AdoJobStore;
+using Quartz.Impl.AdoJobStore.Common;
+using Quartz.Simpl;
 
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
@@ -133,6 +140,53 @@ public class SchemaValidationTest
         onDisk.Should().BeEquivalentTo(FreshInstallScripts,
             "a fresh-install script this fixture does not name is a schema nothing holds "
             + "AdoConstants.AllTableNames to");
+    }
+
+    /// <summary>
+    /// Validation asks whether each table is there without reading a row of any of them.
+    /// </summary>
+    /// <remarks>
+    /// A probe that reads rows waits behind any row another node holds locked. On a clustered SQL Server
+    /// without READ_COMMITTED_SNAPSHOT, <c>SELECT 1 FROM QRTZ_JOB_DETAILS</c> did, until it timed out and
+    /// refused to start a node whose schema was complete (#4609). What is checked is the statements:
+    /// <c>WHERE 1 = 0</c> is the plan every dialect answers without reading a row.
+    /// </remarks>
+    [Test]
+    public async Task ValidationReadsNoRowOfAnyTable()
+    {
+        List<DbCommand> commands = new List<DbCommand>();
+        IDbProvider dbProvider = A.Fake<IDbProvider>();
+        A.CallTo(() => dbProvider.CreateCommand()).ReturnsLazily(() =>
+        {
+            DbCommand command = A.Fake<StubCommand>();
+            commands.Add(command);
+            return command;
+        });
+
+        DbMetadata metadata = new DbMetadata { BindByName = true, ParameterNamePrefix = "@" };
+        metadata.Init();
+        A.CallTo(() => dbProvider.Metadata).Returns(metadata);
+
+        StdAdoDelegate adoDelegate = new StdAdoDelegate();
+        adoDelegate.Initialize(new DelegateInitializationArgs
+        {
+            TablePrefix = "QRTZ_",
+            InstanceId = "one",
+            InstanceName = "validation",
+            TypeLoadHelper = new SimpleTypeLoadHelper(),
+            UseProperties = false,
+            InitString = "",
+            DbProvider = dbProvider
+        });
+
+        await adoDelegate.ValidateSchema(
+            new ConnectionAndTransactionHolder(A.Fake<DbConnection>(), A.Fake<DbTransaction>()),
+            CancellationToken.None);
+
+        commands.Select(command => command.CommandText).Should().Equal(
+            AdoConstants.AllTableNames.Select(table => $"SELECT 1 FROM QRTZ_{table} WHERE 1 = 0"),
+            "every table is probed for whether its name resolves, and none is read: a probe that reads rows "
+            + "waits behind a row another node holds locked, and times out on a schema that is complete");
     }
 
     /// <summary>The tables a script creates, without the configurable <c>QRTZ_</c> prefix.</summary>
