@@ -248,7 +248,8 @@ public sealed class SchemaValidationTest
     /// Before, any failure of the probe counted as the column missing, so a SQL Server timeout on a
     /// complete 4.x schema was refused as one 3.x made, and the message sent the reader to run a migration
     /// the database had already had (#4609). The probe fails every time here, as against a database that
-    /// stays unresponsive; a transient failure is retried first, as any other store call's is.
+    /// stays unresponsive, so the start fails with the message validation gives for a check the database
+    /// did not answer.
     /// </remarks>
     [TestCaseSource(nameof(FailuresThatAnswerNothing))]
     public async Task AProbeTheDatabaseDidNotAnswerIsNotTakenForAMissingColumn(Exception noAnswer)
@@ -262,13 +263,13 @@ public sealed class SchemaValidationTest
         };
         LocalTransactionJobStore store = Store(provider, nameof(AProbeTheDatabaseDidNotAnswerIsNotTakenForAMissingColumn), SchemaProvisioning.CreateIfMissing);
 
-        Exception failure;
+        SchedulerException failure;
         try
         {
             Func<Task> act = async () => await store.Initialize(
                 TestJobStores.Identity(instanceName: nameof(AProbeTheDatabaseDidNotAnswerIsNotTakenForAMissingColumn), instanceId: "one"));
 
-            failure = (await act.Should().ThrowAsync<Exception>(
+            failure = (await act.Should().ThrowAsync<SchedulerException>(
                 "a store that cannot tell whether its schema is complete has to refuse to start")).Which;
         }
         finally
@@ -278,10 +279,62 @@ public sealed class SchemaValidationTest
 
         MessagesOf(failure).Should().NotContain(message => message.Contains("was not created by Quartz 4.x"),
             "the database never said the column is missing, and the schema is the one the 4.x fresh-install script makes");
+        failure.Message.Should().Contain("did not complete").And.Contain("no migration is needed",
+            "provisioning's check of whose schema this is says what validation's says when the database does not answer");
         ChainOf(failure).Should().Contain(noAnswer,
             "the start fails with what the database did say, which is where the reader has to look next");
         MessagesOf(failure).Should().ContainMatch($"*QRTZ_{table}.{column}*",
             "and names what it was asking about when the database did not answer");
+    }
+
+    /// <summary>
+    /// A probe the database did not answer once is asked again, as any store call that failed for a
+    /// passing reason is, and provisioning goes on: a node whose probe lost a lock to a peer creating the
+    /// schema is not refused for it.
+    /// </summary>
+    /// <remarks>
+    /// The database is empty, so the probe that fails is the first one provisioning sends to ask whose
+    /// schema it has found. Before, the failure read as "no such table" and the round went on; now the
+    /// store runs the round again, so that table's probe is sent once more before anything is created.
+    /// </remarks>
+    [Test]
+    public async Task AProbeTheDatabaseDidNotAnswerOnceIsAskedAgainAndProvisioningGoesOn()
+    {
+        (string table, _, _) = AdoConstants.MigratedColumnNames[0];
+        string tableProbe = $"SELECT 1 FROM QRTZ_{table} WHERE 1 = 0";
+        bool creating = false;
+        int askedBeforeCreating = 0;
+        CountingDbProvider provider = new(new DbProvider("SQLite-Microsoft", database.ConnectionString), emulateBatches: false)
+        {
+            BeforeCommand = (sql, _, _) =>
+            {
+                creating |= sql.Contains("CREATE TABLE", StringComparison.OrdinalIgnoreCase);
+                if (sql != tableProbe || creating)
+                {
+                    return Task.CompletedTask;
+                }
+
+                askedBeforeCreating++;
+                return askedBeforeCreating == 1 ? Task.FromException(new SqliteException("database is locked", 5)) : Task.CompletedTask;
+            },
+        };
+        LocalTransactionJobStore store = Store(provider, nameof(AProbeTheDatabaseDidNotAnswerOnceIsAskedAgainAndProvisioningGoesOn), SchemaProvisioning.CreateIfMissing);
+
+        try
+        {
+            Func<Task> act = async () => await store.Initialize(
+                TestJobStores.Identity(instanceName: nameof(AProbeTheDatabaseDidNotAnswerOnceIsAskedAgainAndProvisioningGoesOn), instanceId: "one"));
+
+            await act.Should().NotThrowAsync("the database answered the second time, so provisioning creates the schema and validates it");
+        }
+        finally
+        {
+            await store.Shutdown();
+        }
+
+        int askedInARound = AdoConstants.MigratedColumnNames.Count(c => c.Table == table);
+        askedBeforeCreating.Should().Be(1 + askedInARound,
+            "the round the database did not answer is asked again in full, rather than the probe being read as \"no such table\"");
     }
 
     /// <summary>
