@@ -956,7 +956,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 var objectCount = await ExecuteWithoutLock<int>(conn => ValidateSchemaWithOptionalTables(conn, cancellationToken), cancellationToken).ConfigureAwait(false);
                 Logger.SchemaValidated(objectCount);
             }
-            catch (Exception ex) when (IsTransient(ex) || TransientErrorDetector.IsSqlServerCommandTimeout(ex))
+            catch (Exception ex) when (SaysNothingAboutTheSchema(ex))
             {
                 string error = "Database schema validation"
                                + (string.IsNullOrEmpty(TablePrefix) ? "" : $" under table prefix '{TablePrefix}'")
@@ -1309,11 +1309,13 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// </summary>
     /// <remarks>
     /// A table that is not there is not an answer to this question — that is the ordinary state of a
-    /// database waiting to be provisioned — so a table whose own probe fails is skipped rather than
-    /// counted. Deliberately not on the delegate: a delegate that owns tables of its own validates
-    /// them, and nothing about this decision improves for knowing about those. The statements take no
-    /// parameters, so they need nothing the delegate does to a command beyond the connection this
-    /// unit of work is on.
+    /// database waiting to be provisioned — so a table whose own probe says it is not there is skipped
+    /// rather than counted. A probe the database did not answer says neither, and ends the question
+    /// with that failure (<see cref="SaysNothingAboutTheSchema" />): read as "not there", a timeout on
+    /// a column of a complete 4.x schema refused it as one 3.x made (#4609). Deliberately not on the
+    /// delegate: a delegate that owns tables of its own validates them, and nothing about this
+    /// decision improves for knowing about those. The statements take no parameters, so they need
+    /// nothing the delegate does to a command beyond the connection this unit of work is on.
     /// </remarks>
     private async ValueTask<List<string>> MissingMigratedColumns(CancellationToken cancellationToken)
     {
@@ -1323,12 +1325,12 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
 
             foreach ((string table, string column, string tableProbe, string columnProbe) in MigratedColumnProbes)
             {
-                if (!await Resolves(conn, tableProbe).ConfigureAwait(false))
+                if (!await Resolves(conn, tableProbe, $"{TablePrefix}{table}").ConfigureAwait(false))
                 {
                     continue;
                 }
 
-                if (!await Resolves(conn, columnProbe).ConfigureAwait(false))
+                if (!await Resolves(conn, columnProbe, $"{TablePrefix}{table}.{column}").ConfigureAwait(false))
                 {
                     missing.Add($"{TablePrefix}{table}.{column}");
                 }
@@ -1336,7 +1338,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
 
             return missing;
 
-            async Task<bool> Resolves(ConnectionAndTransactionHolder holder, string probe)
+            async Task<bool> Resolves(ConnectionAndTransactionHolder holder, string probe, string name)
             {
                 try
                 {
@@ -1352,13 +1354,32 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                     await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
                     return true;
                 }
-                catch (Exception)
+                catch (Exception failure) when (SaysNothingAboutTheSchema(failure))
+                {
+                    // As a JobPersistenceException, so a transient failure is retried as any other
+                    // store call's is; a timeout fails the start with itself.
+                    throw new JobPersistenceException($"Unable to tell whether {name} exists: {failure.Message}", failure);
+                }
+                catch (Exception failure) when (!IsCallerCancellation(failure, cancellationToken))
                 {
                     return false;
                 }
             }
         }, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Whether a statement that asked whether a schema object exists failed without answering: the
+    /// database timed out, dropped the connection or was too busy, rather than saying the name does
+    /// not resolve.
+    /// </summary>
+    /// <remarks>
+    /// The store's own verdict on a transient failure, the application's included, and SQL Server's
+    /// command timeout besides, which that verdict leaves out because a write that timed out may have
+    /// committed. A probe writes nothing.
+    /// </remarks>
+    private bool SaysNothingAboutTheSchema(Exception failure)
+        => IsTransient(failure) || TransientErrorDetector.IsSqlServerCommandTimeout(failure);
 
     /// <summary>
     /// The sentence a database that came from 3.x needs, which is most of the databases that reach

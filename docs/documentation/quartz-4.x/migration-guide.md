@@ -1928,9 +1928,9 @@ paused while it holds no jobs, so the flag cannot live on `QRTZ_JOB_DETAILS`. 4.
 that every table it reads exists, including this one, so **the migration is mandatory even for a 3.x
 database that took every optional migration**.
 
-The startup check runs `SELECT 1` per table and `SELECT <column> … WHERE 1 = 0` for each column this
-migration adds to an existing table. A database that skipped the migration is refused before the
-scheduler starts, and the message names the column and this script. The check cannot see a column's
+The startup check runs `SELECT 1 … WHERE 1 = 0` per table and `SELECT <column> … WHERE 1 = 0` for each
+column this migration adds to an existing table. A database that skipped the migration is refused before
+the scheduler starts, and the message names the column and this script. The check cannot see a column's
 *type or width*: a hand-built column of the wrong shape starts cleanly, then fails on the first
 statement that binds it with a provider error. Run the script in full. If startup succeeded but a
 firing failed with a raw provider error, check the column definitions first.

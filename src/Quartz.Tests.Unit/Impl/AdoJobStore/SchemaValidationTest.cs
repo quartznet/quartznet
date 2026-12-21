@@ -27,6 +27,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 using Quartz.Impl.AdoJobStore;
+using Quartz.Impl.AdoJobStore.Common;
 
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
@@ -206,56 +207,88 @@ public sealed class SchemaValidationTest
     }
 
     /// <summary>
-    /// Runs <c>database/tables/tables_sqlite.sql</c>, the script the documentation tells a reader to
-    /// run, against the empty file.
+    /// Validation asks whether each table and each column is there without reading a row of any of them.
     /// </summary>
     /// <remarks>
-    /// The whole text goes to one command: SQLite's own parser splits it, which is the only splitter
-    /// that gets the <c>CREATE TRIGGER … BEGIN … END;</c> blocks right.
+    /// A probe that reads rows waits behind any row another node holds locked. On a clustered SQL Server
+    /// without READ_COMMITTED_SNAPSHOT, <c>SELECT 1 FROM QRTZ_JOB_DETAILS</c> did, until it timed out and
+    /// refused to start a node whose schema was complete (#4609). SQLite cannot hold one row locked against
+    /// a reader, so what is checked is the statements: <c>WHERE 1 = 0</c> is the plan every dialect answers
+    /// without reading a row.
     /// </remarks>
-    private void InstallSchemaFromFreshInstallScript()
+    [Test]
+    public async Task ValidationReadsNoRowOfAnyTable()
     {
-        string path = Path.Combine(RepositoryRoot.Find().FullName, "database", "tables", "tables_sqlite.sql");
+        InstallSchemaFromFreshInstallScript();
+        CountingDbProvider provider = new(new DbProvider("SQLite-Microsoft", database.ConnectionString), emulateBatches: false);
+        LocalTransactionJobStore store = Store(provider, nameof(ValidationReadsNoRowOfAnyTable), SchemaProvisioning.Validate);
 
-        Execute(File.ReadAllText(path));
-    }
-
-    private void Execute(string sql)
-    {
-        using SqliteConnection connection = new(database.ConnectionString);
-        connection.Open();
-
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.ExecuteNonQuery();
-    }
-
-    private async Task<IScheduler> GetScheduler(string schedulerName)
-    {
-        ServiceCollection services = new();
-        services.AddQuartz(q =>
+        try
         {
-            q.ConfigureScheduler(options =>
-            {
-                options.InstanceName = schedulerName;
-                options.InstanceId = "one";
-            });
+            await store.Initialize(TestJobStores.Identity(instanceName: nameof(ValidationReadsNoRowOfAnyTable), instanceId: "one"));
+        }
+        finally
+        {
+            await store.Shutdown();
+        }
 
-            // No ProvisionSchema(): SchemaProvisioning.Validate is the default, and validating what
-            // somebody else installed is the whole subject here.
-            q.UsePersistentStore(store => store.UseSqlite(SqliteFactory.Instance, database.ConnectionString));
-        });
+        List<string> statements = [.. provider.RoundTrips.SelectMany(roundTrip => roundTrip.Statements)];
+        statements.Should().Contain(AdoConstants.AllTableNames.Select(table => $"SELECT 1 FROM QRTZ_{table} WHERE 1 = 0"),
+            "every table is still probed, for whether its name resolves");
+        statements.Where(statement => statement.StartsWith("SELECT ", StringComparison.Ordinal)).Should().OnlyContain(
+            statement => statement.EndsWith(" WHERE 1 = 0", StringComparison.Ordinal),
+            "a probe that reads rows waits behind a row another node holds locked, and times out on a schema that is complete");
+    }
 
-        container = services.BuildServiceProvider();
+    /// <summary>
+    /// Provisioning refuses a schema 4.x did not create on the database's word that a column is not
+    /// there, never on a probe the database did not answer.
+    /// </summary>
+    /// <remarks>
+    /// Before, any failure of the probe counted as the column missing, so a SQL Server timeout on a
+    /// complete 4.x schema was refused as one 3.x made, and the message sent the reader to run a migration
+    /// the database had already had (#4609). The probe fails every time here, as against a database that
+    /// stays unresponsive; a transient failure is retried first, as any other store call's is.
+    /// </remarks>
+    [TestCaseSource(nameof(FailuresThatAnswerNothing))]
+    public async Task AProbeTheDatabaseDidNotAnswerIsNotTakenForAMissingColumn(Exception noAnswer)
+    {
+        InstallSchemaFromFreshInstallScript();
+        (string table, string column, _) = AdoConstants.MigratedColumnNames[0];
+        string columnProbe = $"SELECT {column} FROM QRTZ_{table} WHERE 1 = 0";
+        CountingDbProvider provider = new(new DbProvider("SQLite-Microsoft", database.ConnectionString), emulateBatches: false)
+        {
+            BeforeCommand = (sql, _, _) => sql == columnProbe ? Task.FromException(noAnswer) : Task.CompletedTask,
+        };
+        LocalTransactionJobStore store = Store(provider, nameof(AProbeTheDatabaseDidNotAnswerIsNotTakenForAMissingColumn), SchemaProvisioning.CreateIfMissing);
 
-        return await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        Exception failure;
+        try
+        {
+            Func<Task> act = async () => await store.Initialize(
+                TestJobStores.Identity(instanceName: nameof(AProbeTheDatabaseDidNotAnswerIsNotTakenForAMissingColumn), instanceId: "one"));
+
+            failure = (await act.Should().ThrowAsync<Exception>(
+                "a store that cannot tell whether its schema is complete has to refuse to start")).Which;
+        }
+        finally
+        {
+            await store.Shutdown();
+        }
+
+        MessagesOf(failure).Should().NotContain(message => message.Contains("was not created by Quartz 4.x"),
+            "the database never said the column is missing, and the schema is the one the 4.x fresh-install script makes");
+        ChainOf(failure).Should().Contain(noAnswer,
+            "the start fails with what the database did say, which is where the reader has to look next");
+        MessagesOf(failure).Should().ContainMatch($"*QRTZ_{table}.{column}*",
+            "and names what it was asking about when the database did not answer");
     }
 
     /// <summary>
     /// A database failure leaves the schema unknown, so validation must
     /// report the failure without recommending schema changes.
     /// </summary>
-    [TestCaseSource(nameof(ValidationFailures))]
+    [TestCaseSource(nameof(FailuresThatAnswerNothing))]
     public async Task AValidationTimeoutDoesNotRecommendSchemaChanges(DbException cause)
     {
         ServiceCollection services = new();
@@ -319,30 +352,98 @@ public sealed class SchemaValidationTest
             "because the original database failure must remain available for diagnosis");
     }
 
-    private static IEnumerable<TestCaseData> ValidationFailures()
+    /// <summary>
+    /// Runs <c>database/tables/tables_sqlite.sql</c>, the script the documentation tells a reader to
+    /// run, against the empty file.
+    /// </summary>
+    /// <remarks>
+    /// The whole text goes to one command: SQLite's own parser splits it, which is the only splitter
+    /// that gets the <c>CREATE TRIGGER … BEGIN … END;</c> blocks right.
+    /// </remarks>
+    private void InstallSchemaFromFreshInstallScript()
     {
-        yield return new TestCaseData(new SqlTimeoutException())
-            .SetName("SqlServerCommandTimeout");
+        string path = Path.Combine(RepositoryRoot.Find().FullName, "database", "tables", "tables_sqlite.sql");
 
-        yield return new TestCaseData(new WrappedTimeoutException())
-            .SetName("WrappedDatabaseTimeout");
-
-        yield return new TestCaseData(new SqliteException("database is locked", 5))
-            .SetName("SqliteDatabaseLocked");
+        Execute(File.ReadAllText(path));
     }
 
-    /// <summary>Every message in an exception chain, outermost first.</summary>
-    private static List<string> MessagesOf(Exception exception)
+    private void Execute(string sql)
     {
-        List<string> messages = [];
+        using SqliteConnection connection = new(database.ConnectionString);
+        connection.Open();
+
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private async Task<IScheduler> GetScheduler(string schedulerName)
+    {
+        ServiceCollection services = new();
+        services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options =>
+            {
+                options.InstanceName = schedulerName;
+                options.InstanceId = "one";
+            });
+
+            // No ProvisionSchema(): SchemaProvisioning.Validate is the default, and validating what
+            // somebody else installed is the whole subject here.
+            q.UsePersistentStore(store => store.UseSqlite(SqliteFactory.Instance, database.ConnectionString));
+        });
+
+        container = services.BuildServiceProvider();
+
+        return await container.GetRequiredService<ISchedulerFactory>().GetScheduler();
+    }
+
+    /// <summary>
+    /// A store built directly rather than by the container, so that a test can put a
+    /// <see cref="CountingDbProvider" /> between it and the database.
+    /// </summary>
+    private static LocalTransactionJobStore Store(CountingDbProvider provider, string schedulerName, SchemaProvisioning provisioning)
+    {
+        return new LocalTransactionJobStore(TestJobStores.Dependencies(
+            schedulerOptions: TestJobStores.SchedulerOptions(instanceName: schedulerName, instanceId: "one"),
+            storeOptions: TestJobStores.StoreOptions("validation", configure: options =>
+            {
+                options.SchemaProvisioning = provisioning;
+
+                // A transient failure is retried at once, so the cases that fail every time stay quick.
+                options.TransientRetryInterval = TimeSpan.Zero;
+            }),
+            dbProvider: provider,
+            driverDelegate: new SQLiteDelegate()));
+    }
+
+    /// <summary>
+    /// Failures of a statement that say nothing about whether what it asked for is there: SQL Server's
+    /// command timeout, which #4609 reported, a driver's timeout wrapped as Npgsql wraps it, and a SQLite
+    /// database too busy to answer.
+    /// </summary>
+    private static IEnumerable<TestCaseData> FailuresThatAnswerNothing()
+    {
+        yield return new TestCaseData(new SqlTimeoutException()).SetArgDisplayNames("SQL Server command timeout");
+        yield return new TestCaseData(new WrappedTimeoutException()).SetArgDisplayNames("wrapped timeout");
+        yield return new TestCaseData(new SqliteException("database is locked", 5)).SetArgDisplayNames("SQLite busy");
+    }
+
+    /// <summary>An exception chain, outermost first.</summary>
+    private static List<Exception> ChainOf(Exception exception)
+    {
+        List<Exception> chain = [];
 
         for (Exception? current = exception; current is not null; current = current.InnerException)
         {
-            messages.Add(current.Message);
+            chain.Add(current);
         }
 
-        return messages;
+        return chain;
     }
+
+    /// <summary>Every message in an exception chain, outermost first.</summary>
+    private static List<string> MessagesOf(Exception exception) => [.. ChainOf(exception).Select(current => current.Message)];
 
     private sealed class FailingValidationDelegate : StdAdoDelegate
     {
@@ -366,6 +467,10 @@ public sealed class SchemaValidationTest
         }
     }
 
+    /// <summary>
+    /// What SQL Server's driver throws for a command timeout, as Quartz reads it: error -2 among the
+    /// <c>Errors</c>, each with a <c>Number</c>.
+    /// </summary>
     private sealed class SqlTimeoutException : DbException
     {
         public SqlError[] Errors { get; } = [new SqlError(-2)];

@@ -176,8 +176,9 @@ or the flat key `quartz.jobStore.schemaProvisioning`:
 | `Validate` | **the default**; checks the tables and the columns 4.x added, and refuses to start if one is missing |
 | `CreateIfMissing` | runs the DDL for the configured database, then validates; `ProvisionSchema()` sets this |
 
-* `Validate` issues a `SELECT 1` against the store's tables and a `SELECT <column> … WHERE 1 = 0` for each
-  column 4.x added to a table 3.x already had, and names what is missing.
+* `Validate` issues a `SELECT 1 … WHERE 1 = 0` against the store's tables and a
+  `SELECT <column> … WHERE 1 = 0` for each column 4.x added to a table 3.x already had, and names what is
+  missing. Neither reads a row.
 * `CreateIfMissing` does not run the DDL if a table it needs exists but lacks a column it needs; that
   means the schema is not 4.x's.
 

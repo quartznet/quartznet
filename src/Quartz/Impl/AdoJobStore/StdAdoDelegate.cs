@@ -839,49 +839,66 @@ public partial class StdAdoDelegate : IDriverDelegate, IDbAccessor
         adoUtil.AddCommandParameter(cmd, paramName, paramValue, dataType, size);
     }
 
+    /// <summary>
+    /// The statements <see cref="ValidateSchema" /> asks with, the table prefix still its placeholder:
+    /// one for each table, and one for each column 4.x added to a table 3.x already had.
+    /// </summary>
+    /// <remarks>
+    /// <c>WHERE 1 = 0</c> on every one, a syntax every dialect takes and a plan every one of them
+    /// answers without reading a row: what is being asked is whether the name resolves, not what is
+    /// under it. A table probe that read the table used to wait behind any row another node held
+    /// locked, and on a clustered SQL Server without READ_COMMITTED_SNAPSHOT it timed out and refused
+    /// to start a node whose schema was complete (#4609).
+    /// </remarks>
+    private static readonly (string Table, string Probe)[] SchemaTableProbes =
+    [
+        .. AdoConstants.AllTableNames.Select(t =>
+            (t, $"SELECT 1 FROM {StdAdoConstants.TablePrefixSubst}{t} WHERE 1 = 0"))
+    ];
+
+    /// <inheritdoc cref="SchemaTableProbes" />
+    private static readonly (string Table, string Column, string Migration, string Probe)[] SchemaColumnProbes =
+    [
+        .. AdoConstants.MigratedColumnNames.Select(c =>
+            (c.Table, c.Column, c.Migration, $"SELECT {c.Column} FROM {StdAdoConstants.TablePrefixSubst}{c.Table} WHERE 1 = 0"))
+    ];
+
     /// <inheritdoc />
     public virtual async ValueTask<int> ValidateSchema(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken = default)
     {
-        foreach (var tableName in AdoConstants.AllTableNames)
+        foreach ((string tableName, string probe) in SchemaTableProbes)
         {
-            var targetTable = $"{tablePrefix}{tableName}";
-            var sql = $"SELECT 1 FROM {targetTable}";
-
             try
             {
-                using var cmd = PrepareCommand(conn, sql);
+                using var cmd = PrepareCommand(conn, ReplaceTablePrefix(probe));
                 await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                throw new JobPersistenceException($"Unable to query against table {targetTable}: " + ex.Message, ex);
+                throw new JobPersistenceException($"Unable to query against table {tablePrefix}{tableName}: " + ex.Message, ex);
             }
         }
 
-        // And the columns 4.x added to tables 3.x already had, one statement each so the failure names
-        // the column rather than leaving the reader to find it in the provider's own words. WHERE 1 = 0
-        // is a syntax every dialect takes and a plan every one of them answers without reading a row:
-        // what is being asked is whether the column resolves, not what is in it.
-        foreach ((string tableName, string columnName, string migration) in AdoConstants.MigratedColumnNames)
+        // One statement for each column, so the failure names the column rather than leaving the reader
+        // to find it in the provider's own words.
+        foreach ((string tableName, string columnName, string migration, string probe) in SchemaColumnProbes)
         {
-            var targetTable = $"{tablePrefix}{tableName}";
-            var sql = $"SELECT {columnName} FROM {targetTable} WHERE 1 = 0";
-
             try
             {
-                using var cmd = PrepareCommand(conn, sql);
+                using var cmd = PrepareCommand(conn, ReplaceTablePrefix(probe));
                 await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 throw new JobPersistenceException(
-                    $"Unable to query column {columnName} of table {targetTable}, which the schema migration"
+                    $"Unable to query column {columnName} of table {tablePrefix}{tableName},"
+                    + " which the schema migration"
                     + $" database/migrations/{string.Format(CultureInfo.InvariantCulture, migration, "<dialect>")}"
                     + $" adds: {ex.Message}", ex);
             }
         }
 
-        return AdoConstants.AllTableNames.Length + AdoConstants.MigratedColumnNames.Length;
+        return SchemaTableProbes.Length + SchemaColumnProbes.Length;
     }
 
     /// <summary>
