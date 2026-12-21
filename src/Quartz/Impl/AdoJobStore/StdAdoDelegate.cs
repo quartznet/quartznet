@@ -47,8 +47,9 @@ namespace Quartz.Impl.AdoJobStore;
 /// </summary>
 public partial class StdAdoDelegate : StdAdoConstants, IDriverDelegate, IDbAccessor, INextVersionDelegate
 {
-    private const string FileScanListenerName = "FILE_SCAN_LISTENER_NAME";
-    private const string DirectoryScanListenerName = "DIRECTORY_SCAN_LISTENER_NAME";
+    // Shared with the strings-mode reader, which reads a map naming either typed, as it is written.
+    private const string FileScanListenerName = StoredProperties.FileScanListenerName;
+    private const string DirectoryScanListenerName = StoredProperties.DirectoryScanListenerName;
 
     private static readonly char[] SqlLikeWildcardCharacters = { SqlLikeEscapeCharacter, '%', '_' };
 
@@ -57,6 +58,7 @@ public partial class StdAdoDelegate : StdAdoConstants, IDriverDelegate, IDbAcces
     private string instanceId = null!;
     private string schedName = null!;
     private bool useProperties;
+    private int jobDataReadAsStringsReported;
     private ITypeLoadHelper typeLoadHelper = null!;
     private AdoUtil adoUtil = null!;
     private readonly List<ITriggerPersistenceDelegate> triggerPersistenceDelegates = new List<ITriggerPersistenceDelegate>();
@@ -370,6 +372,27 @@ public partial class StdAdoDelegate : StdAdoConstants, IDriverDelegate, IDbAcces
         {
             return null;
         }
+
+        if (properties is StoredProperties stored)
+        {
+            // A map that names a scan listener was written typed whatever the setting (SerializeJobData),
+            // and the reader answered it typed: the read mirrors the write.
+            if (stored.TypedMap is { } typed)
+            {
+                return typed;
+            }
+
+            // Any other number or boolean in a map read as strings was written by a process with the
+            // setting off (#4582). It is read as its string, and that is said once per store, not per read.
+            if (stored.FirstConvertedKey is { } convertedKey && Interlocked.Exchange(ref jobDataReadAsStringsReported, 1) == 0)
+            {
+                logger.Warn(
+                    $"A job data map read as strings (UseProperties, quartz.jobStore.useProperties) holds entry '{convertedKey}' as a number or a boolean, " +
+                    "which only a process with the setting off writes; it is read as its string. " +
+                    "Every process over one store has to agree on the setting. Said once.");
+            }
+        }
+
         IDictionary map = ConvertFromProperty(properties);
         return map;
     }

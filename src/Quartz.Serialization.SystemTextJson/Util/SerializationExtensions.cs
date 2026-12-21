@@ -203,55 +203,57 @@ internal static class Utf8JsonWriterExtensions
 
         foreach (JsonProperty property in jsonElement.EnumerateObject())
         {
-            object? value;
-            switch (property.Value.ValueKind)
-            {
-                case JsonValueKind.String:
-                    value = property.Value.GetString();
-                    break;
-                case JsonValueKind.True:
-                    value = true;
-                    break;
-                case JsonValueKind.False:
-                    value = false;
-                    break;
-                case JsonValueKind.Null:
-                    value = null;
-                    break;
-                case JsonValueKind.Number:
-                    if (property.Value.TryGetInt32(out int intValue))
-                    {
-                        value = intValue;
-                    }
-                    else if (property.Value.TryGetInt64(out long longValue))
-                    {
-                        value = longValue;
-                    }
-                    else
-                    {
-                        value = property.Value.GetDouble();
-                    }
-                    break;
-                case JsonValueKind.Object:
-                    Dictionary<string, string>? stringMap = property.Value.Deserialize<Dictionary<string, string>>(options);
-
-                    // A blob Quartz.Serialization.Json wrote carries the type it wrote the map under,
-                    // because Json.NET names the type of any value an object-typed slot cannot. That is
-                    // metadata to the reader that wrote it, and it has to be metadata here too: handing
-                    // it back would put an assembly-qualified type name into the application's own key
-                    // space, under a name it never stored anything at (#3582).
-                    stringMap?.Remove(TypeMarker);
-                    value = stringMap;
-                    break;
-                default:
-                    throw new JsonException($"Unsupported value kind: {property.Value.ValueKind}");
-            }
-
-            result.Add(property.Name, value!);
+            result.Add(property.Name, ReadJobDataValue(property.Value, options)!);
         }
 
         result.ClearDirtyFlag();
         return result;
+    }
+
+    /// <summary>
+    /// One job data value as the typed reader hands it back: a string, a bool, an int, a long, a double,
+    /// null or a <c>Dictionary&lt;string, string&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    /// The strings-mode reader asks this too, for a map the store wrote typed (#4582).
+    /// </remarks>
+    internal static object? ReadJobDataValue(JsonElement value, JsonSerializerOptions options)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.String:
+                return value.GetString();
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            case JsonValueKind.Null:
+                return null;
+            case JsonValueKind.Number:
+                if (value.TryGetInt32(out int intValue))
+                {
+                    return intValue;
+                }
+
+                if (value.TryGetInt64(out long longValue))
+                {
+                    return longValue;
+                }
+
+                return value.GetDouble();
+            case JsonValueKind.Object:
+                Dictionary<string, string>? stringMap = value.Deserialize<Dictionary<string, string>>(options);
+
+                // A blob Quartz.Serialization.Json wrote carries the type it wrote the map under,
+                // because Json.NET names the type of any value an object-typed slot cannot. That is
+                // metadata to the reader that wrote it, and it has to be metadata here too: handing
+                // it back would put an assembly-qualified type name into the application's own key
+                // space, under a name it never stored anything at (#3582).
+                stringMap?.Remove(TypeMarker);
+                return stringMap;
+            default:
+                throw new JsonException($"Unsupported value kind: {value.ValueKind}");
+        }
     }
 
     internal static string GetPropertyName(this JsonSerializerOptions options, string propertyName)
