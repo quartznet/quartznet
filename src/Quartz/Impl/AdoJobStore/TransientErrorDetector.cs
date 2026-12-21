@@ -155,6 +155,22 @@ internal static class TransientErrorDetector
     }
 
     /// <summary>
+    /// Detects a SQL Server command timeout anywhere in the exception chain.
+    /// </summary>
+    internal static bool IsSqlServerCommandTimeout(Exception exception)
+    {
+        for (Exception? candidate = exception; candidate is not null; candidate = candidate.InnerException)
+        {
+            if (HasErrorNumber(candidate, static number => number == -2))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Whether the exception carries an error whose number <paramref name="match" /> accepts, on an <c>Errors</c>
     /// collection whose items have a <c>Number</c>: SQL Server's <c>SqlException</c>, and Firebird's
     /// <c>FbException</c>, which spells its error codes the same way.
