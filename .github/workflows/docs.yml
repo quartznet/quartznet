@@ -87,13 +87,14 @@ jobs:
       # The published branch is this build and nothing else: one commit with no parent, so a file deleted
       # here stops being served. A deploy committed on top of an old quartznet.github.io commit serves
       # whatever that commit holds as well. CNAME, which keeps the custom domain, and ads.txt come from
-      # docs/.vuepress/public like every other file at the site's root.
+      # docs/.vuepress/public like every other file at the site's root. master is quartznet.github.io's
+      # branch, the one its Pages setting publishes, not a branch of this repository.
       - name: Deploy
         working-directory: ./docs/.vuepress/dist
         run: |
-          git init --initial-branch=master .
+          git init .
           git config --global user.name "Quartz.NET"
           git config --global user.email "quartznet@quartz-scheduler.net"
           git add .
           git commit -m "Deploy Documentation"
-          git push --force https://${{secrets.DOC_DEPLOY_KEY}}:x-oauth-basic@github.com/quartznet/quartznet.github.io.git master
+          git push --force https://${{secrets.DOC_DEPLOY_KEY}}:x-oauth-basic@github.com/quartznet/quartznet.github.io.git HEAD:master
