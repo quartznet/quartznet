@@ -42,7 +42,7 @@ internal static class NodeVersions
     private static readonly Version LockFreeRoundsSince = new(4, 6);
 
     /// <summary>The release whose nodes fire nothing until their first check-in has succeeded (#4638).</summary>
-    private static readonly Version WaitsForFirstCheckInSince = new(4, 11);
+    private static readonly Version WaitsForFirstCheckInSince = new(4, 10, 1);
 
     /// <summary>
     /// Whether <paramref name="nodes" /> say which version their nodes run, so that a row without a stamp is a
