@@ -993,6 +993,14 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         await EnsureOptionalColumnsProbed(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Called by the QuartzScheduler to inform the <see cref="IJobStore" /> that the scheduler has started:
+    /// recovers what the last run left, and starts the misfire handler and, clustered, the check-in.
+    /// </summary>
+    /// <remarks>
+    /// Called again by the scheduler's next start when it throws, an override's own failure included. It leaves
+    /// nothing running when it throws, and stops what an earlier call left running before it starts anything.
+    /// </remarks>
     /// <seealso cref="IJobStore.SchedulerStarted(CancellationToken)" />
     public virtual async Task SchedulerStarted(
         CancellationToken cancellationToken = default)
@@ -1017,29 +1025,79 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         // started - keeps those loops from ever seeing an enlistment either.
         using IDisposable suppression = AmbientConnection.Suppress();
 
-        await EnsureOptionalColumnsProbed(cancellationToken).ConfigureAwait(false);
+        // An override that called this and then threw left everything below running: this call completed, and the
+        // failure was not its own to clean up after.
+        await StopWhatTheStartStarted().ConfigureAwait(false);
 
-        if (Clustered)
+        try
         {
-            clusterManager = new ClusterManager(this);
-            await clusterManager.Initialize().ConfigureAwait(false);
+            await EnsureOptionalColumnsProbed(cancellationToken).ConfigureAwait(false);
+
+            if (Clustered)
+            {
+                clusterManager = new ClusterManager(this);
+                await clusterManager.Initialize().ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    // Safe to run again when a start fails after it: it has committed by then, and this scheduler
+                    // fires nothing until its start has completed, so there is nothing new for it to undo.
+                    await RecoverJobs(cancellationToken).ConfigureAwait(false);
+                }
+                catch (SchedulerException se)
+                {
+                    Log.ErrorException("Failure occurred during job recovery: " + se.Message, se);
+                    throw new SchedulerConfigException("Failure occurred during job recovery.", se);
+                }
+            }
+
+            misfireHandler = new MisfireHandler(this);
+            misfireHandler.Initialize();
+            schedulerRunning = true;
         }
-        else
+        catch
         {
-            try
-            {
-                await RecoverJobs(cancellationToken).ConfigureAwait(false);
-            }
-            catch (SchedulerException se)
-            {
-                Log.ErrorException("Failure occurred during job recovery: " + se.Message, se);
-                throw new SchedulerConfigException("Failure occurred during job recovery.", se);
-            }
+            // The scheduler's next start calls this again, and would orphan a loop left running here: each owns a
+            // thread, a foreground one by default, that nothing would stop.
+            await StopWhatTheStartStarted().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Stops the misfire handler and the cluster manager an earlier <see cref="SchedulerStarted" /> left, each
+    /// whether it started in full or part-way.
+    /// </summary>
+    /// <remarks>
+    /// The node's check-in row stays, as it does when a node shuts down. Its peers recover it once the row lapses,
+    /// which finds nothing to recover: the scheduler has fired nothing.
+    /// </remarks>
+    private async Task StopWhatTheStartStarted()
+    {
+        schedulerRunning = false;
+
+        if (misfireHandler is { } handler)
+        {
+            misfireHandler = null;
+            await handler.Shutdown().ConfigureAwait(false);
         }
 
-        misfireHandler = new MisfireHandler(this);
-        misfireHandler.Initialize();
-        schedulerRunning = true;
+        if (clusterManager is { } manager)
+        {
+            clusterManager = null;
+            await manager.Shutdown().ConfigureAwait(false);
+
+            // The node stopped checking in, so the next start joins the cluster as any starting node does, under
+            // the state lock. As a later check-in it would find its row gone, once a peer had recovered it, and warn
+            // that a node still active had been recovered. A check-in that outlived the wait may yet be under way,
+            // and must not turn into a first one, which recovers this node's own firings.
+            if (manager.CheckInsEnded)
+            {
+                firstCheckIn = true;
+            }
+        }
     }
 
     // Set once ProbeForOptionalColumns has run to completion; until then the probe is
@@ -1372,14 +1430,16 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     {
         shutdown = true;
 
-        if (misfireHandler != null)
+        // Each read once: a start failing beside this clears the fields as it stops them, and both stopping one
+        // is harmless.
+        if (misfireHandler is { } handler)
         {
-            await misfireHandler.Shutdown().ConfigureAwait(false);
+            await handler.Shutdown().ConfigureAwait(false);
         }
 
-        if (clusterManager != null)
+        if (clusterManager is { } manager)
         {
-            await clusterManager.Shutdown().ConfigureAwait(false);
+            await manager.Shutdown().ConfigureAwait(false);
         }
 
         try
