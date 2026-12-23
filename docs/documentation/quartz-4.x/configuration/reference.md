@@ -222,7 +222,7 @@ services.AddQuartz(q => q.UsePersistentStore(store =>
 - **`MaxTransientRetries`**: transient means the driver's own `DbException.IsTransient`; a SQLSTATE in
   class `40` ("transaction rollback": a serialization failure or deadlock, whichever provider reports
   it), except `40002`, a deferred constraint violation that fails the same way every time; SQL Server's
-  transient error numbers; SQLite's busy and locked codes; or a timeout.
+  transient error numbers; SQLite's busy, locked and I/O error codes; or a timeout.
 - **`IsTransient`**: consulted first and only additive — `false` falls through to the built-in list, so
   it cannot stop a retry Quartz already makes. It receives the store's own exception; reach the driver's
   with `GetBaseException()`. There is no `quartz.*` key for a delegate.

@@ -61,7 +61,7 @@ internal static class TransientErrorDetector
                 || candidate is DbException { IsTransient: true }
                 || IsTransactionRollback(candidate)
                 || IsTransientSqlServerError(candidate)
-                || IsSqliteBusyOrLocked(candidate))
+                || IsTransientSqliteError(candidate))
             {
                 return true;
             }
@@ -340,15 +340,25 @@ internal static class TransientErrorDetector
 
     /// <summary>
     /// Whether the exception is a SQLite BUSY (error code 5) or LOCKED (error code 6) error, meaning
-    /// another connection holds the write lock and the operation is worth trying again.
+    /// another connection holds the write lock, or an IOERR (error code 10) error, meaning something
+    /// else kept SQLite from the file. Either way the operation is worth trying again.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// An I/O error is what a commit gets on Windows when another process, such as a virus scanner, holds
+    /// the rollback journal open for longer than SQLite waits to delete it. SQLite then rolls the
+    /// transaction back. In rare cases the commit has landed all the same, as when the other process
+    /// deletes the journal itself: the doubt a connection lost during a commit leaves too. A disk that is
+    /// really failing fails the retries as well, and the error is reported once they are used up.
+    /// </para>
+    /// <para>
     /// By reflection, for the same reason as the SQL Server numbers: Quartz references no SQLite
     /// driver. The two shipped ones spell the code differently — Microsoft.Data.Sqlite as an
     /// <c>int SqliteErrorCode</c>, System.Data.SQLite as a <c>ResultCode</c> enum — and neither
     /// reports the condition through <see cref="DbException.IsTransient" />.
+    /// </para>
     /// </remarks>
-    private static bool IsSqliteBusyOrLocked(Exception exception)
+    private static bool IsTransientSqliteError(Exception exception)
     {
         Type type = exception.GetType();
         if (type.Name is not "SqliteException" and not "SQLiteException")
@@ -362,14 +372,14 @@ internal static class TransientErrorDetector
 
         if (sqliteErrorCode is not null)
         {
-            return sqliteErrorCode.GetValue(exception) is 5 /* SQLITE_BUSY */ or 6 /* SQLITE_LOCKED */;
+            return sqliteErrorCode.GetValue(exception) is 5 /* SQLITE_BUSY */ or 6 /* SQLITE_LOCKED */ or 10 /* SQLITE_IOERR */;
         }
 
         PropertyInfo? resultCode = sqliteResultCodeProperties.GetOrAdd(
             type,
             static t => FindDriverProperty(t, "ResultCode"));
 
-        return resultCode?.GetValue(exception)?.ToString() is "Busy" or "Locked";
+        return resultCode?.GetValue(exception)?.ToString() is "Busy" or "Locked" or "IoErr";
     }
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo?> sqliteErrorCodeProperties = new();
