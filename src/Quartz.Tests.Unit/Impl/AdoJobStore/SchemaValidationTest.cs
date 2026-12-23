@@ -279,7 +279,7 @@ public sealed class SchemaValidationTest
 
         MessagesOf(failure).Should().NotContain(message => message.Contains("was not created by Quartz 4.x"),
             "the database never said the column is missing, and the schema is the one the 4.x fresh-install script makes");
-        failure.Message.Should().Contain("did not complete").And.Contain("no migration is needed",
+        failure.Message.Should().Contain("did not complete").And.Contain("nothing is known to be missing.",
             "provisioning's check of whose schema this is says what validation's says when the database does not answer");
         ChainOf(failure).Should().Contain(noAnswer,
             "the start fails with what the database did say, which is where the reader has to look next");
@@ -383,8 +383,11 @@ public sealed class SchemaValidationTest
             "because the operator needs to know which schema check failed");
 
         failure.Message.Should().Contain(
-            "nothing is known to be missing and no migration is needed",
+            "nothing is known to be missing.",
             "because the database failure prevents a schema assessment");
+
+        failure.Message.Should().NotContain("is needed",
+            "because a database that could not be opened may still have to be created, schema and all");
 
         failure.Message.Should().Contain("AdoJobStoreOptions.CommandTimeout",
             "because the operator may need to allow more time for validation");
