@@ -1354,7 +1354,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         string error = "Database schema validation"
                        + (string.IsNullOrEmpty(TablePrefix) ? "" : $" under table prefix '{TablePrefix}'")
                        + " did not complete: the database timed out or failed before it answered,"
-                       + " so nothing is known to be missing and no migration is needed."
+                       + " so nothing is known to be missing."
                        + " See the inner exception for the failed statement."
                        + " Check that the database is reachable and that nothing holds locks on the Quartz tables,"
                        + " or raise AdoJobStoreOptions.CommandTimeout (legacy key quartz.jobStore.commandTimeout)."
