@@ -7269,8 +7269,9 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// </summary>
     /// <remarks>
     /// An I/O error is what a commit gets on Windows when another process, such as a virus scanner, holds the
-    /// rollback journal open for longer than SQLite waits to delete it. SQLite rolls the transaction back before it
-    /// reports the error, so running it again is safe. A disk that is really failing fails the retries too, and the
+    /// rollback journal open for longer than SQLite waits to delete it. SQLite then rolls the transaction back. In
+    /// rare cases the commit has landed all the same, as when the other process deletes the journal itself: the doubt
+    /// a connection lost during a commit leaves too. A disk that is really failing fails the retries as well, and the
     /// error is reported once they are used up.
     /// </remarks>
     private static bool IsTransientSqliteError(Exception ex)
