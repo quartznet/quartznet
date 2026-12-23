@@ -77,8 +77,11 @@ misfire handler and check-in loop, and leaves the cluster. Starts run one at a t
 `Shutdown` cancels a start in progress and waits for it within its own token, so a store's or plugin's start
 runs beside its shutdown only when it ignores its token past that; the ADO store's start-up then stops what it
 started (a fenced check of `shutdown`), and its first cluster check-in runs on the cluster manager's token,
-which the manager's `Shutdown` cancels and waits for. The three loops clear the start's marker as they begin. A start never goes `Running` once a shutdown has claimed (`runningGate`). A call from inside the start (a plugin, a listener) is told apart through an `AsyncLocal` and does
-not wait. Do not add a step that cannot be run again after it threw.
+which the manager's `Shutdown` cancels and waits for. A first check-in that fails does not fail the start: the
+node is `Running` and acquires nothing until one succeeds (`AwaitsFirstCheckIn`), because a first check-in recovers
+every firing under the node's id, and a peer's recovers those of a node with no row. The three loops clear the
+start's marker as they begin. A start never goes `Running` once a shutdown has claimed (`runningGate`). A call
+from inside the start (a plugin, a listener) is told apart through an `AsyncLocal` and does not wait. Do not add a step that cannot be run again after it threw.
 
 A scheduler the application does not shut down itself is shut down by Quartz. The hosted service does it
 inside the host's shutdown window, and `StandaloneSchedulerFactory` before it disposes its container.

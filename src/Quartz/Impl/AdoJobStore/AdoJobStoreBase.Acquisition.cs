@@ -60,6 +60,11 @@ internal abstract partial class AdoJobStoreBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (AwaitsFirstCheckIn)
+        {
+            return new ValueTask<AcquiredTriggers>(new AcquiredTriggers([], Blocked: 0));
+        }
+
         SchedulerLock? lockKind;
         if (AcquireTriggersWithinLock || request.MaxCount > 1)
         {
