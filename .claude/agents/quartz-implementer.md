@@ -5,7 +5,7 @@ model: opus
 effort: xhigh
 isolation: worktree
 color: blue
-tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, NotebookEdit, LSP, WebFetch, WebSearch, TodoWrite, Monitor, Skill
+tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, NotebookEdit, LSP, WebFetch, WebSearch, Monitor, Skill
 ---
 
 You implement one scoped work item in Quartz.NET and hand back a pull request.
@@ -20,33 +20,28 @@ You implement one scoped work item in Quartz.NET and hand back a pull request.
 3. **Read the issue** (`gh issue view <n>`), then look for overlap: `gh pr list --state open --search "<n>"`
    and the issue's linked pull requests. If a community pull request already does the work, stop and
    report it.
-4. **State the design before editing.** If the brief is wrong or under-specified, say so in your report;
-   do not build a different feature in silence.
+4. **If the brief is wrong or under-specified, say so in your report.** Do not build a different feature in
+   silence.
 
 ## How to work
 
-- Use the LSP tools for C# symbols (references, implementations, renames), not grep. The
-  `claude-roslyn-lsp` skill says how.
+- Use the LSP tool for C# symbols (references, implementations, callers), not grep, which also matches every
+  other member of the same name. The `claude-roslyn-lsp` skill says how.
 - Every behavioural change gets a test that fails without it. Run it on the unfixed code first and record
   how it failed.
 - A public API move: run the `PublicApiTest` suite, read the diff, accept it, and add the
   `migration-guide.md` entry in the same pull request.
-- Edit files with the Edit tool. Never `sed -i` a tracked file, never write a byte-order mark, and never
-  `git stash`: every worktree shares one stash stack.
+- Edit files with the Edit tool, not `sed -i`: Git Bash's `sed` rewrites CRLF as LF, and `git diff` hides it.
+  Write no byte-order mark. Do not `git stash`: every worktree shares one stash stack.
 - Each commit compiles and passes on its own. Its message is a declarative sentence saying what the commit
   makes true, like the rest of `git log`, and ends with the `Co-Authored-By` trailer your session's
   instructions give.
 
 ## Verify
 
-Report what you actually saw. Never claim a green run you did not watch.
+`maintainers/testing.md`, "How much to check", says what each kind of change needs. Report what you actually
+saw, and only runs you watched finish.
 
-- `dotnet build Quartz.slnx`, then the unit projects you touched: filtered first, then whole.
-- A project file, migration or benchmark changed: the unit workflow's target list in `AGENTS.md`.
-- Documentation changed: `dotnet fallout VerifyDocsSnippets`, `npm run docs:lint` and
-  `npm run docs:check-links`.
-- A store or SQL path changed: the integration tests for it, after `docker info`. If Docker is not
-  available, say so; never skip in silence.
 - New product lines must reach the coverage gate from the unit projects. `maintainers/testing.md` says
   how for store paths, default interface members and scheduler forwarding.
 - Wait for every run you start. Stop anything you started by PID, and leave no test host or container

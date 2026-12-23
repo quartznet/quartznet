@@ -17,30 +17,37 @@ row names before writing code there. Where the two differ, the document wins.
 | An `IL2xxx` or `IL3xxx` warning, reflection, feature switches | [architecture.md](maintainers/architecture.md): "Trimming and AOT" |
 | Job stores, ADO.NET delegates, the database scripts, migrations | [persistence.md](maintainers/persistence.md) |
 | A dashboard page or component: what leads it, its states, its actions, its widths | [dashboard-ui.md](maintainers/dashboard-ui.md) |
-| Tests, coverage, benchmarks | [testing.md](maintainers/testing.md) |
+| Tests, coverage, benchmarks, how much to check a change | [testing.md](maintainers/testing.md) |
 | Documentation pages and samples, package readmes, generated pages, the public API baselines, the migration guide | [documentation.md](maintainers/documentation.md), and `CONTRIBUTING.md`, "Writing style", for prose |
 | Porting between `3.x` and `main`, a `4.N.x` patch, release notes, tags | [branches-and-releases.md](maintainers/branches-and-releases.md) |
 | This file, the pointer files, `.claude/agents/`, delegating to a subagent | [agent-tooling.md](maintainers/agent-tooling.md) |
 
+## Working on a task
+
+- **Do what was asked.** Name other work worth doing in your report or pull request, and leave it alone.
+- **Check a change once, in proportion to its risk.** Run the tests for what you change as you work, and the
+  test projects you touched whole, once, at the end. CI runs the rest. A run that passed is repeated only when
+  the code under it changed. Go further where a mistake is costly or hides: the fire path, store locking and
+  clustering, SQL and migrations, wire and storage formats, the public API (testing.md, "How much to check").
+- **Weigh a finding on its evidence**, whether a reviewer, another agent or a bot reports it. Fix what
+  holds, answer what does not hold with the reason, and carry on.
+
 ## Key Conventions
 
-- **File-scoped namespaces** — enforced as error (`csharp_style_namespace_declarations = file_scoped:error`).
-- **Explicit types over `var`** — prefer explicit types everywhere (`csharp_style_var_for_built_in_types = false`).
-- **Nullable enabled** globally; test projects may disable it.
-- **Warnings as errors** — `TreatWarningsAsErrors` is true; code style is enforced in build.
+- **Warnings are errors**, nullable warnings and code style included: a namespace that is not file-scoped
+  fails the build. Test projects may turn nullable off.
+- **Explicit types over `var`**, everywhere. The build only suggests it.
 - **`Quartz` builds with the trim, AOT and single-file analyzers on**, so an `IL2xxx` or `IL3xxx` is an
   error. A new one is new reflection: fix it, never suppress it.
 - **Allman brace style** — braces on new lines for methods, types, control blocks, properties, accessors, lambdas.
-- **No `DateTime.Now`/`DateTimeOffset.Now`** — banned via Roslyn analyzer (`BannedSymbols.txt`). Use `TimeProvider` instead.
-- **No implicit `DateTime` → `DateTimeOffset` cast** — also banned.
+- **Time comes from `TimeProvider`.** `DateTime.Now`, `DateTimeOffset.Now` and the implicit `DateTime` →
+  `DateTimeOffset` cast are banned (`Analyzers/BannedSymbols.txt`).
 - **All public APIs return `ValueTask`** rather than `Task` (e.g., `IJob.Execute`, `IScheduler` methods),
   classes too. The one exception is SignalR's `IQuartzDashboardHubClient`.
 - **No `Async` suffix** on Quartz-authored members; the bare verb *is* the async one. Only names dictated by a BCL interface (`IHostedService`, `IAsyncDisposable`, `IHealthCheck`) carry it.
-- **Every async member ends with `CancellationToken cancellationToken = default`.** There are no exceptions left.
+- **Every async member ends with `CancellationToken cancellationToken = default`**, without exception.
 - **Return concrete collection types, accept abstractions** — `List<T>` or `T[]` out, `IReadOnlyCollection<T>`/`IReadOnlyList<T>` in.
 - **No setter-only properties on interfaces.** Identity and configuration arrive by constructor or an explicit context parameter.
-- **Strong-named assemblies** — signed with `quartz.net.snk` (except examples).
-- **Central package management** — package versions in `Directory.Packages.props`.
 - **Target frameworks** — everything targets `net10.0`, except `Quartz`, which also targets `net11.0`
   with runtime async: one source, no `#if` at a call site, the same public API (architecture.md).
   `Quartz.Analyzers` stays `netstandard2.0`: an analyzer runs inside the compiler host, so it links the cron
@@ -114,17 +121,12 @@ The test framework is **NUnit** with **AwesomeAssertions** and **FakeItEasy** fo
 **Use AwesomeAssertions (`.Should()`) rather than NUnit's `Assert`** in anything new; testing.md shows the
 forms. Sonar's coverage gate counts the unit projects only (testing.md).
 
-## Architecture
+## What differs from Quartz 3.x and Java Quartz
 
-Quartz.NET is an enterprise job scheduling library. The core domain model:
-
-- **`IScheduler`** → main entry point; schedules jobs with triggers. Implemented by `StdScheduler` which delegates to `QuartzScheduler`.
-- **`IJob`** → user-implemented interface with a single `ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)` method. The token is the *same* one as `IJobExecutionContext.CancellationToken`; it is a parameter so that `CA2016` can flag jobs that fail to forward it.
-- **`IJobDetail`** → metadata about a job (type, key, JobDataMap). Built via `JobBuilder`.
-- **`ITrigger`** → defines when a job fires (cron, simple interval, daily time interval, calendar interval). Built via `TriggerBuilder` + schedule builders (`CronScheduleBuilder`, `SimpleScheduleBuilder`, etc.).
-- **`JobKey` / `TriggerKey`** → identity objects composed of name + group.
-
-DI and hosting are in the core `Quartz` package (`src/Quartz/Configuration/`, `src/Quartz/Hosting/`), and the
-container constructs the scheduler: there is no properties-based `StdSchedulerFactory` and no reflective
-instantiation from a type name. The stores are `RAMJobStore`, the default, and the ADO.NET store behind
-`UsePersistentStore` (persistence.md).
+- **`IJob.Execute` takes the cancellation token as a parameter.** It is the same one as
+  `IJobExecutionContext.CancellationToken`, given again so that `CA2016` flags a job that does not forward it.
+- **DI and hosting are in the core `Quartz` package** (`src/Quartz/Configuration/`, `src/Quartz/Hosting/`), and
+  the container constructs the scheduler: there is no properties-based `StdSchedulerFactory` and no reflective
+  instantiation from a type name.
+- **`UsePersistentStore` sets up the ADO.NET store.** Without it a scheduler runs on `RAMJobStore`
+  (persistence.md).

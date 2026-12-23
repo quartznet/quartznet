@@ -15,7 +15,7 @@ through a file that exists only to route them to it:
 
 | File | Exists for |
 |---|---|
-| `CLAUDE.md` | Claude Code, which does not read `AGENTS.md` (anthropics/claude-code#6235). It imports `AGENTS.md` with `@AGENTS.md` |
+| `CLAUDE.md` | Claude Code, which reads `AGENTS.md` by itself only where there is no `CLAUDE.md`, and [not in every session](https://code.claude.com/docs/en/memory#agents-md). It imports `AGENTS.md` with `@AGENTS.md` |
 | `.github/copilot-instructions.md` | Copilot in Visual Studio and JetBrains, which read that path only and have no `AGENTS.md` support |
 | `.gemini/settings.json` | Gemini CLI, whose context file is `GEMINI.md` until `context.fileName` names another |
 | `.aider.conf.yml` | Aider, which loads no instruction file on its own; `read:` puts this one in every session |
@@ -35,7 +35,8 @@ instruction files: no tool loads them unasked, and the 32,768-byte budget does n
 ## Agent definitions
 
 `.claude/agents/` holds the Claude Code subagents for this repository. Each one loads `CLAUDE.md`, and so
-`AGENTS.md`, when it starts, and reads the topic documents its task needs.
+`AGENTS.md`, when it starts, and reads the topic documents its task needs. `quartz-ui-verifier` is the
+exception: it sets `omitClaudeMd`, so its definition says everything it has to know.
 
 | Agent | Model, effort | Works in | Hands back |
 |---|---|---|---|
@@ -72,6 +73,11 @@ pushed or merged before Opus has read it.
   the code review: what renders, and its look and feel and UX. It merges after both pass.
 - **A grunt's branch is validated before it leaves the machine.** Run `quartz-reviewer` on
   `git diff <base>..<branch>`, or read a short diff yourself. Then push it and open the pull request.
+- **Each thing is proved once.** The author shows that the new tests fail on the unfixed code and that the
+  suites pass. The reviewer reads that evidence and runs only what a doubt needs. The browser check covers what
+  only a browser shows. CI covers the other platforms and databases.
+- **The caller weighs each finding on its evidence**, and checks it against the code before acting on it. A
+  finding that does not hold is answered with the reason and does not hold up the merge.
 
 ## Delegating
 
@@ -85,5 +91,3 @@ pushed or merged before Opus has read it.
   image name. A run left behind holds the worktree and its containers.
 - **Review is separate from implementation.** An implementer or backporter opens the pull request, a grunt
   commits for the caller to push, `quartz-reviewer` validates either, and merging stays with the caller.
-- **Definitions load when a session starts.** Claude Code picks up an edit to an existing file; a
-  session that started before `.claude/agents/` existed needs a restart.
