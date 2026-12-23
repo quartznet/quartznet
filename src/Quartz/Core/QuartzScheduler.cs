@@ -383,7 +383,9 @@ public class QuartzScheduler :
     /// <see cref="IJobStore.SchedulerStarted" />, then each plugin's <see cref="ISchedulerPlugin.Start" /> in order.
     /// A start after one that failed continues from the step that failed, and runs none that completed. A start
     /// that comes once the first has completed, or while it is in progress, tells the store the scheduler resumed
-    /// instead, and a first start that fails after another has overlapped it is not continued.
+    /// instead, and a first start that fails after another has overlapped it is not continued. A shutdown during the
+    /// first start, which a listener or a plugin can call from inside it, ends that start before its next step with an
+    /// <see cref="OperationCanceledException" />.
     /// </remarks>
     public virtual async Task Start(CancellationToken cancellationToken = default)
     {
@@ -458,6 +460,7 @@ public class QuartzScheduler :
     /// </remarks>
     private async Task ContinueFirstStart(CancellationToken cancellationToken)
     {
+        ThrowIfShutDownWhileStarting();
         if (jobStoreStarted)
         {
             // Not started again, but a standby since the failed start has told it that the scheduler paused.
@@ -469,10 +472,24 @@ public class QuartzScheduler :
             jobStoreStarted = true;
         }
 
+        ThrowIfShutDownWhileStarting();
         while (pluginsStarted < resources.SchedulerPlugins.Count)
         {
             await resources.SchedulerPlugins[pluginsStarted].Start(cancellationToken).ConfigureAwait(false);
             pluginsStarted++;
+            ThrowIfShutDownWhileStarting();
+        }
+    }
+
+    /// <summary>
+    /// Ends a first start once a shutdown has begun: it has told the store and the plugins to shut down, or is about
+    /// to, and nothing would stop what a later step started.
+    /// </summary>
+    private void ThrowIfShutDownWhileStarting()
+    {
+        if (shuttingDown || closed)
+        {
+            throw new OperationCanceledException("The Scheduler was shut down while it was starting.");
         }
     }
 

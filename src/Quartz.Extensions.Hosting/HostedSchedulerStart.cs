@@ -148,7 +148,7 @@ internal static class HostedSchedulerStart
     /// Whether the scheduler is shut down, or shutting down: the application stopped it, and no start of it
     /// can succeed.
     /// </summary>
-    private static bool IsShutDown(IScheduler scheduler)
+    internal static bool IsShutDown(IScheduler scheduler)
     {
         return scheduler.IsShutdown || scheduler is StdScheduler { sched.IsShuttingDown: true };
     }

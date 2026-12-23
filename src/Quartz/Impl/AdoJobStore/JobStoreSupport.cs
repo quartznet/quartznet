@@ -1029,14 +1029,19 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         // failure was not its own to clean up after.
         await StopWhatTheStartStarted().ConfigureAwait(false);
 
+        Exception? checkInFailure = null;
         try
         {
+            // Before anything waits: a start that overlaps this one sets the scheduling loop going meanwhile, and
+            // the cluster manager is what holds it back until the node has checked in.
+            ClusterManager? starting = Clustered ? new ClusterManager(this) : null;
+            clusterManager = starting;
+
             await EnsureOptionalColumnsProbed(cancellationToken).ConfigureAwait(false);
 
-            if (Clustered)
+            if (starting is not null)
             {
-                clusterManager = new ClusterManager(this);
-                await clusterManager.Initialize().ConfigureAwait(false);
+                checkInFailure = await starting.Initialize().ConfigureAwait(false);
             }
             else
             {
@@ -1064,7 +1069,23 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             await StopWhatTheStartStarted().ConfigureAwait(false);
             throw;
         }
+
+        if (checkInFailure is not null)
+        {
+            // Listeners otherwise learn that a database is down from the acquisition that fails, and none is
+            // attempted yet. Last, so that a slow listener holds up no check-in and one that shuts the scheduler
+            // down stops both loops: a shutdown does not wait for this start.
+            const string message = "The first check-in to the cluster failed, so this scheduler fires nothing until one succeeds.";
+            SchedulerException error = checkInFailure as SchedulerException ?? new JobPersistenceException(message, checkInFailure);
+            await schedSignaler.NotifySchedulerListenersError(message, error, cancellationToken).ConfigureAwait(false);
+        }
     }
+
+    /// <summary>
+    /// Whether this node has started and not checked in to the cluster yet, and so acquires nothing. A store that was
+    /// never started has no check-in to wait for.
+    /// </summary>
+    private bool AwaitsFirstCheckIn => clusterManager is { HasCheckedIn: false };
 
     /// <summary>
     /// Stops the misfire handler and the cluster manager an earlier <see cref="SchedulerStarted" /> left, each
@@ -4667,6 +4688,13 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         Dictionary<string, int?>? executionLimits,
         CancellationToken cancellationToken = default)
     {
+        if (AwaitsFirstCheckIn)
+        {
+            // The first check-in recovers every firing under this node's id as one its last run left, so there
+            // must be none of this run's when it succeeds.
+            return Task.FromResult<IReadOnlyCollection<IOperableTrigger>>(Array.Empty<IOperableTrigger>());
+        }
+
         string? lockName;
         if (AcquireTriggersWithinLock || maxCount > 1)
         {
