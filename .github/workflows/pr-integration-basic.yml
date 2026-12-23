@@ -21,6 +21,7 @@ on:
     branches:
       - main
       - '3.x'
+      - '4.10.x'
     paths:
       - '**/*'
       - '!docs/**/*'
