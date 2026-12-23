@@ -254,7 +254,7 @@
   -->
   <ItemGroup Label="Dependency floors">
     <!--
-      Quartz.Aspire.Hosting's one dependency, and the only Aspire id that is a floor: the example's Aspire
+      What Quartz.Aspire.Hosting is built on, and the only Aspire id that is a floor: the example's Aspire
       packages above stay on $(AspireVersion). 13.6.5 is the lowest release outside GHSA-f7vh-h5g3-7jrh,
       which covers every Aspire.Hosting below it. It also resolves MessagePack 2.5.307 on its own, past
       GHSA-qhrr-8q5h-9q3h, so neither project names MessagePack any more.
@@ -362,6 +362,13 @@
     <PackageVersion Include="Weasel.Postgresql" Version="[9.39.0, 11.0.0)" />
     <PackageVersion Include="Weasel.Sqlite" Version="[9.39.0, 11.0.0)" />
     <PackageVersion Include="Weasel.SqlServer" Version="[9.39.0, 11.0.0)" />
+    <!--
+      Named by Quartz.Aspire.Hosting, which reads no YAML: Aspire.Hosting 13.6.5 asks for 18.1.0, as 17.0.2
+      still does, under GHSA-r5w3-c3gf-w53h, and a direct reference patches a consumer's graph as well as ours.
+      18.1.2 is the version that fixed it. The reference can go when the Aspire.Hosting floor asks for a fixed
+      one. Quartz.Examples.AspNetCore names it for the 16.3.0 that NSwag.AspNetCore brings.
+    -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!--
