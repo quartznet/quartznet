@@ -677,7 +677,8 @@ internal abstract partial class AdoJobStoreBase
         Guid? requestorId = null,
         CancellationToken cancellationToken = default)
     {
-        for (int failures = 0; !shutdown; failures++)
+        int failures = 0;
+        while (!shutdown)
         {
             try
             {
@@ -710,6 +711,8 @@ internal abstract partial class AdoJobStoreBase
             {
                 Logger.RetryInLocalTransactionLockFailed(e.Message, e);
             }
+
+            failures++;
 
             // retry every N seconds (the db connection must be failed)
             await Task.Delay(DbRetryInterval, timeProvider, cancellationToken).ConfigureAwait(false);
