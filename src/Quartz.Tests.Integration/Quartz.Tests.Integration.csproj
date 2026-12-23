@@ -9,6 +9,7 @@
   <ItemGroup>
     <EmbeddedResource Include="**\TestData\*" />
     <Compile Include="..\Quartz.Tests.Unit\TestConstants.cs" />
+    <Compile Include="..\Quartz.Tests.Unit\Impl\AdoJobStore\StoreThreads.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
     <!-- The migration test validates SQL scripts, which do not vary by target framework, so it

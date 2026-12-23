@@ -16,7 +16,10 @@ internal sealed class ClusterManager
 
     private readonly JobStoreSupport jobStoreSupport;
 
-    /// <summary>The loop's thread, and the loop: <see langword="null" /> until the first check-in has run.</summary>
+    /// <summary>
+    /// The loop's thread, and the loop: <see langword="null" /> until the first check-in has run, and for good when a
+    /// shutdown came before that.
+    /// </summary>
     private QueuedTaskScheduler? taskScheduler;
     private readonly CancellationTokenSource cancellationTokenSource;
     private Task? task;
@@ -87,11 +90,7 @@ internal sealed class ClusterManager
             log.Warn($"The first check-in of this scheduler instance ({jobStoreSupport.InstanceId}) failed, so it fires nothing until one succeeds.");
         }
 
-        string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
-
-        taskScheduler = new QueuedTaskScheduler(threadCount: 1, threadPriority: ThreadPriority.AboveNormal, threadName: threadName, useForegroundThreads: !jobStoreSupport.MakeThreadsDaemons);
-        dispatch = Task.Factory.StartNew(() => Run(cancellationTokenSource.Token), cancellationTokenSource.Token, TaskCreationOptions.HideScheduler, taskScheduler);
-        task = dispatch.Unwrap();
+        StartLoop();
         return failure;
     }
 
@@ -114,6 +113,43 @@ internal sealed class ClusterManager
         return loopToken.IsCancellationRequested && dispatch?.Status is TaskStatus.Created or TaskStatus.WaitingToRun;
     }
 
+    /// <summary>
+    /// Creates the loop's thread and starts the loop on it, unless <see cref="Shutdown" /> has run.
+    /// </summary>
+    /// <remarks>
+    /// A shutdown during the first check-in finds no thread to stop and does not wait for the check-in, so it is
+    /// seen here. The thread is published and the token then read, with a full fence between them, as
+    /// <see cref="Shutdown" /> cancels the token and then reads the thread: one of the two always stops it, and both
+    /// stopping it is harmless.
+    /// </remarks>
+    private void StartLoop()
+    {
+        if (cancellationTokenSource.IsCancellationRequested)
+        {
+            return;
+        }
+
+        string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
+
+        QueuedTaskScheduler thread = new QueuedTaskScheduler(threadCount: 1, threadPriority: ThreadPriority.AboveNormal, threadName: threadName, useForegroundThreads: !jobStoreSupport.MakeThreadsDaemons);
+        Interlocked.Exchange(ref taskScheduler, thread);
+        if (cancellationTokenSource.IsCancellationRequested)
+        {
+            thread.Dispose();
+            return;
+        }
+
+        try
+        {
+            dispatch = Task.Factory.StartNew(() => Run(cancellationTokenSource.Token), cancellationTokenSource.Token, TaskCreationOptions.HideScheduler, thread);
+            task = dispatch.Unwrap();
+        }
+        catch (TaskSchedulerException) when (cancellationTokenSource.IsCancellationRequested)
+        {
+            // A shutdown disposed the thread after the look above, and a disposed one takes no loop.
+        }
+    }
+
     /// <remarks>
     /// Safe on a manager whose <see cref="Initialize" /> threw or is still running: there may be no thread or loop
     /// to stop then.
@@ -122,6 +158,8 @@ internal sealed class ClusterManager
     {
         cancellationTokenSource.Cancel();
 
+        // Pairs with the fence in StartLoop, which says why.
+        Interlocked.MemoryBarrier();
         taskScheduler?.Dispose();
 
         if (task is null)

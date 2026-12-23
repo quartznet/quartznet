@@ -762,8 +762,9 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                         throw new NoSuchDelegateException("Couldn't instantiate delegate: " + e.Message, e);
                     }
                 }
+
+                return driverDelegate;
             }
-            return driverDelegate;
         }
     }
 
@@ -828,6 +829,25 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
 
         typeLoadHelper = loadHelper;
         schedSignaler = signaler;
+
+        if (shutdown)
+        {
+            // A container that holds the store as a singleton gives it to the scheduler it builds after a shutdown.
+            // Only what would mislead that scheduler is reset; the rest of the store is as the last run left it.
+            // The last run's cluster manager has checked in, and would hold no acquisition back.
+            await StopWhatTheStartStarted().ConfigureAwait(false);
+
+            // The delegate writes fired triggers under the instance id it was created with, which can be another now.
+            // The probe follows it, as the delegate holds what the probe found.
+            lock (this)
+            {
+                driverDelegate = null!;
+            }
+            optionalColumnsProbed = false;
+
+            // Left set, it would refuse the start and the completions.
+            shutdown = false;
+        }
 
         if (Delegate is SQLiteDelegate && LockHandler is not SQLiteSemaphore)
         {
@@ -1000,6 +1020,8 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// <remarks>
     /// May be called again, by the scheduler's next start, when it throws, an override's own failure included. It
     /// leaves nothing running when it throws, and stops what an earlier call left running before it starts anything.
+    /// A <see cref="Shutdown" /> does not wait for it. One that comes before both loops run ends it with an
+    /// <see cref="OperationCanceledException" />, and a later one finds the loops and stops them.
     /// </remarks>
     /// <seealso cref="IJobStore.SchedulerStarted(CancellationToken)" />
     public virtual async Task SchedulerStarted(
@@ -1039,6 +1061,8 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
 
             await EnsureOptionalColumnsProbed(cancellationToken).ConfigureAwait(false);
 
+            // Before the first check-in, which would write the row of a node that has left, and the recovery.
+            ThrowIfShutDownWhileStarting();
             if (starting is not null)
             {
                 checkInFailure = await starting.Initialize().ConfigureAwait(false);
@@ -1058,8 +1082,12 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                 }
             }
 
+            // Before the misfire handler, whose first pass would run over a closed store, and again once it can be
+            // found by a shutdown that comes in between.
+            ThrowIfShutDownWhileStarting();
             misfireHandler = new MisfireHandler(this);
             misfireHandler.Initialize();
+            ThrowIfShutDownWhileStarting();
             schedulerRunning = true;
         }
         catch
@@ -1118,6 +1146,24 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             {
                 firstCheckIn = true;
             }
+        }
+    }
+
+    /// <summary>
+    /// Ends a start-up whose store has been shut down, so that <see cref="SchedulerStarted" /> stops what it started.
+    /// </summary>
+    /// <remarks>
+    /// The scheduler looks for a shutdown between the steps of its start, and this whole start-up is one of them.
+    /// The start-up assigns each loop before the fence here and reads the flag after it; <see cref="Shutdown" /> sets
+    /// the flag before its own fence and reads the loops after it. One of the two always sees the other, and a loop
+    /// that both stop is stopped once.
+    /// </remarks>
+    private void ThrowIfShutDownWhileStarting()
+    {
+        Interlocked.MemoryBarrier();
+        if (shutdown)
+        {
+            throw new OperationCanceledException(Core.QuartzScheduler.ShutDownWhileStarting);
         }
     }
 
@@ -1450,6 +1496,10 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     public virtual async Task Shutdown(CancellationToken cancellationToken = default)
     {
         shutdown = true;
+
+        // Pairs with the fence in ThrowIfShutDownWhileStarting: a start-up beside this finds the flag, or has left its
+        // loops where the reads below find them.
+        Interlocked.MemoryBarrier();
 
         // Each read once: a start failing beside this clears the fields as it stops them, and both stopping one
         // is harmless.
