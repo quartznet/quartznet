@@ -103,7 +103,8 @@ BenchmarkDotNet.Artifacts
 
 *.received.*
 
-# Claude Code: the subagent definitions are shared (maintainers/agent-tooling.md); everything else under
-# .claude/ is one machine's: local settings, agent worktrees, scratch files.
+# Claude Code: the subagent definitions and the deny rules are shared (maintainers/agent-tooling.md);
+# everything else under .claude/ is one machine's: local settings, agent worktrees, scratch files.
 /.claude/*
 !/.claude/agents/
+!/.claude/settings.json

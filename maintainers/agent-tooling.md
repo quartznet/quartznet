@@ -48,6 +48,10 @@ exception: it sets `omitClaudeMd`, so its definition says everything it has to k
 | `quartz-ci-triage` | Sonnet, high | Read-only | A diagnosis of a failing check, or a recommendation on a dependency bump |
 | `quartz-ui-verifier` | Opus, medium | Report-only | What the dashboard renders in a browser against an exact checklist, and how it looks and feels |
 
+**The Roslyn plugin's MCP tools stay out of an agent's `tools`.** An agent shares its caller's MCP servers,
+and that server works in the directory the caller started in. From an agent's own worktree, a rename would
+change the caller's checkout.
+
 ## Who decides, who executes
 
 **Opus decides and validates; Sonnet carries out what is already decided.** A Sonnet agent saves usage
@@ -87,8 +91,19 @@ pushed or merged before Opus has read it.
   `HEAD`; the agent resets to the sha it is given.
 - **The brief is the agent's only context** beyond `AGENTS.md`: the issue, the base, the scope, the
   files to stay out of, and what is already decided.
-- **No `git stash`.** Every worktree of a clone shares one stash stack.
+- **No `git stash`.** Every worktree of a clone shares one stash stack, so a pop can take another session's
+  changes.
 - **An agent waits for every test run it starts**, and stops a process it started by PID, never by
   image name. A run left behind holds the worktree and its containers.
 - **Review is separate from implementation.** An implementer or backporter opens the pull request, a grunt
   commits for the caller to push, `quartz-reviewer` validates either, and merging stays with the caller.
+
+## Deny rules
+
+`.claude/settings.json` refuses two commands in every Claude Code session here. A rule matches the usual
+spelling of a command and no other, so the guidance still says what the rule backs.
+
+- **Refused: a bare `git stash`, and `git stash pop`.** `git stash push -m`, `list` and `apply` still work.
+  `git -C <path> stash` gets past the rule.
+- **Not refused: edits of the API baselines.** A rule on `PublicApiTest_*.verified.txt` also refuses the move
+  that accepts a received file.
