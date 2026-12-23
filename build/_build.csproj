@@ -18,6 +18,9 @@
   <ItemGroup>
     <PackageReference Include="Fallout.Common" Version="10.5.0" />
 
+    <!-- Named because Fallout 10.5.0 brings 16.3.0, under GHSA-r5w3-c3gf-w53h; 18.1.2 fixed it. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+
   </ItemGroup>
 
 </Project>
