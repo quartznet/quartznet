@@ -192,7 +192,15 @@ public class QuartzHostedService : IHostedLifecycleService
             {
                 if (StartsInline(hosted.Options) && !applicationLifetime.ApplicationStopping.IsCancellationRequested)
                 {
-                    await hosted.Scheduler.Start(starting).ConfigureAwait(false);
+                    try
+                    {
+                        await hosted.Scheduler.Start(starting).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!starting.IsCancellationRequested && IsShutDown(hosted.Scheduler))
+                    {
+                        // Shut down by its own listener or plugin while it was starting: nothing failed, and the
+                        // schedulers after it start. Below, the exception means that the host's start was cancelled.
+                    }
                 }
             }
 
