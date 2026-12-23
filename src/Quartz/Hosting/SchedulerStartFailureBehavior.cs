@@ -29,7 +29,7 @@ namespace Quartz;
 /// <para>
 /// Modelled on <c>HostOptions.BackgroundServiceExceptionBehavior</c>, with the opposite default. Quartz
 /// does not use that enum: it is in <c>Microsoft.Extensions.Hosting</c>, which Quartz does not reference,
-/// and its zero value is <c>StopHost</c>, while a 4.10 application that starts today must go on starting.
+/// and its zero value is <c>StopHost</c>, while a 4.10.0 application that starts today must go on starting.
 /// </para>
 /// <para>
 /// It applies to the starts the host does not wait for: a scheduler with
@@ -43,7 +43,7 @@ public enum SchedulerStartFailureBehavior
     /// <summary>
     /// The failure is logged, as event <c>4038</c>, and the application keeps running without the
     /// scheduler, which nothing starts again; the application's own <see cref="IScheduler.Start" /> continues
-    /// the first start from the step that failed. The default, and what 4.10 did, except that 4.10 said nothing.
+    /// the first start from the step that failed. The default, and what 4.10.0 did, except that 4.10.0 said nothing.
     /// </summary>
     Ignore = 0,
 

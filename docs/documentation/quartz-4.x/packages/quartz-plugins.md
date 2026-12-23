@@ -437,7 +437,7 @@ Implement them for work that needs a running scheduler, or resources to release 
 | Member | Called |
 |---|---|
 | `Initialize` | Once, as the scheduler is built |
-| `Start` | On the first start, after the store's start-up, in the order the plugins were added. **Again after it threw**, by the next start; the plugins before it are not started again (4.11) |
+| `Start` | On the first start, after the store's start-up, in the order the plugins were added. **Again after it threw**, by the next start; the plugins before it are not started again (4.10.1) |
 | `Shutdown` | Once, on every plugin, whether its `Start` completed, threw or never ran. After a `Start` in progress has returned, unless it outlasts the shutdown's token |
 
 A `Start` that throws must leave nothing a second call would duplicate, such as a second timer or a job

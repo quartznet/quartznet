@@ -97,7 +97,7 @@ internal sealed class ClusterManager
     /// store leaves the cluster knowing whether the check-in wrote this node's row, within that wait. A check-in
     /// still running when it ends, on a provider that ignores the cancellation with its commit under way, may
     /// still write the row: <see cref="CheckInsEnded" /> says so, the store keeps the row and logs event 3524,
-    /// and a peer recovers the node as a failed one (event 3503) once the row lapses, as before 4.11.
+    /// and a peer recovers the node as a failed one (event 3503) once the row lapses, as before 4.10.1.
     /// </para>
     /// <para>
     /// A shutdown that found no thread to stop, because it came during the check-in, is seen here: the thread

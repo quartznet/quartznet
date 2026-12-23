@@ -350,8 +350,8 @@ node judges another by reading the timestamp it wrote and comparing it with its 
   `InstanceId` whose last run crashed or left a firing has a previous row, since a clean shutdown deletes
   it (4.8). A generated id's last run is recovered as a failed peer, once overdue.
 - **A first check-in that fails** does not fail the start, but the node fires nothing until one succeeds
-  (4.11). It logs event `3534` and raises `SchedulerError`, keeps retrying, and logs `3535` once it has
-  checked in and fires. Before 4.11 the node fired meanwhile, and its first successful check-in recovered
+  (4.10.1). It logs event `3534` and raises `SchedulerError`, keeps retrying, and logs `3535` once it has
+  checked in and fires. Before 4.10.1 the node fired meanwhile, and its first successful check-in recovered
   those firings as its last run's: a `[DisallowConcurrentExecution]` job could run twice at once.
 - **Later check-ins** update the timestamp and look for failed peers, taking the cluster-wide locks only
   when there are any.
@@ -560,13 +560,13 @@ is running.
 ### Nothing is firing
 
 Work the store is holding back was never acquired, so it is not in `QRTZ_FIRED_TRIGGERS`. On the dashboard,
-from 4.9, a trigger's page runs these checks for that trigger, except the last; the second is there from 4.11.
+from 4.9, a trigger's page runs these checks for that trigger, except the last; the second is there from 4.10.1.
 See [Why isn't it firing?](packages/dashboard.md#why-isn-t-it-firing). By hand, check in this order:
 
 1. **Standby.** `IScheduler.Status` says so. The health check reports *degraded*, not unhealthy, which an
    HTTP probe reads as healthy, because ASP.NET Core maps degraded to 200 — see
    [the Aspire how-to](how-tos/aspire.md).
-2. **A clustered node that has not checked in** (4.11). Event `3534` without a later `3535` says so,
+2. **A clustered node that has not checked in** (4.10.1). Event `3534` without a later `3535` says so,
    event `3514` says why the check-in fails, and the health check reports *degraded*. See
    [What a check-in is](#what-a-check-in-is).
 3. **A paused group.** Pausing is durable across restarts.
@@ -746,7 +746,7 @@ After `JobStore:MaxConsecutiveFireFailures` failures in a row (default 5), new i
 ### A start that fails
 
 A failed start throws and leaves the scheduler `Created`: it fires nothing, and `RunningSince` is empty.
-Fix the cause and call `Start()` again. The next start continues from the step that failed (4.11). Under the
+Fix the cause and call `Start()` again. The next start continues from the step that failed (4.10.1). Under the
 hosted service, a start after the host has started that fails is logged as `4038`, and nothing starts it
 again: see [When a scheduler fails to start](packages/hosted-services-integration.md#when-a-scheduler-fails-to-start).
 
@@ -769,8 +769,8 @@ A first start runs these steps in order, each once:
 | `Shutdown()` with no start after it | Releases what the completed steps set up |
 | A shutdown during a start | Cancels it and waits for it to end, within the shutdown's token, then shuts down. The start never completes |
 
-`SchedulerStarting` is raised on every start, `SchedulerStarted` once the start completes. Before 4.11,
-only a refused or cancelled start was continued like this. After any other failure, the next `Start()` took
+`SchedulerStarting` is raised on every start, `SchedulerStarted` once the start completes. Before 4.10.1,
+only a refused start was continued like this. After any other failure, the next `Start()` took
 the path a start after `Standby` takes, and fired. It never ran what the failed start had not reached: the
 store's recovery and misfire handler, the remaining plugins, the prune. A store whose start-up failed after
 its loops had started left them running while the scheduler was `Created`.
@@ -1160,11 +1160,11 @@ older than `QuartzHealthCheckOptions.ClusterCheckinTolerance` (`3` by default) t
 interval. `null` or `0` skips the query. For the state of peers, use the
 [node listing](tutorial/advanced-enterprise-features.md).
 
-From 4.11 it also reports *degraded* when the node has been running for that long and has no check-in row:
+From 4.10.1 it also reports *degraded* when the node has been running for that long and has no check-in row:
 
 - it has never checked in, and [fires nothing until it does](#what-a-check-in-is); or
 - it stopped checking in and a peer removed its row, which with the default intervals happens before the
-  tolerance has passed. Before 4.11 such a node read as healthy once its row was gone.
+  tolerance has passed. Before 4.10.1 such a node read as healthy once its row was gone.
 
 **Degraded passes an HTTP probe by default.** ASP.NET Core maps `Degraded` to 200, like `Healthy`, so a
 standby scheduler looks healthy to anything reading the status code.

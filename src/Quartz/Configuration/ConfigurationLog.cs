@@ -211,7 +211,7 @@ internal static partial class ConfigurationLog
     /// that failed; nothing starts it again. A start cancelled because the host is stopping is not logged.
     /// </summary>
     /// <remarks>
-    /// Before 4.11 the failure faulted a task nobody observed, and the application ran on with the
+    /// Before 4.10.1 the failure faulted a task nobody observed, and the application ran on with the
     /// scheduler in <c>Created</c> and nothing said. <c>4039</c> follows when the scheduler's
     /// <c>StartFailureBehavior</c> is <c>StopHost</c>.
     /// </remarks>
