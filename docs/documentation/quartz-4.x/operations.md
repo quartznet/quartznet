@@ -742,7 +742,8 @@ A transient failure is retried `MaxTransientRetries` times (default 3), `Transie
   reports `IsTransient: false` for a serialization failure, the condition retrying exists for;
 - SQL Server's transient error numbers, read from `SqlException.Errors`, which is where 1205 (deadlock
   victim) arrives because both SqlClients leave `SqlState` null;
-- SQLite's busy and locked codes.
+- SQLite's busy and locked codes, and its I/O error. On Windows a commit reports *disk I/O error* when another
+  process, such as a virus scanner, holds the rollback journal open; SQLite then rolls the transaction back.
 
 `AdoJobStoreOptions.IsTransient` (a `Func<Exception, bool>` set in code) adds conditions for a driver of
 your own. It is consulted first and can only add: `false` means the same as having none, so it cannot turn

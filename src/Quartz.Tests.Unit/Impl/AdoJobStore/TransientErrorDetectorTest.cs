@@ -104,6 +104,7 @@ public class TransientErrorDetectorTest
 
     [TestCase(5, TestName = "SqliteBusyIsTransient")]
     [TestCase(6, TestName = "SqliteLockedIsTransient")]
+    [TestCase(10, TestName = "SqliteIoErrorIsTransient")]
     public void SqliteErrorCodeIsTransient(int code)
     {
         TransientErrorDetector.IsTransient(new SqliteException { SqliteErrorCode = code }).Should().BeTrue();
@@ -117,6 +118,7 @@ public class TransientErrorDetectorTest
 
     [TestCase(SQLiteResultCode.Busy, TestName = "LegacySqliteBusyIsTransient")]
     [TestCase(SQLiteResultCode.Locked, TestName = "LegacySqliteLockedIsTransient")]
+    [TestCase(SQLiteResultCode.IoErr, TestName = "LegacySqliteIoErrorIsTransient")]
     public void LegacySqliteResultCodeIsTransient(SQLiteResultCode code)
     {
         TransientErrorDetector.IsTransient(new SQLiteException { ResultCode = code }).Should().BeTrue();
@@ -420,6 +422,7 @@ public class TransientErrorDetectorTest
         Ok = 0,
         Busy = 5,
         Locked = 6,
+        IoErr = 10,
         Constraint = 19
     }
 }

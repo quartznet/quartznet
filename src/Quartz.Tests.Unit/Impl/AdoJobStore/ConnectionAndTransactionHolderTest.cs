@@ -3,7 +3,10 @@ using System.Data.Common;
 
 using FakeItEasy;
 
+using Microsoft.Extensions.Logging;
+
 using Quartz.Impl.AdoJobStore;
+using Quartz.Tests.Unit.Plugin.History;
 
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
@@ -130,8 +133,51 @@ public sealed class ConnectionAndTransactionHolderTest
         connection.CloseCalled.Should().BeTrue();
     }
 
+    /// <summary>
+    /// Microsoft.Data.Sqlite before 10.0 does not notice that SQLite rolled a failed commit back. Its rollback
+    /// throws, and closing the connection rolls back once more and throws the same. The failure that led there is
+    /// transient and the operation is run again, so neither is an error of its own.
+    /// </summary>
+    [TestCase(true, LogLevel.Debug)]
+    [TestCase(false, LogLevel.Error)]
+    public async Task Close_AfterAFailedRollback_IsAnErrorOnlyWhenTheRollbackWas(bool transientError, LogLevel logged)
+    {
+        InvalidOperationException noTransaction = new("cannot rollback - no transaction is active");
+        TestDbConnection connection = new() { CloseFailure = noTransaction };
+        TestDbTransaction transaction = new(dbConnection: connection) { RollbackFailure = noTransaction };
+        using RecordingLoggerProvider logs = new();
+        ConnectionAndTransactionHolder holder = LoggingHolder(connection, transaction, logs);
+
+        await holder.Rollback(transientError);
+        await holder.Close();
+
+        connection.CloseCalled.Should().BeTrue();
+        logs.Entries.Select(x => x.Level).Should().Equal([logged, logged], "the rollback failed, and then the close did");
+    }
+
+    [Test]
+    public async Task Close_ThatFailsOnItsOwn_IsAnError()
+    {
+        TestDbConnection connection = new() { CloseFailure = new InvalidOperationException("no") };
+        using RecordingLoggerProvider logs = new();
+        ConnectionAndTransactionHolder holder = LoggingHolder(connection, new TestDbTransaction(dbConnection: connection), logs);
+
+        await holder.Rollback(transientError: true);
+        await holder.Close();
+
+        logs.Entries.Select(x => x.Level).Should().Equal([LogLevel.Error], "the rollback went through, so nothing explains this failure");
+    }
+
+    private static ConnectionAndTransactionHolder LoggingHolder(DbConnection connection, DbTransaction transaction, RecordingLoggerProvider logs)
+    {
+        using LoggerFactory factory = new([logs]);
+        return new ConnectionAndTransactionHolder(connection, transaction, ownsResources: true, borrowedFrom: null, factory.CreateLogger<ConnectionAndTransactionHolder>());
+    }
+
     private sealed class TestDbConnection : DbConnection
     {
+        public Exception CloseFailure { get; init; }
+
         public bool CloseCalled { get; private set; }
 
         public bool DisposeCalled { get; private set; }
@@ -151,7 +197,14 @@ public sealed class ConnectionAndTransactionHolderTest
         {
         }
 
-        public override void Close() => CloseCalled = true;
+        public override void Close()
+        {
+            CloseCalled = true;
+            if (CloseFailure is not null)
+            {
+                throw CloseFailure;
+            }
+        }
 
         public override void Open()
         {
@@ -177,6 +230,8 @@ public sealed class ConnectionAndTransactionHolderTest
             this.dbConnection = dbConnection;
         }
 
+        public Exception RollbackFailure { get; init; }
+
         public bool RollbackCalled { get; private set; }
 
         public bool CommitCalled { get; private set; }
@@ -193,6 +248,10 @@ public sealed class ConnectionAndTransactionHolderTest
         public override void Rollback()
         {
             RollbackCalled = true;
+            if (RollbackFailure is not null)
+            {
+                throw RollbackFailure;
+            }
         }
     }
 
