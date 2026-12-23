@@ -990,7 +990,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             {
                 string error = $"Database schema validation under table prefix '{TablePrefix}' did not complete:"
                                + " the database timed out or failed before it answered,"
-                               + " so nothing is known to be missing and no schema script is needed."
+                               + " so nothing is known to be missing."
                                + " See the inner exception for the failed statement."
                                + " Check that the database is reachable and that nothing holds locks on the Quartz tables,"
                                + " or raise quartz.jobStore.commandTimeout."

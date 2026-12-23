@@ -162,6 +162,8 @@ public class SchemaValidationTest
             .And.Contain("quartz.jobStore.performSchemaValidation");
         failure.Message.Should().NotContain("Make sure you have created the database tables",
             "the tables are there, and the database never said otherwise");
+        failure.Message.Should().NotContain("is needed",
+            "a database that could not be opened may still have to be created, schema and all");
         failure.GetBaseException().Should().BeSameAs(noAnswer.GetBaseException(),
             "what the database did say is where the reader has to look next");
     }
