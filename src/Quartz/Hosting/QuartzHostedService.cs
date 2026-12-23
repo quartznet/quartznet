@@ -190,13 +190,16 @@ public class QuartzHostedService : IHostedLifecycleService
             // leaves the rest unstarted; the catch below shuts every created scheduler down.
             foreach (HostedScheduler hosted in schedulers)
             {
-                if (StartsInline(hosted.Options) && !applicationLifetime.ApplicationStopping.IsCancellationRequested)
+                // One the application has shut down by now, as a listener of an earlier one can, has nothing to start.
+                if (StartsInline(hosted.Options)
+                    && !applicationLifetime.ApplicationStopping.IsCancellationRequested
+                    && !IsShutDown(hosted.Scheduler))
                 {
                     try
                     {
                         await hosted.Scheduler.Start(starting).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException) when (!starting.IsCancellationRequested && IsShutDown(hosted.Scheduler))
+                    catch (Exception e) when (!starting.IsCancellationRequested && IsShutDown(hosted.Scheduler) && IsCancellation(e))
                     {
                         // Shut down by its own listener or plugin while it was starting: nothing failed, and the
                         // schedulers after it start. Below, the exception means that the host's start was cancelled.
