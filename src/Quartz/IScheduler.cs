@@ -228,8 +228,15 @@ public interface IScheduler
     /// calling the <see cref="Standby" /> method.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The misfire/recovery process will be started, if it is the initial call
-    /// to this method on this scheduler instance.
+    /// to this method on this scheduler instance, and then the plugins.
+    /// </para>
+    /// <para>
+    /// If that call throws, the scheduler has not started, and the next call continues it from the step that
+    /// failed: the job store or a plugin that had started is not started again, and the one that failed is. Unless
+    /// another call overlapped it: that one has set the scheduler running without the steps that remained.
+    /// </para>
     /// </remarks>
     /// <seealso cref="StartDelayed(TimeSpan, CancellationToken)"/>
     /// <seealso cref="Standby"/>
@@ -251,10 +258,9 @@ public interface IScheduler
     /// Whether the scheduler has been started.  
     /// </summary>
     /// <remarks>
-    /// Note: This only reflects whether <see cref="Start" /> has ever
-    /// been called on this Scheduler, so it will return <see langword="true" /> even 
-    /// if the <see cref="IScheduler" /> is currently in standby mode or has been 
-    /// since shutdown.
+    /// Note: This only reflects whether the scheduler has ever been started with <see cref="Start" />, so it will
+    /// return <see langword="true" /> even if the <see cref="IScheduler" /> is currently in standby mode or has been
+    /// since shutdown. A first start that failed does not count.
     /// </remarks>
     /// <seealso cref="Start" />
     /// <seealso cref="IsShutdown" />

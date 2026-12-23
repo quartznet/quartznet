@@ -16,9 +16,13 @@ internal sealed class ClusterManager
 
     private readonly JobStoreSupport jobStoreSupport;
 
-    private QueuedTaskScheduler taskScheduler = null!;
+    /// <summary>The loop's thread, and the loop: <see langword="null" /> until the first check-in has run.</summary>
+    private QueuedTaskScheduler? taskScheduler;
     private readonly CancellationTokenSource cancellationTokenSource;
-    private Task task = null!;
+    private Task? task;
+
+    /// <summary>The loop's start on its thread, which <see cref="task" /> unwraps.</summary>
+    private Task<Task>? dispatch;
 
     // Timeout for waiting for the cluster manager task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
@@ -59,14 +63,43 @@ internal sealed class ClusterManager
         string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
 
         taskScheduler = new QueuedTaskScheduler(threadCount: 1, threadPriority: ThreadPriority.AboveNormal, threadName: threadName, useForegroundThreads: !jobStoreSupport.MakeThreadsDaemons);
-        task = Task.Factory.StartNew(() => Run(cancellationTokenSource.Token), cancellationTokenSource.Token, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        dispatch = Task.Factory.StartNew(() => Run(cancellationTokenSource.Token), cancellationTokenSource.Token, TaskCreationOptions.HideScheduler, taskScheduler);
+        task = dispatch.Unwrap();
     }
 
+    /// <summary>
+    /// Whether the check-in loop has ended, or never started, so that no check-in of this manager runs any more.
+    /// </summary>
+    /// <remarks>
+    /// Asked once <see cref="Shutdown" /> has returned, which gives up on a loop that takes longer than its timeout.
+    /// A loop its thread had not picked up when <see cref="Shutdown" /> disposed the thread, as when a start fails
+    /// right after queueing it, never runs, and is never completed either.
+    /// </remarks>
+    internal bool CheckInsEnded => task is null || task.IsCompleted || NeverRuns(dispatch, cancellationTokenSource.Token);
+
+    /// <summary>
+    /// Whether a loop was cancelled before its thread started it: picked up now, it finds its token cancelled and
+    /// does nothing.
+    /// </summary>
+    internal static bool NeverRuns(Task<Task>? dispatch, CancellationToken loopToken)
+    {
+        return loopToken.IsCancellationRequested && dispatch?.Status is TaskStatus.Created or TaskStatus.WaitingToRun;
+    }
+
+    /// <remarks>
+    /// Safe on a manager whose <see cref="Initialize" /> threw or is still running: there may be no thread or loop
+    /// to stop then.
+    /// </remarks>
     public async Task Shutdown()
     {
         cancellationTokenSource.Cancel();
 
-        taskScheduler.Dispose();
+        taskScheduler?.Dispose();
+
+        if (task is null)
+        {
+            return;
+        }
 
         // Wait for the task to complete, but with a timeout to handle the race condition where
         // the scheduler was disposed before it could schedule the task.

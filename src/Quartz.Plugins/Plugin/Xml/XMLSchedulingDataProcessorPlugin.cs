@@ -171,7 +171,9 @@ public class XMLSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileScanListe
 
                     if (ScanInterval > TimeSpan.Zero)
                     {
-                        string jobTriggerName = BuildJobTriggerName(jobFile.FileBasename);
+                        // Named once per file: a start that threw is started again (ISchedulerPlugin.Start), and
+                        // that start replaces the scan job the one before it stored rather than adding one.
+                        string jobTriggerName = jobFile.ScanJobName ??= BuildJobTriggerName(jobFile.FileBasename);
 
                         TriggerKey tKey = new TriggerKey(jobTriggerName, JobInitializationPluginName);
 
@@ -377,6 +379,11 @@ public class XMLSchedulingDataProcessorPlugin : ISchedulerPlugin, IFileScanListe
         public string FilePath { get; private set; } = null!;
 
         public string FileBasename { get; private set; } = null!;
+
+        /// <summary>
+        /// The name of the file's scan job and trigger, given by the first start that scheduled them.
+        /// </summary>
+        internal string? ScanJobName { get; set; }
 
         public Task Initialize(CancellationToken cancellationToken = default)
         {

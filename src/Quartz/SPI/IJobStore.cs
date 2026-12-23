@@ -61,6 +61,11 @@ public interface IJobStore
     /// Called by the QuartzScheduler to inform the <see cref="IJobStore" /> that
     /// the scheduler has started.
     /// </summary>
+    /// <remarks>
+    /// Called again by the scheduler's next start if it throws, unless another start overlapped the one that
+    /// failed, and never again once it has returned. So when it throws, a store releases what the call had set up,
+    /// such as a loop or a timer, for the next call to start from nothing.
+    /// </remarks>
     Task SchedulerStarted(CancellationToken cancellationToken = default);
 
     /// <summary>

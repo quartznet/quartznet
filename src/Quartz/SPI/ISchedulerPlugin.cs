@@ -78,6 +78,11 @@ public interface ISchedulerPlugin
     /// to let the plug-in know it can now make calls into the scheduler if it
     /// needs to.
     /// </summary>
+    /// <remarks>
+    /// Called again by the scheduler's next start if it throws, unless another start overlapped the one that
+    /// failed, and never again once it has returned, whichever other plugin's start fails. So a start that throws
+    /// leaves nothing that a second one would duplicate, such as a timer or a job scheduled under a new name.
+    /// </remarks>
     Task Start(CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -18,7 +18,9 @@ internal sealed class MisfireHandler
 
     private readonly CancellationTokenSource cancellationTokenSource;
     private readonly QueuedTaskScheduler taskScheduler;
-    private Task task = null!;
+
+    /// <summary>The loop, once <see cref="Initialize" /> has started it.</summary>
+    private Task? task;
 
     // Timeout for waiting for the misfire handler task during shutdown.
     // This prevents hanging if the scheduler was disposed before it could schedule the task.
@@ -117,6 +119,11 @@ internal sealed class MisfireHandler
         cancellationTokenSource.Cancel();
 
         taskScheduler.Dispose();
+
+        if (task is null)
+        {
+            return;
+        }
 
         // Wait for the task to complete, but with a timeout to handle the race condition where
         // the scheduler was disposed before it could schedule the task.

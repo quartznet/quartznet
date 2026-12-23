@@ -251,10 +251,9 @@ public class RemoteScheduler : IScheduler
     /// </summary>
     /// <value></value>
     /// <remarks>
-    /// Note: This only reflects whether <see cref="Start"/> has ever
-    /// been called on this Scheduler, so it will return <see langword="true" /> even
-    /// if the <see cref="IScheduler" /> is currently in standby mode or has been
-    /// since shutdown.
+    /// Note: This only reflects whether the scheduler has ever been started with <see cref="Start"/>, so it will
+    /// return <see langword="true" /> even if the <see cref="IScheduler" /> is currently in standby mode or has been
+    /// since shutdown. A first start that failed does not count.
     /// </remarks>
     /// <seealso cref="Start"/>
     /// <seealso cref="IsShutdown"/>

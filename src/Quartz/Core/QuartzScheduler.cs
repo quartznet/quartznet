@@ -78,7 +78,29 @@ public class QuartzScheduler :
     private readonly List<object> holdToPreventGc = new List<object>(5);
     private volatile bool closed;
     private volatile bool shuttingDown;
+
+    /// <summary>
+    /// The start marker, and what <see cref="RunningSince" /> answers: set as the first start begins, cleared again
+    /// if it fails. A start that finds it set resumes the scheduler instead of running the first start's steps.
+    /// </summary>
     private DateTimeOffset? initialStart;
+
+    /// <summary>
+    /// Guards <see cref="initialStart" /> and <see cref="startResumed" />, which overlapping starts decide by.
+    /// </summary>
+    private readonly object startLock = new object();
+
+    /// <summary>
+    /// Whether a start has found the marker set, and so resumed the scheduler rather than run the first start's
+    /// steps. While the first start is in progress, that is a start which overlaps it.
+    /// </summary>
+    private bool startResumed;
+
+    // The first start's steps that have completed, each once: the job store's SchedulerStarted, then the plugins
+    // in order. Touched only by the start that set the marker, one at a time.
+    private bool jobStoreStarted;
+    private int pluginsStarted;
+
     private bool boundRemotely;
     private volatile ExecutionLimits? executionLimits;
 
@@ -356,6 +378,13 @@ public class QuartzScheduler :
     /// be passed to the appropriate TriggerListener(s).
     /// </para>
     /// </summary>
+    /// <remarks>
+    /// The first start is a sequence of steps, each of which completes once: the job store's
+    /// <see cref="IJobStore.SchedulerStarted" />, then each plugin's <see cref="ISchedulerPlugin.Start" /> in order.
+    /// A start after one that failed continues from the step that failed, and runs none that completed. A start
+    /// that comes once the first has completed, or while it is in progress, tells the store the scheduler resumed
+    /// instead, and a first start that fails after another has overlapped it is not continued.
+    /// </remarks>
     public virtual async Task Start(CancellationToken cancellationToken = default)
     {
         if (shuttingDown || closed)
@@ -365,24 +394,45 @@ public class QuartzScheduler :
 
         await NotifySchedulerListenersStarting(cancellationToken).ConfigureAwait(false);
 
-        if (!initialStart.HasValue)
+        bool firstStart;
+        lock (startLock)
         {
-            initialStart = SystemTime.UtcNow();
+            // Set before the steps rather than after them: starts are not serialized, and one that overlaps this
+            // one has to resume beside it rather than start the store a second time. That one is recorded as it
+            // decides to, not once it has set the loop going, so that the marker is never cleared under it.
+            firstStart = !initialStart.HasValue;
+            if (firstStart)
+            {
+                initialStart = SystemTime.UtcNow();
+            }
+            else
+            {
+                startResumed = true;
+            }
+        }
+
+        if (firstStart)
+        {
             try
             {
-                await resources.JobStore.SchedulerStarted(cancellationToken).ConfigureAwait(false);
-                await StartPlugins(cancellationToken).ConfigureAwait(false);
+                await ContinueFirstStart(cancellationToken).ConfigureAwait(false);
             }
-            catch (SchedulerStartRefusedException)
+            catch
             {
-                // Refused before the job store set anything up, so starting again is safe once the
-                // caller has fixed the cause. Leaving the marker latched would send the retry down
-                // the "already started" path, skipping job recovery, the misfire handler and cluster
-                // check-in while still starting the acquire loop. Only this one exception un-latches:
-                // a failure further in may already have created those, and re-running would orphan
-                // them - the abandoned misfire handler owns a foreground thread that outlives
-                // Shutdown and keeps the process alive.
-                initialStart = null;
+                // Cleared, so that the next start continues this one: left set, it would send that start down the
+                // resume path, which sets the loop going with no recovery, no misfire handler and no check-in, and
+                // starts none of the remaining plugins. Not when a start has overlapped this one, though: it has
+                // set the loop going, or is about to, and recovery would take the firings the loop has in flight
+                // for ones a dead scheduler left. A standby since then changes nothing, as the jobs already fired
+                // still run.
+                lock (startLock)
+                {
+                    if (!startResumed)
+                    {
+                        initialStart = null;
+                    }
+                }
+
                 throw;
             }
         }
@@ -396,6 +446,34 @@ public class QuartzScheduler :
         log.Info($"Scheduler {resources.GetUniqueIdentifier()} started.");
 
         await NotifySchedulerListenersStarted(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the steps of the first start that have not completed, from the one a failed start stopped at.
+    /// </summary>
+    /// <remarks>
+    /// A step is recorded only once it has returned, so one that threw is run again and one that returned never is.
+    /// Running one again is safe by its own contract: an ADO.NET store stops what its start had started, and
+    /// <see cref="ISchedulerPlugin.Start" /> says what a plugin owes.
+    /// </remarks>
+    private async Task ContinueFirstStart(CancellationToken cancellationToken)
+    {
+        if (jobStoreStarted)
+        {
+            // Not started again, but a standby since the failed start has told it that the scheduler paused.
+            await resources.JobStore.SchedulerResumed(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await resources.JobStore.SchedulerStarted(cancellationToken).ConfigureAwait(false);
+            jobStoreStarted = true;
+        }
+
+        while (pluginsStarted < resources.SchedulerPlugins.Count)
+        {
+            await resources.SchedulerPlugins[pluginsStarted].Start(cancellationToken).ConfigureAwait(false);
+            pluginsStarted++;
+        }
     }
 
     public virtual Task StartDelayed(
@@ -446,9 +524,9 @@ public class QuartzScheduler :
     }
 
     /// <summary>
-    /// Gets the running since.
+    /// When the scheduler's first start began, or, if that one failed, the start that continued it.
+    /// <see langword="null" /> until there is one, after a first start that failed included.
     /// </summary>
-    /// <value>The running since.</value>
     public virtual DateTimeOffset? RunningSince => initialStart;
 
     /// <summary>
@@ -2624,15 +2702,6 @@ public class QuartzScheduler :
         foreach (ISchedulerPlugin plugin in resources.SchedulerPlugins)
         {
             await plugin.Shutdown(cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private async Task StartPlugins(
-        CancellationToken cancellationToken = default)
-    {
-        foreach (ISchedulerPlugin plugin in resources.SchedulerPlugins)
-        {
-            await plugin.Start(cancellationToken).ConfigureAwait(false);
         }
     }
 

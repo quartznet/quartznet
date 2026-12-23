@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 using FakeItEasy;
@@ -221,5 +223,51 @@ public class JsonSchedulingDataProcessorPluginTest
 
         await plugin.Initialize("jsonPlugin", mockScheduler);
         await plugin.Shutdown();
+    }
+
+    /// <summary>
+    /// A start that threw is started again, and the scan job of each file keeps the name the first start gave it:
+    /// a second name would leave two jobs scanning the file. Two files of the same name in different directories
+    /// still get one each.
+    /// </summary>
+    [Test]
+    public async Task AStartAfterOneThatThrewKeepsOneScanJobPerFile()
+    {
+        const string emptySchedule = @"{ ""Schedule"": { ""Jobs"": [], ""Triggers"": [] } }";
+        string directory = Path.Combine(Path.GetTempPath(), $"quartz-scan-job-names-{Guid.NewGuid():N}");
+        string first = Path.Combine(directory, "a", "jobs.json");
+        string second = Path.Combine(directory, "b", "jobs.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(first));
+        Directory.CreateDirectory(Path.GetDirectoryName(second));
+        try
+        {
+            File.WriteAllText(first, emptySchedule);
+            File.WriteAllText(second, "{ not json");
+
+            JsonSchedulingDataProcessorPlugin plugin = new JsonSchedulingDataProcessorPlugin
+            {
+                FileNames = first + "," + second,
+                ScanInterval = TimeSpan.FromMinutes(1),
+                FailOnSchedulingError = true,
+            };
+            List<string> scanJobs = new List<string>();
+            IScheduler scheduler = A.Fake<IScheduler>();
+            A.CallTo(() => scheduler.Context).Returns(new SchedulerContext());
+            A.CallTo(() => scheduler.ScheduleJob(A<IJobDetail>._, A<ITrigger>._, A<CancellationToken>._))
+                .Invokes((IJobDetail job, ITrigger _, CancellationToken _) => scanJobs.Add(job.Key.Name));
+
+            await plugin.Initialize("nightly", scheduler);
+            Func<Task> failed = () => plugin.Start();
+            await failed.Should().ThrowAsync<SchedulerException>();
+            File.WriteAllText(second, emptySchedule);
+            await plugin.Start();
+
+            const string name = "JsonSchedulingDataProcessorPlugin_nightly_jobs_json";
+            scanJobs.Should().Equal(name, name + "_1", name, name + "_1");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }
