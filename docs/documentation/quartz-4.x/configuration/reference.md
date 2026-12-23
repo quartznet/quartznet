@@ -190,7 +190,7 @@ services.AddQuartz(q => q.UsePersistentStore(store =>
 | `DbRetryInterval` | TimeSpan | `00:00:15` | Back-off after a database failure, for the misfire loop and the check-in loop. See below. |
 | `MaxTransientRetries` | int | `3` | How many times a transient failure, such as a deadlock, is retried. See below. |
 | `TransientRetryInterval` | TimeSpan | `00:00:01` | Delay between transient retries. |
-| `RetryableActionErrorLogThreshold` | int | `4` | Consecutive failures before they are logged as errors. |
+| `RetryableActionErrorLogThreshold` | int | `4` | While an action the store repeats keeps failing, the first failure is reported as an error, then every this many. |
 | `IsTransient` | `Func<Exception, bool>?` | `null` | Extra transient test for a driver the built-in list misses. Code only. See below. |
 | `MaxConsecutiveFireFailures` | int | `5` | Failed fires in a row after which a trigger is stored `ERROR`. `0`: never. See below. |
 | `RecoverFiringsCancelledByShutdown` | bool | `false` | Hands a firing the shutdown cancelled back for recovery, when its job requests recovery. See [A job a shutdown stops](../how-tos/retrying-failed-jobs.md#a-job-a-shutdown-stops). |

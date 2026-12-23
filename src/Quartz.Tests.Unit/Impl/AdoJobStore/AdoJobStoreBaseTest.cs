@@ -446,6 +446,38 @@ public class AdoJobStoreBaseTest
         callCount.Should().Be(1);
     }
 
+    /// <summary>
+    /// The store repeats a completion it cannot save until it is saved, <c>DbRetryInterval</c> apart. The first
+    /// failure is reported before the second attempt; only every fourth was, so on the defaults an error that is
+    /// not transient went unreported for 45 seconds.
+    /// </summary>
+    /// <remarks>
+    /// The job disallows concurrent execution, so its completion takes the lock from the start. One that does not
+    /// makes an attempt without it first, whose failure is no news: the locked path follows at once.
+    /// </remarks>
+    [TestCase(1, new[] { "failed", "reported", "saved" })]
+    [TestCase(5, new[] { "failed", "reported", "failed", "failed", "failed", "failed", "reported", "saved" })]
+    public async Task ACompletionThatCannotBeSavedIsReportedFromItsFirstFailure(int failures, string[] expected)
+    {
+        List<string> happened = [];
+        InvalidOperationException cause = new("not transient");
+        TestAdoJobStoreBase store = new(configureStore: options => options.DbRetryInterval = TimeSpan.Zero);
+        IDriverDelegate storeDelegate = A.Fake<IDriverDelegate>();
+        A.CallTo(() => storeDelegate.DeleteFiredTrigger(A<ConnectionAndTransactionHolder>._, A<string>._, A<CancellationToken>._))
+            .Invokes(() => happened.Add(happened.Count(x => x == "failed") < failures ? "failed" : "saved"))
+            .ReturnsLazily(() => happened[^1] == "failed" ? throw cause : new ValueTask<int>(1));
+        store.DirectDelegate = storeDelegate;
+        ISchedulerSignaler signaler = A.Fake<ISchedulerSignaler>();
+        A.CallTo(() => signaler.NotifySchedulerListenersError(
+                A<SchedulerErrorContext>.That.Matches(x => x.Exception.GetBaseException() == cause), A<CancellationToken>._))
+            .Invokes(() => happened.Add("reported"));
+        store.DirectSignaler = signaler;
+
+        await store.TriggeredJobComplete(CreateTestTrigger(), CreateDisallowConcurrentJob(), SchedulerInstruction.NoInstruction);
+
+        happened.Should().Equal(expected);
+    }
+
     [Test]
     public async Task TriggerFired_ReturnsNull_WhenDisallowConcurrentJobAlreadyExecuting()
     {

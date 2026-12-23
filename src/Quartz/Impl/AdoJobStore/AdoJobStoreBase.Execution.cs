@@ -640,9 +640,14 @@ internal abstract partial class AdoJobStoreBase
 
     /// <summary>
     /// Keep retrying <see cref="ExecuteInLocalTransactionLock{T}" /> until it succeeds or the store
-    /// shuts down, for work the scheduler cannot simply abandon — cluster recovery and misfire
-    /// handling, whose failure is almost always a database that is temporarily gone.
+    /// shuts down, for work the scheduler cannot simply abandon — completing a firing and releasing an
+    /// acquired trigger, whose failure is almost always a database that is temporarily gone.
     /// </summary>
+    /// <remarks>
+    /// The scheduler listeners are told of the first failure and then of every
+    /// <see cref="AdoJobStoreOptions.RetryableActionErrorLogThreshold" />-th, as the misfire and check-in
+    /// loops log theirs.
+    /// </remarks>
     protected async ValueTask RetryExecuteInLocalTransactionLock(
         SchedulerLock? lockKind,
         Func<ConnectionAndTransactionHolder, ValueTask> txCallback,
@@ -671,7 +676,7 @@ internal abstract partial class AdoJobStoreBase
         Guid? requestorId = null,
         CancellationToken cancellationToken = default)
     {
-        for (int retry = 1; !shutdown; retry++)
+        for (int failures = 0; !shutdown; failures++)
         {
             try
             {
@@ -686,13 +691,13 @@ internal abstract partial class AdoJobStoreBase
             }
             catch (JobPersistenceException jpe)
             {
-                if (retry % RetryableActionErrorLogThreshold == 0)
+                if (failures % RetryableActionErrorLogThreshold == 0)
                 {
                     // No keys: the callback being retried is an arbitrary unit of store work, and the
                     // failure is the connection rather than anything the work was about.
                     SchedulerErrorContext error = new()
                     {
-                        Message = "An error occurred during retry",
+                        Message = $"The job store could not complete an operation, and tries it again in {DbRetryInterval}",
                         Exception = jpe,
                     };
                     await signaler.NotifySchedulerListenersError(error, cancellationToken).ConfigureAwait(false);

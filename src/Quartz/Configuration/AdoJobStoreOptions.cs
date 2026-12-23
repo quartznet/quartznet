@@ -132,7 +132,8 @@ public sealed class AdoJobStoreOptions
     public TimeSpan TransientRetryInterval { get; set; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// How many consecutive failures of a retryable action occur before they are logged as errors.
+    /// How often an action the store repeats until it succeeds is reported while it keeps failing: the first
+    /// failure is reported as an error, and then every this many consecutive failures.
     /// </summary>
     public int RetryableActionErrorLogThreshold { get; set; } = 4;
 
