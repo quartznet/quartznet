@@ -107,6 +107,7 @@ updates:
       - dependency-name: "StackExchange.Redis"
       - dependency-name: "System.Security.Cryptography.Pkcs"
       - dependency-name: "TimeZoneConverter"
+      - dependency-name: "YamlDotNet"
       # Oracle.ManagedDataAccess.Core 23.26.401 needs System.Security.Cryptography.Pkcs 10.0.13 (#4366) and
       # Microsoft.Data.SqlClient 8.0.0 needs 10.0.15 (#4463). Dependabot raises the Pkcs row with either as a
       # required dependency, past the shipped 9.0.21 floor that already fixes both Pkcs advisories. Lift these

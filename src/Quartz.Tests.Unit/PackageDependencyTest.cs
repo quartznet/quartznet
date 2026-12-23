@@ -159,6 +159,7 @@ public class PackageDependencyTest
         ["Weasel.Postgresql"] = new(WeaselRange, WeaselReason),
         ["Weasel.Sqlite"] = new(WeaselRange, WeaselReason),
         ["Weasel.SqlServer"] = new(WeaselRange, WeaselReason),
+        ["YamlDotNet"] = new("18.1.2", "Aspire.Hosting 13.6.5 asks for 18.1.0, under GHSA-r5w3-c3gf-w53h, and 18.1.2 fixed it"),
     };
 
     private sealed record RecordedFloor(string Version, string Reason);
