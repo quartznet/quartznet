@@ -640,8 +640,9 @@ internal abstract partial class AdoJobStoreBase
 
     /// <summary>
     /// Keep retrying <see cref="ExecuteInLocalTransactionLock{T}" /> until it succeeds or the store
-    /// shuts down, for work the scheduler cannot simply abandon — completing a firing and releasing an
-    /// acquired trigger, whose failure is almost always a database that is temporarily gone.
+    /// shuts down, for work the scheduler cannot simply abandon — completing a firing, releasing an
+    /// acquired trigger, and finding out whether a commit that failed was saved after all — whose failure
+    /// is almost always a database that is temporarily gone.
     /// </summary>
     /// <remarks>
     /// The scheduler listeners are told of the first failure and then of every
@@ -697,7 +698,7 @@ internal abstract partial class AdoJobStoreBase
                     // failure is the connection rather than anything the work was about.
                     SchedulerErrorContext error = new()
                     {
-                        Message = $"The job store could not complete an operation, and tries it again in {DbRetryInterval}",
+                        Message = $"The job store could not complete an operation. It tries again every {DbRetryInterval} until it succeeds or the store shuts down",
                         Exception = jpe,
                     };
                     await signaler.NotifySchedulerListenersError(error, cancellationToken).ConfigureAwait(false);

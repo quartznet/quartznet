@@ -361,8 +361,9 @@ node judges another by reading the timestamp it wrote and comparing it with its 
   recovery, not by a crash and restart. When widening the interval across a cluster, restart each node
   with a clean shutdown. A node that keeps its row advertises the old value until it has been declared
   failed once.
-- **Check-in failures are logged sparsely**: one line per `RetryableActionErrorLogThreshold` consecutive
-  failures, **4** by default. A database that is down produces a quarter of the lines you might expect.
+- **Check-in failures are logged sparsely**: the first of a run of failures, then every
+  `RetryableActionErrorLogThreshold`-th, **4** by default. A database that is down produces a quarter of the
+  lines you might expect.
 
 ### When a peer takes over
 

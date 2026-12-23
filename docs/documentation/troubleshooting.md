@@ -224,8 +224,8 @@ quartz.jobStore.selectWithLockSQL = SELECT * FROM {0}LOCKS WHERE SCHED_NAME = @s
   throws `LockException`.
 * The scheduler thread reports the first failure through `ISchedulerListener.SchedulerError` and backs
   off `DbRetryInterval` before trying again.
-* The check-in and misfire loops log every `RetryableActionErrorLogThreshold`-th consecutive failure
-  as an error.
+* The check-in and misfire loops log the first of a run of failures as an error, then every
+  `RetryableActionErrorLogThreshold`-th.
 
 None of it is fatal. The scheduler picks up by itself the moment the lock is released; the cluster is
 now loud instead of silent.
