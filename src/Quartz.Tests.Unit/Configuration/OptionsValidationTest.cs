@@ -255,6 +255,46 @@ public class OptionsValidationTest
     }
 
     /// <summary>
+    /// The store's loops divide by it, so zero ended a loop at its first failure instead of quietening the
+    /// log: a node stopped checking in, and its peers took it for dead.
+    /// </summary>
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void ARetryableActionErrorLogThresholdBelowOneIsAConfigurationError(int threshold)
+    {
+        ServiceCollection services = new();
+        services.AddQuartz(q => q.UsePersistentStore(store => store.ConfigureStore(options =>
+        {
+            options.DataSource = "test";
+            options.RetryableActionErrorLogThreshold = threshold;
+        })));
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Action act = () => provider.GetRequiredService<IStartupValidator>().Validate();
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*RetryableActionErrorLogThreshold must be at least 1*");
+    }
+
+    /// <summary>One reports every failure, which is the most a threshold can ask for.</summary>
+    [Test]
+    public void ARetryableActionErrorLogThresholdOfOneIsFine()
+    {
+        ServiceCollection services = new();
+        services.AddQuartz(q => q.UsePersistentStore(store => store.ConfigureStore(options =>
+        {
+            options.DataSource = "test";
+            options.RetryableActionErrorLogThreshold = 1;
+        })));
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Action act = () => provider.GetRequiredService<IStartupValidator>().Validate();
+
+        act.Should().NotThrow();
+    }
+
+    /// <summary>
     /// Zero would be a warning on every lock the store takes — the same as no signal at all — and a
     /// negative threshold is a timer that refuses to be created. "Report nothing" is spelled by leaving
     /// it unset.
