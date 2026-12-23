@@ -156,7 +156,7 @@ internal static class HostedSchedulerStart
     /// <summary>
     /// Whether an exception is, or wraps, a cancellation: a store wraps what its database call threw.
     /// </summary>
-    private static bool IsCancellation(Exception exception)
+    internal static bool IsCancellation(Exception exception)
     {
         for (Exception? current = exception; current is not null; current = current.InnerException)
         {

@@ -130,8 +130,9 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
     /// <summary>
     /// Starts the schedulers inline, inside <see cref="StartAsync" />, in registration order, so the first
-    /// failure fails the host's start. A scheduler that its own listener or plugin shuts down inside its start has
-    /// not failed, and the others start.
+    /// failure fails the host's start. A scheduler that the application shut down before its turn, as a listener of
+    /// an earlier one can, or that its own listener or plugin shuts down inside its start, has not failed, and the
+    /// others start.
     /// </summary>
     private async Task StartSchedulersAsync(CancellationToken cancellationToken)
     {
@@ -142,11 +143,16 @@ internal sealed class NamedSchedulerHostedService : IHostedService
 
         foreach (IScheduler scheduler in schedulers)
         {
+            if (HostedSchedulerStart.IsShutDown(scheduler))
+            {
+                continue;
+            }
+
             try
             {
                 await scheduler.Start(cancellationToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && HostedSchedulerStart.IsShutDown(scheduler))
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested && HostedSchedulerStart.IsShutDown(scheduler) && HostedSchedulerStart.IsCancellation(e))
             {
                 // Taken here: in StartAsync it means that the host's start was cancelled, which shuts them all down.
             }
