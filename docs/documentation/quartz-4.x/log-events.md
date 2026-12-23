@@ -239,6 +239,8 @@ matching on its text is not.
 | 3523 | Information | `Quartz` | `"This scheduler instance ({InstanceId}) keeps its scheduler state row at shutdown: it leaves {FiredTriggerCount} fired trigger(s), which a peer recovers once the row lapses"` |
 | 3524 | Information | `Quartz` | `"This scheduler instance ({InstanceId}) keeps its scheduler state row at shutdown: its check-in loop had not ended when the shutdown stopped waiting for it, and a check-in could write the row back. A peer recovers the instance once the row lapses"` |
 | 3525 | Warning | `Quartz` | `"This scheduler instance ({InstanceId}) could not delete its scheduler state row at shutdown, so a peer recovers the instance once the row lapses: {ExceptionMessage}"` |
+| 3534 | Warning | `Quartz` | `"The first check-in of this scheduler instance ({InstanceId}) failed, so it fires nothing until one succeeds: its first check-in recovers every firing under its id, and a peer's recovers the firings of an instance that has not checked in. Event 3514 says why it failed, and event 3535 follows once one succeeds"` |
+| 3535 | Information | `Quartz` | `"This scheduler instance ({InstanceId}) has checked in for the first time since it started, and fires from now on"` |
 | 3600 | Information | `Quartz` | `"Handling the first {Count} triggers that missed their scheduled fire-time. More misfired triggers remain to be processed."` |
 | 3601 | Information | `Quartz` | `"Handling {Count} trigger(s) that missed their scheduled fire-time."` |
 | 3602 | Debug | `Quartz` | `"Found 0 triggers that missed their scheduled fire-time."` |

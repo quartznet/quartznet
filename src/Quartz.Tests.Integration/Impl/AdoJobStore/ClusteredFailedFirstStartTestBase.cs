@@ -132,9 +132,9 @@ public abstract class ClusteredFailedFirstStartTestBase : ClusteredJobStoreTestB
 
         public void FailOnceAfterTheMisfireHandler() => Volatile.Write(ref failAfterTheMisfireHandler, 1);
 
-        internal override async ValueTask StartClusterManager()
+        internal override async ValueTask StartClusterManager(CancellationToken cancellationToken)
         {
-            await base.StartClusterManager();
+            await base.StartClusterManager(cancellationToken);
             ClusterManagers.Add(RunningClusterManager!);
         }
 

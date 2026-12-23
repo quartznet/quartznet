@@ -521,9 +521,9 @@ public sealed class FailedFirstStartSqliteTest
         /// <summary>Blocks the start-up just before it creates the misfire handler, until released.</summary>
         public void HoldBeforeTheMisfireHandler(TaskCompletionSource entered, ManualResetEventSlim release) => hold = (entered, release);
 
-        internal override async ValueTask StartClusterManager()
+        internal override async ValueTask StartClusterManager(CancellationToken cancellationToken)
         {
-            await base.StartClusterManager();
+            await base.StartClusterManager(cancellationToken);
             ClusterManagers.Add(RunningClusterManager!);
             FailIf(Stage.AfterClusterManager);
         }
