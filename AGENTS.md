@@ -3,9 +3,20 @@
 Instructions for AI coding agents working in this repository.
 
 This is the single source of truth. `AGENTS.md` is read directly by most agents — GitHub Copilot,
-Codex, Cursor, Aider, Gemini CLI, Windsurf and others. Claude Code reads `CLAUDE.md`, which does
-nothing but import this file, and `.github/copilot-instructions.md` is a pointer for the same
-reason. **Edit this file; the other two should stay one-liners.**
+Codex, Cursor, Windsurf and others. Claude Code reads `CLAUDE.md`, which does nothing but import this
+file, and `.github/copilot-instructions.md` is a pointer for the same reason. **Edit this file; the
+other two should stay one-liners.**
+
+## Working on a task
+
+- **Do what was asked.** Name other work worth doing in your report or pull request, and leave it alone.
+- **Check a change once, in proportion to its risk.** Run the tests for what you change as you work, and the
+  test projects you touched whole, once, at the end, on each framework they target (`net472` on Windows
+  only). CI runs the rest. A run that passed is repeated only when the code under it changed. Go further
+  where a mistake is costly or hides: the scheduler loop, store locking and clustering, SQL and migrations,
+  wire and storage formats, the public API.
+- **Weigh a finding on its evidence**, whether a reviewer, another agent or a bot reports it. Fix what
+  holds, answer what does not hold with the reason, and carry on.
 
 ## Build & Test Commands
 
@@ -105,7 +116,7 @@ The package boundaries moved in 4.0, so match the files up first:
 | `PublicApiTest_Quartz.OpenTracing` | dropped on main |
 | — | `PublicApiTest_Quartz.HttpClient` — new on main |
 
-Two differences are systematic and are **not** API deltas worth reporting: `Task` → `ValueTask` on nearly every member, and `Quartz.Spi` → `Quartz.Extensibility` / `Quartz.Simpl` → `Quartz.Impl`. `AGENTS.md` on main tabulates the rest of the renames.
+Two differences are systematic and are **not** API deltas worth reporting: `Task` → `ValueTask` on nearly every member, and `Quartz.Spi` → `Quartz.Extensibility` / `Quartz.Simpl` → `Quartz.Impl`. The [4.x migration guide](https://github.com/quartznet/quartznet/blob/main/docs/documentation/quartz-4.x/migration-guide.md#appendix-what-happened-to-a-name) on main tabulates the rest of the renames.
 
 ## Architecture
 
