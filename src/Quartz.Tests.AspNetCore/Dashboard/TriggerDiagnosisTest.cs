@@ -98,7 +98,7 @@ public class TriggerDiagnosisTest
         check.Verdict.Should().Be(DiagnosisVerdict.Problem);
         check.Text.Should().Be(
             "Running, but node node-a has no check-in row in its cluster, and no other node is checking in. If it has never "
-            + "checked in, it fires nothing until it does: event 3534 in its log confirms that, and 3514 says why.");
+            + "checked in, it fires nothing until it does: event 3534 in its log, with no later 3535, confirms that, and 3514 says why.");
         check.LinkPath.Should().Be("cluster");
     }
 
@@ -113,7 +113,7 @@ public class TriggerDiagnosisTest
         check.Verdict.Should().Be(DiagnosisVerdict.Warning);
         check.Text.Should().Be(
             "Running, but node node-a has no check-in row in its cluster. If it has never checked in, it fires nothing until it "
-            + "does, and only the other nodes can fire this trigger: event 3534 in its log confirms that, and 3514 says why.");
+            + "does, and only the other nodes can fire this trigger: event 3534 in its log, with no later 3535, confirms that, and 3514 says why.");
     }
 
     /// <summary>

@@ -244,7 +244,7 @@ internal static class TriggerDiagnosis
             + (othersAlive ? string.Empty : ", and no other node is checking in")
             + ". If it has never checked in, it fires nothing until it does"
             + (othersAlive ? ", and only the other nodes can fire this trigger" : string.Empty)
-            + ": event 3534 in its log confirms that, and 3514 says why.")
+            + ": event 3534 in its log, with no later 3535, confirms that, and 3514 says why.")
         {
             LinkText = "Cluster",
             LinkPath = "cluster",
