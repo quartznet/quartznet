@@ -133,7 +133,8 @@ public sealed class AdoJobStoreOptions
 
     /// <summary>
     /// How often an action the store repeats until it succeeds is reported as an error while it keeps
-    /// failing: the first failure, and then every n-th, where n is this value.
+    /// failing: the first failure, and then every n-th, where n is this value. At least 1, which reports
+    /// every failure.
     /// </summary>
     public int RetryableActionErrorLogThreshold { get; set; } = 4;
 

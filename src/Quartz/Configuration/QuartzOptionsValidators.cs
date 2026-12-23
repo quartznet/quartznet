@@ -592,6 +592,13 @@ internal sealed class AdoJobStoreOptionsValidator : IValidateOptions<AdoJobStore
             }
         }
 
+        // The loops that count failures divide by it, so zero would end the check-in loop, the misfire loop
+        // or a completion's retries at the first failure.
+        if (options.RetryableActionErrorLogThreshold < 1)
+        {
+            (failures ??= []).Add($"{nameof(AdoJobStoreOptions.RetryableActionErrorLogThreshold)} must be at least 1, which reports every failure.");
+        }
+
         if (options.MaxMisfiresToHandleAtATime < 1)
         {
             (failures ??= []).Add($"{nameof(AdoJobStoreOptions.MaxMisfiresToHandleAtATime)} must be at least 1.");
