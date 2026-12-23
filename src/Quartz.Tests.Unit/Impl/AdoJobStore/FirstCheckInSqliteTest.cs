@@ -212,7 +212,7 @@ public sealed class FirstCheckInSqliteTest
     public async Task AListenerCanShutTheSchedulerDownWhenItHearsOfTheFailedCheckIn()
     {
         ClusterManager? manager = null;
-        ErrorListener listener = new(async () =>
+        ErrorListener listener = new(async _ =>
         {
             manager = store.RunningClusterManager;
             await scheduler.Shutdown();
@@ -227,6 +227,69 @@ public sealed class FirstCheckInSqliteTest
         manager.Should().NotBeNull();
         manager!.ThreadReleased.Should().BeTrue();
         manager.CheckInsEnded.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A listener that takes its time over the failed check-in, as one that sends an alert does, does not keep the
+    /// node out of the cluster meanwhile.
+    /// </summary>
+    [Test]
+    public async Task TheCheckInIsRetriedWhileAListenerHearsOfTheFailedOne()
+    {
+        TaskCompletionSource heard = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        scheduler.ListenerManager.AddSchedulerListener(new ErrorListener(async _ =>
+        {
+            heard.TrySetResult();
+            await answer.Task;
+        }));
+        driverDelegate.CheckInsFail = true;
+
+        Task start = scheduler.Start().AsTask();
+        try
+        {
+            await heard.Task.WaitAsync(patience);
+            driverDelegate.CheckInsFail = false;
+            await Until(() => driverDelegate.CheckIns > 0);
+        }
+        finally
+        {
+            answer.TrySetResult();
+        }
+
+        await start.WaitAsync(patience);
+        scheduler.Status.Should().Be(SchedulerStatus.Running);
+    }
+
+    /// <summary>
+    /// A shutdown cancels the listener that is hearing of the failed check-in, as it cancels every step of a start,
+    /// so one with no token of its own does not wait for it.
+    /// </summary>
+    [Test]
+    public async Task AShutdownEndsTheListenerThatHearsOfTheFailedCheckIn()
+    {
+        TaskCompletionSource heard = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource giveUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        scheduler.ListenerManager.AddSchedulerListener(new ErrorListener(async cancellationToken =>
+        {
+            heard.TrySetResult();
+            await giveUp.Task.WaitAsync(cancellationToken);
+        }));
+        driverDelegate.CheckInsFail = true;
+
+        Task start = scheduler.Start().AsTask();
+        await heard.Task.WaitAsync(patience);
+        try
+        {
+            await scheduler.Shutdown().AsTask().WaitAsync(patience);
+        }
+        finally
+        {
+            giveUp.TrySetResult();
+        }
+
+        await start.Awaiting(x => x.WaitAsync(patience)).Should().ThrowAsync<OperationCanceledException>();
+        scheduler.Status.Should().Be(SchedulerStatus.Shutdown);
     }
 
     /// <summary>Whether the scheduling loop has looked for triggers, acquired none and gone into its idle wait.</summary>
@@ -329,7 +392,7 @@ public sealed class FirstCheckInSqliteTest
     }
 
     /// <summary>Keeps the errors it hears of, and does what it was given to do about each.</summary>
-    private sealed class ErrorListener(Func<Task>? onError = null) : ISchedulerListener
+    private sealed class ErrorListener(Func<CancellationToken, Task>? onError = null) : ISchedulerListener
     {
         private readonly ConcurrentQueue<SchedulerErrorContext> errors = new();
 
@@ -340,7 +403,7 @@ public sealed class FirstCheckInSqliteTest
             errors.Enqueue(errorContext);
             if (onError is not null)
             {
-                await onError();
+                await onError(cancellationToken);
             }
         }
     }

@@ -106,8 +106,16 @@ internal sealed class ClusterManager
     /// The thread is a foreground one unless the store says otherwise, and one left here keeps the process
     /// alive after its host has stopped.
     /// </para>
+    /// <para>
+    /// The scheduler listeners hear of a first check-in that failed once the loop runs, so one that takes its time
+    /// does not hold up the check-in that lets the node fire.
+    /// </para>
     /// </remarks>
-    public async Task Initialize()
+    /// <param name="startToken">
+    /// The token of the start this is a step of, which a shutdown cancels before it waits for the start. The
+    /// listeners are handed it, since this manager's own is cancelled only once that wait is over.
+    /// </param>
+    public async Task Initialize(CancellationToken startToken = default)
     {
         Task<bool> checkIn = Manage(cancellationToken).AsTask();
         Volatile.Write(ref initialCheckIn, checkIn);
@@ -118,10 +126,11 @@ internal sealed class ClusterManager
             return;
         }
 
-        // Once the check-in has ended, not inside it: a listener that shuts the scheduler down would wait for it.
-        if (jobStoreSupport.AwaitsFirstCheckIn && lastFailure is { } failure)
+        // Read before the loop runs, which clears it with the check-in that succeeds.
+        Exception? failure = jobStoreSupport.AwaitsFirstCheckIn ? lastFailure : null;
+        if (failure is not null)
         {
-            await ReportFirstCheckInFailed(failure).ConfigureAwait(false);
+            logger.FiringAwaitsFirstCheckIn(jobStoreSupport.InstanceId);
         }
 
         string threadName = $"QuartzScheduler_{jobStoreSupport.InstanceName}-{jobStoreSupport.InstanceId}_ClusterManager";
@@ -141,6 +150,11 @@ internal sealed class ClusterManager
         catch (TaskSchedulerException) when (Volatile.Read(ref shutdownEntered) == 1)
         {
             // A shutdown disposed the thread between the read above and the queueing: it has stopped it.
+        }
+
+        if (failure is not null)
+        {
+            await NotifyFirstCheckInFailed(failure, startToken).ConfigureAwait(false);
         }
     }
 
@@ -253,20 +267,18 @@ internal sealed class ClusterManager
     }
 
     /// <summary>
-    /// Says that this node fires nothing until it has checked in: in the log, and to the scheduler listeners.
-    /// Listeners learn that a database is down from the acquisition that fails, and the store attempts none yet.
+    /// Tells the scheduler listeners that this node fires nothing until it has checked in. They otherwise learn
+    /// that a database is down from the acquisition that fails, and the store attempts none yet.
     /// </summary>
-    private async ValueTask ReportFirstCheckInFailed(Exception failure)
+    private async ValueTask NotifyFirstCheckInFailed(Exception failure, CancellationToken startToken)
     {
-        logger.FiringAwaitsFirstCheckIn(jobStoreSupport.InstanceId);
-
         const string message = "The first check-in to the cluster failed, so this scheduler fires nothing until one succeeds.";
         SchedulerErrorContext error = new()
         {
             Message = message,
             Exception = failure as SchedulerException ?? new JobPersistenceException(message, failure),
         };
-        await jobStoreSupport.NotifySchedulerListenersError(error, cancellationToken).ConfigureAwait(false);
+        await jobStoreSupport.NotifySchedulerListenersError(error, startToken).ConfigureAwait(false);
     }
 
     /// <summary>
