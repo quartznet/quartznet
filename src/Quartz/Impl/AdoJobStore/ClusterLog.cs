@@ -160,4 +160,12 @@ internal static partial class ClusterLog
     // Beside 3528, for a wait that never got to look: a start must not say it saw no check-in when it read none.
     [LoggerMessage(EventId = 3533, Level = LogLevel.Warning, Message = "Scheduler '{SchedulerName}' is not clustered, found recent check-in rows under its name from {InstanceIds}, and could not read them again while it waited until {Deadline}. It starts without knowing whether one of them is a live clustered node: event 3530 says why the reads failed, and event 3529 follows if one of them checks in")]
     public static partial void StartingWithoutReadingCheckIns(this ILogger logger, string schedulerName, string instanceIds, DateTimeOffset deadline);
+
+    // A started node that could not check in fires nothing until it has: once when the wait begins, after the
+    // 3514 that says why, and once when it ends.
+    [LoggerMessage(EventId = 3534, Level = LogLevel.Warning, Message = "The first check-in of this scheduler instance ({InstanceId}) failed, so it fires nothing until one succeeds: its first check-in recovers every firing under its id, and a peer's recovers the firings of an instance that has not checked in. Event 3514 says why it failed, and event 3535 follows once one succeeds")]
+    public static partial void FiringAwaitsFirstCheckIn(this ILogger logger, string instanceId);
+
+    [LoggerMessage(EventId = 3535, Level = LogLevel.Information, Message = "This scheduler instance ({InstanceId}) has checked in for the first time since it started, and fires from now on")]
+    public static partial void FirstCheckInSucceeded(this ILogger logger, string instanceId);
 }

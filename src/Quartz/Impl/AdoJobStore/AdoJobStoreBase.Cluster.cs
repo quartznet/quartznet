@@ -93,7 +93,23 @@ internal abstract partial class AdoJobStoreBase
             "recover jobs");
     }
 
-    private bool firstCheckIn = true;
+    /// <summary>
+    /// Whether no check-in of this node has succeeded yet. Volatile: the check-in loop writes it and the
+    /// scheduling loop reads it.
+    /// </summary>
+    private volatile bool firstCheckIn = true;
+
+    /// <summary>
+    /// Whether this node has started and not yet checked in, its first check-in having failed. It acquires
+    /// no trigger until one succeeds.
+    /// </summary>
+    /// <remarks>
+    /// The first check-in recovers every firing under this node's id, as what its last run left, and a peer's
+    /// first check-in recovers the firings of a node with no row as orphaned. Either would release or replay
+    /// what a node firing before it is registered is doing: a job that disallows concurrent execution ran twice
+    /// at once. A store whose loop was never started, one driven call by call, waits for nothing.
+    /// </remarks>
+    internal bool AwaitsFirstCheckIn => clusterManager is not null && firstCheckIn;
 
     /// <summary>
     /// When this node last recorded that it is alive — or last failed to read the state table, which

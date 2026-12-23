@@ -302,6 +302,12 @@ internal abstract partial class AdoJobStoreBase
         return signaler.SignalSchedulingChange(candidateNewNextFireTime, cancellationToken);
     }
 
+    /// <summary>Tells the scheduler listeners of a failure one of the store's loops met.</summary>
+    internal ValueTask NotifySchedulerListenersError(SchedulerErrorContext error, CancellationToken cancellationToken)
+    {
+        return signaler.NotifySchedulerListenersError(error, cancellationToken);
+    }
+
     /// <summary>
     /// Holds back a scheduling change signal until the transaction the application owns has completed.
     /// Signalling while our rows are still uncommitted would send the scheduler thread looking for a
