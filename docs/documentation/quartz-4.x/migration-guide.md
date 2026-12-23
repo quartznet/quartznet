@@ -19,6 +19,7 @@ If you are a new user starting with the latest version, you don't need to follow
 | An F# application | [Upgrading an F# project](#upgrading-an-f-project) first. F# reports the same upgrade as more errors than it has causes |
 | From a 4.0 alpha or beta | [Appendix: if you ran a 4.0 pre-release](#appendix-if-you-ran-a-4-0-pre-release) |
 | From 4.10 | [Upgrading from 4.10 to 4.11](#upgrading-from-4-10-to-4-11). No database migration. A job timeout's failure carries a `JobTimeoutException`, and `error.type` names it. A scheduler that is not clustered refuses to start beside a live clustered node of its name, and a cluster observer locks with the database |
+| From 4.10.0 | [What 4.10.1 changed](#what-4-10-1-changed) first. No database migration. A clustered node fires nothing until its first check-in succeeds, and a start after one that failed continues it. Then 4.10 to 4.11 |
 | From 4.9 | [Upgrading from 4.9 to 4.10](#upgrading-from-4-9-to-4-10). A job that reports `JobRunReport.Failed` now fails to the scheduler too, and cron no longer drops what follows a month name: `JAN/2` steps, and `JANUARY-JUNE` is refused. Its database migration is needed only with the database execution history |
 | From 4.8 | [Upgrading from 4.8 to 4.9](#upgrading-from-4-8-to-4-9). It has a database migration: one script is required, the others only with the database execution history. Then 4.9 to 4.10 |
 | From 4.7 | [Upgrading from 4.7 to 4.8](#upgrading-from-4-7-to-4-8). Then 4.8 to 4.9 |
