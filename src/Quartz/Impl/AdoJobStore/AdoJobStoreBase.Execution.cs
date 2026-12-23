@@ -692,7 +692,9 @@ internal abstract partial class AdoJobStoreBase
             }
             catch (JobPersistenceException jpe)
             {
-                if (failures % RetryableActionErrorLogThreshold == 0)
+                // A commit the caller cancelled arrives here too, as a failure of the commit. That is not a
+                // store failure to report either, and the delay below ends the loop.
+                if (failures % RetryableActionErrorLogThreshold == 0 && !cancellationToken.IsCancellationRequested)
                 {
                     // No keys: the callback being retried is an arbitrary unit of store work, and the
                     // failure is the connection rather than anything the work was about.

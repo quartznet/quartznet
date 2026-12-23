@@ -159,6 +159,34 @@ public class AdoJobStoreCancellationTest
     }
 
     /// <summary>
+    /// The commit reports whatever stops it as a <see cref="JobPersistenceException" />, the caller's
+    /// cancellation included, so the retry loop meets that one as a failure of the commit. It is still
+    /// the caller who asked to stop, and no store that failed.
+    /// </summary>
+    [Test]
+    public async Task TheRetryLoopDoesNotReportACommitTheCallerCancelled()
+    {
+        using CancellationTokenSource cancellation = new();
+        ISchedulerSignaler signaler = A.Fake<ISchedulerSignaler>();
+        CancellationTestStore store = CancellationTestStore.Create(signaler: signaler);
+
+        int attempts = 0;
+        Func<Task> act = async () => await store.RunWithRetry<object?>(SchedulerLock.TriggerAccess, _ =>
+        {
+            // The work itself succeeds; the commit after it is the first to see the token.
+            attempts++;
+            cancellation.Cancel();
+            return new ValueTask<object?>((object?) null);
+        }, cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        attempts.Should().Be(1, "there is nothing to retry once the caller has asked to stop");
+        A.CallTo(() => signaler.NotifySchedulerListenersError(A<SchedulerErrorContext>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
+    }
+
+    /// <summary>
     /// A token that is already cancelled when the operation starts never reaches the callback: the
     /// connection open is the first thing that observes it. That block used to report the caller's own
     /// cancellation as a data source it could not reach.
