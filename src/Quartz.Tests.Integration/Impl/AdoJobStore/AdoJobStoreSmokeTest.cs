@@ -4,6 +4,7 @@ using System.Collections.Specialized;
 using System.Data.SQLite;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,14 +26,9 @@ namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 [NonParallelizable]
 public class AdoJobStoreSmokeTest
 {
-    private static readonly Dictionary<string, string> dbConnectionStrings = new Dictionary<string, string>
-    {
-        ["SQLite"] = "Data Source=test.db;Version=3;",
-        ["SQLite-Microsoft"] = "Data Source=test.db;"
-    };
-
     private bool clearJobs = true;
     private bool scheduleJobs = true;
+    private readonly RecordingLogProvider logs = new RecordingLogProvider();
     private ILogProvider oldProvider;
 
     private const string KeyResetEvent = "ResetEvent";
@@ -50,7 +46,7 @@ public class AdoJobStoreSmokeTest
             "PostgreSQL" => TestConstants.PostgresConnectionString,
             "Firebird" => Environment.GetEnvironmentVariable("FIREBIRD_CONNECTION_STRING")
                 ?? "User=SYSDBA;Password=masterkey;Database=/firebird/data/quartz.fdb;DataSource=localhost;Port=3050;Dialect=3;Charset=NONE;Role=;Connection lifetime=15;Pooling=true;MinPoolSize=0;MaxPoolSize=50;Packet Size=8192;ServerType=0;",
-            _ => dbConnectionStrings.TryGetValue(connectionStringId, out var cs) ? cs : throw new ArgumentException($"Unknown connection string id: {connectionStringId}")
+            _ => throw new ArgumentException($"Unknown connection string id: {connectionStringId}")
         };
     }
 
@@ -59,7 +55,7 @@ public class AdoJobStoreSmokeTest
     {
         // set Adapter to report problems
         oldProvider = (ILogProvider) typeof(LogProvider).GetField("s_currentLogProvider", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-        LogProvider.SetCurrentLogProvider(new FailFastLoggerFactoryAdapter());
+        LogProvider.SetCurrentLogProvider(logs);
     }
 
     [OneTimeTearDown]
@@ -127,7 +123,8 @@ public class AdoJobStoreSmokeTest
             File.Delete(dbFilename);
         }
 
-        using (var connection = new SqliteConnection(dbConnectionStrings["SQLite-Microsoft"]))
+        var connectionString = $"Data Source={dbFilename};";
+        using (var connection = new SqliteConnection(connectionString))
         {
             await connection.OpenAsync();
             var sql = LoadSqliteTableScript();
@@ -140,7 +137,7 @@ public class AdoJobStoreSmokeTest
 
         NameValueCollection properties = new NameValueCollection();
         properties["quartz.jobStore.driverDelegateType"] = "Quartz.Impl.AdoJobStore.SQLiteDelegate, Quartz";
-        await RunAdoJobStoreTest("SQLite-Microsoft", "SQLite-Microsoft", serializerType, properties, clustered: false);
+        await RunAdoJobStoreTest("SQLite-Microsoft", "SQLite-Microsoft", serializerType, properties, clustered: false, connectionString);
     }
 
     private static string LoadSqliteTableScript()
@@ -186,7 +183,8 @@ public class AdoJobStoreSmokeTest
 
         SQLiteConnection.CreateFile(dbFilename);
 
-        using (var connection = new SQLiteConnection(dbConnectionStrings["SQLite"]))
+        var connectionString = $"Data Source={dbFilename};Version=3;";
+        using (var connection = new SQLiteConnection(connectionString))
         {
             await connection.OpenAsync();
             var sql = LoadSqliteTableScript();
@@ -199,7 +197,7 @@ public class AdoJobStoreSmokeTest
 
         NameValueCollection properties = new NameValueCollection();
         properties["quartz.jobStore.driverDelegateType"] = "Quartz.Impl.AdoJobStore.SQLiteDelegate, Quartz";
-        await RunAdoJobStoreTest("SQLite", "SQLite", serializerType, properties, clustered: false);
+        await RunAdoJobStoreTest("SQLite", "SQLite", serializerType, properties, clustered: false, connectionString);
     }
 
     public static string[] GetSerializerTypes() => ["newtonsoft", "binary"];
@@ -209,7 +207,8 @@ public class AdoJobStoreSmokeTest
         string connectionStringId,
         string serializerType,
         NameValueCollection extraProperties,
-        bool clustered = true)
+        bool clustered = true,
+        string connectionString = null)
     {
         var instanceId = $"instance_{dbProvider}_{connectionStringId}_{serializerType}_{Guid.NewGuid():N}";
         var schedulerName = $"TestScheduler_{dbProvider}_{connectionStringId}_{serializerType}";
@@ -235,7 +234,7 @@ public class AdoJobStoreSmokeTest
             }
 
             store.UseGenericDatabase(dbProvider, db =>
-                db.ConnectionString = GetConnectionString(connectionStringId)
+                db.ConnectionString = connectionString ?? GetConnectionString(connectionStringId)
             );
 
             if (serializerType == "newtonsoft")
@@ -262,14 +261,14 @@ public class AdoJobStoreSmokeTest
         }
 
         // Clear any old errors from the log
-        FailFastLoggerFactoryAdapter.Errors.Clear();
+        logs.Clear();
 
         // First we must get a reference to a scheduler
         IScheduler sched = await config.BuildScheduler();
         SmokeTestPerformer performer = new SmokeTestPerformer();
         await performer.Test(sched, clearJobs, scheduleJobs);
 
-        Assert.IsEmpty(FailFastLoggerFactoryAdapter.Errors, "Found error from logging output");
+        logs.Entries.Where(x => x.Level >= LogLevel.Error).Should().BeEmpty("a scheduler that works logs no errors");
     }
 
     [Test]

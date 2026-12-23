@@ -41,6 +41,12 @@ public class ConnectionAndTransactionHolder : IDisposable
     private readonly bool ownsResources;
 
     /// <summary>
+    /// Whether rolling back after a transient failure failed as well: the database had already ended the
+    /// transaction, and the driver did not notice.
+    /// </summary>
+    private bool transientRollbackFailed;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionAndTransactionHolder"/> class.
     /// </summary>
     /// <param name="connection">The connection.</param>
@@ -143,6 +149,14 @@ public class ConnectionAndTransactionHolder : IDisposable
         {
             var log = LogProvider.GetLogger(typeof(ConnectionAndTransactionHolder));
 
+            if (transientRollbackFailed)
+            {
+                // A driver that still counts the transaction as open rolls it back again before it closes, and
+                // fails again: Microsoft.Data.Sqlite before 10.0 does, after a commit that SQLite rolled back.
+                log.DebugException("Closing the connection failed after the rollback of a transient error had failed", e);
+                return;
+            }
+
             log.ErrorException(
                 "Unexpected exception closing Connection." +
                 "  This is often due to a Connection being returned after or during shutdown.", e);
@@ -230,6 +244,7 @@ public class ConnectionAndTransactionHolder : IDisposable
                 {
                     // original error was transient, ones we have in Azure, don't complain too much about it
                     // we will try again anyway
+                    transientRollbackFailed = true;
                     log.Debug("Rollback failed due to transient error");
                 }
                 else

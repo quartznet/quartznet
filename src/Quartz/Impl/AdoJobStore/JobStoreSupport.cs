@@ -7036,7 +7036,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
 
         try
         {
-            if (IsSqliteBusyOrLocked(ex) || (ex.InnerException != null && IsSqliteBusyOrLocked(ex.InnerException)))
+            if (IsTransientSqliteError(ex) || (ex.InnerException != null && IsTransientSqliteError(ex.InnerException)))
             {
                 return true;
             }
@@ -7264,10 +7264,17 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     }
 
     /// <summary>
-    /// Checks if the exception is a SQLite BUSY (error code 5) or LOCKED (error code 6) error.
+    /// Checks if the exception is a SQLite BUSY (error code 5), LOCKED (error code 6) or IOERR (error code 10) error.
     /// Uses reflection since Quartz does not take a direct dependency on SQLite libraries.
     /// </summary>
-    private static bool IsSqliteBusyOrLocked(Exception ex)
+    /// <remarks>
+    /// An I/O error is what a commit gets on Windows when another process, such as a virus scanner, holds the
+    /// rollback journal open for longer than SQLite waits to delete it. SQLite then rolls the transaction back. In
+    /// rare cases the commit has landed all the same, as when the other process deletes the journal itself: the doubt
+    /// a connection lost during a commit leaves too. A disk that is really failing fails the retries as well, and the
+    /// error is reported once they are used up.
+    /// </remarks>
+    private static bool IsTransientSqliteError(Exception ex)
     {
         string typeName = ex.GetType().Name;
         if (typeName != "SqliteException" && typeName != "SQLiteException")
@@ -7280,7 +7287,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         if (sqliteErrorCodeProp != null)
         {
             int code = Convert.ToInt32(sqliteErrorCodeProp.GetValue(ex));
-            return code is 5 /* SQLITE_BUSY */ or 6 /* SQLITE_LOCKED */;
+            return code is 5 /* SQLITE_BUSY */ or 6 /* SQLITE_LOCKED */ or 10 /* SQLITE_IOERR */;
         }
 
         // System.Data.SQLite: SQLiteException.ResultCode (enum)
@@ -7288,7 +7295,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         if (resultCodeProp != null)
         {
             string? codeValue = resultCodeProp.GetValue(ex)?.ToString();
-            return codeValue is "Busy" or "Locked";
+            return codeValue is "Busy" or "Locked" or "IoErr";
         }
 
         return false;

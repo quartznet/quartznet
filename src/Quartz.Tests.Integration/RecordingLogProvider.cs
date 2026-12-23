@@ -101,5 +101,5 @@ internal sealed class LogEntry
 
     public Exception Exception { get; }
 
-    public override string ToString() => $"{Level}: {Message}";
+    public override string ToString() => Exception is null ? $"{Level}: {Message}" : $"{Level}: {Message}{Environment.NewLine}{Exception}";
 }
