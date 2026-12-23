@@ -94,19 +94,27 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
     /// </remarks>
     private static void YieldToTheHostsFrameworkEndpoint(EndpointBuilder endpointBuilder)
     {
-        if (endpointBuilder is not RouteEndpointBuilder routeEndpointBuilder
-            || routeEndpointBuilder.RoutePattern is not { RawText: { } address, PathSegments: [.., { Parts: [RoutePatternLiteralPart file] }] } pattern
-            || !address.StartsWith("/_framework/", StringComparison.Ordinal))
+        if (endpointBuilder is not RouteEndpointBuilder routeEndpointBuilder)
         {
             return;
         }
 
+        RoutePattern address = routeEndpointBuilder.RoutePattern;
+        if (address.RawText?.StartsWith("/_framework/", StringComparison.Ordinal) != true || address.Parameters.Count > 0)
+        {
+            return;
+        }
+
+        // Without a parameter in the route, every segment is one literal.
+        RoutePatternLiteralPart file = (RoutePatternLiteralPart) address.PathSegments[^1].Parts[0];
         RoutePatternParameterPart sameFile = RoutePatternFactory.ParameterPart(
             "file",
             @default: null,
             RoutePatternParameterKind.Standard,
             RoutePatternFactory.Constraint(new StringRouteConstraint(file.Content)));
-        routeEndpointBuilder.RoutePattern = RoutePatternFactory.Pattern(address, [.. pattern.PathSegments.SkipLast(1), RoutePatternFactory.Segment(sameFile)]);
+        routeEndpointBuilder.RoutePattern = RoutePatternFactory.Pattern(
+            address.RawText,
+            [.. address.PathSegments.SkipLast(1), RoutePatternFactory.Segment(sameFile)]);
     }
 
     /// <summary>
