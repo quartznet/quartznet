@@ -89,6 +89,10 @@ public sealed class QuartzHealthCheckOptions
     /// interval is an ordinary scheduling delay, and a node that has missed three is not merely late.
     /// </para>
     /// <para>
+    /// A node with no check-in to age is reported once it has been running for as long: one that has never
+    /// checked in, which fires nothing until it does, and one whose peers have removed its check-in row.
+    /// </para>
+    /// <para>
     /// The reading happens only when the store says it is clustered, so a scheduler on an in-memory or
     /// unclustered store makes no extra query. Set this to <see langword="null" /> or <c>0</c> to make
     /// no query at all.

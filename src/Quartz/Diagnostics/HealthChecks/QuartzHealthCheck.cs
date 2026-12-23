@@ -30,6 +30,11 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// </summary>
     private static readonly TimeSpan DefaultMisfireThreshold = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// The check-in interval of a node that has no check-in row to say, when its store is not in this container.
+    /// </summary>
+    private static readonly TimeSpan DefaultCheckinInterval = new ClusteringOptions().CheckinInterval;
+
     private readonly IServiceProvider serviceProvider;
     private readonly SchedulerHealthCheckTarget target;
     private readonly IOptionsMonitor<QuartzHostedServiceOptions> hostedServiceOptions;
@@ -177,7 +182,7 @@ internal sealed class QuartzHealthCheck : IHealthCheck
 
         if (metadata.JobStoreClustered && Tolerance(static options => options.ClusterCheckinTolerance) is { } tolerance)
         {
-            problem = await CheckClusterCheckin(scheduler, name, tolerance, cancellationToken).ConfigureAwait(false);
+            problem = await CheckClusterCheckin(scheduler, name, metadata.RunningSince, tolerance, cancellationToken).ConfigureAwait(false);
         }
 
         // Which execution groups this node serves, as its metadata reports them: the stall reading looks
@@ -470,14 +475,22 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// Whether this node's cluster manager is still checking in, or <see langword="null" /> when it is.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Everything above this asserts that the scheduler can fire and that the store answers. A node
     /// whose check-in loop has stopped passes both while its peers are recovering its triggers, because
     /// to them it is dead — which is the one failure a health check over a clustered scheduler most
     /// needs to report, and the one it could not.
+    /// </para>
+    /// <para>
+    /// The node may have no check-in row to be late by. One that has never checked in fires nothing until it
+    /// does, and a silent one loses its row to the peer that recovers it, which with the default intervals is
+    /// before the tolerance has passed. Either is judged from <paramref name="runningSince" />.
+    /// </para>
     /// </remarks>
-    private static async ValueTask<HealthCheckResult?> CheckClusterCheckin(
+    private async ValueTask<HealthCheckResult?> CheckClusterCheckin(
         IScheduler scheduler,
         string name,
+        DateTimeOffset? runningSince,
         double tolerance,
         CancellationToken cancellationToken)
     {
@@ -492,25 +505,44 @@ internal sealed class QuartzHealthCheck : IHealthCheck
         }
 
         ClusterNode? self = nodes.FirstOrDefault(node => node.IsCurrentNode);
-        if (self is null || self.LastCheckInUtc is not { } lastCheckIn || self.CheckInInterval is not { } interval)
+        if (self is null)
         {
-            // A node that has not checked in yet has no row to read, and a store that keeps no check-in
-            // history has nothing to say either. Neither is a wedged cluster manager.
+            // An observer reads the cluster without being one of its nodes.
             return null;
         }
 
-        TimeSpan allowed = interval * tolerance;
-        TimeSpan since = scheduler.TimeProvider.GetUtcNow() - lastCheckIn;
-        if (since <= allowed)
+        DateTimeOffset now = scheduler.TimeProvider.GetUtcNow();
+        if (self.LastCheckInUtc is { } lastCheckIn && self.CheckInInterval is { } interval)
+        {
+            TimeSpan since = now - lastCheckIn;
+            return since <= interval * tolerance
+                ? null
+                : HealthCheckResult.Degraded(
+                    $"Quartz scheduler '{name}' last checked in {since.TotalSeconds:F0}s ago on node "
+                    + $"'{self.InstanceId}', which is more than {tolerance:0.##} × its {interval.TotalSeconds:0.##}s "
+                    + "check-in interval. Its cluster manager is not running, so its peers will recover its "
+                    + "triggers while it reports itself as running.");
+        }
+
+        // The version is what tells the two apart: a store that keeps check-ins lists this node with its own
+        // before the row is there, and one that keeps none has no version to give.
+        if (self.QuartzVersion is null || runningSince is not { } started)
+        {
+            return null;
+        }
+
+        TimeSpan configured = CheckinInterval();
+        TimeSpan running = now - started;
+        if (running <= configured * tolerance)
         {
             return null;
         }
 
         return HealthCheckResult.Degraded(
-            $"Quartz scheduler '{name}' last checked in {since.TotalSeconds:F0}s ago on node "
-            + $"'{self.InstanceId}', which is more than {tolerance:0.##} × its {interval.TotalSeconds:F0}s "
-            + "check-in interval. Its cluster manager is not running, so its peers will recover its "
-            + "triggers while it reports itself as running.");
+            $"Quartz scheduler '{name}' has been running for {running.TotalSeconds:F0}s and node '{self.InstanceId}' "
+            + $"has no check-in row, after more than {tolerance:0.##} × its {configured.TotalSeconds:0.##}s check-in "
+            + "interval. Either it has never checked in, and fires nothing until it does, or it stopped checking in "
+            + "and its peers removed it and recover its triggers while it reports itself as running.");
     }
 
     /// <summary>
@@ -731,14 +763,27 @@ internal sealed class QuartzHealthCheck : IHealthCheck
     /// </remarks>
     private TimeSpan MisfireThreshold()
     {
-        IJobStore? store = serviceProvider.GetSchedulerService<IJobStore>(target.SchedulerName);
-
-        return store is null ? DefaultMisfireThreshold : JobStores.Unwrap(store) switch
+        return Store() switch
         {
             RAMJobStore inMemory => inMemory.MisfireThreshold,
             AdoJobStoreBase ado => ado.MisfireThreshold,
             _ => DefaultMisfireThreshold
         };
+    }
+
+    /// <summary>
+    /// How often this scheduler's store checks in, read off the store as <see cref="MisfireThreshold" /> is.
+    /// </summary>
+    private TimeSpan CheckinInterval() => Store() is AdoJobStoreBase ado ? ado.ClusterCheckinInterval : DefaultCheckinInterval;
+
+    /// <summary>
+    /// The store the container holds for this scheduler, without its decorators, or <see langword="null" /> when it
+    /// holds none.
+    /// </summary>
+    private IJobStore? Store()
+    {
+        IJobStore? store = serviceProvider.GetSchedulerService<IJobStore>(target.SchedulerName);
+        return store is null ? null : JobStores.Unwrap(store);
     }
 
     /// <summary>

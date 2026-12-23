@@ -247,6 +247,54 @@ public class QuartzHealthCheckTests
             "one interval late is an ordinary scheduling delay rather than a stopped cluster manager");
     }
 
+    /// <summary>
+    /// A running node with no check-in row is judged from when it started running, against the check-in interval
+    /// it is configured with, since there is no row to read either from.
+    /// </summary>
+    [TestCase(22, HealthStatus.Healthy)]
+    [TestCase(23, HealthStatus.Degraded)]
+    public async Task AClusteredNodeWithNoCheckInRowIsDegradedOncePastTheTolerance(int secondsRunning, HealthStatus expected)
+    {
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        DateTimeOffset runningSince = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromSeconds(secondsRunning));
+
+        // Three default intervals of 7.5 seconds is 22.5: this container holds no store to read another from.
+        HealthReportEntry result = await Check(
+            SchedulerStatus.Running,
+            clustered: true,
+            clock: clock,
+            nodes: [new ClusterNode("node-a", LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true) { QuartzVersion = "4.11.0" }],
+            runningSince: runningSince);
+
+        result.Status.Should().Be(expected);
+        if (expected == HealthStatus.Degraded)
+        {
+            result.Description.Should().Contain("node-a").And.Contain("23s").And.Contain("no check-in row");
+        }
+    }
+
+    /// <summary>
+    /// A clustered store of somebody else's that keeps no check-ins stamps no version on its nodes either, and has
+    /// nothing to be late with.
+    /// </summary>
+    [Test]
+    public async Task AClusteredStoreThatKeepsNoCheckInsIsHealthy()
+    {
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        DateTimeOffset runningSince = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromHours(1));
+
+        HealthReportEntry result = await Check(
+            SchedulerStatus.Running,
+            clustered: true,
+            clock: clock,
+            nodes: [new ClusterNode("node-a", LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true)],
+            runningSince: runningSince);
+
+        result.Status.Should().Be(HealthStatus.Healthy);
+    }
+
     [Test]
     public async Task TheCheckinReadingIsTurnedOffByClearingTheTolerance()
     {
@@ -420,9 +468,10 @@ public class QuartzHealthCheckTests
         Action<QuartzHealthCheckOptions>? check = null,
         bool clustered = false,
         TimeProvider? clock = null,
-        List<ClusterNode>? nodes = null)
+        List<ClusterNode>? nodes = null,
+        DateTimeOffset? runningSince = null)
     {
-        IScheduler scheduler = FakeScheduler(status, clustered, clock, nodes);
+        IScheduler scheduler = FakeScheduler(status, clustered, clock, nodes, runningSince);
 
         if (storeFailure is not null)
         {
@@ -432,7 +481,7 @@ public class QuartzHealthCheckTests
         return await CheckWith(scheduler, check, hostedService);
     }
 
-    private static IScheduler FakeScheduler(SchedulerStatus status, bool clustered, TimeProvider? clock, List<ClusterNode>? nodes)
+    private static IScheduler FakeScheduler(SchedulerStatus status, bool clustered, TimeProvider? clock, List<ClusterNode>? nodes, DateTimeOffset? runningSince = null)
     {
         IScheduler scheduler = A.Fake<IScheduler>();
         A.CallTo(() => scheduler.SchedulerName).Returns("core");
@@ -448,6 +497,7 @@ public class QuartzHealthCheckTests
                 ThreadPoolTypeName = "Quartz.Impl.DefaultThreadPool",
                 Status = status,
                 JobStoreClustered = clustered,
+                RunningSince = runningSince,
                 Version = "4.0.0.0"
             });
         A.CallTo(() => scheduler.QueryClusterNodes(A<CancellationToken>._)).Returns(nodes ?? []);
