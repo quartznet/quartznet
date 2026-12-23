@@ -364,6 +364,65 @@ public sealed class MultipleSchedulerTests
         }
     }
 
+    /// <summary>
+    /// A scheduler that its own listener shuts down inside its inline start ends that start with the exception a
+    /// cancelled host start ends with. It says nothing about the schedulers after it, inline or deferred.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ASchedulerShutDownInsideItsInlineStartLeavesTheOthersToStart(bool nextIsDeferred)
+    {
+        ServiceCollection services = new();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddLogging();
+        services.AddSingleton<IHostApplicationLifetime>(new TestApplicationLifetime());
+        services.AddQuartz("Stopping", q => q.AddSchedulerListener<ShutDownWhenStarting>());
+        services.AddQuartz("Next", q => { });
+        services.AddQuartzHostedService(options => options.AwaitApplicationStarted = false);
+        if (nextIsDeferred)
+        {
+            services.AddQuartzHostedService("Next", options => options.StartDelay = TimeSpan.FromMilliseconds(1));
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IScheduler stopping = await provider.GetRequiredKeyedService<ISchedulerFactory>("Stopping").GetScheduler();
+        IScheduler next = await provider.GetRequiredKeyedService<ISchedulerFactory>("Next").GetScheduler();
+        QuartzHostedService hostedService = provider.GetServices<IHostedService>().OfType<QuartzHostedService>().Single();
+
+        await hostedService.StartAsync(CancellationToken.None);
+        try
+        {
+            stopping.Status.Should().Be(SchedulerStatus.Shutdown);
+            if (nextIsDeferred)
+            {
+                await Eventually(() => next.Status == SchedulerStatus.Running);
+            }
+
+            next.Status.Should().Be(SchedulerStatus.Running);
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task Eventually(Func<bool> condition)
+    {
+        long started = TimeProvider.System.GetTimestamp();
+        while (!condition() && TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(10);
+        }
+    }
+
+    private sealed class ShutDownWhenStarting : ISchedulerListener
+    {
+        public ValueTask SchedulerStarting(IScheduler scheduler, CancellationToken cancellationToken = default)
+        {
+            return scheduler.Shutdown(waitForJobsToComplete: false, cancellationToken);
+        }
+    }
+
     [Test]
     public void AddQuartzHostedService_NamedAndDerived_ShouldRegisterOneService()
     {
