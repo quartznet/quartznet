@@ -1514,7 +1514,7 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
         {
             if (Clustered)
             {
-                await StartClusterManager().ConfigureAwait(false);
+                await StartClusterManager(cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -1599,10 +1599,10 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
     /// Internal and virtual so that a test can fail a start once the loop has started, a failure no
     /// database fault reaches: the first check-in reports its own failures and goes on.
     /// </remarks>
-    internal virtual async ValueTask StartClusterManager()
+    internal virtual async ValueTask StartClusterManager(CancellationToken cancellationToken)
     {
         clusterManager = new ClusterManager(this, LoggerFactory.CreateLogger<ClusterManager>());
-        await clusterManager.Initialize().ConfigureAwait(false);
+        await clusterManager.Initialize(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

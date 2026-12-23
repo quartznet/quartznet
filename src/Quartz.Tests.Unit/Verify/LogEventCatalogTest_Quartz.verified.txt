@@ -362,6 +362,10 @@
     "This scheduler instance ({InstanceId}) keeps its scheduler state row at shutdown: its check-in loop had not ended when the shutdown stopped waiting for it, and a check-in could write the row back. A peer recovers the instance once the row lapses"
 3525  Warning  ClusterLog.SchedulerStateNotDeleted
     "This scheduler instance ({InstanceId}) could not delete its scheduler state row at shutdown, so a peer recovers the instance once the row lapses: {ExceptionMessage}"
+3534  Warning  ClusterLog.FiringAwaitsFirstCheckIn
+    "The first check-in of this scheduler instance ({InstanceId}) failed, so it fires nothing until one succeeds: its first check-in recovers every firing under its id, and a peer's recovers the firings of an instance that has not checked in. Event 3514 says why it failed, and event 3535 follows once one succeeds"
+3535  Information  ClusterLog.FirstCheckInSucceeded
+    "This scheduler instance ({InstanceId}) has checked in for the first time since it started, and fires from now on"
 3600  Information  MisfireLog.HandlingFirstMisfiredTriggers
     "Handling the first {Count} triggers that missed their scheduled fire-time. More misfired triggers remain to be processed."
 3601  Information  MisfireLog.HandlingMisfiredTriggers

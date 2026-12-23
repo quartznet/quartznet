@@ -349,6 +349,10 @@ node judges another by reading the timestamp it wrote and comparing it with its 
   previous row as a failed instance, so whatever the last run left behind is recovered then. Only a fixed
   `InstanceId` whose last run crashed or left a firing has a previous row, since a clean shutdown deletes
   it (4.8). A generated id's last run is recovered as a failed peer, once overdue.
+- **A first check-in that fails** does not fail the start, but the node fires nothing until one succeeds
+  (4.11). It logs event `3534` and raises `SchedulerError`, keeps retrying, and logs `3535` once it has
+  checked in and fires. Before 4.11 the node fired meanwhile, and its first successful check-in recovered
+  those firings as its last run's: a `[DisallowConcurrentExecution]` job could run twice at once.
 - **Later check-ins** update the timestamp and look for failed peers, taking the cluster-wide locks only
   when there are any.
 - **The stored check-in interval is written once.** `CHECKIN_INTERVAL` is set when the row is inserted;
@@ -556,13 +560,15 @@ is running.
 ### Nothing is firing
 
 Work the store is holding back was never acquired, so it is not in `QRTZ_FIRED_TRIGGERS`. On the dashboard,
-from 4.9, a trigger's page runs these checks for that trigger:
+from 4.9, a trigger's page runs these checks for that trigger, all but the second:
 [Why isn't it firing?](packages/dashboard.md#why-isn-t-it-firing). By hand, check in this order:
 
 1. **Standby.** `IScheduler.Status` says so. The health check reports *degraded*, not unhealthy, which an
    HTTP probe reads as healthy, because ASP.NET Core maps degraded to 200 — see
    [the Aspire how-to](how-tos/aspire.md).
-2. **A paused group.** Pausing is durable across restarts.
+2. **A clustered node that has not checked in** (4.11). Event `3534` without a later `3535` says so, and
+   event `3514` says why the check-in fails. See [What a check-in is](#what-a-check-in-is).
+3. **A paused group.** Pausing is durable across restarts.
    - `QRTZ_PAUSED_TRIGGER_GRPS` holds paused *trigger* groups, and a trigger stored into one is stored
      `PAUSED`.
    - `QRTZ_PAUSED_JOB_GRPS` (new in 4.x) holds paused *job* groups, so `JobGroup.Paused` and
@@ -573,13 +579,13 @@ from 4.9, a trigger's page runs these checks for that trigger:
      added afterwards fires.
    - A group paused during an incident and never resumed is a common, silent cause. Both dashboard
      listings show the flag.
-3. **Every trigger blocked or in error.** `BLOCKED`: another firing of the same
+4. **Every trigger blocked or in error.** `BLOCKED`: another firing of the same
    `[DisallowConcurrentExecution]` job is running — see the leak above. `ERROR`: the job could not be
    *built*, a composition-root failure, or its fire failed five times in a row — see
    [A trigger that fails to fire](#a-trigger-that-fails-to-fire). Fix the cause, then clear it with
    `ResetTriggerFromErrorState`. See
    [What the trigger states mean](../best-practices.md#what-the-trigger-states-mean).
-4. **The wrong tables.** A mistyped `JobStore:TablePrefix` connects to the right database, finds an empty
+5. **The wrong tables.** A mistyped `JobStore:TablePrefix` connects to the right database, finds an empty
    table set of its own, passes schema validation because those tables exist, starts, reports healthy and
    fires nothing. 4.x logs a warning for one case — two schedulers in one container sharing a database
    with different prefixes — but not an error, since separate table sets are legitimate. It cannot detect
@@ -747,7 +753,8 @@ A first start runs these steps in order, each once:
 
 1. **The store's start-up.** Not clustered: the recovery of what the last run left, which a database that is
    down fails. Clustered: the first check-in and its loop, which a database that is down does not fail; the
-   loop checks in again until the database answers. Then the misfire handler.
+   loop checks in again until the database answers, and
+   [the node fires nothing until then](#what-a-check-in-is). Then the misfire handler.
 2. **Each plugin's start**, in the order the plugins were added. A scheduling file with
    `FailOnSchedulingError` that cannot be read fails it.
 3. **The prune** of `PruneUndeclaredInGroups`, when it is set. Only a cancellation fails it; any other failure

@@ -130,4 +130,12 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3525, Level = LogLevel.Warning, Message = "This scheduler instance ({InstanceId}) could not delete its scheduler state row at shutdown, so a peer recovers the instance once the row lapses: {ExceptionMessage}")]
     public static partial void SchedulerStateNotDeleted(this ILogger logger, string instanceId, string exceptionMessage, Exception exception);
+
+    // A started node that could not check in fires nothing until it has: once when the wait begins, after the
+    // 3514 that says why, and once when it ends.
+    [LoggerMessage(EventId = 3534, Level = LogLevel.Warning, Message = "The first check-in of this scheduler instance ({InstanceId}) failed, so it fires nothing until one succeeds: its first check-in recovers every firing under its id, and a peer's recovers the firings of an instance that has not checked in. Event 3514 says why it failed, and event 3535 follows once one succeeds")]
+    public static partial void FiringAwaitsFirstCheckIn(this ILogger logger, string instanceId);
+
+    [LoggerMessage(EventId = 3535, Level = LogLevel.Information, Message = "This scheduler instance ({InstanceId}) has checked in for the first time since it started, and fires from now on")]
+    public static partial void FirstCheckInSucceeded(this ILogger logger, string instanceId);
 }

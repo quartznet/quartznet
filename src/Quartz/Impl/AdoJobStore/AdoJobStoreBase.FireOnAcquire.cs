@@ -98,6 +98,12 @@ internal abstract partial class AdoJobStoreBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // The check-in that ends this wakes the scheduling loop, so nothing here asks it to look again soon.
+        if (AwaitsFirstCheckIn)
+        {
+            return new TriggerAcquisitionResult { LockName = "none" };
+        }
+
         // Why this round takes TRIGGER_ACCESS, or null for a round that takes none (#4067). Decided here
         // from what is known before the first read; an attempt that finds a candidate only the lock
         // decides rolls back and the round runs again with the reason it found.
