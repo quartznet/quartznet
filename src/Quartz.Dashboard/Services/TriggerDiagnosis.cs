@@ -31,7 +31,7 @@ namespace Quartz.Dashboard.Services;
 /// <remarks>
 /// <para>
 /// Two halves, so the rules are tested without a page. <see cref="Read" /> makes a fixed set of reads, six
-/// always and five more only when they matter, on load and on Refresh: never on a timer and never per row.
+/// always and six more only when they matter, on load and on Refresh: never on a timer and never per row.
 /// <see cref="Evaluate" /> turns what they
 /// answered into the checks, and reads nothing.
 /// </para>
@@ -73,6 +73,13 @@ internal static class TriggerDiagnosis
         TriggerKeyDto triggerKey = new(trigger.Key.Group, trigger.Key.Name);
 
         Answer<SchedulerDetailDto> scheduler = await Ask(() => api.GetScheduler(schedulerName, cancellationToken), cancellationToken).ConfigureAwait(false);
+
+        // Whether its node has checked in, which a node waits for before it fires anything: asked only of one that
+        // has fired nothing, since one that has fired had checked in. A window is no node.
+        Answer<List<ClusterNodeDto>> nodes = !subject.IsWindow
+            && scheduler.Value is { Status: SchedulerStatus.Running, Clustered: true, JobsExecuted: 0 }
+            ? await Ask(() => api.QueryClusterNodes(schedulerName, cancellationToken), cancellationToken).ConfigureAwait(false)
+            : default;
 
         // One page of each, so a scheduler with more paused groups than the page holds is said to be one.
         Answer<PausedGroupPage> pausedTriggerGroups = await Ask(
@@ -142,6 +149,7 @@ internal static class TriggerDiagnosis
         return new TriggerDiagnosisFacts(subject)
         {
             Scheduler = scheduler,
+            Nodes = nodes,
             PausedTriggerGroups = pausedTriggerGroups,
             PausedJobGroups = pausedJobGroups,
             TriggerGroupPause = triggerGroupPause,
@@ -190,6 +198,7 @@ internal static class TriggerDiagnosis
         bool window = facts.Subject.IsWindow;
         return scheduler.Status switch
         {
+            SchedulerStatus.Running when CheckFirstCheckIn(Name, facts.Nodes) is { } waiting => waiting,
             SchedulerStatus.Running => new DiagnosisCheck(Name, DiagnosisVerdict.Ok,
                 window ? "Running: a node of the cluster checked in within its interval." : "Running."),
             SchedulerStatus.Standby => new DiagnosisCheck(Name, DiagnosisVerdict.Problem,
@@ -202,6 +211,42 @@ internal static class TriggerDiagnosis
                 window
                     ? "The store holds no check-in row for this scheduler, so whether a node runs it cannot be told from here."
                     : "Its status is unknown."),
+        };
+    }
+
+    /// <summary>
+    /// What a running node with no check-in row means for its triggers, or <see langword="null" /> when it has one or
+    /// nothing was asked. The listing cannot tell a node that has never checked in from one whose row a peer has
+    /// removed, which still fires, so the text says what each finding rests on.
+    /// </summary>
+    private static DiagnosisCheck? CheckFirstCheckIn(string name, Answer<List<ClusterNodeDto>> answer)
+    {
+        if (answer.Value is not { } nodes)
+        {
+            return answer.Error is null || answer.Unsupported
+                ? null
+                : new DiagnosisCheck(name, DiagnosisVerdict.Unknown,
+                    "Running, but whether its node has checked in to its cluster could not be read: " + answer.Error);
+        }
+
+        // The stamp is what tells the two apart: a store that keeps check-ins lists the answering node with its own
+        // version before the row is there, and one that keeps none, or a host older than 4.9, gives none.
+        ClusterNodeDto? self = nodes.Find(static node => node.IsCurrentNode);
+        if (self is not { LastCheckInUtc: null } || !NodeVersions.WaitsForFirstCheckIn(self.QuartzVersion))
+        {
+            return null;
+        }
+
+        bool othersAlive = nodes.Exists(static node => !node.IsCurrentNode && node.State != ClusterNodeState.Failed);
+        return new DiagnosisCheck(name, othersAlive ? DiagnosisVerdict.Warning : DiagnosisVerdict.Problem,
+            "Running, but node " + self.InstanceId + " has no check-in row in its cluster"
+            + (othersAlive ? string.Empty : ", and no other node is checking in")
+            + ". A node that has never checked in fires nothing until it does"
+            + (othersAlive ? ", so only the other nodes can fire this trigger" : string.Empty)
+            + ". Its log events 3534 and 3514 say so, and why.")
+        {
+            LinkText = "Cluster",
+            LinkPath = "cluster",
         };
     }
 
@@ -656,6 +701,9 @@ internal readonly record struct Answer<T>(T? Value, string? Error, bool Unsuppor
 internal sealed record TriggerDiagnosisFacts(DiagnosisSubject Subject)
 {
     public Answer<SchedulerDetailDto> Scheduler { get; init; }
+
+    /// <summary>The cluster's nodes, read only while the node that answers has fired nothing.</summary>
+    public Answer<List<ClusterNodeDto>> Nodes { get; init; }
 
     public Answer<PausedGroupPage> PausedTriggerGroups { get; init; }
 

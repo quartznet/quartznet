@@ -89,6 +89,88 @@ public class TriggerDiagnosisTest
     }
 
     [Test]
+    public void ANodeThatHasNotCheckedInHoldsTheTriggerBackWhenNoOtherIsAlive()
+    {
+        TriggerDiagnosisFacts facts = Facts(Trigger()) with { Nodes = Answered<List<ClusterNodeDto>>([Waiting(), Peer(ClusterNodeState.Failed)]) };
+
+        DiagnosisCheck check = Check(Evaluate(facts), "Scheduler");
+
+        check.Verdict.Should().Be(DiagnosisVerdict.Problem);
+        check.Text.Should().Be(
+            "Running, but node node-a has no check-in row in its cluster, and no other node is checking in. A node that has "
+            + "never checked in fires nothing until it does. Its log events 3534 and 3514 say so, and why.");
+        check.LinkPath.Should().Be("cluster");
+    }
+
+    [TestCase(ClusterNodeState.Alive)]
+    [TestCase(ClusterNodeState.Overdue)]
+    public void ANodeThatHasNotCheckedInMayHoldTheTriggerBackWhileAnotherIsAlive(ClusterNodeState peer)
+    {
+        TriggerDiagnosisFacts facts = Facts(Trigger()) with { Nodes = Answered<List<ClusterNodeDto>>([Waiting(), Peer(peer)]) };
+
+        DiagnosisCheck check = Check(Evaluate(facts), "Scheduler");
+
+        check.Verdict.Should().Be(DiagnosisVerdict.Warning);
+        check.Text.Should().Contain("node node-a has no check-in row").And.Contain("only the other nodes can fire this trigger");
+    }
+
+    /// <summary>
+    /// A node with no row is not held back by it when it is older than 4.11, which fires unregistered, or when the
+    /// source gives no version: a store that keeps no check-ins, or a host older than 4.9.
+    /// </summary>
+    [TestCase("4.10.3")]
+    [TestCase(null)]
+    public void ANodeThatDoesNotWaitForItsCheckInIsRunning(string? version)
+    {
+        TriggerDiagnosisFacts facts = Facts(Trigger()) with { Nodes = Answered<List<ClusterNodeDto>>([Waiting(version)]) };
+
+        DiagnosisCheck check = Check(Evaluate(facts), "Scheduler");
+
+        check.Verdict.Should().Be(DiagnosisVerdict.Ok);
+        check.Text.Should().Be("Running.");
+    }
+
+    [Test]
+    public void ANodeThatHasCheckedInIsRunning()
+    {
+        ClusterNodeDto self = Waiting() with { LastCheckInUtc = Now.AddSeconds(-5), CheckInInterval = TimeSpan.FromSeconds(7.5) };
+
+        Check(Evaluate(Facts(Trigger()) with { Nodes = Answered<List<ClusterNodeDto>>([self]) }), "Scheduler").Text.Should().Be("Running.");
+    }
+
+    [Test]
+    public async Task TheNodesAreReadOnlyWhileAClusteredNodeHasFiredNothing()
+    {
+        IQuartzApiClient api = FakeApi();
+        A.CallTo(() => api.QueryClusterNodes(SchedulerName, A<CancellationToken>._)).Returns<List<ClusterNodeDto>>([Waiting()]);
+
+        await TriggerDiagnosis.Read(api, Subject(Trigger(), TriggerState.Normal));
+        A.CallTo(() => api.GetScheduler(SchedulerName, A<CancellationToken>._)).Returns(Scheduler(SchedulerStatus.Running) with { JobsExecuted = 0, Clustered = false });
+        await TriggerDiagnosis.Read(api, Subject(Trigger(), TriggerState.Normal));
+        A.CallTo(() => api.GetScheduler(SchedulerName, A<CancellationToken>._)).Returns(Scheduler(SchedulerStatus.Running) with { JobsExecuted = 0 });
+        await TriggerDiagnosis.Read(api, Subject(Trigger(), TriggerState.Normal, window: true));
+        A.CallTo(() => api.QueryClusterNodes(A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+
+        TriggerDiagnosisFacts facts = await TriggerDiagnosis.Read(api, Subject(Trigger(), TriggerState.Normal));
+
+        A.CallTo(() => api.QueryClusterNodes(SchedulerName, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        Check(Evaluate(facts), "Scheduler").Verdict.Should().Be(DiagnosisVerdict.Problem);
+    }
+
+    [Test]
+    public async Task NodesThatCannotBeReadLeaveTheCheckUnknown()
+    {
+        IQuartzApiClient api = FakeApi();
+        A.CallTo(() => api.GetScheduler(SchedulerName, A<CancellationToken>._)).Returns(Scheduler(SchedulerStatus.Running) with { JobsExecuted = 0 });
+        A.CallTo(() => api.QueryClusterNodes(SchedulerName, A<CancellationToken>._)).Throws(new SchedulerException("state table unavailable"));
+
+        DiagnosisCheck check = Check(Evaluate(await TriggerDiagnosis.Read(api, Subject(Trigger(), TriggerState.Normal))), "Scheduler");
+
+        check.Verdict.Should().Be(DiagnosisVerdict.Unknown);
+        check.Text.Should().Be("Running, but whether its node has checked in to its cluster could not be read: state table unavailable");
+    }
+
+    [Test]
     public void APausedTriggerSaysWhoPausedItWhenAndWhy()
     {
         PauseInfo pause = new("vendor outage", "ops@example.com", Now.AddHours(-2));
@@ -569,13 +651,15 @@ public class TriggerDiagnosisTest
     }
 
     /// <summary>
-    /// Every conditional read at once: both groups paused, a firing of the job running past the trigger's next
-    /// fire time, a limit governing its group, and the trigger in error. Eleven reads is the most there are.
+    /// Every conditional read at once: a node that has fired nothing, both groups paused, a firing of the job running
+    /// past the trigger's next fire time, a limit governing its group, and the trigger in error. Twelve reads is the
+    /// most there are.
     /// </summary>
     [Test]
-    public async Task ATroubledTriggerReadsAtMostEleven()
+    public async Task ATroubledTriggerReadsAtMostTwelve()
     {
         IQuartzApiClient api = FakeApi();
+        A.CallTo(() => api.GetScheduler(SchedulerName, A<CancellationToken>._)).Returns(Scheduler(SchedulerStatus.Running) with { JobsExecuted = 0 });
         A.CallTo(() => api.QueryTriggerGroups(SchedulerName, A<DashboardGroupQuery>._, A<CancellationToken>._))
             .Returns(new PagedResult<TriggerGroupDto>([new TriggerGroupDto("nightly", Paused: true)], HasMore: false, TotalCount: 1));
         A.CallTo(() => api.QueryJobGroups(SchedulerName, A<DashboardGroupQuery>._, A<CancellationToken>._))
@@ -588,8 +672,8 @@ public class TriggerDiagnosisTest
 
         await TriggerDiagnosis.Read(api, Subject(Trigger(builder => builder.WithExecutionGroup("gpu"), next: Now.AddMinutes(-1)), TriggerState.Error));
 
-        Fake.GetCalls(api).Should().HaveCount(11,
-            "both groups' pauses, the job, the group's firings and the last run are read only when they matter, and here they all do");
+        Fake.GetCalls(api).Should().HaveCount(12,
+            "the nodes, both groups' pauses, the job, the group's firings and the last run are read only when they matter, and here they all do");
     }
 
     [Test]
@@ -687,6 +771,17 @@ public class TriggerDiagnosisTest
     private static SchedulerDetailDto Scheduler(SchedulerStatus status)
     {
         return new SchedulerDetailDto(NodeA, SchedulerName, status, Clustered: true, Persistent: true, "AdoJobStore", "DefaultThreadPool", 10, Now.AddDays(-3), 120, "4.9.0");
+    }
+
+    /// <summary>The answering node, listed with no check-in row.</summary>
+    private static ClusterNodeDto Waiting(string? version = "4.11.0")
+    {
+        return new ClusterNodeDto(NodeA, LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true) { QuartzVersion = version };
+    }
+
+    private static ClusterNodeDto Peer(ClusterNodeState state)
+    {
+        return new ClusterNodeDto("node-b", Now.AddSeconds(-20), TimeSpan.FromSeconds(7.5), state, IsCurrentNode: false) { QuartzVersion = "4.11.0" };
     }
 
     private static Answer<T> Answered<T>(T value) => new(value, Error: null, Unsupported: false);
