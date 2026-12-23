@@ -7404,7 +7404,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                 // caller has asked to stop there is no failure to report: the delay below ends the loop.
                 if (failures % RetryableActionErrorLogThreshold == 0 && !cancellationToken.IsCancellationRequested)
                 {
-                    await schedSignaler.NotifySchedulerListenersError($"The job store could not complete an operation, and tries it again in {DbRetryInterval}", jpe, cancellationToken).ConfigureAwait(false);
+                    await schedSignaler.NotifySchedulerListenersError($"The job store could not complete an operation. It tries again every {DbRetryInterval} until it succeeds or the store shuts down", jpe, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (Exception e)
