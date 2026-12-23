@@ -1,10 +1,31 @@
 # Testing
 
-How tests are written, what the coverage gate counts, and which runs a green unit suite does not cover.
-The commands are in `AGENTS.md`.
+How much to check a change, how tests are written, what the coverage gate counts, and which runs a green unit
+suite does not cover. The commands are in `AGENTS.md`.
 
 `AGENTS.md` states each rule here in brief and routes to this document, which holds the full text
 and wins where the two differ.
+
+## How much to check
+
+Each check runs once, on the finished change. CI runs the unit suites on Windows, Linux and macOS and the
+integration suites on every database, so a local run is for what the change can break.
+
+| The change | Check it with |
+|---|---|
+| Documentation pages | `dotnet fallout VerifyDocsSnippets`, `npm run docs:lint` and `npm run docs:check-links` |
+| A package readme | `dotnet fallout VerifyDocsSnippets` and `PackageReadmeTest` |
+| `AGENTS.md`, a file that points to it, `maintainers/`, `.claude/agents/` | `AgentInstructionsTest` |
+| Code | `dotnet build Quartz.slnx`, the tests for the change, then each unit project it touches, whole |
+| A public member | The same. The unit projects hold the API baselines |
+| A store or SQL | Also the integration tests for it, on every dialect the SQL runs on, after `docker info`. Without Docker, say so in the report |
+| The fire path, locking, clustering, recovery | Also both stores, and as many runs as it takes to trust a test that depends on timing |
+| A wire or storage format | Also a test that reads what the previous release wrote: nodes of two versions share a store during an upgrade |
+| A project file, a migration, a benchmark | The unit workflow's target list, in `AGENTS.md` |
+| A dashboard page or component | Also the browser check ([agent-tooling.md](agent-tooling.md)) |
+
+A bug fix starts from a test that fails on the unfixed code. Benchmark a change only when it is about speed or
+allocations, or adds work to every firing.
 
 ## Assertions
 
@@ -81,7 +102,7 @@ product code only an integration test reaches counts as uncovered.
 
 | Code | Unit-level test |
 |---|---|
-| An ADO.NET store path | A file SQLite database: `UseSQLite(...)` plus `ProvisionSchema()` creates the tables |
+| An ADO.NET store path | A file SQLite database: `UseSqlite(...)` plus `ProvisionSchema()` creates the tables |
 | An `IJobStore` default interface member | A fake that does not override it: `A.CallTo(...).CallsBaseMethod()` |
 | A new `IScheduler` member | The forwarding through `DeferredScheduler` and `DelegatingScheduler` |
 

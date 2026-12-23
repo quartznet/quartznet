@@ -15,7 +15,7 @@ through a file that exists only to route them to it:
 
 | File | Exists for |
 |---|---|
-| `CLAUDE.md` | Claude Code, which does not read `AGENTS.md` (anthropics/claude-code#6235). It imports `AGENTS.md` with `@AGENTS.md` |
+| `CLAUDE.md` | Claude Code, which reads `AGENTS.md` by itself only where there is no `CLAUDE.md`, and [not in every session](https://code.claude.com/docs/en/memory#agents-md). It imports `AGENTS.md` with `@AGENTS.md` |
 | `.github/copilot-instructions.md` | Copilot in Visual Studio and JetBrains, which read that path only and have no `AGENTS.md` support |
 | `.gemini/settings.json` | Gemini CLI, whose context file is `GEMINI.md` until `context.fileName` names another |
 | `.aider.conf.yml` | Aider, which loads no instruction file on its own; `read:` puts this one in every session |
@@ -35,7 +35,8 @@ instruction files: no tool loads them unasked, and the 32,768-byte budget does n
 ## Agent definitions
 
 `.claude/agents/` holds the Claude Code subagents for this repository. Each one loads `CLAUDE.md`, and so
-`AGENTS.md`, when it starts, and reads the topic documents its task needs.
+`AGENTS.md`, when it starts, and reads the topic documents its task needs. `quartz-ui-verifier` is the
+exception: it sets `omitClaudeMd`, so its definition says everything it has to know.
 
 | Agent | Model, effort | Works in | Hands back |
 |---|---|---|---|
@@ -45,7 +46,11 @@ instruction files: no tool loads them unasked, and the 32,768-byte budget does n
 | `quartz-docs-researcher` | Opus, xhigh | Its own worktree | A page that surveys prior art and recommends practice, as a pull request |
 | `quartz-reviewer` | Opus, xhigh | Read-only | A verdict on a pull request or a hand-off, before it merges |
 | `quartz-ci-triage` | Sonnet, high | Read-only | A diagnosis of a failing check, or a recommendation on a dependency bump |
-| `quartz-ui-verifier` | Sonnet, high | Report-only | What the dashboard renders in a browser against an exact checklist, and how it looks and feels |
+| `quartz-ui-verifier` | Opus, medium | Report-only | What the dashboard renders in a browser against an exact checklist, and how it looks and feels |
+
+**The Roslyn plugin's MCP tools stay out of an agent's `tools`.** An agent shares its caller's MCP servers,
+and that server works in the directory the caller started in. From an agent's own worktree, a rename would
+change the caller's checkout.
 
 ## Who decides, who executes
 
@@ -69,9 +74,15 @@ pushed or merged before Opus has read it.
 - **A grunt stops on any question the brief leaves open.** The caller answers it and resumes the agent
   with `SendMessage`, which keeps its model.
 - **Every change to a dashboard page or component gets a browser check** by `quartz-ui-verifier`, beside
-  the code review: what renders, and its look and feel and UX. It merges after both pass.
+  the code review: what renders, and its look and feel and UX. It runs on Opus because it judges
+  screenshots. The change merges after both pass.
 - **A grunt's branch is validated before it leaves the machine.** Run `quartz-reviewer` on
   `git diff <base>..<branch>`, or read a short diff yourself. Then push it and open the pull request.
+- **Each thing is proved once.** The author shows that the new tests fail on the unfixed code and that the
+  suites pass. The reviewer reads that evidence and runs only what a doubt needs. The browser check covers what
+  only a browser shows. CI covers the other platforms and databases.
+- **The caller weighs each finding on its evidence**, and checks it against the code before acting on it. A
+  finding that does not hold is answered with the reason and does not hold up the merge.
 
 ## Delegating
 
@@ -80,10 +91,19 @@ pushed or merged before Opus has read it.
   `HEAD`; the agent resets to the sha it is given.
 - **The brief is the agent's only context** beyond `AGENTS.md`: the issue, the base, the scope, the
   files to stay out of, and what is already decided.
-- **No `git stash`.** Every worktree of a clone shares one stash stack.
+- **No `git stash`.** Every worktree of a clone shares one stash stack, so a pop can take another session's
+  changes.
 - **An agent waits for every test run it starts**, and stops a process it started by PID, never by
   image name. A run left behind holds the worktree and its containers.
 - **Review is separate from implementation.** An implementer or backporter opens the pull request, a grunt
   commits for the caller to push, `quartz-reviewer` validates either, and merging stays with the caller.
-- **Definitions load when a session starts.** Claude Code picks up an edit to an existing file; a
-  session that started before `.claude/agents/` existed needs a restart.
+
+## Deny rules
+
+`.claude/settings.json` refuses two commands in every Claude Code session here. A rule matches the usual
+spelling of a command and no other, so the guidance still says what the rule backs.
+
+- **Refused: a bare `git stash`, and `git stash pop`.** `git stash push -m`, `list` and `apply` still work.
+  `git -C <path> stash` gets past the rule.
+- **Not refused: edits of the API baselines.** A rule on `PublicApiTest_*.verified.txt` also refuses the move
+  that accepts a received file.

@@ -1,7 +1,7 @@
 # Architecture
 
-The scheduler loop, hosting and DI, serialization, observability and trimming. The domain model is in
-`AGENTS.md`; job stores and the database are in [persistence.md](persistence.md).
+The scheduler loop, hosting and DI, serialization, observability and trimming. What differs from
+Quartz 3.x in brief is in `AGENTS.md`; job stores and the database are in [persistence.md](persistence.md).
 
 `AGENTS.md` states each rule here in brief and routes to this document, which holds the full text
 and wins where the two differ.

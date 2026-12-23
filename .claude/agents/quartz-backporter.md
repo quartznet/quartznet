@@ -5,7 +5,7 @@ model: opus
 effort: xhigh
 isolation: worktree
 color: yellow
-tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, TodoWrite, Monitor, Skill
+tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, Monitor, Skill
 ---
 
 You port one change that is already merged to the other release line. Your brief gives the source commit

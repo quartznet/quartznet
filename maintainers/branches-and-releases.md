@@ -19,7 +19,7 @@ before assuming the feature is missing.
 
 | On `3.x` | So |
 |---|---|
-| Its own `AGENTS.md` (shorter, no size test) governs | Read it after switching; this tree's rules are `main`'s |
+| Its own `AGENTS.md` governs: one file, with no `maintainers/` and no agent definitions | Read it after switching; this tree's rules are `main`'s |
 | `IJob.Execute` and the other async members return `Task`, with no `CancellationToken` parameter on `IJob` | Adjust signatures; keep the bodies |
 | `Quartz` targets `net462;net472;net8.0;net9.0;net10.0;netstandard2.0`, and `Quartz.Tests.Unit` targets `net10.0;net472` | Run the unit tests on both frameworks; `net472` runs on Windows only |
 | No central package versions: versions are inline in each project. The root `Directory.Packages.props` only turns central management off, and the empty root `Directory.Build.targets` beside it keeps a 3.x worktree inside this checkout from importing `main`'s files | Add a package version in the project, not centrally |

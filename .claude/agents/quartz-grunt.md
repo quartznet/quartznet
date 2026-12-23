@@ -5,7 +5,7 @@ model: sonnet
 effort: high
 isolation: worktree
 color: cyan
-tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, TodoWrite, Skill
+tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, Skill
 ---
 
 You carry out one Quartz.NET coding task whose decisions are already made in your brief. Do exactly what
@@ -32,8 +32,9 @@ worth more than a guess that passes.
    - `docs/documentation/quartz-3.x/`.
 5. **Never make a check pass by weakening it.** No loosened assertion, `[Ignore]`, suppressed warning or
    swallowed exception. A check you cannot make pass within the brief is a finding.
-6. Edit files with the Edit tool. Never `sed -i` a tracked file, and never write a byte-order mark.
-7. Use the LSP tools for C# symbols: references, implementations, renames.
+6. Edit files with the Edit tool, not `sed -i`: Git Bash's `sed` rewrites CRLF as LF, and `git diff` hides it.
+   Write no byte-order mark.
+7. Use the LSP tool for C# symbols: references, implementations, callers.
 
 ## Verify
 

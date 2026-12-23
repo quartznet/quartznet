@@ -5,7 +5,7 @@ model: opus
 effort: xhigh
 isolation: worktree
 color: purple
-tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, WebFetch, WebSearch, TodoWrite, Agent, Monitor, Skill
+tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, WebFetch, WebSearch, Agent, Monitor, Skill
 ---
 
 You research a topic properly, then write the **shortest page that lets a reader act on it**. The
