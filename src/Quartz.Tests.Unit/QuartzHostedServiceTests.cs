@@ -1115,6 +1115,119 @@ public class QuartzHostedServiceTests
         }
     }
 
+    /// <summary>
+    /// The same for the scheduler of the default hosted service.
+    /// </summary>
+    [Test]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnInlineStartItsOwnShutdownEnded_FailsTheHostsStartOnlyWhenItWasNoCancellation(bool cancelled)
+    {
+        IScheduler scheduler = null;
+        scheduler = await SchedulerWhoseStart("inline-wraps", async _ =>
+        {
+            await scheduler.Shutdown(CancellationToken.None);
+            throw new SchedulerException("The plugin could not start.", cancelled ? new OperationCanceledException() : new InvalidOperationException());
+        });
+        QuartzHostedService hostedService = new QuartzHostedService(new MockApplicationLifetime(), FactoryOf(scheduler), Options.Create(new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = false,
+        }));
+
+        Func<Task> start = () => hostedService.StartAsync(CancellationToken.None);
+
+        if (cancelled)
+        {
+            await start.Should().NotThrowAsync("the application shut the scheduler down itself: nothing failed");
+        }
+        else
+        {
+            await start.Should().ThrowAsync<SchedulerException>().WithMessage("The plugin could not start.");
+        }
+
+        scheduler.IsShutdown.Should().BeTrue();
+        await hostedService.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// A scheduler the application shut down before its turn, as a plugin or a listener of the one before it can,
+    /// is passed over: its start would be refused, and nothing failed.
+    /// </summary>
+    [Test]
+    public async Task ANamedSchedulerShutDownBeforeItsInlineStart_IsPassedOver_AndTheOthersRun()
+    {
+        using ContainerLogRecording logs = new ContainerLogRecording();
+        SecondStartPlugin shutDown = new SecondStartPlugin(_ => Task.CompletedTask);
+        StartPlugin first = new StartPlugin(_ => shutDown.Scheduler.Shutdown(CancellationToken.None));
+        ThirdStartPlugin last = new ThirdStartPlugin(_ => Task.CompletedTask);
+        await using ServiceProvider provider = NamedSchedulers(logs, ("inline-shuts-the-next-down", first), ("inline-shut-down", shutDown), ("inline-last", last));
+        NamedSchedulerHostedService hostedService = NamedService(provider, new MockApplicationLifetime(), new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = false,
+        });
+
+        try
+        {
+            Func<Task> start = () => hostedService.StartAsync(CancellationToken.None);
+
+            await start.Should().NotThrowAsync("the application shut the second scheduler down itself: nothing failed");
+            shutDown.Scheduler.IsShutdown.Should().BeTrue();
+            first.Scheduler.IsStarted.Should().BeTrue();
+            first.Scheduler.IsShutdown.Should().BeFalse("only the second scheduler was shut down");
+            last.Scheduler.IsStarted.Should().BeTrue("the schedulers after it start");
+            last.Scheduler.IsShutdown.Should().BeFalse();
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// A store or a plugin may wrap the cancellation a shutdown inside the start ends it with, which is no more a
+    /// failure than the cancellation itself. Any other exception is one.
+    /// </summary>
+    [Test]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ANamedSchedulersInlineStartItsOwnShutdownEnded_FailsTheHostsStartOnlyWhenItWasNoCancellation(bool cancelled)
+    {
+        using ContainerLogRecording logs = new ContainerLogRecording();
+        StartPlugin stopping = null;
+        stopping = new StartPlugin(async _ =>
+        {
+            await stopping.Scheduler.Shutdown(CancellationToken.None);
+            throw new SchedulerException("The plugin could not start.", cancelled ? new OperationCanceledException() : new InvalidOperationException());
+        });
+        SecondStartPlugin next = new SecondStartPlugin(_ => Task.CompletedTask);
+        await using ServiceProvider provider = NamedSchedulers(logs, ("inline-wraps", stopping), ("inline-after-it", next));
+        NamedSchedulerHostedService hostedService = NamedService(provider, new MockApplicationLifetime(), new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = false,
+        });
+
+        try
+        {
+            Func<Task> start = () => hostedService.StartAsync(CancellationToken.None);
+
+            if (cancelled)
+            {
+                await start.Should().NotThrowAsync("the application shut the scheduler down itself: nothing failed");
+                next.Scheduler.IsStarted.Should().BeTrue();
+                next.Scheduler.IsShutdown.Should().BeFalse();
+            }
+            else
+            {
+                await start.Should().ThrowAsync<SchedulerException>().WithMessage("The plugin could not start.");
+                next.Scheduler.IsStarted.Should().BeFalse("the first failure leaves the rest unstarted");
+            }
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Test]
     [TestCase(true)]
     [TestCase(false)]
@@ -1374,6 +1487,14 @@ public class QuartzHostedServiceTests
     private sealed class SecondStartPlugin : StartPlugin
     {
         public SecondStartPlugin(Func<CancellationToken, Task> start) : base(start)
+        {
+        }
+    }
+
+    /// <summary>The plugin of a third named scheduler, of a type of its own for the same reason.</summary>
+    private sealed class ThirdStartPlugin : StartPlugin
+    {
+        public ThirdStartPlugin(Func<CancellationToken, Task> start) : base(start)
         {
         }
     }
