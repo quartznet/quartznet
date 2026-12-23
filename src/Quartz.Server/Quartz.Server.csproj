@@ -22,6 +22,8 @@
   <ItemGroup>
     <PackageReference Include="Topshelf" Version="4.3.0" />
     <ProjectReference Include="..\Quartz\Quartz.csproj" />
+    <!-- No code here uses it: quartz.config names its XMLSchedulingDataProcessorPlugin, which reads quartz_jobs.xml. -->
+    <ProjectReference Include="..\Quartz.Plugins\Quartz.Plugins.csproj" />
     <ProjectReference Include="..\Quartz.Serialization.Json\Quartz.Serialization.Json.csproj" />
     <PackageReference Include="log4net" Version="3.6.0" />
   </ItemGroup>
