@@ -41,6 +41,9 @@ internal static class NodeVersions
 
     private static readonly Version LockFreeRoundsSince = new(4, 6);
 
+    /// <summary>The release whose nodes fire nothing until their first check-in has succeeded (#4638).</summary>
+    private static readonly Version WaitsForFirstCheckInSince = new(4, 11);
+
     /// <summary>
     /// Whether <paramref name="nodes" /> say which version their nodes run, so that a row without a stamp is a
     /// node older than 4.6.
@@ -76,6 +79,16 @@ internal static class NodeVersions
         }
 
         return reports ? OlderThan46 : NotReported;
+    }
+
+    /// <summary>
+    /// Whether a node stamped <paramref name="version" /> fires nothing until its first check-in has succeeded; an
+    /// older one fires unregistered.
+    /// </summary>
+    /// <param name="version">The node's stamp, or <see langword="null" /> when there is none.</param>
+    public static bool WaitsForFirstCheckIn(string? version)
+    {
+        return version is not null && Parse(version) is { } parsed && parsed >= WaitsForFirstCheckInSince;
     }
 
     /// <summary>
