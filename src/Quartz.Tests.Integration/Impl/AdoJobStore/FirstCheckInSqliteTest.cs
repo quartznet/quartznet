@@ -77,7 +77,11 @@ public sealed class FirstCheckInSqliteTest
 
         logs = new RecordingLogProvider();
         LogProvider.SetCurrentLogProvider(logs);
+        await BuildScheduler();
+    }
 
+    private async Task BuildScheduler()
+    {
         SchedulerBuilder config = SchedulerBuilder.Create("node-a", "first-check-in");
         config.SetProperty("quartz.scheduler.idleWaitTime", "600000");
         config.SetProperty("quartz.jobStore.clusterCheckinInterval", "200");
@@ -101,8 +105,22 @@ public sealed class FirstCheckInSqliteTest
         await scheduler.Shutdown(waitForJobsToComplete: true);
         LogProvider.SetCurrentLogProvider(null);
 
+        // A shutdown waits a second for a check-in under way, which on a busy machine can hold the file for longer.
+        await Until(DatabaseIsDeleted);
+    }
+
+    private bool DatabaseIsDeleted()
+    {
         SqliteConnection.ClearAllPools();
-        File.Delete(databaseFile);
+        try
+        {
+            File.Delete(databaseFile);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -218,21 +236,70 @@ public sealed class FirstCheckInSqliteTest
         scheduler.IsStarted.Should().BeTrue();
     }
 
-    /// <summary>A listener that shuts the scheduler down when it hears of the failed check-in leaves no loop running.</summary>
+    /// <summary>
+    /// A listener that shuts the scheduler down when it hears of the failed check-in ends the start, and leaves no
+    /// loop running.
+    /// </summary>
     [Test]
     public async Task AListenerCanShutTheSchedulerDownWhenItHearsOfTheFailedCheckIn()
     {
         errors.OnError = () => scheduler.Shutdown();
         CheckInFaultDelegate.CheckInsFail = true;
 
-        await WithPatience(scheduler.Start());
+        Func<Task> start = () => WithPatience(scheduler.Start());
 
+        await start.Should().ThrowAsync<OperationCanceledException>();
         scheduler.IsShutdown.Should().BeTrue();
         int checkIns = CheckInFaultDelegate.FailedCheckIns;
         int sweeps = ClusteredSqliteStore.MisfireSweeps;
         await Task.Delay(1000);
         CheckInFaultDelegate.FailedCheckIns.Should().Be(checkIns);
         ClusteredSqliteStore.MisfireSweeps.Should().Be(sweeps);
+    }
+
+    /// <summary>
+    /// A start that overlaps the first one sets the scheduling loop going while the first is still probing for the
+    /// optional columns, as it is when the database was down as the scheduler was built. The node waits all the same.
+    /// </summary>
+    [Test]
+    public async Task AStartThatOverlapsTheFirstFiresNothingEither()
+    {
+        await scheduler.Shutdown();
+        CheckInFaultDelegate.Probe = () => throw new InvalidOperationException("The database is down.");
+        await BuildScheduler();
+        await ScheduleASerialJobTwice();
+
+        TaskCompletionSource<bool> probing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> probed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CheckInFaultDelegate.Probe = () =>
+        {
+            probing.TrySetResult(true);
+            return probed.Task;
+        };
+        CheckInFaultDelegate.CheckInsFail = true;
+
+        Task first = scheduler.Start();
+        try
+        {
+            await WithPatience(probing.Task);
+            await WithPatience(scheduler.Start());
+            await Until(() => ClusteredSqliteStore.AcquisitionsBegun > 0);
+        }
+        finally
+        {
+            probed.TrySetResult(true);
+        }
+
+        await WithPatience(first);
+        await Until(() => SerialJob.Started > 0 || CheckInFaultDelegate.FailedCheckIns >= 3);
+        SerialJob.Started.Should().Be(0, "the node has not checked in");
+
+        CheckInFaultDelegate.CheckInsFail = false;
+        await Until(() => SerialJob.Started > 0);
+        int checkIns = CheckInFaultDelegate.CheckIns;
+        await Until(() => CheckInFaultDelegate.CheckIns >= checkIns + 3);
+        SerialJob.Started.Should().Be(1);
+        ClusteredSqliteStore.Recoveries.Should().Be(0);
     }
 
     /// <summary>
@@ -368,6 +435,7 @@ public sealed class FirstCheckInSqliteTest
     public sealed class ClusteredSqliteStore : JobStoreTX
     {
         private static int acquisitions;
+        private static int acquisitionsBegun;
         private static int misfireSweeps;
         private static int recoveries;
 
@@ -375,6 +443,9 @@ public sealed class FirstCheckInSqliteTest
 
         /// <summary>How many times the scheduling loop has asked for triggers and been answered.</summary>
         public static int Acquisitions => Volatile.Read(ref acquisitions);
+
+        /// <summary>How many times it has asked, one still unanswered included.</summary>
+        public static int AcquisitionsBegun => Volatile.Read(ref acquisitionsBegun);
 
         public static int MisfireSweeps => Volatile.Read(ref misfireSweeps);
 
@@ -388,7 +459,7 @@ public sealed class FirstCheckInSqliteTest
         {
             Current = keepCurrent ? Current : null;
             ReplaceTheCheckIn = false;
-            acquisitions = misfireSweeps = recoveries = 0;
+            acquisitions = acquisitionsBegun = misfireSweeps = recoveries = 0;
         }
 
         public override async Task Initialize(ITypeLoadHelper loadHelper, ISchedulerSignaler signaler, CancellationToken cancellationToken = default)
@@ -405,6 +476,7 @@ public sealed class FirstCheckInSqliteTest
             Dictionary<string, int?> executionLimits,
             CancellationToken cancellationToken = default)
         {
+            Interlocked.Increment(ref acquisitionsBegun);
             IReadOnlyCollection<IOperableTrigger> acquired = await base.AcquireNextTriggers(noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken);
             Interlocked.Increment(ref acquisitions);
             return acquired;
@@ -443,6 +515,9 @@ public sealed class FirstCheckInSqliteTest
             set => checkInsFail = value;
         }
 
+        /// <summary>What the probe for the optional columns begins with.</summary>
+        public static Func<Task> Probe { get; set; }
+
         public static int FailedCheckIns => Volatile.Read(ref failedCheckIns);
 
         /// <summary>How many check-ins have written this node's row, each with one update.</summary>
@@ -451,7 +526,14 @@ public sealed class FirstCheckInSqliteTest
         public static void Reset()
         {
             checkInsFail = false;
+            Probe = () => Task.CompletedTask;
             failedCheckIns = checkIns = 0;
+        }
+
+        public override async Task VerifyTriggersTableReachable(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken = default)
+        {
+            await Probe();
+            await base.VerifyTriggersTableReachable(conn, cancellationToken);
         }
 
         public override Task<IReadOnlyCollection<SchedulerStateRecord>> SelectSchedulerStateRecords(

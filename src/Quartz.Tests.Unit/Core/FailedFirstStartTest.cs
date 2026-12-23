@@ -364,6 +364,47 @@ public sealed class FailedFirstStartTest
         await start.Should().ThrowAsync<SchedulerException>("a scheduler shut down is not started again, whatever became of its first start");
     }
 
+    /// <summary>
+    /// A shutdown that comes inside a first start, from a listener that hears of the start (-2) or that the store
+    /// tells (-1), or from a plugin, ends the start: a store or a plugin that has been told to shut down is not
+    /// started after it, and no listener hears of a start.
+    /// </summary>
+    [TestCase(-2)]
+    [TestCase(-1)]
+    [TestCase(0)]
+    [TestCase(1)]
+    public async Task AShutdownInsideTheStartEndsIt(int step)
+    {
+        IScheduler scheduler = null;
+        FlakyStore store = new FlakyStore();
+        RecordingPlugin[] plugins = Plugins(2);
+        StartListener listener = new StartListener();
+        switch (step)
+        {
+            case -2:
+                listener.OnStarting = () => scheduler.Shutdown();
+                break;
+            case -1:
+                store.OnStarted = _ => scheduler.Shutdown();
+                break;
+            default:
+                plugins[step].OnStart = (_, _) => scheduler.Shutdown();
+                break;
+        }
+
+        scheduler = await Build(store, plugins);
+        scheduler.ListenerManager.AddSchedulerListener(listener);
+
+        Func<Task> start = () => WithPatience(scheduler.Start());
+
+        await start.Should().ThrowAsync<OperationCanceledException>("the scheduler was shut down, so it has not started");
+        store.Calls.Count(x => x == Started).Should().Be(step == -2 ? 0 : 1);
+        plugins.Select(x => x.StartCalls).Should().Equal(Enumerable.Range(0, 2).Select(i => i <= step ? 1 : 0));
+        plugins.Should().OnlyContain(x => x.ShutdownCalls == 1);
+        listener.Started.Should().Be(0);
+        scheduler.IsShutdown.Should().BeTrue();
+    }
+
     private async Task<IScheduler> Build(FlakyStore store, RecordingPlugin[] plugins)
     {
         string name = $"{nameof(FailedFirstStartTest)}-{Guid.NewGuid():N}";
@@ -501,10 +542,12 @@ public sealed class FailedFirstStartTest
 
         public int Started => Volatile.Read(ref started);
 
+        public Func<Task> OnStarting { get; set; } = () => Task.CompletedTask;
+
         public override Task SchedulerStarting(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref starting);
-            return Task.CompletedTask;
+            return OnStarting();
         }
 
         public override Task SchedulerStarted(CancellationToken cancellationToken = default)

@@ -1032,12 +1032,16 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         Exception? checkInFailure = null;
         try
         {
+            // Before anything waits: a start that overlaps this one sets the scheduling loop going meanwhile, and
+            // the cluster manager is what holds it back until the node has checked in.
+            ClusterManager? starting = Clustered ? new ClusterManager(this) : null;
+            clusterManager = starting;
+
             await EnsureOptionalColumnsProbed(cancellationToken).ConfigureAwait(false);
 
-            if (Clustered)
+            if (starting is not null)
             {
-                clusterManager = new ClusterManager(this);
-                checkInFailure = await clusterManager.Initialize().ConfigureAwait(false);
+                checkInFailure = await starting.Initialize().ConfigureAwait(false);
             }
             else
             {
