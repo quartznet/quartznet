@@ -25,6 +25,7 @@ using System.Diagnostics;
 
 using FakeItEasy;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -34,6 +35,7 @@ using Quartz.Extensibility;
 using Quartz.Impl;
 using Quartz.Impl.AdoJobStore;
 using Quartz.Impl.AdoJobStore.Common;
+using Quartz.Tests.Unit.Impl.AdoJobStore;
 using Quartz.Tests.Unit.Plugin.History;
 
 namespace Quartz.Tests.Unit.Impl;
@@ -314,6 +316,50 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
     }
 
     /// <summary>
+    /// The failure of a commit decides whether the flush runs again, although disposing the transaction and
+    /// the connection fails after it. Those failures are not transient: thrown, they dropped the batch.
+    /// </summary>
+    [Test]
+    public async Task ACommitThatFailsTransientlyIsRetriedThoughTheDisposalsAfterItFailToo()
+    {
+        await CreateStore(_ => { });
+        RecordingLoggerProvider logs = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+        AdoJobStoreOptions retries = new() { MaxTransientRetries = 1, TransientRetryInterval = TimeSpan.Zero };
+        await using AdoExecutionHistoryStore history = WriteBehindStore(
+            new SQLiteDelegate(), loggerFactory: loggerFactory, storeOptions: retries, dbProvider: FirstCommitRolledBack());
+
+        await history.AddExecution(Named(busy, "first", 0, JobRunResult.Succeeded));
+        await history.Flush();
+
+        logs.Entries.Should().NotContain(entry => entry.EventId.Id == 3164, "the flush ran again, and no row was lost");
+        (await RowCount()).Should().Be(1);
+        (await history.GetJobRunStatus(SchedulerName, busy))!.RunCount.Should().Be(1);
+        logs.Entries.Count(entry => entry.EventId.Id == 3111).Should().Be(2, "the failed disposals are logged, not thrown");
+    }
+
+    /// <summary>
+    /// A run written as it completes is not retried, so its warning has to name what failed: the commit, and
+    /// not the disposals after it.
+    /// </summary>
+    [Test]
+    public async Task AWriteWhoseCommitFailsReportsTheCommitsFailure()
+    {
+        await CreateStore(_ => { });
+        RecordingLoggerProvider logs = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+        await using AdoExecutionHistoryStore history = StoreOver(
+            new SQLiteDelegate(), loggerFactory: loggerFactory, dbProvider: FirstCommitRolledBack());
+
+        await history.AddExecution(Named(busy, "first", 0, JobRunResult.Succeeded));
+
+        logs.Entries.Should().ContainSingle(entry => entry.EventId.Id == 3160)
+            .Which.Exception.Should().BeOfType<SqliteException>()
+            .Which.SqliteErrorCode.Should().Be(10);
+        (await RowCount()).Should().Be(0);
+    }
+
+    /// <summary>
     /// A status another writer changed between the flush's read and its update is folded again from the row
     /// as it stands, and the rolled-back rows are written once.
     /// </summary>
@@ -453,9 +499,10 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
         int capacity = ExecutionHistoryWriteBehind.DefaultCapacity,
         ILoggerFactory? loggerFactory = null,
         AdoJobStoreOptions? storeOptions = null,
-        string instanceId = "node-a")
+        string instanceId = "node-a",
+        IDbProvider? dbProvider = null)
     {
-        IDbProvider dbProvider = new DbProvider("SQLite-Microsoft", database.ConnectionString);
+        dbProvider ??= new DbProvider("SQLite-Microsoft", database.ConnectionString);
         driverDelegate.Initialize(new DriverDelegateContext
         {
             TablePrefix = AdoConstants.DefaultTablePrefix,
@@ -477,6 +524,28 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
             WriteBehindBatchSize = batchSize,
             WriteBehindCapacity = capacity
         };
+    }
+
+    /// <summary>
+    /// A provider over the contract's database whose first commit fails as Microsoft.Data.Sqlite 8.0 fails
+    /// one that SQLite rolled back: with SQLite's error, and then with an error of its own as the transaction
+    /// and the connection are disposed.
+    /// </summary>
+    private CountingDbProvider FirstCommitRolledBack()
+    {
+        return new CountingDbProvider(new DbProvider("SQLite-Microsoft", database.ConnectionString), emulateBatches: false)
+        {
+            NextCommit = static async (transaction, cancellationToken) =>
+            {
+                CountingConnection connection = (CountingConnection) transaction.Connection!;
+                await transaction.Inner.RollbackAsync(cancellationToken);
+                transaction.DisposeFailure = NoTransactionIsActive();
+                connection.DisposeFailure = NoTransactionIsActive();
+                throw new SqliteException("SQLite Error 10: 'disk I/O error'.", 10);
+            }
+        };
+
+        static SqliteException NoTransactionIsActive() => new("SQLite Error 1: 'cannot rollback - no transaction is active'.", 1);
     }
 
     /// <summary>One run of <paramref name="job" />, named, and <paramref name="minutes" /> after <c>Start</c>.</summary>

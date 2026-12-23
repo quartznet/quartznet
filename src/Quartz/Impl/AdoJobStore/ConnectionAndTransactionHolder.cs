@@ -238,7 +238,7 @@ public sealed class ConnectionAndTransactionHolder : IDisposable, IAsyncDisposab
         catch (Exception e) when (transientRollbackFailed)
         {
             // A driver that still counts the transaction as open rolls it back again before it closes, and
-            // fails again: Microsoft.Data.Sqlite before 10.0 does, after a commit that SQLite rolled back.
+            // fails again: Microsoft.Data.Sqlite 8.0 does, after a commit that SQLite rolled back.
             logger.ConnectionDisposeFailed(e);
         }
         catch (Exception e)

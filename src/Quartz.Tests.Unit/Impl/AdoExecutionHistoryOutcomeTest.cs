@@ -410,9 +410,10 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
         StdAdoDelegate driverDelegate,
         Action<ExecutionHistoryOptions>? configure = null,
         ILoggerFactory? loggerFactory = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IDbProvider? dbProvider = null)
     {
-        IDbProvider dbProvider = new DbProvider("SQLite-Microsoft", database.ConnectionString);
+        dbProvider ??= new DbProvider("SQLite-Microsoft", database.ConnectionString);
         driverDelegate.Initialize(new DriverDelegateContext
         {
             TablePrefix = AdoConstants.DefaultTablePrefix,
