@@ -424,7 +424,7 @@ and gives a verdict for each: ✓ fine, ℹ worth knowing, ⚠ may hold it back,
 
 | Check | Holds it back when | Link or action |
 |---|---|---|
-| Scheduler | It is in standby, not started or shut down. A window's status comes from the cluster's check-ins. From 4.11, also when its node [has not checked in](../operations.md#what-a-check-in-is): ✗ when no other node is alive, ⚠ when one is | Overview; Cluster |
+| Scheduler | It is in standby, not started or shut down. A window's status comes from the cluster's check-ins. From 4.11, also when its node, or the member of a cluster of targets that answers, has fired nothing since it started and has [no check-in row](../operations.md#what-a-check-in-is): ✗ when no other node is alive, ⚠ when one is | Overview; Cluster |
 | Trigger | It is paused (by whom, when, why), blocked, complete, or in error. In error, the cause: a deleted parent, or the last run's failure | The failed run; *Reset error state* |
 | Trigger group, Job group | The group is paused, with its record: who paused it, when and why | The listing narrowed to the group |
 | Its job's firings | The trigger is `BLOCKED`: the firing that holds its job, its node and since when. Or it is held without being `BLOCKED`: its own firing runs, so it reads `EXECUTING`, which outranks `BLOCKED`, its job does not allow concurrent execution, and its next fire time has passed | *Interrupt*; Currently Executing |

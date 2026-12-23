@@ -217,7 +217,8 @@ internal static class TriggerDiagnosis
     /// <summary>
     /// What a running node with no check-in row means for its triggers, or <see langword="null" /> when it has one or
     /// nothing was asked. The listing cannot tell a node that has never checked in from one whose row a peer has
-    /// removed, which still fires, so the text says what each finding rests on.
+    /// removed, which still fires, so the text says what follows only if the node has never checked in, and which
+    /// log event confirms that.
     /// </summary>
     private static DiagnosisCheck? CheckFirstCheckIn(string name, Answer<List<ClusterNodeDto>> answer)
     {
@@ -241,9 +242,9 @@ internal static class TriggerDiagnosis
         return new DiagnosisCheck(name, othersAlive ? DiagnosisVerdict.Warning : DiagnosisVerdict.Problem,
             "Running, but node " + self.InstanceId + " has no check-in row in its cluster"
             + (othersAlive ? string.Empty : ", and no other node is checking in")
-            + ". A node that has never checked in fires nothing until it does"
-            + (othersAlive ? ", so only the other nodes can fire this trigger" : string.Empty)
-            + ". Its log events 3534 and 3514 say so, and why.")
+            + ". If it has never checked in, it fires nothing until it does"
+            + (othersAlive ? ", and only the other nodes can fire this trigger" : string.Empty)
+            + ": event 3534 in its log confirms that, and 3514 says why.")
         {
             LinkText = "Cluster",
             LinkPath = "cluster",
