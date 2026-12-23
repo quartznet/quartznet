@@ -132,7 +132,8 @@ public sealed class AdoJobStoreOptions
     public TimeSpan TransientRetryInterval { get; set; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// How many consecutive failures of a retryable action occur before they are logged as errors.
+    /// How often an action the store repeats until it succeeds is reported as an error while it keeps
+    /// failing: the first failure, and then every n-th, where n is this value.
     /// </summary>
     public int RetryableActionErrorLogThreshold { get; set; } = 4;
 
@@ -146,8 +147,8 @@ public sealed class AdoJobStoreOptions
     /// leaving this unset means — falls through to the built-in classification, so a predicate cannot
     /// make Quartz stop retrying something it already retries. That is deliberate. The built-in list is
     /// <see cref="DbException.IsTransient"/>, a SQLSTATE in class <c>40</c>, SQL Server's transient
-    /// error numbers, SQLite's busy and locked codes and <see cref="TimeoutException"/>, over the whole
-    /// chain of inner exceptions; a driver that misreports one of those is a bug to fix in
+    /// error numbers, SQLite's busy, locked and disk I/O error codes and <see cref="TimeoutException"/>,
+    /// over the whole chain of inner exceptions; a driver that misreports one of those is a bug to fix in
     /// <c>TransientErrorDetector</c> rather than to work around here.
     /// </para>
     /// <para>

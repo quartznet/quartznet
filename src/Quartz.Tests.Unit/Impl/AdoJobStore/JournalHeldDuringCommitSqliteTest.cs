@@ -43,7 +43,7 @@ namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 [Platform("Win")]
 public sealed class JournalHeldDuringCommitSqliteTest
 {
-    /// <summary>Log event <c>AdoJobStoreLog.TransientFailureWillRetry</c>, the warning before a retry.</summary>
+    /// <summary>Log event <c>AdoJobStoreLog.TransientFailureInLocalTransactionLock</c>, the warning before a retry.</summary>
     private const int RetriedAfterTransientFailure = 3038;
 
     private SqliteTestDatabase database = null!;

@@ -443,8 +443,8 @@ internal abstract partial class AdoJobStoreBase
     /// <para>
     /// The built-in answer comes from <see cref="TransientErrorDetector" />: the driver's own
     /// <see cref="DbException.IsTransient" />, a SQLSTATE in class <c>40</c> (transaction rollback,
-    /// <c>40002</c> excepted), SQL Server's transient error numbers, SQLite's busy and locked codes,
-    /// and <see cref="TimeoutException" />, over the whole chain of inner exceptions.
+    /// <c>40002</c> excepted), SQL Server's transient error numbers, SQLite's busy, locked and
+    /// disk I/O error codes, and <see cref="TimeoutException" />, over the whole chain of inner exceptions.
     /// </para>
     /// <para>
     /// <see cref="AdoJobStoreOptions.IsTransient" /> is asked first, for a driver that reports a
@@ -640,9 +640,15 @@ internal abstract partial class AdoJobStoreBase
 
     /// <summary>
     /// Keep retrying <see cref="ExecuteInLocalTransactionLock{T}" /> until it succeeds or the store
-    /// shuts down, for work the scheduler cannot simply abandon — cluster recovery and misfire
-    /// handling, whose failure is almost always a database that is temporarily gone.
+    /// shuts down, for work the scheduler cannot simply abandon — completing a firing, releasing an
+    /// acquired trigger, and finding out whether a commit that failed was saved after all — whose failure
+    /// is almost always a database that is temporarily gone.
     /// </summary>
+    /// <remarks>
+    /// The scheduler listeners are told of the first failure and then of every
+    /// <see cref="AdoJobStoreOptions.RetryableActionErrorLogThreshold" />-th, as the misfire and check-in
+    /// loops log theirs.
+    /// </remarks>
     protected async ValueTask RetryExecuteInLocalTransactionLock(
         SchedulerLock? lockKind,
         Func<ConnectionAndTransactionHolder, ValueTask> txCallback,
@@ -671,7 +677,8 @@ internal abstract partial class AdoJobStoreBase
         Guid? requestorId = null,
         CancellationToken cancellationToken = default)
     {
-        for (int retry = 1; !shutdown; retry++)
+        int failures = 0;
+        while (!shutdown)
         {
             try
             {
@@ -686,13 +693,15 @@ internal abstract partial class AdoJobStoreBase
             }
             catch (JobPersistenceException jpe)
             {
-                if (retry % RetryableActionErrorLogThreshold == 0)
+                // A commit the caller cancelled arrives here too, as a failure of the commit. That is not a
+                // store failure to report either, and the delay below ends the loop.
+                if (failures % RetryableActionErrorLogThreshold == 0 && !cancellationToken.IsCancellationRequested)
                 {
                     // No keys: the callback being retried is an arbitrary unit of store work, and the
                     // failure is the connection rather than anything the work was about.
                     SchedulerErrorContext error = new()
                     {
-                        Message = "An error occurred during retry",
+                        Message = $"The job store could not complete an operation. It tries again every {DbRetryInterval} until it succeeds or the store shuts down",
                         Exception = jpe,
                     };
                     await signaler.NotifySchedulerListenersError(error, cancellationToken).ConfigureAwait(false);
@@ -702,6 +711,8 @@ internal abstract partial class AdoJobStoreBase
             {
                 Logger.RetryInLocalTransactionLockFailed(e.Message, e);
             }
+
+            failures++;
 
             // retry every N seconds (the db connection must be failed)
             await Task.Delay(DbRetryInterval, timeProvider, cancellationToken).ConfigureAwait(false);
