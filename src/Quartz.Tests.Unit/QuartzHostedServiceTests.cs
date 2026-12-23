@@ -1052,6 +1052,38 @@ public class QuartzHostedServiceTests
         }
     }
 
+    /// <summary>
+    /// A scheduler whose own plugin shuts it down inside its start ends that start with the exception a cancelled
+    /// host start ends with. It says nothing about the other schedulers, nor about the host.
+    /// </summary>
+    [Test]
+    public async Task ANamedSchedulerShutDownInsideItsInlineStart_LeavesTheOthersRunning()
+    {
+        using ContainerLogRecording logs = new ContainerLogRecording();
+        StartPlugin stopping = null;
+        stopping = new StartPlugin(_ => stopping.Scheduler.Shutdown(CancellationToken.None));
+        SecondStartPlugin next = new SecondStartPlugin(_ => Task.CompletedTask);
+        await using ServiceProvider provider = NamedSchedulers(logs, ("inline-shuts-itself-down", stopping), ("inline-runs-on", next));
+        NamedSchedulerHostedService hostedService = NamedService(provider, new MockApplicationLifetime(), new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = false,
+        });
+
+        try
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+
+            stopping.Scheduler.IsShutdown.Should().BeTrue();
+            next.Scheduler.IsShutdown.Should().BeFalse("only the first scheduler was shut down");
+            next.Scheduler.IsStarted.Should().BeTrue();
+            logs.Errors.Should().BeEmpty("the application shut the scheduler down itself: nothing failed");
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Test]
     [TestCase(true)]
     [TestCase(false)]
