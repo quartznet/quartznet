@@ -424,7 +424,7 @@ and gives a verdict for each: ✓ fine, ℹ worth knowing, ⚠ may hold it back,
 
 | Check | Holds it back when | Link or action |
 |---|---|---|
-| Scheduler | It is in standby, not started or shut down. A window's status comes from the cluster's check-ins | Overview |
+| Scheduler | It is in standby, not started or shut down. A window's status comes from the cluster's check-ins. From 4.11, also when its node, or the member of a cluster of targets that answers, has fired nothing since it started and has [no check-in row](../operations.md#what-a-check-in-is): ✗ when no other node is alive, ⚠ when one is | Overview; Cluster |
 | Trigger | It is paused (by whom, when, why), blocked, complete, or in error. In error, the cause: a deleted parent, or the last run's failure | The failed run; *Reset error state* |
 | Trigger group, Job group | The group is paused, with its record: who paused it, when and why | The listing narrowed to the group |
 | Its job's firings | The trigger is `BLOCKED`: the firing that holds its job, its node and since when. Or it is held without being `BLOCKED`: its own firing runs, so it reads `EXECUTING`, which outranks `BLOCKED`, its job does not allow concurrent execution, and its next fire time has passed | *Interrupt*; Currently Executing |
@@ -433,11 +433,11 @@ and gives a verdict for each: ✓ fine, ℹ worth knowing, ⚠ may hold it back,
 | Misfires | The history records misfires of this trigger: how many, the latest and why | Its misfires on History |
 | Retry | Shown when a retry of a failed occurrence is pending, and when it is due | |
 
-- **The page makes six to eleven reads** on load and on **Refresh**, never on a timer and never per row: the
-  scheduler, the paused groups, a paused group's record, the job's firings (with
-  `DashboardFireInstanceQuery.Job`), the job itself when a running firing may hold the trigger, the execution
-  limits, the group's firings when a limit governs it, the trigger's misfires, and its last run when it is in
-  error.
+- **The page makes six to twelve reads** on load and on **Refresh**, never on a timer and never per row: the
+  scheduler, the cluster's nodes while this one has fired nothing, the paused groups, a paused group's record,
+  the job's firings (with `DashboardFireInstanceQuery.Job`), the job itself when a running firing may hold the
+  trigger, the execution limits, the group's firings when a limit governs it, the trigger's misfires, and its
+  last run when it is in error.
 - **"This node does not serve it", never "no node does."** Nodes publish nothing about what they serve, so the
   check speaks for the node that answered. A window and a cluster of targets say nothing about routing.
 - **A read that fails leaves its check `?`**, and the other checks stand. So does a page that cannot answer:
