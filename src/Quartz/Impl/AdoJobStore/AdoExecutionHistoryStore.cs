@@ -1848,8 +1848,8 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     /// </summary>
     /// <remarks>
     /// Microsoft.Data.Sqlite before 10.0 fails here after a commit that SQLite rolled back. It still counts
-    /// the transaction as open, and rolls it back again as the transaction and then the connection is
-    /// disposed.
+    /// the transaction as open and rolls it back again as the transaction is disposed, and 8.0 once more as
+    /// the connection is.
     /// </remarks>
     private async ValueTask DisposeAfterWork(IAsyncDisposable resource)
     {

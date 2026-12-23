@@ -527,9 +527,9 @@ public sealed partial class AdoExecutionHistoryStoreContractTest
     }
 
     /// <summary>
-    /// A provider over the contract's database whose first commit fails as Microsoft.Data.Sqlite before 10.0
-    /// fails one that SQLite rolled back: with SQLite's error, and then with an error of its own as the
-    /// transaction and the connection are disposed.
+    /// A provider over the contract's database whose first commit fails as Microsoft.Data.Sqlite 8.0 fails
+    /// one that SQLite rolled back: with SQLite's error, and then with an error of its own as the transaction
+    /// and the connection are disposed.
     /// </summary>
     private CountingDbProvider FirstCommitRolledBack()
     {

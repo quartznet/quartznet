@@ -135,8 +135,8 @@ public sealed class ConnectionAndTransactionHolderTest
 
     /// <summary>
     /// Microsoft.Data.Sqlite before 10.0 does not notice that SQLite rolled a failed commit back. Its rollback
-    /// throws, and closing the connection rolls back once more and throws the same. The failure that led there is
-    /// transient and the operation is run again, so neither is an error of its own.
+    /// throws, and in 8.0 closing the connection rolls back once more and throws the same. The failure that led
+    /// there is transient and the operation is run again, so neither is an error of its own.
     /// </summary>
     [TestCase(true, LogLevel.Debug)]
     [TestCase(false, LogLevel.Error)]
