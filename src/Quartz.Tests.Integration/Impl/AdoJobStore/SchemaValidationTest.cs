@@ -21,7 +21,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Data.Sqlite;
@@ -139,6 +141,43 @@ public class SchemaValidationTest
     }
 
     /// <summary>
+    /// A probe the database did not answer says nothing about the schema, so the failure says that and sends
+    /// nobody to the schema scripts (#4609).
+    /// </summary>
+    [TestCaseSource(nameof(FailuresThatAnswerNothing))]
+    public async Task AProbeTheDatabaseDidNotAnswerIsNotReportedAsAMissingTable(Exception noAnswer)
+    {
+        InstallSchemaFromFreshInstallScript();
+        UnansweredDelegate.Failure = noAnswer;
+
+        Func<Task> act = () => GetScheduler(
+            nameof(AProbeTheDatabaseDidNotAnswerIsNotReportedAsAMissingTable), typeof(UnansweredDelegate));
+
+        SchedulerException failure = (await act.Should().ThrowAsync<SchedulerException>(
+            "a store that cannot tell whether its schema is complete refuses to start")).Which;
+
+        failure.Message.Should().Contain("under table prefix 'QRTZ_' did not complete")
+            .And.Contain("nothing is known to be missing")
+            .And.Contain("quartz.jobStore.commandTimeout")
+            .And.Contain("quartz.jobStore.performSchemaValidation");
+        failure.Message.Should().NotContain("Make sure you have created the database tables",
+            "the tables are there, and the database never said otherwise");
+        failure.GetBaseException().Should().BeSameAs(noAnswer.GetBaseException(),
+            "what the database did say is where the reader has to look next");
+    }
+
+    /// <summary>
+    /// SQL Server's command timeout, which #4609 reported, a driver's timeout wrapped as Npgsql wraps it, and a
+    /// SQLite database too busy to answer.
+    /// </summary>
+    private static IEnumerable<TestCaseData> FailuresThatAnswerNothing()
+    {
+        yield return new TestCaseData(new SqlTimeoutException()).SetArgDisplayNames("SQL Server command timeout");
+        yield return new TestCaseData(new WrappedTimeoutException()).SetArgDisplayNames("wrapped timeout");
+        yield return new TestCaseData(new SqliteException("database is locked", 5)).SetArgDisplayNames("SQLite busy");
+    }
+
+    /// <summary>
     /// Runs <c>database/tables/tables_sqlite.sql</c>, the script the documentation tells a reader to
     /// run, against the empty file.
     /// </summary>
@@ -168,7 +207,7 @@ public class SchemaValidationTest
     /// <summary>
     /// A store over the temporary database, with schema validation left at its default of on.
     /// </summary>
-    private Task<IScheduler> GetScheduler(string schedulerName)
+    private Task<IScheduler> GetScheduler(string schedulerName, Type driverDelegate = null)
     {
         SchedulerBuilder config = SchedulerBuilder.Create($"{schedulerName}_instance", schedulerName);
 
@@ -176,6 +215,10 @@ public class SchemaValidationTest
         {
             store.UseMicrosoftSQLite(connectionString);
             store.UseSystemTextJsonSerializer();
+            if (driverDelegate != null)
+            {
+                store.SetProperty("quartz.jobStore.driverDelegateType", driverDelegate.AssemblyQualifiedName);
+            }
         });
 
         return config.BuildScheduler();
@@ -216,5 +259,41 @@ public class SchemaValidationTest
 
         throw new FileNotFoundException(
             $"{relativePath} was not found above {AppContext.BaseDirectory}", relativePath);
+    }
+
+    /// <summary>A delegate whose schema probe fails with <see cref="Failure" />, wrapped as the real one wraps it.</summary>
+    public sealed class UnansweredDelegate : SQLiteDelegate
+    {
+        public static Exception Failure { get; set; }
+
+        public override Task<int> ValidateSchema(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken)
+        {
+            throw new JobPersistenceException("Unable to query against table QRTZ_JOB_DETAILS: " + Failure.Message, Failure);
+        }
+    }
+
+    private sealed class WrappedTimeoutException : DbException
+    {
+        public WrappedTimeoutException() : base("Exception while reading from stream", new TimeoutException())
+        {
+        }
+    }
+
+    /// <summary>
+    /// What SQL Server's driver throws for a command timeout, as Quartz reads it: error -2 among the
+    /// <c>Errors</c>, each with a <c>Number</c>.
+    /// </summary>
+    private sealed class SqlTimeoutException : DbException
+    {
+        public SqlTimeoutException() : base("Execution Timeout Expired.")
+        {
+        }
+
+        public SqlError[] Errors { get; } = { new SqlError() };
+    }
+
+    private sealed class SqlError
+    {
+        public int Number => -2;
     }
 }
