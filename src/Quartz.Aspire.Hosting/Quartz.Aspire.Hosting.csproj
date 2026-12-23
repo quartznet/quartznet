@@ -3,7 +3,7 @@
   <!--
     The Aspire hosting integration (#3775): an AppHost resource that runs the dashboard host's container
     image, ghcr.io/quartznet/quartz-dashboard, and the WithReference that turns a worker into one of its
-    agents. It references Aspire.Hosting and nothing of Quartz: what it hands the dashboard and the workers
+    agents. It is built on Aspire.Hosting and nothing of Quartz: what it hands the dashboard and the workers
     is environment variables, and those keys are the whole contract between the three. Quartz.Tests.Aspire
     holds it to them by feeding what this writes into the host's own reading of its settings and the
     agent's.
@@ -24,7 +24,7 @@
     <!--
       Off for the reason Quartz.Dashboard.Agent gives: Aspire.Hosting 13.6.5 asks for 10.0.14 of the framework
       extensions floored at 10.0.0 in Directory.Packages.props, and pinning them would be NU1109. Off, the
-      nuspec says Aspire.Hosting, and a consumer resolves the rest through Aspire.
+      nuspec says Aspire.Hosting and YamlDotNet, and a consumer resolves the rest through Aspire.
     -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
@@ -35,6 +35,8 @@
 
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting" />
+    <!-- Named because Aspire.Hosting brings a vulnerable copy; Directory.Packages.props says until when. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
 </Project>
