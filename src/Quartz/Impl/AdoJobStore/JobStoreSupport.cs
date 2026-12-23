@@ -986,6 +986,18 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                 var tableCount = await ExecuteWithoutLock(conn => adoDelegate.ValidateSchema(conn, cancellationToken), cancellationToken).ConfigureAwait(false);
                 Log.Info($"Successfully validated presence of {tableCount} schema objects");
             }
+            catch (Exception ex) when (SaysNothingAboutTheSchema(ex))
+            {
+                string error = $"Database schema validation under table prefix '{TablePrefix}' did not complete:"
+                               + " the database timed out or failed before it answered,"
+                               + " so nothing is known to be missing and no schema script is needed."
+                               + " See the inner exception for the failed statement."
+                               + " Check that the database is reachable and that nothing holds locks on the Quartz tables,"
+                               + " or raise quartz.jobStore.commandTimeout."
+                               + " You can disable this check by setting quartz.jobStore.performSchemaValidation to false";
+
+                throw new SchedulerException(error, ex);
+            }
             catch (Exception ex)
             {
                 const string error = "Database schema validation failed."
@@ -6928,6 +6940,45 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         cth.Rollback(IsTransient(cause));
     }
 
+
+    /// <summary>
+    /// Whether a failed schema probe answered nothing about the schema: the database timed out, was busy or was
+    /// out of reach, so the table it asked about may well be there (#4609).
+    /// </summary>
+    /// <remarks>
+    /// SQL Server's command timeout, error -2, is asked for beside <see cref="IsTransient" />, which leaves it out
+    /// on purpose: a write that timed out may have committed, so retrying it is not safe. A probe writes nothing.
+    /// </remarks>
+    private bool SaysNothingAboutTheSchema(Exception failure)
+    {
+        for (Exception? candidate = failure; candidate is not null; candidate = candidate.InnerException)
+        {
+            if (IsTransient(candidate) || IsSqlServerCommandTimeout(candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSqlServerCommandTimeout(Exception exception)
+    {
+        if (exception.GetType().GetProperty("Errors")?.GetValue(exception) is not IEnumerable errors)
+        {
+            return false;
+        }
+
+        foreach (object? error in errors)
+        {
+            if (error?.GetType().GetProperty("Number")?.GetValue(error) is -2)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Taken from https://github.com/aspnet/EntityFrameworkCore/blob/d59be61006d78d507dea07a9779c3c4103821ca3/src/EFCore.SqlServer/Storage/Internal/SqlServerTransientExceptionDetector.cs
