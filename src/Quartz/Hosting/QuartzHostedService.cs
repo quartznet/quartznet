@@ -310,7 +310,7 @@ public class QuartzHostedService : IHostedLifecycleService
     /// <para>
     /// Each start is observed by <see cref="StartObserved" />, which never throws, so one scheduler's
     /// failure does not keep the others from starting. They are separate schedulers, the host is
-    /// running either way, and stopping at the first, as 4.10 did, left every later one unstarted and
+    /// running either way, and stopping at the first, as 4.10.0 did, left every later one unstarted and
     /// said nothing about any of them. The schedulers without a delay start in turn, in the order they
     /// were registered; each delayed one waits on its own, as <c>StartDelayed</c> did.
     /// </para>

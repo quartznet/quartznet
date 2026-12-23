@@ -117,10 +117,10 @@ public class TriggerDiagnosisTest
     }
 
     /// <summary>
-    /// A node with no row is not held back by it when it is older than 4.11, which fires unregistered, or when the
+    /// A node with no row is not held back by it when it is older than 4.10.1, which fires unregistered, or when the
     /// source gives no version: a store that keeps no check-ins, or a host older than 4.9.
     /// </summary>
-    [TestCase("4.10.3")]
+    [TestCase("4.10.0")]
     [TestCase(null)]
     public void ANodeThatDoesNotWaitForItsCheckInIsRunning(string? version)
     {
@@ -776,14 +776,14 @@ public class TriggerDiagnosisTest
     }
 
     /// <summary>The answering node, listed with no check-in row.</summary>
-    private static ClusterNodeDto Waiting(string? version = "4.11.0")
+    private static ClusterNodeDto Waiting(string? version = "4.10.1")
     {
         return new ClusterNodeDto(NodeA, LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true) { QuartzVersion = version };
     }
 
     private static ClusterNodeDto Peer(ClusterNodeState state)
     {
-        return new ClusterNodeDto("node-b", Now.AddSeconds(-20), TimeSpan.FromSeconds(7.5), state, IsCurrentNode: false) { QuartzVersion = "4.11.0" };
+        return new ClusterNodeDto("node-b", Now.AddSeconds(-20), TimeSpan.FromSeconds(7.5), state, IsCurrentNode: false) { QuartzVersion = "4.10.1" };
     }
 
     private static Answer<T> Answered<T>(T value) => new(value, Error: null, Unsupported: false);

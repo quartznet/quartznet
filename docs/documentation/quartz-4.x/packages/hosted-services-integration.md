@@ -66,7 +66,7 @@ await builder.Build().RunAsync();
 | `AwaitApplicationStarted` | `true` | Scheduler starts only after application startup completes |
 | `StartDelay` | none | Extra delay before start; counted from startup completion with `AwaitApplicationStarted` |
 | `AutoStart` | `true` | `false`: built, initialized and bound, but not started; see [below](#a-scheduler-the-application-starts-itself) |
-| `StartFailureBehavior` | `Ignore` | What a start after the host has started does when it fails: `Ignore` logs it, `StopHost` also stops the host; see [below](#when-a-scheduler-fails-to-start) (4.11) |
+| `StartFailureBehavior` | `Ignore` | What a start after the host has started does when it fails: `Ignore` logs it, `StopHost` also stops the host; see [below](#when-a-scheduler-fails-to-start) (4.10.1) |
 
 Set them with `AddQuartzHostedService`. Quartz binds no configuration section or `quartz.*` key to them.
 
@@ -162,15 +162,14 @@ builder.AddQuartzHostedService("billing", options => options.StartFailureBehavio
   background service's exception from its stop, so `RunAsync` throws; the .NET 10 host does not.
 - In a setup that mixes the two kinds, an inline scheduler's start is awaited inside the host's start. The
   host's start waits on the scheduler's start, store work included, which counts against
-  `HostOptions.StartupTimeout`, and its failure fails the host's start. Before 4.11 it ran inside the
+  `HostOptions.StartupTimeout`, and its failure fails the host's start. Before 4.10.1 it ran inside the
   unobserved task: its failure was lost, and the deferred schedulers never started.
 - Under `Ignore`, the [health check](#health-checks) reports the scheduler *unhealthy*.
 - Under `Ignore`, the application can start the scheduler again once the cause is fixed: `scheduler.Start()`
   after any failed start continues the first start from the step that failed, and runs none that completed
-  (4.11). See [A start that fails](../operations.md#a-start-that-fails). Before 4.11 only a refused or a
-  cancelled start was continued; after any other failure, the next start skipped the store's start-up work,
-  such as recovery.
-- Before 4.11 such a failure was lost: the hosted service logged nothing, and with several schedulers the ones
+  (4.10.1). See [A start that fails](../operations.md#a-start-that-fails). Before 4.10.1 only a refused start
+  was continued; after any other failure, the next start skipped the store's start-up work, such as recovery.
+- Before 4.10.1 such a failure was lost: the hosted service logged nothing, and with several schedulers the ones
   after it were not started. A failed `StartDelay` start was logged only for a `SchedulerException`, as event
   `1003`, without the scheduler's name.
 - `StartedAsync`, the hook, runs before any deferred start, so it cannot tell whether one failed.

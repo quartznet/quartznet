@@ -264,7 +264,7 @@ public class QuartzHealthCheckTests
             SchedulerStatus.Running,
             clustered: true,
             clock: clock,
-            nodes: [new ClusterNode("node-a", LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true) { QuartzVersion = "4.11.0" }],
+            nodes: [new ClusterNode("node-a", LastCheckInUtc: null, CheckInInterval: null, ClusterNodeState.Alive, IsCurrentNode: true) { QuartzVersion = "4.10.1" }],
             runningSince: runningSince);
 
         result.Status.Should().Be(expected);

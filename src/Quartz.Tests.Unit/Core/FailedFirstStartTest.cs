@@ -519,7 +519,7 @@ public sealed class FailedFirstStartTest
     /// <summary>
     /// The hosted service's deferred start fails and is logged as 4038, leaving the scheduler
     /// <see cref="SchedulerStatus.Created" />; the application's own start then completes the first start, the
-    /// plugin that failed included, where 4.10 resumed without it.
+    /// plugin that failed included, where 4.10.0 resumed without it.
     /// </summary>
     [Test]
     public async Task ADeferredStartThatFailedIsCompletedByTheApplicationsNextStart()

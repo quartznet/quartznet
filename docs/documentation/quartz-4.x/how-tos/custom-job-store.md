@@ -160,7 +160,7 @@ the firings this node owns**, so `QueryFireInstances` can say which node runs wh
 | `Shutdown(ct)` | Once, whatever came before it, a `SchedulerStarted` that threw included |
 
 * **A `SchedulerStarted` that throws releases what it set up**: a loop, a timer, a registration. The next start
-  calls it again, and must find nothing to duplicate or orphan (4.11).
+  calls it again, and must find nothing to duplicate or orphan (4.10.1).
 * **Work that committed may be remembered and skipped.** The persistent store does not run a recovery again
   that committed before its start failed: the scheduler has fired nothing since.
 * **A shutdown waits for it.** It cancels its token and waits for it to return, within the shutdown's own

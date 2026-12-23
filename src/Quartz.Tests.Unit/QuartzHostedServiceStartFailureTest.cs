@@ -18,7 +18,7 @@ namespace Quartz.Tests.Unit;
 /// <summary>
 /// A start the hosted service makes after the host has started is observed: a failure is logged as 4038,
 /// <see cref="SchedulerStartFailureBehavior.StopHost" /> stops the host, and a cancelled start is not a
-/// failure. Before 4.11 such a failure faulted a task nobody observed.
+/// failure. Before 4.10.1 such a failure faulted a task nobody observed.
 /// </summary>
 public class QuartzHostedServiceStartFailureTest
 {
@@ -51,7 +51,7 @@ public class QuartzHostedServiceStartFailureTest
         lifetime.SetStarted();
 
         Func<Task> deferred = () => hostedService.startupTask!;
-        await deferred.Should().NotThrowAsync("the hosted service observes the start it deferred, where 4.10 left it to fault a task nobody awaited");
+        await deferred.Should().NotThrowAsync("the hosted service observes the start it deferred, where 4.10.0 left it to fault a task nobody awaited");
 
         FakeLogRecord failure = logs.Collector.GetSnapshot().Should().ContainSingle(x => x.Id.Id == DeferredStartFailed).Subject;
         failure.Level.Should().Be(LogLevel.Error);
@@ -60,7 +60,7 @@ public class QuartzHostedServiceStartFailureTest
 
         logs.Collector.GetSnapshot().Should().NotContain(x => x.Id.Id == StoppingHost);
         lifetime.ApplicationStopping.IsCancellationRequested.Should().BeFalse(
-            "Ignore is the default, and keeps what 4.10 did to the host: the application runs on");
+            "Ignore is the default, and keeps what 4.10.0 did to the host: the application runs on");
 
         scheduler.Status.Should().Be(SchedulerStatus.Created, "the failed start left the scheduler where it was");
 
@@ -283,7 +283,7 @@ public class QuartzHostedServiceStartFailureTest
             second.Status.Should().Be(
                 SchedulerStatus.Running,
                 "the schedulers are independent and the host is running either way, so one that fails its start "
-                + "does not leave the ones after it unstarted, as 4.10 did");
+                + "does not leave the ones after it unstarted, as 4.10.0 did");
 
             logs.Collector.GetSnapshot().Should().ContainSingle(x => x.Id.Id == DeferredStartFailed)
                 .Which.Message.Should().Contain("'failing-start'");
