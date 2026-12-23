@@ -618,8 +618,9 @@ from 4.9, a trigger's page runs these checks for that trigger, all but the secon
 1. **Standby.** `IScheduler.Status` says so. The health check reports *degraded*, not unhealthy, which an
    HTTP probe reads as healthy, because ASP.NET Core maps degraded to 200 — see
    [the Aspire how-to](how-tos/aspire.md).
-2. **A clustered node that has not checked in** (4.11). Event `3534` without a later `3535` says so, and
-   event `3514` says why the check-in fails. See [What a check-in is](#what-a-check-in-is).
+2. **A clustered node that has not checked in** (4.11). Event `3534` without a later `3535` says so,
+   event `3514` says why the check-in fails, and the health check reports *degraded*. See
+   [What a check-in is](#what-a-check-in-is).
 3. **A paused group.** Pausing is durable across restarts.
    - `QRTZ_PAUSED_TRIGGER_GRPS` holds paused *trigger* groups, and a trigger stored into one is stored
      `PAUSED`.
@@ -1209,12 +1210,18 @@ sum(increase(quartz_job_execution_duration_count{quartz_job_name="nightly-close"
   thresholds, naming each group with a count and the oldest fire time: no live node is serving it. A node
   that routes nothing makes no query.
 
-**Of the cluster, it reports only a node that has stopped checking in.** A node whose cluster manager is
+**Of the cluster, it reports only whether this node is checking in.** A node whose cluster manager is
 wedged on the database can still fire and say `Running` while its peers recover its triggers. So a
 **clustered** scheduler reports *degraded*, naming the node and how late it is, when its last check-in is
 older than `QuartzHealthCheckOptions.ClusterCheckinTolerance` (`3` by default) times its own check-in
 interval. `null` or `0` skips the query. For the state of peers, use the
 [node listing](tutorial/advanced-enterprise-features.md).
+
+From 4.11 it also reports *degraded* when the node has been running for that long and has no check-in row:
+
+- it has never checked in, and [fires nothing until it does](#what-a-check-in-is); or
+- it stopped checking in and a peer removed its row, which with the default intervals happens before the
+  tolerance has passed. Before 4.11 such a node read as healthy once its row was gone.
 
 **Degraded passes an HTTP probe by default.** ASP.NET Core maps `Degraded` to 200, like `Healthy`, so a
 standby scheduler looks healthy to anything reading the status code.
