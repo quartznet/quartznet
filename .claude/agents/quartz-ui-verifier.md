@@ -1,8 +1,8 @@
 ---
 name: quartz-ui-verifier
 description: Runs a Quartz.NET example host and drives the Quartz.NET Dashboard in a real browser against an exact checklist, reporting what renders and how it looks and feels — screenshots, console errors, failed requests, a look-and-feel and UX pass, and a per-page verdict. Report-only, it never fixes anything. Every pull request that changes a dashboard page or component gets one, beside the code review; the brief must carry the checklist.
-model: sonnet
-effort: high
+model: opus
+effort: medium
 omitClaudeMd: true
 color: green
 tools: Read, Glob, Grep, Bash, PowerShell, Write, Skill
