@@ -31,6 +31,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
@@ -124,8 +125,51 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         RazorComponentsEndpointConventionBuilder components = builder
             .MapRazorComponents<QuartzDashboardApp>()
             .AddInteractiveServerRenderMode();
+        components.Add(YieldToTheHostsFrameworkEndpoint);
 
         return MapQuartzDashboardCore(builder, components, dashboardOwnsComponents: true);
+    }
+
+    /// <summary>
+    /// Ranks the dashboard's copy of an endpoint the framework maps for every <c>MapRazorComponents</c> root, such as
+    /// <c>/_framework/opaque-redirect</c>, after the copy an application with a Blazor app of its own has at the same
+    /// address. Two equal copies are an <c>AmbiguousMatchException</c> (#4645, dotnet/aspnetcore#70461).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The application's copy is the one to answer, because the dashboard's carries the dashboard's authorization. The
+    /// dashboard's still answers where it is the only one.
+    /// </para>
+    /// <para>
+    /// The last segment becomes a parameter that takes only the same text, which routing ranks after the literal. A later
+    /// <see cref="RouteEndpointBuilder.Order" /> would rank it after every other route of the application too, a
+    /// catch-all included, and the Hot Reload settings are at the last order already. The raw text stays the address, which
+    /// is what <see cref="TryForwardToRootEndpointAsync" /> finds the endpoint by.
+    /// </para>
+    /// </remarks>
+    private static void YieldToTheHostsFrameworkEndpoint(EndpointBuilder endpointBuilder)
+    {
+        if (endpointBuilder is not RouteEndpointBuilder routeEndpointBuilder)
+        {
+            return;
+        }
+
+        RoutePattern address = routeEndpointBuilder.RoutePattern;
+        if (address.RawText?.StartsWith("/_framework/", StringComparison.Ordinal) != true || address.Parameters.Count > 0)
+        {
+            return;
+        }
+
+        // Without a parameter in the route, every segment is one literal.
+        RoutePatternLiteralPart file = (RoutePatternLiteralPart) address.PathSegments[^1].Parts[0];
+        RoutePatternParameterPart sameFile = RoutePatternFactory.ParameterPart(
+            "file",
+            @default: null,
+            RoutePatternParameterKind.Standard,
+            RoutePatternFactory.Constraint(new StringRouteConstraint(file.Content)));
+        routeEndpointBuilder.RoutePattern = RoutePatternFactory.Pattern(
+            address.RawText,
+            [.. address.PathSegments.SkipLast(1), RoutePatternFactory.Segment(sameFile)]);
     }
 
     /// <summary>
