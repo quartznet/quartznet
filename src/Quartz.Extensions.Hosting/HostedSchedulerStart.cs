@@ -9,8 +9,8 @@ using Quartz.Util;
 namespace Quartz;
 
 /// <summary>
-/// What <see cref="QuartzHostedService" /> and <see cref="NamedSchedulerHostedService" /> share about the
-/// starts the host does not wait for: those made once the application has started, and those made after a
+/// How <see cref="QuartzHostedService" /> and <see cref="NamedSchedulerHostedService" /> start a scheduler:
+/// inside the host's start, or where the host does not wait for it, once the application has started or after a
 /// <see cref="QuartzHostedServiceOptions.StartDelay" />.
 /// </summary>
 internal static class HostedSchedulerStart
@@ -62,6 +62,27 @@ internal static class HostedSchedulerStart
         }
 
         return stopRequested.Token;
+    }
+
+    /// <summary>
+    /// Starts a scheduler inside the host's start, which a failure fails. A scheduler that the application shut
+    /// down before its turn, or that its own listener or plugin shuts down inside its start, has not failed.
+    /// </summary>
+    internal static async Task StartInline(IScheduler scheduler, CancellationToken cancellationToken)
+    {
+        if (IsShutDown(scheduler))
+        {
+            return;
+        }
+
+        try
+        {
+            await scheduler.Start(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested && IsShutDown(scheduler) && IsCancellation(e))
+        {
+            // Taken here: to the hosted services a cancellation means that the host's start was cancelled.
+        }
     }
 
     /// <summary>
@@ -148,7 +169,7 @@ internal static class HostedSchedulerStart
     /// Whether the scheduler is shut down, or shutting down: the application stopped it, and no start of it
     /// can succeed.
     /// </summary>
-    internal static bool IsShutDown(IScheduler scheduler)
+    private static bool IsShutDown(IScheduler scheduler)
     {
         return scheduler.IsShutdown || scheduler is StdScheduler { sched.IsShuttingDown: true };
     }
@@ -156,7 +177,7 @@ internal static class HostedSchedulerStart
     /// <summary>
     /// Whether an exception is, or wraps, a cancellation: a store wraps what its database call threw.
     /// </summary>
-    internal static bool IsCancellation(Exception exception)
+    private static bool IsCancellation(Exception exception)
     {
         for (Exception? current = exception; current is not null; current = current.InnerException)
         {

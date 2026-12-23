@@ -1116,6 +1116,40 @@ public class QuartzHostedServiceTests
     }
 
     /// <summary>
+    /// The same for the scheduler of the default hosted service.
+    /// </summary>
+    [Test]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnInlineStartItsOwnShutdownEnded_FailsTheHostsStartOnlyWhenItWasNoCancellation(bool cancelled)
+    {
+        IScheduler scheduler = null;
+        scheduler = await SchedulerWhoseStart("inline-wraps", async _ =>
+        {
+            await scheduler.Shutdown(CancellationToken.None);
+            throw new SchedulerException("The plugin could not start.", cancelled ? new OperationCanceledException() : new InvalidOperationException());
+        });
+        QuartzHostedService hostedService = new QuartzHostedService(new MockApplicationLifetime(), FactoryOf(scheduler), Options.Create(new QuartzHostedServiceOptions
+        {
+            AwaitApplicationStarted = false,
+        }));
+
+        Func<Task> start = () => hostedService.StartAsync(CancellationToken.None);
+
+        if (cancelled)
+        {
+            await start.Should().NotThrowAsync("the application shut the scheduler down itself: nothing failed");
+        }
+        else
+        {
+            await start.Should().ThrowAsync<SchedulerException>().WithMessage("The plugin could not start.");
+        }
+
+        scheduler.IsShutdown.Should().BeTrue();
+        await hostedService.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
     /// A scheduler the application shut down before its turn, as a plugin or a listener of the one before it can,
     /// is passed over: its start would be refused, and nothing failed.
     /// </summary>

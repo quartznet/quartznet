@@ -102,7 +102,7 @@ public sealed class QuartzHostedService : IHostedService
 
     /// <summary>
     /// Starts the <see cref="IScheduler"/> inline, inside <see cref="StartAsync" />, so a failure fails the
-    /// host's start.
+    /// host's start: see <see cref="HostedSchedulerStart.StartInline" />.
     /// </summary>
     private async Task StartSchedulerAsync(CancellationToken cancellationToken)
     {
@@ -117,7 +117,7 @@ public sealed class QuartzHostedService : IHostedService
             return;
         }
 
-        await scheduler.Start(cancellationToken).ConfigureAwait(false);
+        await HostedSchedulerStart.StartInline(scheduler, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
