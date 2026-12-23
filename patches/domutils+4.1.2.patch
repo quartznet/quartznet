@@ -1,0 +1,15 @@
+diff --git a/node_modules/domutils/dist/index.js b/node_modules/domutils/dist/index.js
+index 6ad123e..162dc6d 100644
+--- a/node_modules/domutils/dist/index.js
++++ b/node_modules/domutils/dist/index.js
+@@ -5,4 +5,9 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
++// domutils 4 removed this deprecated re-export, and the css-select 4 and 5 and the cheerio-select 2 of the docs
++// tree still call it: without it, every cheerio, renderkid and pretty-error selector throws "adapter.isTag is not a
++// function". package.json overrides domutils for its advisories. Delete this patch when cheerio and renderkid
++// depend on domutils 4 themselves.
++export { isTag } from "domhandler";
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
