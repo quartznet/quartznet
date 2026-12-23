@@ -1,7 +1,8 @@
 # Dashboard UI
 
-What `Quartz.Dashboard` is built on, how a page of it is laid out, and what holds that. The stylesheet's own comments say why each
-rule of `quartz-dashboard.css` is the way it is; for a page, this document is about its order and weight.
+What `Quartz.Dashboard` is built on, how a page of it is laid out, and what holds that. The stylesheet's own
+comments say why each rule of `quartz-dashboard.css` is the way it is; for a page, this document is about its
+order and weight.
 
 `AGENTS.md` states each rule here in brief and routes to this document, which holds the full text
 and wins where the two differ.
