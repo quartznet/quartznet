@@ -26,8 +26,8 @@ namespace Quartz.Core;
 /// <summary>
 /// Thrown by a job store that declines to start at all, before it has created anything. It is a
 /// <see cref="SchedulerException" /> to the caller, and fails the job store's step of the first start as any
-/// other failure does: <see cref="QuartzScheduler.Start" /> runs that step again on the next start. The
-/// distinct type only says that nothing was set up.
+/// other failure does: <see cref="QuartzScheduler.Start" /> runs that step again on the next start, unless
+/// another start overlapped this one. The distinct type only says that nothing was set up.
 /// </summary>
 [Serializable]
 internal sealed class SchedulerStartRefusedException : SchedulerException

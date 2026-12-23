@@ -166,6 +166,54 @@ public sealed class FailedFirstStartSqliteTest
         RecoveredJob.Executions.Should().Be(1, "the recovery the failed start committed is not repeated");
     }
 
+    /// <summary>
+    /// A start that overlaps one whose recovery then fails has set the scheduler running, and what the failed one
+    /// stops leaves the store knowing it: a trigger resumed past its fire time is misfired then and there. With no
+    /// misfire handler to do it later, one that is not would never fire.
+    /// </summary>
+    [Test]
+    public async Task ARecoveryThatFailsBesideAnOverlappingStartLeavesTheStoreRunning()
+    {
+        await BuildScheduler(misfireHandlerFrequency: TimeSpan.FromMinutes(5));
+        await LeaveWhatAKilledNodeLeaves();
+        await Break(Fault.InRecovery);
+
+        Task failing;
+        using (SqliteConnection writer = new SqliteConnection(connectionString))
+        {
+            await writer.OpenAsync();
+
+            // Holds the database's write lock, which the recovery waits for until this is disposed.
+            using SqliteTransaction transaction = writer.BeginTransaction();
+
+            // On a thread of its own, as the wait for a SQLite lock blocks.
+            failing = Task.Run(() => scheduler.Start());
+            await WaitUntilTheFirstStartHasBegun();
+            await WithPatience(Task.Run(() => scheduler.Start()));
+            failing.IsCompleted.Should().BeFalse("the premise: the recovery has yet to fail");
+        }
+
+        Func<Task> failed = () => WithPatience(failing);
+        await failed.Should().ThrowAsync<SchedulerConfigException>().WithMessage("Failure occurred during job recovery.");
+        await Repair(Fault.InRecovery);
+        scheduler.InStandbyMode.Should().BeFalse("the overlapping start set the loop going");
+
+        await StoreAMisfiredTrigger("resumed", paused: true);
+        await scheduler.ResumeTrigger(new TriggerKey("resumed", Group));
+
+        misfires.Misfired("resumed").IsCompleted.Should().BeTrue("a running scheduler's store applies the misfire as it resumes the trigger");
+    }
+
+    private async Task WaitUntilTheFirstStartHasBegun()
+    {
+        DateTime giveUp = DateTime.UtcNow.Add(patience);
+        while ((await scheduler.GetMetaData()).RunningSince == null)
+        {
+            DateTime.UtcNow.Should().BeBefore(giveUp, "the start marks the scheduler as it begins");
+            await Task.Delay(10);
+        }
+    }
+
     private async Task BuildScheduler(TimeSpan misfireHandlerFrequency)
     {
         SchedulerBuilder config = SchedulerBuilder.Create(InstanceId, SchedulerName);

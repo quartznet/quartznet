@@ -302,10 +302,11 @@ public sealed class FailedFirstStartTest
 
     /// <summary>
     /// The same when the first start fails while the overlapping one is still resuming: that one goes on to set
-    /// the loop going, and the scheduler is then started, so a later start does not recover under it.
+    /// the loop going, so a later start does not recover under it, and neither does one that comes before it has.
     /// </summary>
-    [Test]
-    public async Task AFailedStartIsNotContinuedWhenTheOverlappingOneSetsTheLoopGoingAfterIt()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AFailedStartIsNotContinuedWhenTheOverlappingOneSetsTheLoopGoingAfterIt(bool startBetween)
     {
         TaskCompletionSource<bool> starting = NewSource();
         TaskCompletionSource<bool> failStart = NewSource();
@@ -313,8 +314,8 @@ public sealed class FailedFirstStartTest
         TaskCompletionSource<bool> resume = NewSource();
         FlakyStore store = new FlakyStore
         {
-            OnStarted = _ => Hold(starting, failStart),
-            OnResumed = () => Hold(resuming, resume),
+            OnStarted = call => call == 1 ? Hold(starting, failStart) : Task.CompletedTask,
+            OnResumed = call => call == 1 ? Hold(resuming, resume) : Task.CompletedTask,
         };
         IScheduler scheduler = await Build(store, Plugins(0));
 
@@ -326,6 +327,11 @@ public sealed class FailedFirstStartTest
         failStart.SetException(new JobPersistenceException("The database went down."));
         Func<Task> failed = () => WithPatience(first);
         await failed.Should().ThrowAsync<JobPersistenceException>();
+        if (startBetween)
+        {
+            await WithPatience(scheduler.Start());
+        }
+
         resume.SetResult(true);
         await WithPatience(overlapping);
 
@@ -411,7 +417,8 @@ public sealed class FailedFirstStartTest
         /// <summary>What the store's start does, given which call of it this is.</summary>
         public Func<int, Task> OnStarted { get; set; } = _ => Task.CompletedTask;
 
-        public Func<Task> OnResumed { get; set; } = () => Task.CompletedTask;
+        /// <summary>What the store does when told the scheduler resumed, given which call of it this is.</summary>
+        public Func<int, Task> OnResumed { get; set; } = _ => Task.CompletedTask;
 
         public List<string> Calls
         {
@@ -439,8 +446,7 @@ public sealed class FailedFirstStartTest
 
         async Task IJobStore.SchedulerResumed(CancellationToken cancellationToken)
         {
-            Record(Resumed);
-            await OnResumed();
+            await OnResumed(Record(Resumed));
         }
 
         public override Task Shutdown(CancellationToken cancellationToken = default)

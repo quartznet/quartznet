@@ -998,8 +998,8 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// recovers what the last run left, and starts the misfire handler and, clustered, the check-in.
     /// </summary>
     /// <remarks>
-    /// Called again by the scheduler's next start when it throws, an override's own failure included. It leaves
-    /// nothing running when it throws, and stops what an earlier call left running before it starts anything.
+    /// May be called again, by the scheduler's next start, when it throws, an override's own failure included. It
+    /// leaves nothing running when it throws, and stops what an earlier call left running before it starts anything.
     /// </remarks>
     /// <seealso cref="IJobStore.SchedulerStarted(CancellationToken)" />
     public virtual async Task SchedulerStarted(
@@ -1042,8 +1042,8 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             {
                 try
                 {
-                    // Safe to run again when a start fails after it: it has committed by then, and this scheduler
-                    // fires nothing until its start has completed, so there is nothing new for it to undo.
+                    // Safe to run again when a start fails after it: it has committed by then, and a start is
+                    // continued only if no other has set the loop going, so there is nothing new for it to undo.
                     await RecoverJobs(cancellationToken).ConfigureAwait(false);
                 }
                 catch (SchedulerException se)
@@ -1072,12 +1072,12 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// </summary>
     /// <remarks>
     /// The node's check-in row stays, as it does when a node shuts down. Its peers recover it once the row lapses,
-    /// which finds nothing to recover: the scheduler has fired nothing.
+    /// which finds nothing to recover, as the scheduler has fired nothing. Unless a start that overlapped the failed
+    /// one has set the loop going: the peers then recover the firings it has in flight, and jobs can run twice.
+    /// That start has also told the store the scheduler is running, which this leaves as it is.
     /// </remarks>
     private async Task StopWhatTheStartStarted()
     {
-        schedulerRunning = false;
-
         if (misfireHandler is { } handler)
         {
             misfireHandler = null;

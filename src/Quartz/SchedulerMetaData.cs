@@ -241,7 +241,7 @@ public class SchedulerMetaData
     /// <summary>
     /// Returns the <see cref="DateTimeOffset" /> at which the Scheduler started running.
     /// </summary>
-    /// <returns> null if the scheduler has not been started, or its first start failed.
+    /// <returns> null if the scheduler has not been started. A first start that failed does not count.
     /// </returns>
     public virtual DateTimeOffset? RunningSince { get; }
 

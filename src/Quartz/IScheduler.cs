@@ -234,7 +234,8 @@ public interface IScheduler
     /// </para>
     /// <para>
     /// If that call throws, the scheduler has not started, and the next call continues it from the step that
-    /// failed: the job store or a plugin that had started is not started again, and the one that failed is.
+    /// failed: the job store or a plugin that had started is not started again, and the one that failed is. Unless
+    /// another call overlapped it: that one has set the scheduler running without the steps that remained.
     /// </para>
     /// </remarks>
     /// <seealso cref="StartDelayed(TimeSpan, CancellationToken)"/>

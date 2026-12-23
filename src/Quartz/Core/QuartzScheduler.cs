@@ -86,14 +86,15 @@ public class QuartzScheduler :
     private DateTimeOffset? initialStart;
 
     /// <summary>
-    /// Guards <see cref="initialStart" /> and <see cref="loopUnpaused" />, which overlapping starts decide by.
+    /// Guards <see cref="initialStart" /> and <see cref="startResumed" />, which overlapping starts decide by.
     /// </summary>
     private readonly object startLock = new object();
 
     /// <summary>
-    /// Whether a start has ever set the firing loop going, from which on this scheduler may have firings in flight.
+    /// Whether a start has found the marker set, and so resumed the scheduler rather than run the first start's
+    /// steps. While the first start is in progress, that is a start which overlaps it.
     /// </summary>
-    private bool loopUnpaused;
+    private bool startResumed;
 
     // The first start's steps that have completed, each once: the job store's SchedulerStarted, then the plugins
     // in order. Touched only by the start that set the marker, one at a time.
@@ -381,7 +382,8 @@ public class QuartzScheduler :
     /// The first start is a sequence of steps, each of which completes once: the job store's
     /// <see cref="IJobStore.SchedulerStarted" />, then each plugin's <see cref="ISchedulerPlugin.Start" /> in order.
     /// A start after one that failed continues from the step that failed, and runs none that completed. A start
-    /// after that tells the store the scheduler resumed.
+    /// that comes once the first has completed, or while it is in progress, tells the store the scheduler resumed
+    /// instead, and a first start that fails after another has overlapped it is not continued.
     /// </remarks>
     public virtual async Task Start(CancellationToken cancellationToken = default)
     {
@@ -396,9 +398,17 @@ public class QuartzScheduler :
         lock (startLock)
         {
             // Set before the steps rather than after them: starts are not serialized, and one that overlaps this
-            // one has to resume beside it rather than start the store a second time.
+            // one has to resume beside it rather than start the store a second time. That one is recorded as it
+            // decides to, not once it has set the loop going, so that the marker is never cleared under it.
             firstStart = !initialStart.HasValue;
-            initialStart ??= SystemTime.UtcNow();
+            if (firstStart)
+            {
+                initialStart = SystemTime.UtcNow();
+            }
+            else
+            {
+                startResumed = true;
+            }
         }
 
         if (firstStart)
@@ -411,12 +421,13 @@ public class QuartzScheduler :
             {
                 // Cleared, so that the next start continues this one: left set, it would send that start down the
                 // resume path, which sets the loop going with no recovery, no misfire handler and no check-in, and
-                // starts none of the remaining plugins. Not once a start overlapping this one has set the loop
-                // going, though: recovery would take the firings it has in flight for ones a dead scheduler left.
-                // Standby since then changes nothing, as the jobs already fired still run.
+                // starts none of the remaining plugins. Not when a start has overlapped this one, though: it has
+                // set the loop going, or is about to, and recovery would take the firings the loop has in flight
+                // for ones a dead scheduler left. A standby since then changes nothing, as the jobs already fired
+                // still run.
                 lock (startLock)
                 {
-                    if (!loopUnpaused)
+                    if (!startResumed)
                     {
                         initialStart = null;
                     }
@@ -428,14 +439,6 @@ public class QuartzScheduler :
         else
         {
             await resources.JobStore.SchedulerResumed(cancellationToken).ConfigureAwait(false);
-        }
-
-        lock (startLock)
-        {
-            loopUnpaused = true;
-
-            // The first start this one overlapped may have failed, and cleared the marker, since this one read it.
-            initialStart ??= SystemTime.UtcNow();
         }
 
         schedThread.TogglePause(false);
