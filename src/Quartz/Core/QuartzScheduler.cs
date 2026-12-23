@@ -481,6 +481,9 @@ public class QuartzScheduler :
         }
     }
 
+    /// <summary>What a start that a shutdown ends says, whether the scheduler finds it or its ADO.NET store does.</summary>
+    internal const string ShutDownWhileStarting = "The Scheduler was shut down while it was starting.";
+
     /// <summary>
     /// Ends a first start once a shutdown has begun: it has told the store and the plugins to shut down, or is about
     /// to, and nothing would stop what a later step started.
@@ -489,7 +492,7 @@ public class QuartzScheduler :
     {
         if (shuttingDown || closed)
         {
-            throw new OperationCanceledException("The Scheduler was shut down while it was starting.");
+            throw new OperationCanceledException(ShutDownWhileStarting);
         }
     }
 

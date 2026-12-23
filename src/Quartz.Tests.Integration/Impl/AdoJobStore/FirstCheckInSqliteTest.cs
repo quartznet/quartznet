@@ -33,6 +33,7 @@ using Quartz.Impl.AdoJobStore;
 using Quartz.Listener;
 using Quartz.Logging;
 using Quartz.Spi;
+using Quartz.Tests.Unit.Impl.AdoJobStore;
 
 namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 
@@ -300,6 +301,43 @@ public sealed class FirstCheckInSqliteTest
         await Until(() => CheckInFaultDelegate.CheckIns >= checkIns + 3);
         SerialJob.Started.Should().Be(1);
         ClusteredSqliteStore.Recoveries.Should().Be(0);
+    }
+
+    /// <summary>
+    /// A shutdown while the start still probes for the optional columns ends it before its first check-in, which
+    /// would write the row of a node that has left the cluster.
+    /// </summary>
+    [Test]
+    public async Task AShutdownWhileTheStartProbesEndsItBeforeItChecksIn()
+    {
+        await scheduler.Shutdown();
+        CheckInFaultDelegate.Probe = () => throw new InvalidOperationException("The database is down.");
+        await BuildScheduler();
+        TaskCompletionSource<bool> probing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> probed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CheckInFaultDelegate.Probe = () =>
+        {
+            probing.TrySetResult(true);
+            return probed.Task;
+        };
+        StoreThreads threads = new StoreThreads();
+
+        Task start = threads.Watch(() => scheduler.Start());
+        try
+        {
+            await WithPatience(probing.Task);
+            await WithPatience(scheduler.Shutdown());
+        }
+        finally
+        {
+            probed.TrySetResult(true);
+        }
+
+        Func<Task> ended = () => WithPatience(start);
+        await ended.Should().ThrowAsync<OperationCanceledException>();
+        CheckInFaultDelegate.CheckIns.Should().Be(0);
+        (await Count("QRTZ_SCHEDULER_STATE")).Should().Be(0);
+        (await threads.LeftBehind()).Should().BeEmpty();
     }
 
     /// <summary>

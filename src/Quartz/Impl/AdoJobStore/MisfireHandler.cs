@@ -36,9 +36,19 @@ internal sealed class MisfireHandler
         cancellationTokenSource = new CancellationTokenSource();
     }
 
+    /// <remarks>
+    /// Starts nothing on a handler that <see cref="Shutdown" /> has stopped: the thread was created with the handler,
+    /// so a shutdown has released it, and a released one takes no loop.
+    /// </remarks>
     public void Initialize()
     {
-        task = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        try
+        {
+            task = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.HideScheduler, taskScheduler).Unwrap();
+        }
+        catch (TaskSchedulerException) when (cancellationTokenSource.IsCancellationRequested)
+        {
+        }
     }
 
     private async Task Run()

@@ -680,6 +680,37 @@ public class QuartzHostedServiceTests
         }
     }
 
+    /// <summary>A shutdown ends the store's start with a cancellation that the host's stopping does not explain.</summary>
+    [Test]
+    public async Task ASchedulerTheApplicationShutDownDuringItsDeferredStart_IsNotLogged()
+    {
+        using LogRecording logs = LogRecording.Start();
+        MockApplicationLifetime lifetime = new MockApplicationLifetime();
+        IScheduler scheduler = null;
+        scheduler = await SchedulerWhoseStart("shut-down-while-it-starts", async _ =>
+        {
+            await scheduler.Shutdown();
+            throw new OperationCanceledException("The Scheduler was shut down while it was starting.");
+        });
+        QuartzHostedService hostedService = new QuartzHostedService(lifetime, FactoryOf(scheduler), Options.Create(new QuartzHostedServiceOptions()));
+
+        try
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+            lifetime.SetStarted();
+
+            Func<Task> deferred = () => hostedService.startupTask;
+            await deferred.Should().NotThrowAsync();
+
+            scheduler.IsShutdown.Should().BeTrue();
+            logs.Errors.Should().BeEmpty("the application shut the scheduler down itself: nothing failed");
+        }
+        finally
+        {
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Test]
     public async Task AnInlineStartThatFails_StillThrowsFromStartAsync()
     {
