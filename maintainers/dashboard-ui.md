@@ -1,10 +1,21 @@
 # Dashboard UI
 
-How a page of `Quartz.Dashboard` is laid out, and what holds it. The stylesheet's own comments say why each
-rule of `quartz-dashboard.css` is the way it is; this document is about a page's order and weight.
+What `Quartz.Dashboard` is built on, how a page of it is laid out, and what holds that. The stylesheet's own comments say why each
+rule of `quartz-dashboard.css` is the way it is; for a page, this document is about its order and weight.
 
 `AGENTS.md` states each rule here in brief and routes to this document, which holds the full text
 and wins where the two differ.
+
+## What it is built on
+
+The dashboard is embedded in other people's applications, so what it brings must not clash with the host's own.
+
+- **No component library and no CSS framework.** The components are hand-built on the `qz-` classes of
+  `quartz-dashboard.css`. A library's global styles would meet the host's, and a host that uses another version of
+  the same library would have to move to ours: an application resolves one version of a package.
+- **Interactive Server rendering only**, no WebAssembly and no Auto. An operator's tool has few users at a time and
+  needs its server for every read and every live event, so a client that runs in the browser gains nothing and
+  would be a second project to build and package.
 
 ## Page anatomy
 
