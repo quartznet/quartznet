@@ -534,6 +534,19 @@ public class JobStoreSupportTest
         happened.Should().Equal(expected);
     }
 
+    /// <summary>
+    /// The store's loops divide by the threshold, so zero ended a loop at its first failure instead of
+    /// quietening the log: this completion was never saved.
+    /// </summary>
+    [TestCase(0)]
+    [TestCase(-4)]
+    public async Task AnErrorLogThresholdBelowOneReportsEveryFailure(int threshold)
+    {
+        jobStoreSupport.RetryableActionErrorLogThreshold = threshold;
+
+        await ACompletionThatCannotBeSavedIsReportedFromItsFirstFailure(2, new[] { "failed", "reported", "failed", "reported", "saved" });
+    }
+
     [Test]
     public async Task ACompletionTheCallerCancelsIsNotReportedAsAStoreFailure()
     {
