@@ -1,5 +1,4 @@
 import { viteBundler } from '@vuepress/bundler-vite'
-import { webpackBundler } from '@vuepress/bundler-webpack'
 
 import { defaultTheme } from '@vuepress/theme-default'
 import { defineUserConfig } from '@vuepress/cli'
@@ -47,7 +46,7 @@ export default defineUserConfig({
 
     extendsPage: extendsPostRouteMeta,
 
-    bundler: process.env.DOCS_BUNDLER === 'webpack' ? webpackBundler() : viteBundler(),
+    bundler: viteBundler(),
 
     head: head,
 
