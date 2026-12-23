@@ -148,8 +148,8 @@ builder.AddQuartzHostedService("billing", options => options.StartFailureBehavio
 
 - A start that fails after the host has started does not stop the other schedulers from starting.
 - A start cancelled because the host is stopping is not a failure, and is not logged.
-- A scheduler the application shut down itself, during its delay or before the application started, is not
-  started, and is not logged.
+- A scheduler the application shut down itself, during its delay, before the application started or inside its
+  own start, does not start, is not logged, and does not keep the others from starting.
 - Under `StopHost`, the host's stop fails on the .NET 10 host and the .NET 11 host alike. Unless `Main`
   catches it, the process exits non-zero. One failed start is thrown as it was thrown; several, from delayed
   starts, are thrown together in an `AggregateException`.

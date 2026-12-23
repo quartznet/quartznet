@@ -393,6 +393,69 @@ public class QuartzHostedServiceStartFailureTest
         logs.Collector.GetSnapshot().Should().NotContain(x => x.Id.Id == DeferredStartFailed, "the exception reaches the host, which reports it");
     }
 
+    /// <summary>
+    /// A scheduler the application shut down before its turn, as a listener of the one before it can, is passed over:
+    /// its start would be refused, and nothing failed.
+    /// </summary>
+    [Test]
+    public async Task ASchedulerShutDownBeforeItsInlineStart_IsNotStarted_AndTheNextOneIs()
+    {
+        IScheduler shutDown = A.Fake<IScheduler>();
+        A.CallTo(() => shutDown.Status).Returns(SchedulerStatus.Shutdown);
+        A.CallTo(() => shutDown.Start(A<CancellationToken>._)).Throws(new SchedulerException("The Scheduler cannot be restarted after Shutdown() has been called."));
+        IScheduler next = A.Fake<IScheduler>();
+
+        await using ServiceProvider provider = BuildWithSchedulers(shutDown, next);
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { AwaitApplicationStarted = false }));
+
+        await hostedService.StartAsync(CancellationToken.None);
+
+        A.CallTo(() => shutDown.Start(A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => next.Start(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        await hostedService.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// A store or a plugin may wrap the cancellation a shutdown inside the start ends it with, which is no more a
+    /// failure than the cancellation itself. Any other exception is one.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnInlineStartItsOwnShutdownEnded_FailsTheHostsStartOnlyWhenItWasNoCancellation(bool cancelled)
+    {
+        SchedulerStatus status = SchedulerStatus.Created;
+        IScheduler shutDown = A.Fake<IScheduler>();
+        A.CallTo(() => shutDown.Status).ReturnsLazily(() => status);
+        A.CallTo(() => shutDown.Start(A<CancellationToken>._))
+            .Invokes(() => status = SchedulerStatus.Shutdown)
+            .Throws(new SchedulerException("The plugin could not start.", cancelled ? new OperationCanceledException() : new InvalidOperationException()));
+        IScheduler next = A.Fake<IScheduler>();
+
+        await using ServiceProvider provider = BuildWithSchedulers(shutDown, next);
+        QuartzHostedService hostedService = new(
+            new TestLifetime(),
+            provider,
+            new StaticOptionsMonitor(new QuartzHostedServiceOptions { AwaitApplicationStarted = false }));
+
+        Func<Task> start = () => hostedService.StartAsync(CancellationToken.None);
+
+        if (cancelled)
+        {
+            await start.Should().NotThrowAsync();
+            A.CallTo(() => next.Start(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        }
+        else
+        {
+            await start.Should().ThrowAsync<SchedulerException>().WithMessage("The plugin could not start.");
+            A.CallTo(() => next.Start(A<CancellationToken>._)).MustNotHaveHappened();
+        }
+
+        await hostedService.StopAsync(CancellationToken.None);
+    }
+
     [Test]
     public void AStartFailureBehaviorThatNamesNoMember_IsRefused()
     {
