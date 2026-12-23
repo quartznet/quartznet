@@ -71,6 +71,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     private TimeSpan dbRetryInterval;
     private TimeSpan transientRetryInterval;
     private TimeSpan commandTimeout;
+    private int retryableActionErrorLogThreshold;
 
     private ClusterManager? clusterManager;
     private MisfireHandler? misfireHandler;
@@ -167,10 +168,17 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     }
 
     /// <summary>
-    /// Gets or sets how often an action the store repeats until it succeeds is reported while it keeps failing:
-    /// the first failure is reported as an error, and then every this many consecutive failures.
+    /// Gets or sets how often an action the store repeats until it succeeds is reported as an error while it
+    /// keeps failing: the first failure, and then every n-th, where n is this value. A value below 1 counts
+    /// as 1, which reports every failure.
     /// </summary>
-    public int RetryableActionErrorLogThreshold { get; set; }
+    public int RetryableActionErrorLogThreshold
+    {
+        get => retryableActionErrorLogThreshold;
+        // The loops that count failures divide by it, so zero would end the check-in loop, the misfire loop
+        // or a completion's retries at the first failure.
+        set => retryableActionErrorLogThreshold = Math.Max(1, value);
+    }
 
     public IObjectSerializer? ObjectSerializer { get; set; }
 
