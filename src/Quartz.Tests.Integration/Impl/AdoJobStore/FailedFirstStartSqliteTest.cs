@@ -87,6 +87,7 @@ public sealed class FailedFirstStartSqliteTest
     {
         RecoveredJob.Reset();
         ExclusiveJob.Reset();
+        HeldJob.Reset();
         FailingOncePlugin.Reset();
 
         databaseFile = Path.Combine(Path.GetTempPath(), $"quartz-failed-first-start-{Guid.NewGuid():N}.db");
@@ -106,13 +107,27 @@ public sealed class FailedFirstStartSqliteTest
             scheduler = null;
         }
 
-        SqliteConnection.ClearAllPools();
-        foreach (string file in new[] { databaseFile, databaseFile + ".down" })
+        // The shutdown does not wait for an acquisition under way, which can hold the file a little longer.
+        DateTime giveUp = DateTime.UtcNow.Add(patience);
+        while (!DatabaseIsDeleted())
         {
-            if (File.Exists(file))
-            {
-                File.Delete(file);
-            }
+            DateTime.UtcNow.Should().BeBefore(giveUp, "nothing holds the database for long after the shutdown");
+            await Task.Delay(50);
+        }
+    }
+
+    private bool DatabaseIsDeleted()
+    {
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            File.Delete(databaseFile);
+            File.Delete(databaseFile + ".down");
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 
@@ -252,7 +267,7 @@ public sealed class FailedFirstStartSqliteTest
     /// fires: a job that disallows concurrent execution fires more than once only if each firing is completed.
     /// </summary>
     [Test]
-    public async Task AStoreGivenToANewSchedulerAfterItsShutdownRunsInFull()
+    public async Task AStoreGivenToANewSchedulerAfterItsShutdownCompletesWhatItFires()
     {
         JobStoreTX store = new JobStoreTX();
         await BuildScheduler(misfireHandlerFrequency: TimeSpan.FromMilliseconds(200), store);
@@ -282,6 +297,39 @@ public sealed class FailedFirstStartSqliteTest
             .Which.Message.Should().Be("The Scheduler was shut down while it was starting.");
     }
 
+    /// <summary>
+    /// A scheduler with a generated instance id has another one after a restart. The store it takes over writes its
+    /// firings under that id: under the last one, a cluster would recover them as those of a dead node while they run.
+    /// </summary>
+    [Test]
+    public async Task AStoreGivenToANewSchedulerWritesItsFiringsUnderTheNewInstanceId()
+    {
+        JobStoreTX store = new JobStoreTX();
+        await BuildScheduler(misfireHandlerFrequency: TimeSpan.FromMinutes(1), store);
+        await WithPatience(scheduler.Start());
+        await WithPatience(scheduler.Shutdown());
+
+        await BuildScheduler(misfireHandlerFrequency: TimeSpan.FromMinutes(1), store, instanceId: "node-b");
+        await WithPatience(scheduler.Start());
+        await scheduler.ScheduleJob(
+            JobBuilder.Create<HeldJob>().WithIdentity("held", Group).Build(),
+            TriggerBuilder.Create().WithIdentity("held", Group).WithExecutionGroup("batch").StartNow().Build());
+        try
+        {
+            await WithPatience(HeldJob.Started);
+
+            (await Scalar("SELECT INSTANCE_NAME FROM QRTZ_FIRED_TRIGGERS WHERE TRIGGER_NAME = 'held'")).Should().Be("node-b");
+            (await Scalar("SELECT EXECUTION_GROUP FROM QRTZ_TRIGGERS WHERE TRIGGER_NAME = 'held'")).Should().Be("batch",
+                "the optional columns are probed again for the new delegate, which would leave them out");
+        }
+        finally
+        {
+            HeldJob.Release();
+        }
+
+        await WaitUntilNothingIsFired();
+    }
+
     /// <summary>What a start failed with, or <see langword="null" /> when it did not.</summary>
     private static async Task<Exception> FailureOf(Task start)
     {
@@ -307,9 +355,9 @@ public sealed class FailedFirstStartSqliteTest
         }
     }
 
-    private async Task BuildScheduler(TimeSpan misfireHandlerFrequency, IJobStore jobStore = null)
+    private async Task BuildScheduler(TimeSpan misfireHandlerFrequency, IJobStore jobStore = null, string instanceId = InstanceId)
     {
-        SchedulerBuilder config = SchedulerBuilder.Create(InstanceId, SchedulerName);
+        SchedulerBuilder config = SchedulerBuilder.Create(instanceId, SchedulerName);
         config.SetProperty("quartz.plugin.failingOnce.type", typeof(FailingOncePlugin).AssemblyQualifiedName);
         config.SetProperty("quartz.jobStore.misfireHandlerFrequency", ((int) misfireHandlerFrequency.TotalMilliseconds).ToString());
         config.UsePersistentStore(store =>
@@ -506,6 +554,29 @@ public sealed class FailedFirstStartSqliteTest
             }
 
             return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A job that runs until it is released.</summary>
+    public sealed class HeldJob : IJob
+    {
+        private static TaskCompletionSource<bool> started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private static TaskCompletionSource<bool> released = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public static Task Started => started.Task;
+
+        public static void Release() => released.TrySetResult(true);
+
+        public static void Reset()
+        {
+            started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            released = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public Task Execute(IJobExecutionContext context)
+        {
+            started.TrySetResult(true);
+            return released.Task;
         }
     }
 

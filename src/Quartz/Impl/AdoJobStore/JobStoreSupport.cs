@@ -762,8 +762,9 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                         throw new NoSuchDelegateException("Couldn't instantiate delegate: " + e.Message, e);
                     }
                 }
+
+                return driverDelegate;
             }
-            return driverDelegate;
         }
     }
 
@@ -832,9 +833,19 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         if (shutdown)
         {
             // A container that holds the store as a singleton gives it to the scheduler it builds after a shutdown.
-            // It begins as a new store does: without the last run's cluster manager, which has checked in and would
-            // hold no acquisition back, and no longer shut down, which would refuse its start and its completions.
+            // Only what would mislead that scheduler is reset; the rest of the store is as the last run left it.
+            // The last run's cluster manager has checked in, and would hold no acquisition back.
             await StopWhatTheStartStarted().ConfigureAwait(false);
+
+            // The delegate writes fired triggers under the instance id it was created with, which can be another now.
+            // The probe follows it, as the delegate holds what the probe found.
+            lock (this)
+            {
+                driverDelegate = null!;
+            }
+            optionalColumnsProbed = false;
+
+            // Left set, it would refuse the start and the completions.
             shutdown = false;
         }
 
