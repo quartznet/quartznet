@@ -443,8 +443,8 @@ internal abstract partial class AdoJobStoreBase
     /// <para>
     /// The built-in answer comes from <see cref="TransientErrorDetector" />: the driver's own
     /// <see cref="DbException.IsTransient" />, a SQLSTATE in class <c>40</c> (transaction rollback,
-    /// <c>40002</c> excepted), SQL Server's transient error numbers, SQLite's busy and locked codes,
-    /// and <see cref="TimeoutException" />, over the whole chain of inner exceptions.
+    /// <c>40002</c> excepted), SQL Server's transient error numbers, SQLite's busy, locked and
+    /// disk I/O error codes, and <see cref="TimeoutException" />, over the whole chain of inner exceptions.
     /// </para>
     /// <para>
     /// <see cref="AdoJobStoreOptions.IsTransient" /> is asked first, for a driver that reports a
