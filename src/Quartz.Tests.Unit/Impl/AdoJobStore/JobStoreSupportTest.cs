@@ -1795,10 +1795,27 @@ public class JobStoreSupportTest
         jobStoreSupport.CallIsTransient(new SqlServerLikeException(2627)).Should().BeFalse();
     }
 
-    [Test]
-    public void IsTransient_SqliteBusyIsTransient()
+    /// <summary>
+    /// 10 is SQLITE_IOERR, which a commit gets on Windows while another process holds the rollback journal
+    /// open. SQLite has rolled the transaction back by the time it reports it.
+    /// </summary>
+    [TestCase(5, SQLiteErrorCode.Busy)]
+    [TestCase(6, SQLiteErrorCode.Locked)]
+    [TestCase(10, SQLiteErrorCode.IoErr)]
+    public void IsTransient_SqliteErrorThatPassesIsTransient(int code, SQLiteErrorCode resultCode)
     {
-        jobStoreSupport.CallIsTransient(new SqliteException(5)).Should().BeTrue();
+        jobStoreSupport.CallIsTransient(new SqliteException(code)).Should().BeTrue("Microsoft.Data.Sqlite reports the number");
+        jobStoreSupport.CallIsTransient(new SQLiteException(resultCode)).Should().BeTrue("System.Data.SQLite reports the name");
+        jobStoreSupport.CallIsTransient(new JobPersistenceException("Couldn't commit ADO.NET transaction.", new SqliteException(code)))
+            .Should().BeTrue("the store wraps what the commit threw, and decides on the wrapper");
+    }
+
+    [TestCase(1, SQLiteErrorCode.Error)]
+    [TestCase(19, SQLiteErrorCode.Constraint)]
+    public void IsTransient_SqliteErrorThatARetryMeetsAgainIsNotTransient(int code, SQLiteErrorCode resultCode)
+    {
+        jobStoreSupport.CallIsTransient(new SqliteException(code)).Should().BeFalse();
+        jobStoreSupport.CallIsTransient(new SQLiteException(resultCode)).Should().BeFalse();
     }
 
     [Test]
@@ -2009,6 +2026,27 @@ public class JobStoreSupportTest
         public SqliteException(int sqliteErrorCode) => SqliteErrorCode = sqliteErrorCode;
 
         public int SqliteErrorCode { get; }
+    }
+
+    /// <summary>
+    /// Stands in for <c>System.Data.SQLite.SQLiteException</c>, which is matched by type name and read
+    /// through the name of its <c>ResultCode</c>.
+    /// </summary>
+    public sealed class SQLiteException : DbException
+    {
+        public SQLiteException(SQLiteErrorCode resultCode) => ResultCode = resultCode;
+
+        public SQLiteErrorCode ResultCode { get; }
+    }
+
+    /// <summary>The members of <c>System.Data.SQLite.SQLiteErrorCode</c> these tests need, named as it names them.</summary>
+    public enum SQLiteErrorCode
+    {
+        Error = 1,
+        Busy = 5,
+        Locked = 6,
+        IoErr = 10,
+        Constraint = 19,
     }
 
     #endregion
