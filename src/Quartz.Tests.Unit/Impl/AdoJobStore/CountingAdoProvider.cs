@@ -128,6 +128,9 @@ internal sealed class CountingConnection : DbConnection
 
     internal CountingDbProvider Provider => provider;
 
+    /// <summary>What disposing the connection throws, once the driver's own is disposed.</summary>
+    public Exception? DisposeFailure { get; set; }
+
     /// <summary>The driver's transaction the connection last began, for a command to run inside.</summary>
     public DbTransaction? InnerTransaction { get; private set; }
 
@@ -185,6 +188,10 @@ internal sealed class CountingConnection : DbConnection
     {
         await Inner.DisposeAsync();
         await base.DisposeAsync();
+        if (DisposeFailure is not null)
+        {
+            throw DisposeFailure;
+        }
     }
 
     public static DbConnection? Unwrap(DbConnection? connection) => connection is CountingConnection counting ? counting.Inner : connection;
@@ -202,6 +209,9 @@ internal sealed class CountingTransaction : DbTransaction
     }
 
     public DbTransaction Inner { get; }
+
+    /// <summary>What disposing the transaction throws, once the driver's own is disposed.</summary>
+    public Exception? DisposeFailure { get; set; }
 
     private bool disposedByDriver;
 
@@ -222,6 +232,15 @@ internal sealed class CountingTransaction : DbTransaction
     }
     public override void Rollback() => Inner.Rollback();
     public override Task RollbackAsync(CancellationToken cancellationToken = default) => Inner.RollbackAsync(cancellationToken);
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (DisposeFailure is not null)
+        {
+            throw DisposeFailure;
+        }
+    }
 
     protected override void Dispose(bool disposing)
     {

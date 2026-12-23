@@ -1408,30 +1408,12 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
     {
         ObjectDisposedException.ThrowIf(disposed, this);
 
-        DbConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-        {
-            // Twice at most: the second attempt's status inserts are not caught, so it commits or throws.
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                // Disposed uncommitted, which rolls it back, on every path but the commit.
-                DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-                await using (transaction.ConfigureAwait(false))
-                {
-                    ConnectionAndTransactionHolder holder = new(connection, transaction, ownsResources: false);
-
-                    if (await RecordIn(holder, entry, triggerFinalized, lastAttempt: attempt > 0, cancellationToken).ConfigureAwait(false))
-                    {
-                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                        return;
-                    }
-
-                    // Another node inserted a status first. Its row is committed, so the update finds it when
-                    // the unit runs again; the execution row goes with this rollback.
-                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+        // Twice at most: the second attempt's status inserts are not caught, so it commits or throws. The
+        // first gives up when another node inserted a status first. That row is committed, so the update
+        // finds it when the unit runs again; the execution row goes with the rollback.
+        await InOwnTransaction(
+            (conn, attempt) => RecordIn(conn, entry, triggerFinalized, lastAttempt: attempt > 0, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <returns>
@@ -1590,40 +1572,18 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
             entries.Add(queued.Entry);
         }
 
-        DbConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-        {
-            // Ended by the commit, or by the last attempt's insert, which is not caught.
-            int attempt = 0;
-            while (true)
+        // Ended by the commit, or by the last attempt's insert, which is not caught.
+        await InOwnTransaction(
+            async (conn, attempt) =>
             {
-                bool folded = attempt < FoldedFlushAttempts;
+                await Delegate.InsertExecutionHistories(conn, entries, cancellationToken).ConfigureAwait(false);
 
-                // The last attempt is the second one that folds runs singly; its insert is not caught.
-                bool lastAttempt = attempt > FoldedFlushAttempts;
-                attempt++;
-
-                DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-                await using (transaction.ConfigureAwait(false))
-                {
-                    ConnectionAndTransactionHolder holder = new(connection, transaction, ownsResources: false);
-
-                    await Delegate.InsertExecutionHistories(holder, entries, cancellationToken).ConfigureAwait(false);
-
-                    bool written = folded
-                        ? await WriteFoldedStatuses(holder, batch, cancellationToken).ConfigureAwait(false)
-                        : await FoldEachIn(holder, batch, lastAttempt, cancellationToken).ConfigureAwait(false);
-
-                    if (written)
-                    {
-                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                        return;
-                    }
-
-                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+                // The last attempt is the second one that folds runs singly.
+                return attempt < FoldedFlushAttempts
+                    ? await WriteFoldedStatuses(conn, batch, cancellationToken).ConfigureAwait(false)
+                    : await FoldEachIn(conn, batch, lastAttempt: attempt > FoldedFlushAttempts, cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1830,6 +1790,76 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
             // transaction" comes to in practice.
             ConnectionAndTransactionHolder holder = new(connection, transaction: null, ownsResources: false);
             return await action(holder).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Runs a unit of work in a transaction of this store's own and commits it, rolling back and running it
+    /// again in a new transaction for as long as it asks for that.
+    /// </summary>
+    /// <param name="work">
+    /// The statements, handed the number of attempts before this one. <see langword="false" /> asks for the
+    /// rollback and another attempt, so the last attempt it allows itself has to return <see langword="true" />
+    /// or throw.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    private async ValueTask InOwnTransaction(
+        Func<ConnectionAndTransactionHolder, int, ValueTask<bool>> work,
+        CancellationToken cancellationToken)
+    {
+        DbConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            int attempt = 0;
+            while (true)
+            {
+                // Disposed uncommitted, which rolls it back, on every path but the commit.
+                DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    ConnectionAndTransactionHolder holder = new(connection, transaction, ownsResources: false);
+
+                    if (await work(holder, attempt).ConfigureAwait(false))
+                    {
+                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await DisposeAfterWork(transaction).ConfigureAwait(false);
+                }
+
+                attempt++;
+            }
+        }
+        finally
+        {
+            await DisposeAfterWork(connection).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Disposes a transaction or connection whose work has ended, logging a failure rather than throwing it:
+    /// thrown, it would take the place of the failure that ended the work, which is the one that says whether
+    /// to run the work again.
+    /// </summary>
+    /// <remarks>
+    /// Microsoft.Data.Sqlite before 10.0 fails here after a commit that SQLite rolled back. It still counts
+    /// the transaction as open, and rolls it back again as the transaction and then the connection is
+    /// disposed.
+    /// </remarks>
+    private async ValueTask DisposeAfterWork(IAsyncDisposable resource)
+    {
+        try
+        {
+            await resource.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception failure)
+        {
+            logger.ConnectionDisposeFailed(failure);
         }
     }
 
