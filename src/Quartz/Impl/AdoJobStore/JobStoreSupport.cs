@@ -167,7 +167,8 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     }
 
     /// <summary>
-    /// Gets or sets the number of retries before an error is logged for recovery operations.
+    /// Gets or sets how often an action the store repeats until it succeeds is reported while it keeps failing:
+    /// the first failure is reported as an error, and then every this many consecutive failures.
     /// </summary>
     public int RetryableActionErrorLogThreshold { get; set; }
 
@@ -7384,7 +7385,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         Guid? requestorId,
         CancellationToken cancellationToken = default)
     {
-        for (int retry = 1; !shutdown; retry++)
+        for (int failures = 0; !shutdown; failures++)
         {
             try
             {
@@ -7399,9 +7400,11 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             }
             catch (JobPersistenceException jpe)
             {
-                if (retry%RetryableActionErrorLogThreshold == 0)
+                // The first failure and then every n-th, as the misfire and check-in loops log theirs. Once the
+                // caller has asked to stop there is no failure to report: the delay below ends the loop.
+                if (failures % RetryableActionErrorLogThreshold == 0 && !cancellationToken.IsCancellationRequested)
                 {
-                    await schedSignaler.NotifySchedulerListenersError("An error occurred while " + txCallback, jpe, cancellationToken).ConfigureAwait(false);
+                    await schedSignaler.NotifySchedulerListenersError($"The job store could not complete an operation. It tries again every {DbRetryInterval} until it succeeds or the store shuts down", jpe, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (Exception e)

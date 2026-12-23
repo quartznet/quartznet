@@ -507,6 +507,50 @@ public class JobStoreSupportTest
         callCount.Should().Be(1);
     }
 
+    /// <summary>
+    /// The store repeats a completion it cannot save until it is saved, <c>DbRetryInterval</c> apart. The first
+    /// failure is reported before the second attempt; only every fourth was, so on the defaults an error that is
+    /// not transient went unreported for 45 seconds.
+    /// </summary>
+    [TestCase(1, new[] { "failed", "reported", "saved" })]
+    [TestCase(5, new[] { "failed", "reported", "failed", "failed", "failed", "failed", "reported", "saved" })]
+    public async Task ACompletionThatCannotBeSavedIsReportedFromItsFirstFailure(int failures, string[] expected)
+    {
+        List<string> happened = new List<string>();
+        InvalidOperationException cause = new InvalidOperationException("not transient");
+        A.CallTo(() => driverDelegate.DeleteFiredTrigger(A<ConnectionAndTransactionHolder>._, A<string>._, A<CancellationToken>._))
+            .Invokes(() => happened.Add(happened.Count(x => x == "failed") < failures ? "failed" : "saved"))
+            .ReturnsLazily(() => happened[happened.Count - 1] == "failed" ? throw cause : Task.FromResult(1));
+        ISchedulerSignaler signaler = A.Fake<ISchedulerSignaler>();
+        A.CallTo(() => signaler.NotifySchedulerListenersError(
+                A<string>._, A<SchedulerException>.That.Matches(x => x.GetBaseException() == cause), A<CancellationToken>._))
+            .Invokes(() => happened.Add("reported"));
+        jobStoreSupport.DirectSignaler = signaler;
+        jobStoreSupport.LockHandler = new SimpleSemaphore();
+        jobStoreSupport.DbRetryInterval = TimeSpan.Zero;
+
+        await jobStoreSupport.TriggeredJobComplete(CreateTestTrigger(), CreateConcurrentJob(), SchedulerInstruction.NoInstruction);
+
+        happened.Should().Equal(expected);
+    }
+
+    [Test]
+    public async Task ACompletionTheCallerCancelsIsNotReportedAsAStoreFailure()
+    {
+        using CancellationTokenSource cancellation = new CancellationTokenSource();
+        A.CallTo(() => driverDelegate.DeleteFiredTrigger(A<ConnectionAndTransactionHolder>._, A<string>._, A<CancellationToken>._))
+            .Invokes(() => cancellation.Cancel())
+            .ThrowsAsync(new OperationCanceledException());
+        ISchedulerSignaler signaler = A.Fake<ISchedulerSignaler>();
+        jobStoreSupport.DirectSignaler = signaler;
+        jobStoreSupport.LockHandler = new SimpleSemaphore();
+
+        Func<Task> complete = () => jobStoreSupport.TriggeredJobComplete(CreateTestTrigger(), CreateConcurrentJob(), SchedulerInstruction.NoInstruction, cancellation.Token);
+
+        await complete.Should().ThrowAsync<OperationCanceledException>();
+        A.CallTo(() => signaler.NotifySchedulerListenersError(A<string>._, A<SchedulerException>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
     [Test]
     public async Task TriggerFired_ReturnsNull_WhenDisallowConcurrentJobAlreadyExecuting()
     {
