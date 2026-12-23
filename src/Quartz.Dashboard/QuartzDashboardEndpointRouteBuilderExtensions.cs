@@ -30,6 +30,7 @@ using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,13 +54,67 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         // Map Blazor components at root level — pages already have /quartz prefix in @page directives
-        RazorComponentsEndpointConventionBuilder components = builder
+        IEndpointRouteBuilder root = builder;
+        if (Environment.Version.Major < 9)
+        {
+            // .NET 8 maps its script and its redirect straight into the route builder it is given, where the
+            // conventions of the components builder do not reach them. Those of a group do. Later runtimes read the
+            // application's static assets from that same route builder, so they get the application's own.
+            RouteGroupBuilder group = builder.MapGroup(string.Empty);
+            ((IEndpointConventionBuilder) group).Add(YieldToTheHostsFrameworkEndpoint);
+            root = group;
+        }
+
+        RazorComponentsEndpointConventionBuilder components = root
             .MapRazorComponents<QuartzDashboardApp>()
             .AddInteractiveServerRenderMode();
+        components.Add(YieldToTheHostsFrameworkEndpoint);
 
         MapQuartzDashboardCore(builder, components, dashboardOwnsComponents: true);
 
         return components;
+    }
+
+    /// <summary>
+    /// Ranks the dashboard's copy of an endpoint the framework maps for every <c>MapRazorComponents</c> root, such as
+    /// <c>/_framework/opaque-redirect</c>, after the copy an application with a Blazor app of its own has at the same
+    /// address. Two equal copies are an <c>AmbiguousMatchException</c> (#4645, dotnet/aspnetcore#70461).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The application's copy is the one to answer, because the dashboard's carries the dashboard's authorization. The
+    /// dashboard's still answers where it is the only one.
+    /// </para>
+    /// <para>
+    /// The last segment becomes a parameter that takes only the same text, which routing ranks after the literal. A later
+    /// <see cref="RouteEndpointBuilder.Order" /> would rank it after every other route of the application too, a
+    /// catch-all included, and the Hot Reload settings are at the last order already. The raw text stays the address, which
+    /// is what <see cref="TryForwardToRootEndpointAsync" /> finds the endpoint by.
+    /// </para>
+    /// </remarks>
+    private static void YieldToTheHostsFrameworkEndpoint(EndpointBuilder endpointBuilder)
+    {
+        if (endpointBuilder is not RouteEndpointBuilder routeEndpointBuilder)
+        {
+            return;
+        }
+
+        RoutePattern address = routeEndpointBuilder.RoutePattern;
+        if (address.RawText?.StartsWith("/_framework/", StringComparison.Ordinal) != true || address.Parameters.Count > 0)
+        {
+            return;
+        }
+
+        // Without a parameter in the route, every segment is one literal.
+        RoutePatternLiteralPart file = (RoutePatternLiteralPart) address.PathSegments[^1].Parts[0];
+        RoutePatternParameterPart sameFile = RoutePatternFactory.ParameterPart(
+            "file",
+            @default: null,
+            RoutePatternParameterKind.Standard,
+            RoutePatternFactory.Constraint(new StringRouteConstraint(file.Content)));
+        routeEndpointBuilder.RoutePattern = RoutePatternFactory.Pattern(
+            address.RawText,
+            [.. address.PathSegments.SkipLast(1), RoutePatternFactory.Segment(sameFile)]);
     }
 
     /// <summary>
