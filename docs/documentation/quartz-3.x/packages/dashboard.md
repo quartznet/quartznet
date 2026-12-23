@@ -210,7 +210,9 @@ Without it, the dashboard renders server-side on the first request, but once the
 The dashboard pages, layout, CSS and JavaScript interop are registered into the host's Blazor endpoint routing via `AddAdditionalAssemblies`. `App.razor` needs no extra `<link>` or `<script>` tags.
 
 ::: warning
-Do **not** call the parameterless `MapQuartzDashboard()` alongside your own `MapRazorComponents`. It registers two `/_blazor` endpoints, and the dashboard's interactive pages fail.
+Do **not** call the parameterless `MapQuartzDashboard()` alongside your own `MapRazorComponents` at the default path. It registers two `/_blazor` endpoints, and interactive pages fail.
+
+With a [custom `DashboardPath`](#hosting-under-a-custom-path) the dashboard has a circuit of its own and runs beside your app. Before 3.22.15, that broke some of your app's own addresses, which answered 500: `/_framework/opaque-redirect`, on .NET 8 and .NET 9 `/_framework/blazor.web.js`, and in Development on .NET 11 the Hot Reload settings.
 :::
 
 ::: tip

@@ -2317,8 +2317,10 @@ Without it, the dashboard renders on the first request, then the app's not-found
 starts.
 
 ::: warning
-Do **not** call the parameterless `MapQuartzDashboard()` beside your own `MapRazorComponents`: that registers two
-`/_blazor` endpoints and the dashboard's interactive pages fail.
+Do **not** map the standalone dashboard at the default path beside your own `MapRazorComponents`: that registers two
+`/_blazor` endpoints and interactive pages fail. At a [custom path](#hosting-under-a-custom-path) the dashboard has a
+circuit of its own and runs beside your app. Before 4.11, that broke two of your app's own addresses:
+`/_framework/opaque-redirect` and, in Development on .NET 11, the Hot Reload settings answered 500.
 :::
 
 ### What integrated hosting changes
