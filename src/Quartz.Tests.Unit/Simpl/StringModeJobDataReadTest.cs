@@ -197,7 +197,7 @@ public sealed class StringModeJobDataReadTest
     }
 
     /// <summary>
-    /// An array of scalars loaded on 4.10 as its strings joined with a comma, which is how a
+    /// An array of scalars loaded on 4.10.0 as its strings joined with a comma, which is how a
     /// <see cref="NameValueCollection" /> joins the values of one key; its numbers and booleans were dropped.
     /// It keeps loading, each element read by the rule a scalar entry is.
     /// </summary>
@@ -213,7 +213,7 @@ public sealed class StringModeJobDataReadTest
         properties.AllKeys.Should().Equal(["before", "tags"]);
         properties["tags"].Should().Be(expected);
         properties.Should().BeOfType<StoredProperties>().Which.FirstConvertedKey.Should().Be(converted ? "tags" : null,
-            "a converted element is a mismatch the store reports, a string is what 4.10 read too");
+            "a converted element is a mismatch the store reports, a string is what 4.10.0 read too");
     }
 
     /// <summary>

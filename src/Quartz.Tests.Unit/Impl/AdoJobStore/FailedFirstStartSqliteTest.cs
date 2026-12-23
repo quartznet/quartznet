@@ -417,7 +417,7 @@ public sealed class FailedFirstStartSqliteTest
         {
             await Execute(
                 "INSERT INTO QRTZ_SCHEDULER_STATE (SCHED_NAME, INSTANCE_NAME, LAST_CHECKIN_TIME, CHECKIN_INTERVAL, QUARTZ_VERSION) "
-                + "VALUES (@scheduler, @node, @checkedIn, 7500, '4.11')",
+                + "VALUES (@scheduler, @node, @checkedIn, 7500, '4.10.1')",
                 ("@scheduler", SchedulerName),
                 ("@node", InstanceId),
                 ("@checkedIn", now.AddHours(-1).UtcTicks));
