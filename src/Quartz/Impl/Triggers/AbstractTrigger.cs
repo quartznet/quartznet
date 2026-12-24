@@ -107,13 +107,28 @@ public abstract class AbstractTrigger : IOperableTrigger, INextVersionTrigger, I
     internal DateTimeOffset? MisfiredFromFireTimeUtc;
 
     /// <summary>
-    /// Maximum elapsed time (in ms) between SystemTime.UtcNow() captured before
-    /// UpdateAfterMisfire and the new fire time set by a "fire now" misfire policy.
-    /// Used to distinguish "fire now" policies (FireOnceNow, FireNow, RescheduleNowWith*)
-    /// from "reschedule next" policies (DoNothing, RescheduleNextWith*) that set the fire
-    /// time to a future schedule point where the existing code is already correct.
+    /// How long before a misfire policy ran the fire time it set may lie and still be "now". A trigger type
+    /// Quartz did not write may round the time down.
     /// </summary>
-    internal const double FireNowMisfireDetectionThresholdMs = 500;
+    private static readonly TimeSpan FireNowRounding = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Whether the fire time a misfire policy set is "now" (FireOnceNow, FireNow, RescheduleNowWith*) rather
+    /// than the next time of the trigger's schedule (DoNothing, RescheduleNextWith*).
+    /// </summary>
+    /// <remarks>
+    /// A "fire now" policy reads the clock as it runs, so its fire time has come by the time it returns. The
+    /// next time of a schedule is after the policy's reading of the clock, however soon: a trigger that fires
+    /// every second is always within a second of it. It is taken for "now" only if it comes while the policy
+    /// is still running.
+    /// </remarks>
+    /// <param name="fireTimeUtc">The fire time the policy set.</param>
+    /// <param name="policyStartedUtc">The time just before the policy ran.</param>
+    /// <param name="policyEndedUtc">The time once it returned.</param>
+    internal static bool MisfirePolicyFiresNow(DateTimeOffset fireTimeUtc, DateTimeOffset policyStartedUtc, DateTimeOffset policyEndedUtc)
+    {
+        return fireTimeUtc <= policyEndedUtc && policyStartedUtc - fireTimeUtc < FireNowRounding;
+    }
 
     /// <summary>
     /// Get or sets the name of this <see cref="ITrigger" />.
