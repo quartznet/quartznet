@@ -503,6 +503,7 @@ public sealed class FirstCheckInSqliteTest
         public override async Task Initialize(ITypeLoadHelper loadHelper, ISchedulerSignaler signaler, CancellationToken cancellationToken = default)
         {
             await base.Initialize(loadHelper, signaler, cancellationToken);
+            LockHandler = new WriteLockOfTheTransaction();
             Clustered = true;
             Current = this;
         }
@@ -535,6 +536,26 @@ public sealed class FirstCheckInSqliteTest
         protected internal override Task<bool> DoCheckin(Guid requestorId, CancellationToken cancellationToken = default)
         {
             return ReplaceTheCheckIn ? Task.FromResult(false) : base.DoCheckin(requestorId, cancellationToken);
+        }
+
+        /// <summary>
+        /// The lock of a SQLite node: the transaction itself, which holds the file's write lock from its start and
+        /// so excludes every other transaction.
+        /// </summary>
+        /// <remarks>
+        /// The store's own semaphore for SQLite is a gate in the process, taken before the transaction starts. A
+        /// check-in takes its lock with its transaction open, as row locks are taken. With the gate, it can wait for
+        /// an operation that has the gate and waits for the check-in's transaction to end, until SQLite gives up
+        /// after 30 seconds.
+        /// </remarks>
+        private sealed class WriteLockOfTheTransaction : ISemaphore
+        {
+            public bool RequiresConnection => true;
+
+            public Task<bool> ObtainLock(Guid requestorId, ConnectionAndTransactionHolder conn, string lockName, CancellationToken cancellationToken = default)
+                => Task.FromResult(true);
+
+            public Task ReleaseLock(Guid requestorId, string lockName, CancellationToken cancellationToken = default) => Task.CompletedTask;
         }
     }
 
