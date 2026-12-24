@@ -22,7 +22,7 @@ using System.Globalization;
 using Microsoft.Extensions.Time.Testing;
 
 using Quartz.Extensibility;
-
+using Quartz.Impl.Triggers;
 using Quartz.Tests.Impl;
 
 namespace Quartz.Tests.Unit.Impl;
@@ -310,6 +310,23 @@ public sealed class MisfireMatrixTest : MisfireThroughAStoreTestBase
 
             (await FireWhatIsDue(store)).Should().Be(missed, "{0} fires '{1}' now for the firing it missed", store.Name, testCase);
         }
+    }
+
+    /// <summary>
+    /// The rule both stores tell "now" from a scheduled time by, for a policy that ran for five milliseconds.
+    /// </summary>
+    [TestCase(-501, false, "it is a time of the schedule that has long passed")]
+    [TestCase(-400, true, "a trigger type of the application's may round now down")]
+    [TestCase(0, true, "the policy read the clock as it started")]
+    [TestCase(5, true, "the policy read the clock as it returned")]
+    [TestCase(6, false, "it has yet to come, so it is a time of the schedule")]
+    [TestCase(499, false, "it has yet to come, so it is a time of the schedule")]
+    public void AFireTimeIsNowWhenItHasComeAsThePolicyReturns(int millisecondsAfterTheStart, bool expected, string because)
+    {
+        DateTimeOffset started = Anchor();
+
+        TriggerBase.MisfirePolicyFiresNow(started.AddMilliseconds(millisecondsAfterTheStart), started, started.AddMilliseconds(5))
+            .Should().Be(expected, because);
     }
 
     /// <summary>

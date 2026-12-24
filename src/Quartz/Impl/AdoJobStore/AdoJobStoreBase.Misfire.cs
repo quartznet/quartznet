@@ -262,7 +262,7 @@ internal abstract partial class AdoJobStoreBase
 
         DateTimeOffset? originalFireTime = trigger.NextFireTimeUtc;
         DateTimeOffset? previousFireTime = trigger.PreviousFireTimeUtc;
-        DateTimeOffset now = timeProvider.GetUtcNow();
+        DateTimeOffset policyStarted = timeProvider.GetUtcNow();
 
         try
         {
@@ -300,7 +300,7 @@ internal abstract partial class AdoJobStoreBase
         DateTimeOffset? misfireOrigFireTime = null;
         if (originalFireTime.HasValue && newFireTime.HasValue
             && originalFireTime.Value != newFireTime.Value
-            && Math.Abs((newFireTime.Value - now).TotalMilliseconds) < TriggerBase.FireNowMisfireDetectionThresholdMs)
+            && TriggerBase.MisfirePolicyFiresNow(newFireTime.Value, policyStarted, timeProvider.GetUtcNow()))
         {
             misfireOrigFireTime = originalFireTime;
         }
