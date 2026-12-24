@@ -92,6 +92,68 @@ public class JobStoreSupportTest
             A<CancellationToken>.Ignored)).MustNotHaveHappened();
     }
 
+    /// <summary>
+    /// The missed fire time is kept for a policy that fires the trigger now, whose firing is for it, and not
+    /// for one that moves the trigger on, however soon the next time of its schedule is.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [NonParallelizable]
+    public async Task RecoverMisfiredJobs_KeepsTheMissedTimeOnlyForAPolicyThatFiresNow(bool firesNow)
+    {
+        IDriverDelegate nvDelegate = A.Fake<IDriverDelegate>(x => x.Implements<INextVersionDelegate>());
+        A.CallTo(() => ((INextVersionDelegate) nvDelegate).HasMisfireOriginalFireTimeColumn).Returns(true);
+        jobStoreSupport.DirectDelegate = nvDelegate;
+
+        // Fires every ten minutes, and next in 200 ms: near enough to be taken for now.
+        DateTimeOffset missed = new DateTimeOffset(2025, 6, 15, 10, 20, 0, TimeSpan.Zero);
+        DateTimeOffset now = missed.AddMinutes(10).AddMilliseconds(-200);
+        SimpleScheduleBuilder everyTenMinutes = SimpleScheduleBuilder.RepeatMinutelyForever(10);
+        IOperableTrigger trigger = (IOperableTrigger) TriggerBuilder.Create()
+            .WithIdentity("misfired1", "g1")
+            .ForJob("j1", "jg1")
+            .StartAt(missed)
+            .WithSchedule(firesNow
+                ? everyTenMinutes.WithMisfireHandlingInstructionNowWithRemainingCount()
+                : everyTenMinutes.WithMisfireHandlingInstructionNextWithRemainingCount())
+            .Build();
+        trigger.SetNextFireTimeUtc(missed);
+
+        A.CallTo(() => nvDelegate.HasMisfiredTriggersInState(
+            A<ConnectionAndTransactionHolder>.Ignored,
+            A<string>.Ignored,
+            A<DateTimeOffset>.Ignored,
+            A<int>.Ignored,
+            A<ICollection<TriggerKey>>.Ignored,
+            A<CancellationToken>.Ignored))
+            .Invokes((ConnectionAndTransactionHolder _, string _, DateTimeOffset _, int _, ICollection<TriggerKey> list, CancellationToken _) =>
+            {
+                list.Add(trigger.Key);
+            })
+            .Returns(Task.FromResult(false));
+        A.CallTo(() => nvDelegate.SelectTrigger(A<ConnectionAndTransactionHolder>.Ignored, trigger.Key, A<CancellationToken>.Ignored))
+            .Returns(Task.FromResult(trigger));
+
+        Func<DateTimeOffset> originalUtcNow = SystemTime.UtcNow;
+        try
+        {
+            SystemTime.UtcNow = () => now;
+            await jobStoreSupport.RecoverMisfiredJobs(null, false);
+        }
+        finally
+        {
+            SystemTime.UtcNow = originalUtcNow;
+        }
+
+        DateTimeOffset? kept = firesNow ? missed : null;
+        A.CallTo(() => ((INextVersionDelegate) nvDelegate).UpdateMisfiredTrigger(
+            A<ConnectionAndTransactionHolder>.Ignored,
+            trigger,
+            AdoConstants.StateWaiting,
+            kept,
+            A<CancellationToken>.Ignored)).MustHaveHappenedOnceExactly();
+    }
+
     [Test]
     public async Task RecoverMisfiredJobs_ShouldFallBackToLegacyPath_WhenNotNextVersionDelegate()
     {
