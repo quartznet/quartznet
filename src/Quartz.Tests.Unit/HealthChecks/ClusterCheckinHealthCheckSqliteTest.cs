@@ -26,6 +26,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 using Quartz.Impl.AdoJobStore;
+using Quartz.Tests.Unit.Impl.AdoJobStore;
 
 namespace Quartz.Tests.Unit.HealthChecks;
 
@@ -161,7 +162,7 @@ public sealed class ClusterCheckinHealthCheckSqliteTest
 
             ServiceProvider provider = services.BuildServiceProvider();
             IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
-            store!.Clustered = true;
+            store!.JoinCluster();
             return new Node(provider, scheduler, driverDelegate);
         }
 
