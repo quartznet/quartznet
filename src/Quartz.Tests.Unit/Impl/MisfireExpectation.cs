@@ -20,7 +20,6 @@
 using System.Globalization;
 
 using Quartz.Extensibility;
-using Quartz.Impl.Triggers;
 
 namespace Quartz.Tests.Impl;
 
@@ -40,9 +39,8 @@ namespace Quartz.Tests.Impl;
 /// Every outcome is an exact instant, "fire now" included. The policies that reschedule to now read
 /// the trigger's own clock, and a trigger keeps the clock it was built with — so a detached copy built
 /// on the store's clock, which does not move on its own, computes the very instant the store's own copy
-/// does. The rule that sorts a "now" from a scheduled instant is
-/// <see cref="TriggerBase.FireNowMisfireDetectionThresholdMs" /> — the same one both stores use to
-/// decide whether a misfire earned a recorded original fire time.
+/// does. That instant is what tells a "now" from a scheduled one here, so the stores' own rule for it, which
+/// decides whether a misfire earned a recorded original fire time, is checked and not repeated.
 /// </para>
 /// </remarks>
 public sealed class MisfireExpectation
@@ -75,7 +73,7 @@ public sealed class MisfireExpectation
     /// <param name="detached">The copy to run the policy on. It must hold <paramref name="clock" />.</param>
     /// <param name="calendar">The calendar the policy consults, or <see langword="null" />.</param>
     /// <param name="clock">
-    /// The clock the copy reads, which is the store's. Taken rather than read off the trigger so that a
+    /// The clock the copy reads, which is the store's and stands still. Taken rather than read off the trigger so that a
     /// copy accidentally left on some other clock produces a wrong expectation here rather than a
     /// self-consistent one.
     /// </param>
@@ -86,10 +84,7 @@ public sealed class MisfireExpectation
         detached.UpdateAfterMisfire(calendar);
 
         DateTimeOffset? after = detached.NextFireTimeUtc;
-        bool firesNow = after.HasValue
-            && Math.Abs((after.Value - now).TotalMilliseconds) < TriggerBase.FireNowMisfireDetectionThresholdMs;
-
-        return new MisfireExpectation(after, firesNow);
+        return new MisfireExpectation(after, firesNow: after == now);
     }
 
     /// <summary>
