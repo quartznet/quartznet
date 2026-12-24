@@ -142,6 +142,12 @@ public sealed class MixedVersionClusterPostgresTest
     private static bool ReleasedKeepsTriggerStatuses => Version.Parse(ReleasedQuartz) >= new Version(4, 9);
 
     /// <summary>
+    /// Whether the released node tells the job the rescheduled time when a misfire policy moved its trigger to
+    /// one less than half a second away, as a node does from 4.11 on (#4661), rather than the time that was missed.
+    /// </summary>
+    private static bool ReleasedReportsANearRescheduledTime => Version.Parse(ReleasedQuartz) >= new Version(4, 11);
+
+    /// <summary>
     /// The release whose fresh install the database starts as: its install plus every migration through
     /// the released node's minor is the database an operator on that minor has.
     /// </summary>
@@ -1402,10 +1408,18 @@ public sealed class MixedVersionClusterPostgresTest
         misfiredRuns.Count.Should().BeGreaterThan(0, "the released node resumed held.overlap-misfired, which it then fires");
         NoViolations("held.overlap-misfired is pinned to the released node while it is live",
             misfiredRuns.Where(x => x.Node != Released && x.FiredUtc <= releasedLiveUntil).Select(x => x.ToString()));
+
+        List<Run> overdueRuns = misfiredRuns.Where(x => !(x.ScheduledFireUtc >= around.Resumed.UtcTicks - TimeSpan.TicksPerSecond)).ToList();
+        if (!ReleasedReportsANearRescheduledTime && overdueRuns.Find(x => x.Node == Released) is { } toldTheMissedTime)
+        {
+            // The one firing that follows the resume. Ten overdue minutes would be hundreds.
+            overdueRuns.Remove(toldTheMissedTime);
+        }
+
         NoViolations(
             "held.overlap-misfired: the released node's resume applied the misfire policy, which moves the trigger past its ten "
             + "overdue minutes rather than firing them",
-            misfiredRuns.Where(x => !(x.ScheduledFireUtc >= around.Resumed.UtcTicks - TimeSpan.TicksPerSecond)).Select(x => x.ToString()));
+            overdueRuns.Select(x => x.ToString()));
         misfired.OverlapPolicy.Should().Be((int) OverlapPolicy.BufferOne,
             "held.overlap-misfired's OVERLAP_POLICY survives the released node's resume, its misfire rewrite of the row and its firings");
 

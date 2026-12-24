@@ -22,7 +22,7 @@ using System.Globalization;
 using Microsoft.Extensions.Time.Testing;
 
 using Quartz.Extensibility;
-
+using Quartz.Impl.Triggers;
 using Quartz.Tests.Impl;
 
 namespace Quartz.Tests.Unit.Impl;
@@ -203,6 +203,149 @@ public sealed class MisfireMatrixTest : MisfireThroughAStoreTestBase
     }
 
     public static IEnumerable<MisfireMatrixCase> IgnoringCases() => MisfireMatrixCases.All().Where(x => x.IgnoresMisfires);
+
+    /// <summary>
+    /// The scheduled time the job is told by the firing that follows a misfire: the missed one when the
+    /// policy fired the trigger now, and the new one when the policy moved the trigger on.
+    /// </summary>
+    /// <remarks>
+    /// The policy runs 200 ms before the next slot. That is close to now, and it is not now: the stores
+    /// used to take any slot within 500 ms for it, and told the job the time it had missed. The matrix's
+    /// calendar interval and daily time interval triggers skip a slot less than a second away, because their
+    /// schedule counts in days, so each has a cell here that fires every minute.
+    /// </remarks>
+    [Test]
+    public async Task TheFiringAfterAMisfireReportsTheTimeItIsFor(
+        [ValueSource(nameof(MisfiringCases))] MisfireMatrixCase testCase,
+        [Values] bool inMemory)
+    {
+        TimeSpan untilTheSlot = TimeSpan.FromMilliseconds(200);
+
+        // A whole minute, because the slots of a daily time interval trigger that fires every minute are.
+        DateTimeOffset anchor = Anchor();
+        anchor = anchor.AddTicks(-(anchor.Ticks % TimeSpan.TicksPerMinute));
+        DateTimeOffset missed = anchor - HalfPeriod;
+
+        MisfireStoreUnderTest store = inMemory ? await InMemoryStore(anchor) : await SqliteStore(anchor);
+        TriggerKey triggerKey = new("scheduled-" + Guid.NewGuid().ToString("N"), Group);
+        JobKey jobKey = new(triggerKey.Name, Group);
+
+        await Store(store, Job(jobKey), Build(testCase, anchor, store.Clock, triggerKey, jobKey), missed);
+        store.Clock.Advance(HalfPeriod + HalfPeriod - untilTheSlot);
+
+        IOperableTrigger detached = Build(testCase, anchor, store.Clock, triggerKey, jobKey);
+        detached.ComputeFirstFireTimeUtc(null);
+        detached.NextFireTimeUtc = missed;
+        MisfireExpectation expected = MisfireExpectation.From(detached, calendar: null, store.Clock);
+
+        await store.Sweep(missed - TimeSpan.FromTicks(1));
+        if (expected.NextFireTimeUtc is { } next)
+        {
+            store.Clock.SetUtcNow(next);
+        }
+
+        DateTimeOffset? scheduledFireTime = await FireWhatIsDue(store);
+
+        scheduledFireTime.Should().Be(expected.FiresNow ? missed : expected.NextFireTimeUtc,
+            "'{0}' missed {1:O} and its policy answered '{2}', so that is the time {3} has to tell the job",
+            testCase, missed, expected, store.Name);
+    }
+
+    public static IEnumerable<MisfireMatrixCase> MisfiringCases()
+    {
+        foreach (MisfireMatrixCase testCase in MisfireMatrixCases.All().Where(x => !x.IgnoresMisfires))
+        {
+            yield return testCase;
+        }
+
+        yield return new MisfireMatrixCase
+        {
+            Shape = MisfireTriggerShape.CalendarInterval,
+            ShapeName = "CalendarIntervalTrigger every minute",
+            Instruction = nameof(CalendarIntervalTriggerMisfireInstruction.DoNothing),
+            Trigger = (anchor, clock) => TriggerBuilder.Create(clock)
+                .StartAt(anchor - HalfPeriod)
+                .WithCalendarIntervalSchedule(x => x
+                    .WithInterval(1, IntervalUnit.Minute)
+                    .InTimeZone(TimeZoneInfo.Utc)
+                    .WithMisfireInstruction(CalendarIntervalTriggerMisfireInstruction.DoNothing))
+        };
+
+        yield return new MisfireMatrixCase
+        {
+            Shape = MisfireTriggerShape.DailyTimeInterval,
+            ShapeName = "DailyTimeIntervalTrigger every minute",
+            Instruction = nameof(DailyTimeIntervalTriggerMisfireInstruction.DoNothing),
+            Trigger = (anchor, clock) => TriggerBuilder.Create(clock)
+                .StartAt(anchor - HalfPeriod)
+                .WithDailyTimeIntervalSchedule(x => x
+                    .WithInterval(1, IntervalUnit.Minute)
+                    .InTimeZone(TimeZoneInfo.Utc)
+                    .WithMisfireInstruction(DailyTimeIntervalTriggerMisfireInstruction.DoNothing))
+        };
+    }
+
+    /// <summary>
+    /// A clock that moves while the policy runs, as every real one does: the trigger's reading of now is
+    /// then later than the store's reading before it.
+    /// </summary>
+    [Test]
+    public async Task APolicyThatFiresNowReportsTheMissedTimeThoughTheClockMovesAsItRuns()
+    {
+        DateTimeOffset anchor = Anchor();
+        DateTimeOffset missed = anchor - HalfPeriod;
+        MisfireMatrixCase testCase = MisfireMatrixCases.Cell(MisfireTriggerShape.Cron, nameof(CronTriggerMisfireInstruction.FireAndProceed));
+
+        foreach (MisfireStoreUnderTest store in await BothStores(anchor))
+        {
+            TriggerKey triggerKey = new("moving-" + Guid.NewGuid().ToString("N"), Group);
+            JobKey jobKey = new(triggerKey.Name, Group);
+
+            await Store(store, Job(jobKey), Build(testCase, anchor, store.Clock, triggerKey, jobKey), missed);
+            store.Clock.Advance(HalfPeriod);
+
+            store.Clock.AutoAdvanceAmount = TimeSpan.FromMilliseconds(1);
+            await store.Sweep(missed - TimeSpan.FromTicks(1));
+            store.Clock.AutoAdvanceAmount = TimeSpan.Zero;
+
+            (await FireWhatIsDue(store)).Should().Be(missed, "{0} fires '{1}' now for the firing it missed", store.Name, testCase);
+        }
+    }
+
+    /// <summary>
+    /// The rule both stores tell "now" from a scheduled time by, for a policy that ran for five milliseconds.
+    /// </summary>
+    [TestCase(-501, false, "it is a time of the schedule that has long passed")]
+    [TestCase(-400, true, "a trigger type of the application's may round now down")]
+    [TestCase(0, true, "the policy read the clock as it started")]
+    [TestCase(5, true, "the policy read the clock as it returned")]
+    [TestCase(6, false, "it has yet to come, so it is a time of the schedule")]
+    [TestCase(499, false, "it has yet to come, so it is a time of the schedule")]
+    public void AFireTimeIsNowWhenItHasComeAsThePolicyReturns(int millisecondsAfterTheStart, bool expected, string because)
+    {
+        DateTimeOffset started = Anchor();
+
+        TriggerBase.MisfirePolicyFiresNow(started.AddMilliseconds(millisecondsAfterTheStart), started, started.AddMilliseconds(5))
+            .Should().Be(expected, because);
+    }
+
+    /// <summary>
+    /// Fires the one trigger that is due, as the scheduler would, and answers the scheduled time its job is
+    /// told, or <see langword="null" /> when nothing is due.
+    /// </summary>
+    private static async Task<DateTimeOffset?> FireWhatIsDue(MisfireStoreUnderTest store)
+    {
+        List<IOperableTrigger> acquired = await store.Store.AcquireNextTriggers(
+            new TriggerAcquisitionRequest { NoLaterThan = store.Clock.GetUtcNow(), MaxCount = 1 });
+
+        if (acquired.Count == 0)
+        {
+            return null;
+        }
+
+        List<TriggerFiredResult> fired = await store.Store.TriggersFired(acquired);
+        return fired.Should().ContainSingle().Which.TriggerFiredBundle.ScheduledFireTimeUtc;
+    }
 
     #region The threshold edge
 
