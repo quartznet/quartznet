@@ -1847,7 +1847,7 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
 
         // Save the original scheduled fire time before misfire handling changes it.
         var originalFireTime = tnft;
-        var now = SystemTime.UtcNow();
+        DateTimeOffset policyStarted = SystemTime.UtcNow();
 
         // The stored trigger as it was, kept only while application code moves it on: a calendar, or a
         // trigger type Quartz did not write. A throw out of either leaves the trigger as it found it, as a
@@ -1874,14 +1874,13 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
         fireFailures.Clear(tw.TriggerKey);
 
         // Only save for "fire now" misfire policies (FireOnceNow, FireNow, RescheduleNowWith*).
-        // These set nextFireTimeUtc to ~SystemTime.UtcNow(). "Reschedule next" policies
-        // (DoNothing, RescheduleNextWith*) set it to a future schedule time, where the
-        // existing code already produces the correct ScheduledFireTimeUtc.
+        // "Reschedule next" policies (DoNothing, RescheduleNextWith*) set it to a future
+        // schedule time, which is the ScheduledFireTimeUtc of the firing it leads to.
         var newFireTime = tw.Trigger.GetNextFireTimeUtc();
         if (tw.Trigger is AbstractTrigger abstractTrigger
             && originalFireTime.HasValue && newFireTime.HasValue
             && originalFireTime.Value != newFireTime.Value
-            && Math.Abs((newFireTime.Value - now).TotalMilliseconds) < AbstractTrigger.FireNowMisfireDetectionThresholdMs)
+            && AbstractTrigger.MisfirePolicyFiresNow(newFireTime.Value, policyStarted, SystemTime.UtcNow()))
         {
             abstractTrigger.MisfiredFromFireTimeUtc = originalFireTime;
         }

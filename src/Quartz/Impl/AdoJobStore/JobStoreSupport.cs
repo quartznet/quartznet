@@ -1956,9 +1956,6 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
 
         await schedSignaler.NotifyTriggerListenersMisfired(trig).ConfigureAwait(false);
 
-        var originalFireTime = trig.GetNextFireTimeUtc();
-        var now = SystemTime.UtcNow();
-
         MisfireOutcome? failed = await TryUpdateAfterMisfire(conn, trig, cal, cancellationToken).ConfigureAwait(false);
         if (failed.HasValue)
         {
@@ -1973,20 +1970,6 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         else
         {
             await StoreTrigger(conn, trig, null, true, newStateIfNotComplete, forceState, recovering).ConfigureAwait(false);
-        }
-
-        // Persist original fire time for "fire now" misfire policies when the column is available.
-        // "Fire now" policies set nextFireTimeUtc to ~SystemTime.UtcNow(); "reschedule next"
-        // policies set it to a future schedule time where the existing code is already correct.
-        if (Delegate is INextVersionDelegate { HasMisfireOriginalFireTimeColumn: true } misfireDelegate)
-        {
-            var newFireTime = trig.GetNextFireTimeUtc();
-            if (originalFireTime.HasValue && newFireTime.HasValue
-                && originalFireTime.Value != newFireTime.Value
-                && Math.Abs((newFireTime.Value - now).TotalMilliseconds) < AbstractTrigger.FireNowMisfireDetectionThresholdMs)
-            {
-                await misfireDelegate.UpdateMisfireOriginalFireTime(conn, trig.Key, originalFireTime, CancellationToken.None).ConfigureAwait(false);
-            }
         }
 
         return MisfireOutcome.Applied;
@@ -2027,7 +2010,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         await schedSignaler.NotifyTriggerListenersMisfired(trig).ConfigureAwait(false);
 
         DateTimeOffset? originalFireTime = trig.GetNextFireTimeUtc();
-        DateTimeOffset now = SystemTime.UtcNow();
+        DateTimeOffset policyStarted = SystemTime.UtcNow();
 
         MisfireOutcome? failed = await TryUpdateAfterMisfire(conn, trig, cal, cancellationToken).ConfigureAwait(false);
         if (failed.HasValue)
@@ -2045,7 +2028,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
             DateTimeOffset? newFireTime = trig.GetNextFireTimeUtc();
             if (originalFireTime.HasValue && newFireTime.HasValue
                 && originalFireTime.Value != newFireTime.Value
-                && Math.Abs((newFireTime.Value - now).TotalMilliseconds) < AbstractTrigger.FireNowMisfireDetectionThresholdMs)
+                && AbstractTrigger.MisfirePolicyFiresNow(newFireTime.Value, policyStarted, SystemTime.UtcNow()))
             {
                 misfireOrigFireTime = originalFireTime;
             }

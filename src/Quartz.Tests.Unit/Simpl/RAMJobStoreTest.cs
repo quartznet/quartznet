@@ -765,6 +765,65 @@ public class RAMJobStoreTest
         }
     }
 
+    /// <summary>
+    /// A misfire policy that moves a trigger on to the next time of its schedule leads to a firing for that
+    /// time, however soon it is. The store used to take one within 500 ms for "now", and told the job the
+    /// time it had missed.
+    /// </summary>
+    [TestCaseSource(nameof(PoliciesThatMoveATriggerOn))]
+    public async Task AMisfiredTriggerMovedOnToANearTimeReportsThatTime(IScheduleBuilder everyMinute)
+    {
+        DateTimeOffset missed = new DateTimeOffset(2025, 6, 15, 10, 29, 0, TimeSpan.Zero);
+        DateTimeOffset next = missed.AddMinutes(1);
+        DateTimeOffset now = next.AddMilliseconds(-200);
+
+        Func<DateTimeOffset> originalUtcNow = SystemTime.UtcNow;
+        try
+        {
+            SystemTime.UtcNow = () => now;
+
+            RAMJobStore store = new RAMJobStore { MisfireThreshold = TimeSpan.FromSeconds(5) };
+            await store.Initialize(null, new SampleSignaler());
+            await store.SchedulerStarted();
+
+            JobDetailImpl job = new JobDetailImpl("testJob", "testGroup", typeof(NoOpJob)) { Durable = true };
+            await store.StoreJob(job, false);
+
+            IOperableTrigger trigger = (IOperableTrigger) TriggerBuilder.Create()
+                .WithIdentity("testTrigger", "testGroup")
+                .ForJob(job)
+                .StartAt(missed)
+                .WithSchedule(everyMinute)
+                .Build();
+            trigger.SetNextFireTimeUtc(missed);
+            await store.StoreTrigger(trigger, false);
+
+            // Acquiring applies the misfire policy, which moves the trigger on, and then takes the trigger.
+            IReadOnlyCollection<IOperableTrigger> acquired = await store.AcquireNextTriggers(next, 1, TimeSpan.Zero);
+            IReadOnlyCollection<TriggerFiredResult> fired = await store.TriggersFired(acquired);
+
+            fired.Should().ContainSingle().Which.TriggerFiredBundle.ScheduledFireTimeUtc.Should().Be(next);
+        }
+        finally
+        {
+            SystemTime.UtcNow = originalUtcNow;
+        }
+    }
+
+    private static IEnumerable<TestCaseData> PoliciesThatMoveATriggerOn()
+    {
+        yield return new TestCaseData(CronScheduleBuilder.CronSchedule("0 * * * * ?").WithMisfireHandlingInstructionDoNothing())
+            .SetArgDisplayNames("cron, DoNothing");
+        yield return new TestCaseData(CalendarIntervalScheduleBuilder.Create().WithIntervalInMinutes(1).WithMisfireHandlingInstructionDoNothing())
+            .SetArgDisplayNames("calendar interval, DoNothing");
+        yield return new TestCaseData(SimpleScheduleBuilder.RepeatMinutelyForever())
+            .SetArgDisplayNames("simple, SmartPolicy");
+        yield return new TestCaseData(SimpleScheduleBuilder.RepeatMinutelyForever().WithMisfireHandlingInstructionNextWithRemainingCount())
+            .SetArgDisplayNames("simple, NextWithRemainingCount");
+        yield return new TestCaseData(SimpleScheduleBuilder.RepeatMinutelyForever().WithMisfireHandlingInstructionNextWithExistingCount())
+            .SetArgDisplayNames("simple, NextWithExistingCount");
+    }
+
     [Test]
     public async Task RescheduleNextWithExistingCount_PastStartTime_DoesNotFireImmediately()
     {

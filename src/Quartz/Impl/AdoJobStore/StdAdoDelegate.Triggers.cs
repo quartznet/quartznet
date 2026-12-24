@@ -2328,9 +2328,8 @@ public partial class StdAdoDelegate
         CancellationToken cancellationToken = default)
     {
         // Narrow UPDATE: only columns that change during misfire recovery.
-        // Only include MISFIRE_ORIG_FIRE_TIME when we have a value to write;
-        // null means "leave unchanged" (matches original DoUpdateOfMisfiredTrigger
-        // which only called UpdateMisfireOriginalFireTime on fire-now detection).
+        // Only include MISFIRE_ORIG_FIRE_TIME when we have a value to write: null means "leave unchanged",
+        // which is what a policy that moves the trigger on to a later time passes.
         bool writeMisfireOrigFireTime = HasMisfireOriginalFireTimeColumn && misfireOriginalFireTime.HasValue;
         string sql = writeMisfireOrigFireTime
             ? SqlUpdateTriggerMisfireWithOrigFireTime
