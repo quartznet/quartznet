@@ -102,7 +102,7 @@ public sealed class FirstCheckInSqliteTest
 
         provider = services.BuildServiceProvider();
         scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
-        store.Clustered = true;
+        store.JoinCluster();
     }
 
     [TearDown]
