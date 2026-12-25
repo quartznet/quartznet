@@ -10,6 +10,8 @@
     "File '{FileName}' updated, notifying listener."
 7102  Debug  FileScanJobLog.FileUnchanged
     "File '{FileName}' unchanged."
+7103  Debug  FileScanJobLog.FileUpdatedTooRecently
+    "File '{FileName}' updated too recently, leaving it for a later scan."
 7200  Information  NativeJobLog.AboutToRun
     "About to run {Command} {Temp}..."
 7201  Information  NativeJobLog.StandardOutputLine

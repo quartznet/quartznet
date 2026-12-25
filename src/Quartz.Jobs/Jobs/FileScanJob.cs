@@ -132,8 +132,6 @@ public class FileScanJob : IJob
 
         DateTimeOffset? lastTime = mergedJobDataMap.ReadTimestamp(LastModifiedTime);
 
-        DateTimeOffset maxAgeTime = timeProvider.GetUtcNow() + options.MinimumUpdateAge;
-
         DateTimeOffset? newTime = GetLastModifiedTime(fileName);
 
         if (newTime is null)
@@ -142,8 +140,16 @@ public class FileScanJob : IJob
             return;
         }
 
-        if (lastTime is not null && newTime != lastTime && newTime < maxAgeTime)
+        if (lastTime is not null && newTime != lastTime)
         {
+            DateTimeOffset maxAgeTime = timeProvider.GetUtcNow() - options.MinimumUpdateAge;
+            if (newTime > maxAgeTime)
+            {
+                // The recorded time stays as it is, so that a later scan still sees the change.
+                logger.FileUpdatedTooRecently(fileName);
+                return;
+            }
+
             // notify call back...
             logger.FileUpdated(fileName);
             await listener.FileUpdated(fileName, cancellationToken).ConfigureAwait(false);
