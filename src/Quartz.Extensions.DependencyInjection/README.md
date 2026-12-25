@@ -41,8 +41,8 @@ services.AddQuartz(Configuration.GetSection("Quartz"), q =>
 
 > **Warning:** With persistent job stores, always declare explicit job and trigger names so existence checks work correctly across application restarts.
 
-Pair this with [Quartz.Extensions.Hosting](https://www.nuget.org/packages/Quartz.Extensions.Hosting) (or [Quartz.AspNetCore](https://www.nuget.org/packages/Quartz.AspNetCore)) to manage the scheduler lifecycle, and see [Multiple Schedulers](https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/multiple-schedulers.html) for hosting several schedulers in one app.
+Pair this with [Quartz.Extensions.Hosting](https://www.nuget.org/packages/Quartz.Extensions.Hosting) (or [Quartz.AspNetCore](https://www.nuget.org/packages/Quartz.AspNetCore)) to manage the scheduler lifecycle, and see [Multiple Schedulers](https://www.quartz-scheduler.net/docs/3.x/packages/multiple-schedulers/) for hosting several schedulers in one app.
 
 ## Documentation
 
-📖 Full documentation, including defining jobs and triggers in JSON: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/microsoft-di-integration.html>
+📖 Full documentation, including defining jobs and triggers in JSON: <https://www.quartz-scheduler.net/docs/3.x/packages/microsoft-di-integration/>

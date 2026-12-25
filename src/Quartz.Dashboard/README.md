@@ -44,4 +44,4 @@ By default the dashboard UI is available at `/quartz`.
 
 📖 The full guide covers custom hosting paths, history plugins, production hardening and authorization, integrating with an existing Blazor Server app, and API-only project setup:
 
-<https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/dashboard.html>
+<https://www.quartz-scheduler.net/docs/3.x/packages/dashboard/>

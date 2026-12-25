@@ -52,8 +52,8 @@ public class HelloJob : IJob
 
 ## Documentation
 
-📖 **Full documentation:** <https://www.quartz-scheduler.net/documentation/quartz-3.x/>
+📖 **Full documentation:** <https://www.quartz-scheduler.net/docs/3.x/>
 
-* [Quick start guide](https://www.quartz-scheduler.net/documentation/quartz-3.x/quick-start.html)
-* [Tutorial](https://www.quartz-scheduler.net/documentation/quartz-3.x/tutorial/)
-* [Configuration reference](https://www.quartz-scheduler.net/documentation/quartz-3.x/configuration/reference.html)
+* [Quick start guide](https://www.quartz-scheduler.net/docs/3.x/quick-start/)
+* [Tutorial](https://www.quartz-scheduler.net/docs/3.x/tutorial/)
+* [Configuration reference](https://www.quartz-scheduler.net/docs/3.x/configuration/reference/)

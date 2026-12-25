@@ -47,4 +47,4 @@ Derive strongly typed options from `PropertiesSetter` with the plugin's property
 
 ## Documentation
 
-📖 Full documentation and per-plugin configuration: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/quartz-plugins.html>
+📖 Full documentation and per-plugin configuration: <https://www.quartz-scheduler.net/docs/3.x/packages/quartz-plugins/>
