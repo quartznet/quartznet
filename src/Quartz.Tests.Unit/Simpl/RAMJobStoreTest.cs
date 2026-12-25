@@ -1127,6 +1127,32 @@ public class RAMJobStoreTest
             "the group is no longer paused, so a trigger stored into it now runs");
     }
 
+    [Test]
+    public async Task ResumingAPausedTriggerGroupThatHoldsNothingAnswersTheGroup()
+    {
+        GroupMatcher<TriggerKey> empty = GroupMatcher<TriggerKey>.GroupEquals("tg-empty");
+        await StoreTriggerInGroup("held", "tg-held");
+
+        await fJobStore.PauseTriggers(empty);
+        (await fJobStore.ResumeTriggers(empty)).Should().Equal(["tg-empty"], "the pause was reported, so lifting it is too");
+        (await fJobStore.ResumeTriggers(empty)).Should().BeEmpty("nothing is paused or stored under that name any more");
+
+        await fJobStore.PauseTriggers(empty);
+        (await fJobStore.ResumeTriggers(GroupMatcher<TriggerKey>.GroupStartsWith("tg-")))
+            .Should().BeEquivalentTo(["tg-empty", "tg-held"]);
+    }
+
+    [Test]
+    public async Task ResumingAJobGroupWhoseJobWasPausedOnItsOwnAnswersTheGroup()
+    {
+        IJobDetail job = await StorePauseJob("reports");
+        TriggerKey key = await ScheduleInPauseGroup("nightly", job);
+        await fJobStore.PauseJob(job.Key);
+
+        (await fJobStore.ResumeJobs(GroupMatcher<JobKey>.GroupEquals(PauseGroup))).Should().Equal([PauseGroup]);
+        (await fJobStore.GetTriggerState(key)).Should().Be(TriggerState.Normal);
+    }
+
     /// <summary>
     /// #4331. A group pause paused the members of a group only when the call newly recorded the group,
     /// so a trigger resumed on its own inside a paused group kept firing through a second group pause,
