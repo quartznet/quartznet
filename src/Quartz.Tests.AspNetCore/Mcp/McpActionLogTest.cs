@@ -64,6 +64,29 @@ public sealed class McpActionLogTest
     }
 
     /// <summary>
+    /// A reason the store would cut is refused, so the agent shortens it itself; the longest one taken is kept whole.
+    /// </summary>
+    [TestCase("pause_trigger")]
+    [TestCase("pause_job")]
+    public async Task APauseReasonLongerThanAStoreKeepsIsRefused(string tool)
+    {
+        host = await McpTestHost.Start();
+        (JobKey job, TriggerKey trigger) = await host.ScheduleJob();
+        McpClient @operator = await host.Connect(RoleAuthenticationExtensions.Operator);
+        (string group, string name) = tool == "pause_job" ? (job.Group, job.Name) : (trigger.Group, trigger.Name);
+        string longest = new('r', PauseDetails.MaxReasonLength);
+
+        string refusal = McpTestHost.Text(await McpTestHost.Call(@operator, tool, new { scheduler = host.Scheduler.SchedulerName, group, name, reason = longest + "r" }));
+
+        refusal.Should().Contain($"from 3 to {PauseDetails.MaxReasonLength} characters");
+        (await host.Scheduler.GetTriggerState(trigger)).Should().Be(TriggerState.Normal, "a refused pause changes nothing");
+
+        McpTestHost.Answer(await McpTestHost.Call(@operator, tool, new { scheduler = host.Scheduler.SchedulerName, group, name, reason = longest }));
+
+        (await host.Scheduler.GetTriggerPause(trigger))!.Reason.Should().Be(longest);
+    }
+
+    /// <summary>
     /// A run through MCP names its caller as who asked for it, in the words a pause through MCP uses (#4504).
     /// </summary>
     [Test]

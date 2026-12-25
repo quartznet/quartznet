@@ -114,7 +114,13 @@ public sealed class McpToolCatalogueTest
         Properties("trigger_job").Should().BeEquivalentTo(["scheduler", "group", "name"], "trigger_job takes no job data at all");
         Required("pause_trigger").Should().Contain("reason", "a pause says why");
         Required("pause_job").Should().Contain("reason");
-        Tool("pause_trigger").ProtocolTool.InputSchema.GetProperty("properties").GetProperty("reason").GetProperty("minLength").GetInt32().Should().Be(3);
+        foreach (string pause in new[] { "pause_trigger", "pause_job" })
+        {
+            JsonElement reason = Tool(pause).ProtocolTool.InputSchema.GetProperty("properties").GetProperty("reason");
+            reason.GetProperty("minLength").GetInt32().Should().Be(3);
+            reason.GetProperty("maxLength").GetInt32().Should().Be(PauseDetails.MaxReasonLength, $"{pause} takes no longer reason than a store keeps");
+        }
+
         Tool("list_jobs").ProtocolTool.InputSchema.GetProperty("properties").GetProperty("take").GetProperty("maximum").GetInt32().Should().Be(200);
     }
 

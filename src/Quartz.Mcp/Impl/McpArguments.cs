@@ -260,7 +260,14 @@ internal static class McpLimits
 
     public const int MinReasonLength = 3;
 
-    public const int MaxReasonLength = 500;
+    /// <summary>The longest reason a pause tool takes: what a store keeps, so that none is cut unsaid.</summary>
+    public const int MaxReasonLength = PauseDetails.MaxReasonLength;
+
+    /// <summary>
+    /// Where an answer cuts a pause's reason. Above what this version's stores keep, for a scheduler whose store
+    /// keeps more.
+    /// </summary>
+    public const int MaxAnsweredReasonLength = 500;
 
     public const int MaxDescriptionLength = 1000;
 

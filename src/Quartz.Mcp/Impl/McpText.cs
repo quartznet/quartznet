@@ -67,7 +67,7 @@ internal static class McpText
             return null;
         }
 
-        (string? reason, bool? truncated) = Cut(pause.Reason, McpLimits.MaxReasonLength);
+        (string? reason, bool? truncated) = Cut(pause.Reason, McpLimits.MaxAnsweredReasonLength);
         return new PauseRow(pause.RequestedBy, reason, pause.PausedAtUtc) { ReasonTruncated = truncated };
     }
 
