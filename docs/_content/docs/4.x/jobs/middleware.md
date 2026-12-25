@@ -50,7 +50,7 @@ Your log provider must have scopes turned on to show the log scope, for example 
 
 ## Order
 
-Middleware runs in the order you add it, the first one outermost. The first sees the run before all others, and its result after them.
+Middleware runs in the order you add it, the first one outermost. The first sees the run before all others, and its result after them. [The order of a run](listeners.md#order) shows when listeners are called around it.
 
 - Add log scopes and log capture first, so that they cover the rest.
 - Add anything that waits, such as a [rate limit](execution-groups.md#rate), before `AddJobTimeout()`.

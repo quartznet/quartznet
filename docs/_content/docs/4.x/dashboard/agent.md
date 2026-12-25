@@ -8,6 +8,7 @@ The agent is for a worker the dashboard cannot call: behind a firewall, at a cus
 
 ```mermaid
 flowchart LR
+  accTitle: The worker opens the connection to the dashboard
   B[Your browser] --> D[Dashboard]
   subgraph Other network
     W[Worker<br/>scheduler and agent]

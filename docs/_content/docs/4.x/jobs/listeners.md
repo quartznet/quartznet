@@ -52,6 +52,35 @@ If a listener throws before the job starts, **the job does not run**. If it thro
 
 Keep listeners fast. They run as part of each run and hold its worker. They hear only the scheduler in their own process, not the other servers of a cluster.
 
+## The order of a run {#order}
+
+```mermaid
+sequenceDiagram
+  accTitle: The order of a run
+  accDescr: Quartz creates the job and calls TriggerFired, VetoJobExecution and JobToBeExecuted on the listeners. Then it calls the middleware, which calls the job. After both have returned, Quartz decides about a retry and calls JobWasExecuted, TriggerRetriesExhausted and TriggerComplete.
+  participant Q as Quartz
+  participant L as Listeners
+  participant M as Middleware
+  participant J as Job
+  Note over Q: creates the job
+  Q->>L: TriggerFired
+  Q->>L: VetoJobExecution
+  Q->>L: JobToBeExecuted
+  Q->>M: Invoke
+  M->>J: Execute
+  J-->>M: returns or throws
+  M-->>Q: returns or throws
+  Note over Q: decides about a retry
+  Q->>L: JobWasExecuted
+  Q->>L: TriggerRetriesExhausted
+  Q->>L: TriggerComplete
+```
+
+- **`TriggerRetriesExhausted`** is called only when the job gave up.
+- **After a veto**, `JobExecutionVetoed` is called, and nothing else of the run.
+- **A retry is a new run** and goes through all steps again.
+- **`RefireImmediately`** goes back to `TriggerFired` with the same job object. The calls after the job come once, after the last repeat.
+
 ## Job listeners {#job}
 
 | `IJobListener` | Called when |

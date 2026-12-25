@@ -81,8 +81,11 @@ body:has(.home)::before { content: ""; position: absolute; inset: 0 0 auto; heig
 /* Diagrams in our colours. */
 .diagram .node :is(rect, path, polygon, circle, ellipse) { fill: var(--surface); stroke: color-mix(in srgb, var(--accent) 65%, var(--border)); stroke-width: 1.4; }
 .diagram .node rect { rx: 8px; }
-.diagram .edge-path { stroke: var(--control); }
-.diagram .marker { fill: var(--control); }
+.diagram :is(.participant path, .note rect, .cluster rect) { fill: var(--surface); stroke: var(--border); }
+.diagram .participant path { stroke: color-mix(in srgb, var(--accent) 65%, var(--border)); stroke-width: 1.4; }
+.diagram .cluster rect { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke-dasharray: 5 4; }
+.diagram :is(.edge-path, .lifeline, .message line) { stroke: var(--control); }
+.diagram :is(.marker, .arrowhead) { fill: var(--control); }
 .diagram svg text { fill: var(--text); font-family: var(--font); }
 .diagram .edge-label rect { fill: var(--background); }
 .diagram .node path { stroke-linejoin: round; }
