@@ -303,7 +303,7 @@ member name:
 | Client | A name it does not know |
 |---|---|
 | `Quartz.HttpClient` 4.4 or later, which a dashboard's HTTP target uses | Reads it: see [A host newer than the client](http-client.md#a-host-newer-than-the-client). A new name needs no hiding |
-| `Quartz.HttpClient` 4.3 or earlier | Fails the whole call, or ends the event stream. A 4.4 host keeps its new names from it: `Vetoed` misfires are [listed only when asked for](#vetoes-are-listed-when-asked-for) |
+| `Quartz.HttpClient` 4.3 or earlier | Fails the whole call, or ends the event stream. A host keeps `Vetoed` misfires from it, [listed only when asked for](#vetoes-are-listed-when-asked-for). It does not keep the event kinds of 4.11 from it: a paused or resumed group ends its [event stream](#the-event-stream) |
 | Your own | Should skip what it does not know, because a later host may send it |
 
 ## A job type is a name, and its two attribute flags may be absent
@@ -644,7 +644,7 @@ the caller disconnects. Use it for a live view from another process: a dashboard
 
 ```text
 event: JobExecuted
-data: {"kind":"JobExecuted","schedulerName":"QuartzScheduler","schedulerInstanceId":"web-01","occurredAtUtc":"2026-09-12T10:30:00+00:00","jobKey":{"name":"nightly","group":"reports"},"triggerKey":{"name":"at-midnight","group":"reports"},"fireInstanceId":"fire-1","fireTimeUtc":"2026-09-12T10:29:55+00:00","runTime":"00:00:01.5000000","vetoed":false,"exceptionMessage":"the job threw","status":null,"message":null,"cause":null}
+data: {"kind":"JobExecuted","schedulerName":"QuartzScheduler","schedulerInstanceId":"web-01","occurredAtUtc":"2026-09-12T10:30:00+00:00","jobKey":{"name":"nightly","group":"reports"},"triggerKey":{"name":"at-midnight","group":"reports"},"group":null,"fireInstanceId":"fire-1","fireTimeUtc":"2026-09-12T10:29:55+00:00","runTime":"00:00:01.5000000","vetoed":false,"exceptionMessage":"the job threw","status":null,"message":null,"cause":null}
 id: 7
 
 ```
@@ -654,7 +654,7 @@ id: 7
 - `data:` is one line of the API's usual JSON.
 - `id:` counts this stream's frames. It is **not** a cursor: nothing is replayed.
 
-Fourteen kinds:
+Eighteen kinds:
 
 | Kind | What happened | Carries, beyond the common four |
 |---|---|---|
@@ -664,7 +664,9 @@ Fourteen kinds:
 | `TriggerCompleted` | its firing completed | the same |
 | `TriggerMisfired` | a firing was missed and the misfire instruction applied | `triggerKey`, `jobKey`; no `fireTimeUtc` |
 | `TriggerPaused`, `TriggerResumed` | a trigger was paused or resumed | `triggerKey` |
+| `TriggersPaused`, `TriggersResumed` | from 4.11: a trigger group, or everything, was paused or resumed | `group`, a trigger group; `null` is every group |
 | `JobPaused`, `JobResumed` | a job, and every trigger that fires it, was paused or resumed | `jobKey` |
+| `JobsPaused`, `JobsResumed` | from 4.11: a job group, and every trigger that fires its jobs, was paused or resumed | `group`, a job group; `null` is every group |
 | `JobInterrupted` | one firing of a job was interrupted | `jobKey`, `fireInstanceId` |
 | `TriggerInError` | a trigger entered the error state; it will not fire until reset | `triggerKey` |
 | `SchedulerStateChanged` | one node's scheduler entered a new lifecycle state | `status` |
@@ -674,6 +676,8 @@ Fourteen kinds:
 - Every event carries `kind`, the raising node's `schedulerName` and `schedulerInstanceId`, and `occurredAtUtc`.
   In a cluster each node raises its own events, so the instance id tells a local event from a peer's.
 - Every member is always present; facets a kind does not carry are `null`.
+- A group is one event, with none for each trigger or job in it. `PauseAll` and `ResumeAll` are `TriggersPaused` and
+  `TriggersResumed` with a `null` group.
 - A later release may add a kind. Skip one you do not know; `Quartz.HttpClient` does from 4.4.
 
 **Heartbeats are not events.** One is sent when the stream opens (which sends the response headers), then one

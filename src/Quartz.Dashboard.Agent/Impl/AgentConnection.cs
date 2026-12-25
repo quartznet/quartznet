@@ -21,6 +21,7 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
 using Microsoft.AspNetCore.Http.Connections.Client;
@@ -99,6 +100,12 @@ internal sealed class AgentConnection : IAsyncDisposable
     private Task? streaming;
     private string? refusedFor;
     private volatile bool registered;
+
+    /// <summary>
+    /// What the dashboard said it reads when it accepted this connection's registration; <see langword="null" />
+    /// before it answered, and from a dashboard that says nothing about it.
+    /// </summary>
+    private volatile string[]? eventKinds;
 
     public AgentConnection(
         DashboardAgentOptions options,
@@ -356,6 +363,9 @@ internal sealed class AgentConnection : IAsyncDisposable
 
         await Observe(heartbeats).ConfigureAwait(false);
         await Observe(registering).ConfigureAwait(false);
+
+        // Only now: an answer that arrived late has been read, and what the next dashboard reads is its own to say.
+        eventKinds = null;
         await Observe(streaming).ConfigureAwait(false);
         heartbeats = null;
         registering = null;
@@ -399,6 +409,7 @@ internal sealed class AgentConnection : IAsyncDisposable
             if (answer.Accepted)
             {
                 refusedFor = null;
+                eventKinds = answer.EventKinds;
                 registered = true;
                 carrier.MaxMessageBytes = answer.MaxMessageBytes;
                 logger.Registered(endpoint, options.Target ?? Environment.MachineName, scheduler.SchedulerName);
@@ -734,11 +745,28 @@ internal sealed class AgentConnection : IAsyncDisposable
     {
         try
         {
-            await hub.SendAsync(AgentProtocol.Events, broker.Subscribe(scheduler.SchedulerName, token), token).ConfigureAwait(false);
+            await hub.SendAsync(AgentProtocol.Events, ReadableEvents(token), token).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // The watch was stopped, or the connection went; the dashboard asks again when it reconnects.
+        }
+    }
+
+    /// <summary>
+    /// The scheduler's events, without the kinds the dashboard cannot read.
+    /// </summary>
+    /// <remarks>
+    /// Asked per event, because a watch can start before the registration is answered.
+    /// </remarks>
+    private async IAsyncEnumerable<SchedulerEvent> ReadableEvents([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (SchedulerEvent schedulerEvent in broker.Subscribe(scheduler.SchedulerName, cancellationToken).ConfigureAwait(false))
+        {
+            if (AgentProtocol.ReadsEventKind(eventKinds, schedulerEvent.Kind))
+            {
+                yield return schedulerEvent;
+            }
         }
     }
 

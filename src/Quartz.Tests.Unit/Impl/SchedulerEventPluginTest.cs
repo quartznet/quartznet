@@ -232,6 +232,70 @@ public class SchedulerEventPluginTest
     }
 
     /// <summary>
+    /// The other Quartz packages have these numbers compiled in, and an earlier one of them runs on a later
+    /// <c>Quartz</c>: a kind inserted among them would make its heartbeat another event.
+    /// </summary>
+    [Test]
+    public void AKindKeepsItsNumber()
+    {
+        Enum.GetValues<SchedulerEventKind>().Should().Equal(
+        [
+            SchedulerEventKind.JobExecuting,
+            SchedulerEventKind.JobExecuted,
+            SchedulerEventKind.TriggerFired,
+            SchedulerEventKind.TriggerCompleted,
+            SchedulerEventKind.TriggerMisfired,
+            SchedulerEventKind.TriggerPaused,
+            SchedulerEventKind.TriggerResumed,
+            SchedulerEventKind.JobPaused,
+            SchedulerEventKind.JobResumed,
+            SchedulerEventKind.JobInterrupted,
+            SchedulerEventKind.TriggerInError,
+            SchedulerEventKind.SchedulerStateChanged,
+            SchedulerEventKind.SchedulerError,
+            SchedulerEventKind.Heartbeat,
+            SchedulerEventKind.TriggersPaused,
+            SchedulerEventKind.TriggersResumed,
+            SchedulerEventKind.JobsPaused,
+            SchedulerEventKind.JobsResumed
+        ], "a new kind is appended");
+        ((int) SchedulerEventKind.JobExecuting).Should().Be(0);
+        ((int) SchedulerEventKind.JobsResumed).Should().Be(17);
+    }
+
+    /// <summary>
+    /// A group is one event that names the group, and everything is the same event naming none.
+    /// </summary>
+    [TestCase("reports")]
+    [TestCase(null)]
+    public async Task APausedOrResumedGroupIsOneEventNamingTheGroup(string group)
+    {
+        await using Watcher watcher = await Watcher.Watching(broker);
+
+        await plugin.TriggersPaused(scheduler, group);
+        await plugin.TriggersResumed(scheduler, group);
+        await plugin.JobsPaused(scheduler, group);
+        await plugin.JobsResumed(scheduler, group);
+
+        SchedulerEventKind[] expected =
+        [
+            SchedulerEventKind.TriggersPaused,
+            SchedulerEventKind.TriggersResumed,
+            SchedulerEventKind.JobsPaused,
+            SchedulerEventKind.JobsResumed
+        ];
+
+        foreach (SchedulerEventKind kind in expected)
+        {
+            SchedulerEvent published = await watcher.Next();
+            published.Kind.Should().Be(kind);
+            published.Group.Should().Be(group, "no group means every group, as it does to the listener");
+            published.TriggerKey.Should().BeNull("a group is not a trigger");
+            published.JobKey.Should().BeNull("a group is not a job");
+        }
+    }
+
+    /// <summary>
     /// An interrupted firing, named by its fire instance id — which the dashboard's hub never carried at
     /// all.
     /// </summary>
@@ -303,9 +367,9 @@ public class SchedulerEventPluginTest
     /// The notifications that say nothing a live view of a scheduler's work shows publish nothing at all.
     /// </summary>
     /// <remarks>
-    /// A stream is not a mirror of <see cref="ISchedulerListener" />: scheduling, unscheduling and the
-    /// group-level pauses are things a reader learns by reloading the page they are about, and putting
-    /// them on the wire would spend a reader's ring buffer on them.
+    /// A stream is not a mirror of <see cref="ISchedulerListener" />: scheduling and unscheduling are things a
+    /// reader learns by reloading the page they are about, and putting them on the wire would spend a
+    /// reader's ring buffer on them.
     /// </remarks>
     [Test]
     public async Task TheNotificationsWithNoLiveViewPublishNothing()
@@ -320,10 +384,6 @@ public class SchedulerEventPluginTest
         await listener.TriggerFinalized(scheduler, Trigger());
         await listener.JobAdded(scheduler, JobDetail());
         await listener.JobDeleted(scheduler, new JobKey("nightly", "reports"));
-        await listener.JobsPaused(scheduler, "reports");
-        await listener.JobsResumed(scheduler, "reports");
-        await listener.TriggersPaused(scheduler, "reports");
-        await listener.TriggersResumed(scheduler, "reports");
         await listener.TriggersInError(scheduler, new JobKey("nightly", "reports"));
         await listener.SchedulingDataCleared(scheduler);
 

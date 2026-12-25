@@ -915,8 +915,9 @@ the container; the page subscribes for the scheduler on screen.
 - **A remote scheduler has a feed too**, read through the API's [event route](http-api.md#the-event-stream). A
   target whose API predates the route says so instead of looking idle.
 - Each row shows the job, trigger, firing, run time and outcome.
-- Fourteen kinds arrive; thirteen are shown (the heartbeat is consumed). Filter by type from the header. The
-  interrupted-firing and trigger-in-error kinds are new in 4.1.
+- Every kind of the [event stream](http-api.md#the-event-stream) is shown but the heartbeat, which is consumed.
+  Filter by type from the header. From 4.11 a paused or resumed group is one row naming the group, and *Pause all* and
+  *Resume all* are one row each, *every trigger group*. An agent older than 4.11, or an API of that age, sends neither.
 - It is a live view, not a log: it starts when the page opens, keeps the newest hundred events, and does not
   survive a reload; see [Current limitations](#current-limitations).
 - The page opens no connection of its own, so it works behind a proxy that forwards only the dashboard's path.

@@ -259,7 +259,7 @@ builder.AddQuartz(q =>
 | Heartbeat | Every `HeartbeatInterval` as the dashboard set it at registration. Three missed in a row and the dashboard lists the scheduler as `Unknown` with when it was last heard; the next heartbeat restores it |
 | Operations | Each page read and each action is one request down the connection, answered with the HTTP API's status and body. The dashboard cancels one that takes longer than its `OperationTimeout` (30 s) on both sides, queued or running. Four requests per worker may wait their turn; one more is answered `503` at once |
 | Page size | An answer larger than the dashboard's `MaxMessageBytes` (4 MiB) is refused by the agent with `413`, telling the page to lower `take`; the connection stays up |
-| Events | Streamed up only while a Live Logs page watches the scheduler; what the broker drops under backpressure is dropped, as over HTTP |
+| Events | Streamed up only while a Live Logs page watches the scheduler; what the broker drops under backpressure is dropped, as over HTTP. A dashboard older than 4.11 is not sent the events of a paused or resumed group, which it cannot read |
 | Dashboard down | At start, dialled again after 1 s, doubling to 30 s, until it answers; a dropped connection is redialled after 0, 2, 10 and then every 30 s, for as long as the scheduler runs |
 | Shutdown | The agent says goodbye; the dashboard lists the scheduler as `Shutdown` until `ForgetAfter` (an hour) passes |
 

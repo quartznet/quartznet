@@ -425,6 +425,7 @@ internal sealed class AgentRegistry
             MaxMessageBytes = options.MaxMessageBytes,
             HeartbeatInterval = options.HeartbeatInterval,
             OfflineAfterMissedHeartbeats = options.OfflineAfterMissedHeartbeats,
+            EventKinds = AgentProtocol.ReadableEventKinds(),
         };
     }
 
