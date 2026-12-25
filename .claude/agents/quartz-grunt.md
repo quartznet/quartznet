@@ -29,7 +29,7 @@ worth more than a guess that passes.
    - a public API baseline;
    - a migration or a generated workflow, which change only through their generators;
    - a package version;
-   - `docs/documentation/quartz-3.x/`.
+   - `docs/_content/docs/3.x/`.
 5. **Never make a check pass by weakening it.** No loosened assertion, `[Ignore]`, suppressed warning or
    swallowed exception. A check you cannot make pass within the brief is a finding.
 6. Edit files with the Edit tool, not `sed -i`: Git Bash's `sed` rewrites CRLF as LF, and `git diff` hides it.

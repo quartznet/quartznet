@@ -29,8 +29,8 @@ You implement one scoped work item in Quartz.NET and hand back a pull request.
   other member of the same name. The `claude-roslyn-lsp` skill says how.
 - Every behavioural change gets a test that fails without it. Run it on the unfixed code first and record
   how it failed.
-- A public API move: run the `PublicApiTest` suite, read the diff, accept it, and add the
-  `migration-guide.md` entry in the same pull request.
+- A public API move: run the `PublicApiTest` suite, read the diff, accept it, and add its
+  rows to the newest `docs/_content/docs/4.x/upgrade/4.N.md` in the same pull request.
 - Edit files with the Edit tool, not `sed -i`: Git Bash's `sed` rewrites CRLF as LF, and `git diff` hides it.
   Write no byte-order mark. Do not `git stash`: every worktree shares one stash stack.
 - Each commit compiles and passes on its own. Its message is a declarative sentence saying what the commit

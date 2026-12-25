@@ -1,0 +1,23 @@
+{%- comment -%}
+  The page at an old address. It opens the new one, or the page that a heading of the old one moved to, from
+  _data/fragments.yml. Douze's own page, plus the headings: https://github.com/sebastienros/douze/pull/122 replaces it.
+{%- endcomment -%}
+{%- assign headings = fragments[from] -%}
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{ to }}</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="{{ canonical }}">
+{%- if headings %}
+<script>var moved={{ headings | json }}</script>
+{%- endif %}
+<script data-to="{{ url }}">var l=location,h=l.hash,m=window.moved&&moved[decodeURIComponent(h.slice(1))],u=new URL(m||document.currentScript.dataset.to,l.href);if(l.search)u.search+=(u.search?"&":"?")+l.search.slice(1);if(h&&!m)u.hash=h;l.replace(u)</script>
+<noscript><meta http-equiv="refresh" content="0; url={{ url }}"></noscript>
+</head>
+<body>
+<a href="{{ url }}">{{ to }}</a>
+</body>
+</html>

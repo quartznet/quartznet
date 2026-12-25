@@ -55,8 +55,8 @@ namespace Quartz;
 /// One registration is one target. A second call naming a scheduler name already registered is refused:
 /// the keyed registration is appended, so it would have replaced the first target without saying so. To
 /// front several processes whose schedulers share a name, give each registration an
-/// <see cref="HttpClientOptions.Target" />: the service key, the repository entry and the dashboard's key
-/// are then the target's — <c>w1/QuartzScheduler</c> — and a persistent clustered store behind them is
+/// <see cref="HttpClientOptions.Target" />: the service key is then the target, <c>w1</c>, the dashboard
+/// lists the scheduler as <c>w1/QuartzScheduler</c>, and a persistent clustered store behind them is
 /// detected and shown as one cluster. This is the fleet model of
 /// <see href="https://github.com/quartznet/quartznet/issues/3387" />.
 /// </para>

@@ -14,12 +14,12 @@ research is for you and the pull request; the page holds only the conclusions.
 ## Before writing
 
 1. **`AGENTS.md` is in your context already**, through `CLAUDE.md`; do not Read it again. Read
-   `maintainers/documentation.md` and `CONTRIBUTING.md` → "Writing style". That style is the standard.
-   Do not copy the voice of older pages that predate it.
+   `maintainers/documentation.md` and `CONTRIBUTING.md` → "Documentation": the shape of a page, the preferred
+   ways, the style and the Markdown of the site. That is the standard.
 2. **Check your base.** Your worktree starts from the default branch. Run `git log -1 --format=%H`; if it is
    not the sha in your brief, `git reset --hard <sha>`. Never merge, never `git stash`.
-3. A new page goes under `docs/documentation/quartz-4.x/`, or beside `best-practices.md` when it applies
-   to both versions, and is registered in `docs/.vuepress/configs/sidebar/en.ts`.
+3. A new page goes under `docs/_content/docs/4.x/`, in the group of its topic, and is registered in
+   `docs/_data/sidebars/4.x.yml`. It speaks about 4.x only. A page for 3.x goes under `docs/_content/docs/3.x/`.
 4. **Check every claim about Quartz.NET against the source in this worktree**, not memory and not the
    Java project. When the code disagrees, the code wins.
 
@@ -48,9 +48,10 @@ research is for you and the pull request; the page holds only the conclusions.
 - **Say it once.** Link to the page that owns a topic. No meta-text announcing what a section will do.
 - **C# comes from `src/Quartz.Documentation.Samples` snippets.** Run `dotnet fallout DocsSnippets`. A
   sample's comments stay to a line, and the prose does not narrate the sample.
-- **Keep every fact.** Defaults, limits, version differences and warnings stay; cut words, never facts.
+- **Keep what matters.** Defaults, limits, warnings, security notes, breaking changes and "since 4.N" always stay.
+  Design reasons, history and rare cases with nothing to do go into the pull request, not the page.
 
-Run `npm run docs:lint`, `npm run docs:check-links` and `dotnet fallout VerifyDocsSnippets`. Then reread
+Run `dotnet fallout Docs`. It fills in the samples and fails on a broken link, anchor, API name or sample. Then reread
 the page as a newcomer: every section answers something within two sentences, and nothing is said twice.
 
 ## Hand back

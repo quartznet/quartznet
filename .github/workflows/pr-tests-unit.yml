@@ -24,9 +24,6 @@ on:
     paths:
       - '**/*'
       - '!docs/**/*'
-      - '!apidoc/**/*'
-      - '!package.json'
-      - '!package-lock.json'
       - '!README.md'
       - '!CONTRIBUTING.md'
       - '!CODE_OF_CONDUCT.md'

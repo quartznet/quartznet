@@ -55,4 +55,4 @@ types are declared.
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/json-serialization.html>
+<https://www.quartz-scheduler.net/docs/4.x/stores/serialization/>

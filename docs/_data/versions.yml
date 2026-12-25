@@ -1,0 +1,4 @@
+- { name: "4.x", label: "4.x", folder: docs/4.x, status: stable }
+- { name: "3.x", label: "3.x", folder: docs/3.x, status: maintained }
+- { name: "2.x", label: "2.x", folder: docs/2.x, status: unmaintained }
+- { name: "1.x", label: "1.x", folder: docs/1.x, status: unmaintained }

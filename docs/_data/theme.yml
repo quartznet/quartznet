@@ -1,0 +1,30 @@
+title: Quartz.NET
+description: Open-source job scheduling for .NET.
+logo: /quartz-mark.svg
+logo_dark: /quartz-mark-dark.svg
+icon: /favicon.svg
+repo: https://github.com/quartznet/quartznet
+nav:
+  - { label: Docs, link: /docs/4.x/ }
+  - { label: API, link: /docs/4.x/api/ }
+  - { label: Blog, link: /blog/ }
+  - { label: Discussions, link: "https://github.com/quartznet/quartznet/discussions" }
+footer:
+  label: Apache 2.0 licensed. Copyright © 2007-present Marko Lahma.
+  items:
+    - { label: License, link: /license/ }
+    - { label: GitHub, link: "https://github.com/quartznet/quartznet" }
+    - { label: NuGet, link: "https://www.nuget.org/packages/Quartz" }
+stylesheets: [/assets/site.css]
+variables:
+  accent: "light-dark(#007a3a, #3ecf78)"
+  on-accent: "light-dark(#fff, #04210f)"
+  background: "light-dark(#fff, #0b1120)"
+  surface: "light-dark(#f5f7fa, #131c2e)"
+  text: "light-dark(#101828, #e7eaef)"
+  muted: "light-dark(#475467, #9aa7bd)"
+  border: "light-dark(#e4e8ef, #22304a)"
+  control: "light-dark(#7b879c, #66748d)"
+  font: '"Segoe UI Variable Text", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+  font-heading: '"Segoe UI Variable Display", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+  radius: 10px

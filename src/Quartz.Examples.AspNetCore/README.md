@@ -1,9 +1,9 @@
 # Quartz.NET in an ASP.NET Core application
 
 One web application serving all three of Quartz's HTTP surfaces at once: the
-[HTTP API](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-api.html) at
+[HTTP API](https://www.quartz-scheduler.net/docs/4.x/http-api/) at
 `/quartz-api`, the
-[dashboard](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard.html) at
+[dashboard](https://www.quartz-scheduler.net/docs/4.x/dashboard/) at
 `/quartz`, and a health check at `/healthz`, with an OpenAPI document over the API. It is also where
 several extension points are shown as working code — a job store of your own, a connection provider of
 your own, a type loader of your own, and every kind of listener.

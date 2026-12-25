@@ -1,0 +1,13 @@
+---
+title: Blog
+sidebar: false
+---
+{%- assign years = collections.post | reverse | group_by: "date", "%Y" %}
+{%- for year in years %}
+<h2 id="y{{ year.name }}">{{ year.name }}</h2>
+<ul>
+{%- for post in year.items %}
+  <li><a href="{{ post.url }}">{{ post.data.title }}</a> <time datetime="{{ post.date | date: "%Y-%m-%d" }}">{{ post.date | date: "%B %-d" }}</time></li>
+{%- endfor %}
+</ul>
+{%- endfor %}

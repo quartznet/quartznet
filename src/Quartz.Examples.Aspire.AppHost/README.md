@@ -3,7 +3,7 @@
 Declares the resources the example needs — a PostgreSQL server with a database on it, the Quartz.NET
 dashboard, and the worker that schedules against the database and dials in to the dashboard — and nothing
 else. The prose is
-[Running Quartz under Aspire](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/aspire.html);
+[Running Quartz under Aspire](https://www.quartz-scheduler.net/docs/4.x/integrations/aspire/);
 the worker half is [`Quartz.Examples.Aspire.Worker`](../Quartz.Examples.Aspire.Worker/README.md).
 
 ## Running it

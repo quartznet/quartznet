@@ -14,8 +14,7 @@ namespace Quartz.Documentation.Samples;
 /// renders on a package page.
 /// </summary>
 /// <remarks>
-/// Deliberately separate from the samples under <c>Packages</c>, which belong to the documentation pages:
-/// a readme is a shop window and wants the shortest thing that works, where a page wants the whole story.
+/// Deliberately separate from the samples of the documentation pages: a readme is a shop window and wants the shortest thing that works, where a page wants the whole story.
 /// Both are compiled here, so neither can outlive the API it names — and a broken sample on nuget.org is
 /// the first thing a new user meets.
 /// </remarks>
@@ -355,6 +354,44 @@ public static class PackageReadmeSamples
                 store.ConfigureStore(options => options.StoreJobDataAsStrings = true);
                 store.UseNewtonsoftJsonSerializer();
             }));
+
+            #endregion
+        }
+    }
+
+    public static class Aspire
+    {
+        public static void Registration(IHostApplicationBuilder builder)
+        {
+            #region sample_aspire_add_persistent_store
+
+            builder.AddQuartzPersistentStore("quartz");
+            builder.AddQuartz();
+            builder.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+
+            #endregion
+        }
+    }
+
+    public static class DashboardAgent
+    {
+        public static void Registration(HostApplicationBuilder builder)
+        {
+            #region sample_readme_dashboard_agent
+
+            builder.AddQuartz(q =>
+            {
+                q.UseDashboardAgent(agent =>
+                {
+                    agent.Endpoint = new Uri("https://ops.example.com/quartz/agents");
+                    agent.Token = builder.Configuration["Dashboard:AgentToken"];
+                    agent.Target = "worker-1";
+
+                    // Refused until said: an agent crosses a trust boundary, and a job type is a string
+                    // the dashboard sends.
+                    agent.IsJobTypeAllowed = name => name.StartsWith("Acme.Jobs.", StringComparison.Ordinal);
+                });
+            });
 
             #endregion
         }

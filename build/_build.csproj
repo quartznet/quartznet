@@ -29,8 +29,8 @@
 
     <!--
       The engine behind the DocsSnippets targets. The library, not the mdsnippets command line tool:
-      the tool's directory filter never scans a directory named 'packages', which is where the package
-      pages live. See build/Build.Docs.Snippets.cs.
+      the tool skips directories by name, such as 'packages', and says nothing about it. See
+      build/Build.Docs.Snippets.cs.
     -->
     <PackageReference Include="MarkdownSnippets" Version="31.0.0" />
 

@@ -1,0 +1,222 @@
+- label: Start
+  items:
+    - { label: "Overview", link: /docs/4.x/ }
+    - /docs/4.x/quick-start/
+    - /docs/4.x/concepts/
+    - { label: "Compare with others", link: /docs/4.x/comparison/ }
+    - { label: "Coming from Hangfire", link: /docs/4.x/from-hangfire/ }
+    - { label: "Coming from TickerQ", link: /docs/4.x/from-tickerq/ }
+    - /docs/4.x/faq/
+- label: Jobs
+  collapsed: true
+  items:
+    - /docs/4.x/jobs/
+    - /docs/4.x/jobs/data/
+    - { label: "Run on a schedule", link: /docs/4.x/jobs/recurring/ }
+    - /docs/4.x/jobs/run-once/
+    - { label: "Attributes", link: /docs/4.x/jobs/attributes/ }
+    - { label: "Delegates", link: /docs/4.x/jobs/delegates/ }
+    - { label: "Retries", link: /docs/4.x/jobs/retries/ }
+    - /docs/4.x/jobs/idempotency/
+    - /docs/4.x/jobs/stop/
+    - { label: "Timeouts", link: /docs/4.x/jobs/timeouts/ }
+    - /docs/4.x/jobs/execution-groups/
+    - { label: "Results", link: /docs/4.x/jobs/results/ }
+    - /docs/4.x/jobs/progress/
+    - { label: "Middleware", link: /docs/4.x/jobs/middleware/ }
+    - /docs/4.x/jobs/listeners/
+    - /docs/4.x/jobs/rename/
+    - { label: "Testing", link: /docs/4.x/jobs/testing/ }
+- label: Triggers
+  collapsed: true
+  items:
+    - /docs/4.x/triggers/
+    - /docs/4.x/triggers/simple/
+    - /docs/4.x/triggers/cron/
+    - { label: "Calendar-interval and daily", link: /docs/4.x/triggers/intervals/ }
+    - { label: "Recurrence rules", link: /docs/4.x/triggers/recurrence/ }
+    - { label: "Calendars", link: /docs/4.x/triggers/calendars/ }
+    - { label: "Time zones", link: /docs/4.x/triggers/time-zones/ }
+    - /docs/4.x/triggers/misfires/
+    - /docs/4.x/triggers/overlap/
+    - /docs/4.x/triggers/continuations/
+    - { label: "Reschedule and edit", link: /docs/4.x/triggers/reschedule/ }
+    - /docs/4.x/triggers/pause/
+    - { label: "Backfill", link: /docs/4.x/triggers/backfill/ }
+    - { label: "Query", link: /docs/4.x/triggers/query/ }
+- label: Configuration
+  collapsed: true
+  items:
+    - /docs/4.x/configuration/
+    - { label: "Run under a host", link: /docs/4.x/configuration/hosting/ }
+    - /docs/4.x/configuration/without-a-host/
+    - { label: "appsettings.json", link: /docs/4.x/configuration/json/ }
+    - { label: "Schedule files", link: /docs/4.x/configuration/schedule-files/ }
+    - /docs/4.x/configuration/restarts/
+    - { label: "Several schedulers", link: /docs/4.x/configuration/several-schedulers/ }
+    - { label: "Schedule only", link: /docs/4.x/configuration/schedule-only/ }
+    - /docs/4.x/configuration/time-provider/
+    - { label: "Trimmed and native AOT", link: /docs/4.x/configuration/native-aot/ }
+- label: Job stores
+  collapsed: true
+  items:
+    - /docs/4.x/stores/
+    - { label: "Set up a database", link: /docs/4.x/stores/database/ }
+    - { label: "Drivers and connections", link: /docs/4.x/stores/drivers/ }
+    - { label: "Your own transaction", link: /docs/4.x/stores/transactions/ }
+    - { label: "Serialization", link: /docs/4.x/stores/serialization/ }
+    - /docs/4.x/stores/schema/
+    - /docs/4.x/stores/ef-core/
+    - { label: "Weasel", link: /docs/4.x/stores/weasel/ }
+    - /docs/4.x/stores/redis-locks/
+- label: Tenants
+  collapsed: true
+  items:
+    - { label: "Choose a model", link: /docs/4.x/tenancy/ }
+    - /docs/4.x/tenancy/schedulers/
+    - /docs/4.x/tenancy/groups/
+    - { label: "Add at run time", link: /docs/4.x/tenancy/runtime/ }
+- label: Operations
+  collapsed: true
+  items:
+    - /docs/4.x/operations/
+    - { label: "Security", link: /docs/4.x/operations/security/ }
+    - label: Cluster
+      collapsed: true
+      items:
+        - { label: "Set up a cluster", link: /docs/4.x/operations/clustering/ }
+        - /docs/4.x/operations/node-ids/
+        - /docs/4.x/operations/failover/
+        - { label: "Cluster-wide limits", link: /docs/4.x/operations/cluster-limits/ }
+        - /docs/4.x/operations/routing/
+        - /docs/4.x/operations/node-affinity/
+        - { label: "External leader", link: /docs/4.x/operations/leader-election/ }
+        - /docs/4.x/operations/rolling-updates/
+    - label: Monitor
+      collapsed: true
+      items:
+        - /docs/4.x/operations/health/
+        - /docs/4.x/operations/telemetry/
+        - /docs/4.x/operations/history/
+        - /docs/4.x/operations/job-health/
+    - label: Run
+      collapsed: true
+      items:
+        - { label: "Start-up", link: /docs/4.x/operations/startup/ }
+        - /docs/4.x/operations/shutdown/
+        - /docs/4.x/operations/backup/
+    - label: Tune
+      collapsed: true
+      items:
+        - /docs/4.x/operations/sizing/
+        - /docs/4.x/operations/locking/
+        - /docs/4.x/operations/performance/
+    - label: Troubleshoot
+      collapsed: true
+      items:
+        - /docs/4.x/operations/diagnose/
+        - { label: "Stale locks", link: /docs/4.x/operations/stale-locks/ }
+        - { label: "Timeouts and retries", link: /docs/4.x/operations/timeouts/ }
+- label: Dashboard
+  collapsed: true
+  items:
+    - /docs/4.x/dashboard/
+    - { label: "Pages", link: /docs/4.x/dashboard/pages/ }
+    - /docs/4.x/dashboard/triage/
+    - /docs/4.x/dashboard/edit/
+    - { label: "History and timeline", link: /docs/4.x/dashboard/history/ }
+    - { label: "Remote schedulers", link: /docs/4.x/dashboard/remote/ }
+    - /docs/4.x/dashboard/database/
+    - { label: "Agent", link: /docs/4.x/dashboard/agent/ }
+    - { label: "Container", link: /docs/4.x/dashboard/host/ }
+    - { label: "Embed", link: /docs/4.x/dashboard/embed/ }
+- label: HTTP API and MCP
+  collapsed: true
+  items:
+    - /docs/4.x/http-api/
+    - /docs/4.x/http-api/routes/
+    - /docs/4.x/http-api/conventions/
+    - /docs/4.x/http-api/jobs-and-triggers/
+    - /docs/4.x/http-api/history/
+    - /docs/4.x/http-api/events/
+    - { label: "Other processes", link: /docs/4.x/http-api/targets/ }
+    - /docs/4.x/http-api/client/
+    - /docs/4.x/mcp/
+- label: Integrations
+  collapsed: true
+  items:
+    - /docs/4.x/integrations/aspire/
+    - /docs/4.x/integrations/aspire/settings/
+    - { label: "Aspire dashboard hosting", link: /docs/4.x/integrations/aspire/dashboard/ }
+    - /docs/4.x/integrations/wolverine/
+    - /docs/4.x/integrations/quartz-jobs/
+    - /docs/4.x/integrations/plugins/
+    - /docs/4.x/integrations/community/
+- label: Reference
+  collapsed: true
+  items:
+    - { label: "API reference", link: /docs/4.x/api/ }
+    - /docs/4.x/reference/packages/
+    - /docs/4.x/reference/configuration/
+    - /docs/4.x/reference/configuration/database/
+    - { label: "Property keys", link: /docs/4.x/reference/property-keys/ }
+    - /docs/4.x/reference/cron/
+    - { label: "Cron dialects", link: /docs/4.x/reference/cron-dialects/ }
+    - { label: "Diagnostics", link: /docs/4.x/reference/diagnostics/ }
+    - /docs/4.x/reference/log-events/
+- label: Extend
+  collapsed: true
+  items:
+    - /docs/4.x/extend/
+    - { label: "Quartz in a library", link: /docs/4.x/extend/libraries/ }
+    - /docs/4.x/extend/plugins/
+    - /docs/4.x/extend/job-store/
+    - /docs/4.x/extend/history-store/
+    - /docs/4.x/extend/database/
+    - /docs/4.x/extend/trigger-type/
+    - /docs/4.x/extend/lock-handler/
+- label: Upgrade
+  collapsed: true
+  items:
+    - /docs/4.x/upgrade/
+    - label: From 3.x
+      collapsed: true
+      items:
+        - /docs/4.x/upgrade/packages/
+        - /docs/4.x/upgrade/database/
+        - { label: "Silent changes", link: /docs/4.x/upgrade/behavior/ }
+        - /docs/4.x/upgrade/cron/
+        - /docs/4.x/upgrade/configuration/
+        - /docs/4.x/upgrade/jobs/
+        - /docs/4.x/upgrade/schedules/
+        - /docs/4.x/upgrade/scheduler/
+        - /docs/4.x/upgrade/listeners/
+        - /docs/4.x/upgrade/job-stores/
+        - /docs/4.x/upgrade/http-api/
+        - /docs/4.x/upgrade/serialization/
+        - /docs/4.x/upgrade/telemetry/
+        - { label: "F# projects", link: /docs/4.x/upgrade/fsharp/ }
+        - /docs/4.x/upgrade/binary-job-data/
+        - { label: "Side by side with 3.x", link: /docs/4.x/upgrade/rolling-from-3x/ }
+        - /docs/4.x/upgrade/names/
+    - label: Between 4.x releases
+      collapsed: true
+      items:
+        - /docs/4.x/upgrade/releases/
+        - /docs/4.x/upgrade/4.11/
+        - /docs/4.x/upgrade/4.10/
+        - /docs/4.x/upgrade/4.9/
+        - /docs/4.x/upgrade/4.8/
+        - /docs/4.x/upgrade/4.7/
+        - /docs/4.x/upgrade/4.6/
+        - /docs/4.x/upgrade/4.5/
+        - /docs/4.x/upgrade/4.4/
+        - /docs/4.x/upgrade/4.3/
+        - /docs/4.x/upgrade/4.2/
+        - /docs/4.x/upgrade/4.1/
+    - label: Database schema
+      collapsed: true
+      items:
+        - { label: "Schema changes", link: /docs/4.x/upgrade/schema/ }
+        - { label: "From 3.x", link: /docs/4.x/upgrade/schema/from-3x/ }
+        - { label: "In 4.x releases", link: /docs/4.x/upgrade/schema/4x-releases/ }

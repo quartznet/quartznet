@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Documentation
-    url: https://www.quartz-scheduler.net/documentation/index.html
+    url: https://www.quartz-scheduler.net/docs/4.x/
     about: Read the docs first — many questions are answered there.
   - name: GitHub Discussions
     url: https://github.com/quartznet/quartznet/discussions

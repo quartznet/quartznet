@@ -70,9 +70,11 @@ Each is in brief here and in full in the document named.
 - **A 4.x patch is additive**, its baseline diff additions only, and a member added to a public interface
   lands as a default interface member (api-decisions.md, "Promises 4.0 makes").
 - **Never hand-edit a public API baseline** (`PublicApiTest_*.verified.txt`). Review the diff, accept it,
-  and carry it into `docs/documentation/quartz-4.x/migration-guide.md` (documentation.md).
-- **`docs/documentation/quartz-3.x/` keeps the old names.** Only `quartz-4.x/` is updated
-  (documentation.md).
+  and add its rows to `docs/_content/docs/4.x/upgrade/4.N.md`, the page of the release in work (documentation.md).
+- **The documentation site has a folder per version**, `docs/_content/docs/<version>/`. A page speaks about its own
+  version only: `4.x/` is updated, `3.x/` keeps the old names, and a moved page leaves a redirect (documentation.md).
+- **A documentation page leads with the preferred way and leaves out what changes nothing for the reader.** Defaults,
+  limits, warnings, security notes and breaking changes always stay (`CONTRIBUTING.md`, "Writing style").
 - **C# in a documentation page is generated** from `src/Quartz.Documentation.Samples` by
   `dotnet fallout DocsSnippets`, never typed (documentation.md).
 - **Database migrations are generated** from `build/Build.DatabaseMigrations.Scripts.cs` by

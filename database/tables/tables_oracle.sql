@@ -222,7 +222,7 @@ CREATE TABLE qrtz_locks
     CONSTRAINT QRTZ_LOCKS_PK PRIMARY KEY (SCHED_NAME,LOCK_NAME)
 );
 
--- The three execution history tables. Optional: only a store configured with
+-- The four execution history tables. Optional: only a store configured with
 -- UsePersistentStore(s => s.UseExecutionHistory()) reads or writes them, and nothing else in
 -- this schema references them. ERROR_MESSAGE, SUMMARY, LAST_SUMMARY and LAST_FAILURE_MESSAGE are
 -- four times the width of the other dialects' because VARCHAR2 counts bytes: the store truncates

@@ -6,7 +6,7 @@
     Since Wolverine 6.34 both libraries can say "every weekday at 03:00" (JasperFx/wolverine#4307), so
     what this project shows is the two side by side — part 7 is Wolverine's own schedule, part 1 the
     Quartz trigger — and the five ways the two runtimes are wired together. The accompanying page is
-    docs/documentation/quartz-4.x/how-tos/wolverine.md. It is in Quartz.slnx so that `Compile` fails
+    docs/_content/docs/4.x/integrations/wolverine.md. It is in Quartz.slnx so that `Compile` fails
     the moment a call this page teaches stops compiling — which is the only reason an example project
     exists.
 

@@ -2,7 +2,7 @@
 
 The smallest realistic hosted scheduler: a `Microsoft.NET.Sdk.Worker` project that registers Quartz
 with `builder.AddQuartz(...)`, runs it as an `IHostedService`, and logs through Serilog. It is what
-[Hosted Services Integration](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/hosted-services-integration.html)
+[Hosted Services Integration](https://www.quartz-scheduler.net/docs/4.x/configuration/hosting/)
 describes, as a project you can run.
 
 ## Running it
@@ -31,7 +31,7 @@ and `AddJob` plus `AddTrigger` for a job whose triggers are declared separately.
 ## Putting it on a dashboard
 
 The worker can dial the dashboard `Quartz.Examples.AspNetCore` serves, with
-[Quartz.Dashboard.Agent](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard-agent.html).
+[Quartz.Dashboard.Agent](https://www.quartz-scheduler.net/docs/4.x/dashboard/agent/).
 Start that example, then:
 
 ```shell

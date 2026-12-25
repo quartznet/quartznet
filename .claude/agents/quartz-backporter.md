@@ -20,8 +20,8 @@ or pull request, the target branch (`3.x` unless it says otherwise) and the issu
    disk. It governs this tree.
 3. Read `maintainers/branches-and-releases.md` from `main` with
    `git show origin/main:maintainers/branches-and-releases.md`. It has the porting map and what a port to
-   `3.x` meets. The map is `main`'s `docs/documentation/quartz-4.x/migration-guide.md`: when a name does
-   not build, look it up in the appendix before assuming the feature is missing.
+   `3.x` meets. The map is `main`'s `docs/_content/docs/4.x/upgrade/`: when a name does
+   not build, look it up in `names.md` there before assuming the feature is missing.
 
 ## Port
 
@@ -29,7 +29,7 @@ or pull request, the target branch (`3.x` unless it says otherwise) and the issu
   Expected values stay the same; only signatures and APIs move.
 - **Apply the fix** with `git cherry-pick -n <sha>` or by hand. Keep the product change as close to the
   source commit as the target allows. List every adaptation and its reason.
-- **Leave out what the target lacks**: `main`-only files, the `docs/` tree, `migration-guide.md` entries,
+- **Leave out what the target lacks**: `main`-only files, the `docs/` tree, `upgrade/` entries,
   and baselines for APIs `3.x` does not have. A migration both branches run stays byte-identical
   (`maintainers/persistence.md`).
 - Write shared code so it passes `main`'s stricter analyzers, so both branches can keep identical

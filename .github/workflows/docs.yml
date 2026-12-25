@@ -5,16 +5,16 @@ on:
       - main
     paths:
       - 'docs/**'
-      - 'package.json'
-      - 'package-lock.json'
       - '**/docs*.yml'
-      # the docfx project the API reference is generated from
-      - 'apidoc/**'
-      # the compiled samples the documentation shows, and the target that injects them
+      # the pinned Douze that builds the site
+      - '.config/dotnet-tools.json'
+      # the compiled samples the pages show, and the targets that inject them and build the site
       - 'src/Quartz.Documentation.Samples/**'
       - 'build/**'
-      # the snapshots the log event catalogue page is generated from
+      # the snapshots the log event table is generated from
       - 'src/*/Verify/LogEventCatalogTest_*.verified.txt'
+      # a change of the public API is a change of the API reference
+      - 'src/*/Verify/PublicApiTest_*.verified.txt'
 permissions:
   contents: read
 
@@ -33,6 +33,9 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v7
+        with:
+          # The date at the end of each page is the one of its last commit.
+          fetch-depth: 0
 
       - name: 'Setup: .NET SDK'
         uses: actions/setup-dotnet@v6
@@ -45,56 +48,37 @@ jobs:
       - name: 'Restore: dotnet tools'
         run: dotnet tool restore
 
-      # The site is never published from markdown that disagrees with the samples it shows.
-      - name: Verify documentation snippets
-        run: dotnet fallout VerifyDocsSnippets
+      # The compiler that shows types and errors on the C# samples, 150 MB, and the results of its last run.
+      - name: 'Cache: Douze'
+        uses: actions/cache@v6
+        with:
+          path: docs/.douze
+          key: douze-${{ runner.os }}-${{ hashFiles('.config/dotnet-tools.json', 'docs/douze.yml') }}-${{ github.sha }}
+          restore-keys: |
+            douze-${{ runner.os }}-${{ hashFiles('.config/dotnet-tools.json', 'docs/douze.yml') }}-
 
-      # Nor from a log event catalogue that disagrees with what the packages emit.
-      - name: Verify the log event catalogue
-        run: dotnet fallout VerifyDocsLogEvents
+      # The site is never published from markdown that disagrees with the samples it shows, nor from a log event
+      # table that disagrees with what the packages emit.
+      - name: Verify the generated parts of the pages
+        run: dotnet fallout VerifyDocsSnippets VerifyDocsLogEvents
 
-      # --ignore-scripts blocks the lifecycle scripts of every dependency. patch-package is ours, and
-      # package.json's postinstall is the only one this repository actually wants, so it is run as its
-      # own step. `npm run apply-patches`, not npx: npm run executes the copy npm ci just installed at
-      # the version package-lock.json pins, where npx is free to fetch an unpinned one from the registry
-      # and run its lifecycle scripts. package.json keeps postinstall as well, for contributors who run a
-      # plain npm ci and should not have to know about this step at all.
-      - name: Install
-        run: npm ci --ignore-scripts
-
-      - name: Apply dependency patches
-        run: npm run apply-patches
-
+      # Fails on a broken link, anchor or API name, on a sample that does not parse, and on any warning.
       - name: Build
-        run: npm run docs:build
-
-      # The API reference, generated with docfx from the XML documentation comments of the ten shipped
-      # packages and written into docs/.vuepress/dist/apidoc/4.x — inside the site the next step
-      # deploys, so /apidoc/4.x/ is published with the rest of it. It runs after the VuePress build
-      # rather than before it because nothing may wipe the directory afterwards. A malformed doc
-      # comment fails this step; the pull request leg runs the same target for that reason.
-      - name: Build the API reference
-        run: dotnet fallout ApiDoc
-
-      # A broken link is a property of the site as a whole, and the pull request leg only ever sees the
-      # pages one change touched: a heading renamed on one page 404s every fragment that pointed at it
-      # from a page that change did not include. This is the whole-site run, and it is the last gate
-      # before the deploy. The checker's own control - docs:check-links-test - stays on the pull request
-      # leg, which is where a change to the checker is reviewed.
-      - name: Check links and anchors
-        run: npm run docs:check-links
+        run: dotnet fallout Docs
 
       # The published branch is this build and nothing else: one commit with no parent, so a file deleted
       # here stops being served. A deploy committed on top of an old quartznet.github.io commit serves
-      # whatever that commit holds as well. CNAME, which keeps the custom domain, and ads.txt come from
-      # docs/.vuepress/public like every other file at the site's root. master is quartznet.github.io's
-      # branch, the one its Pages setting publishes, not a branch of this repository.
+      # whatever that commit holds as well. CNAME, which keeps the custom domain, comes from docs/_content
+      # like every other file at the site's root. .nojekyll has GitHub serve the files as they are: Jekyll
+      # would turn the Markdown copy of each page into a page. master is quartznet.github.io's branch, the
+      # one its Pages setting publishes, not a branch of this repository.
       - name: Deploy
-        working-directory: ./docs/.vuepress/dist
+        working-directory: ./docs/_site
         run: |
+          touch .nojekyll
           git init .
           git config --global user.name "Quartz.NET"
           git config --global user.email "quartznet@quartz-scheduler.net"
           git add .
-          git commit -m "Deploy Documentation"
+          git commit --quiet -m "Deploy Documentation"
           git push --force https://${{secrets.DOC_DEPLOY_KEY}}:x-oauth-basic@github.com/quartznet/quartznet.github.io.git HEAD:master

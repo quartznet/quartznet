@@ -1,0 +1,35 @@
+---
+title: Quartz.NET
+permalink: /llms.txt
+layout: none
+---
+# Quartz.NET
+
+> Quartz.NET is an open source job scheduler for .NET: cron, calendar and interval schedules, retries, misfire handling, job stores in memory or in a database, clustering, a dashboard, and an HTTP API.
+
+Which version to read: Quartz.NET 4.x for .NET 10 and later. Quartz.NET 3.x, which is maintained too, for .NET Framework 4.6.2 and later, .NET 8 and 9, and .NET Standard 2.0, or when the project references a 3.x package. The two differ, and much code on the web is for 3.x. In 4.x:
+
+- `IJob.Execute(IJobExecutionContext context, CancellationToken cancellationToken)` returns `ValueTask`.
+- Dependency injection and hosting are in the `Quartz` package: `builder.AddQuartz(…)` and `builder.AddQuartzHostedService(…)` on the application builder. `Quartz.Extensions.DependencyInjection` and `Quartz.Extensions.Hosting` are not needed.
+- There is no `StdSchedulerFactory` to configure with properties. Without a host, use `QuartzSchedulerBuilder`.
+
+Every address below is Markdown. The same address without `index.html.md` is the web page.
+{%- comment %} `raw`: the steps of the navigation render this file too, with HTML encoding, and both results must be the same. {% endcomment %}
+{%- assign pages = collections.all %}
+{%- for section in sidebars["4.x"] %}
+
+## {{ section.label | raw }}
+{% assign leaves = section.items | nav_flatten -%}
+{%- for leaf in leaves %}
+  {%- assign file = leaf.link | append: "index.html" -%}
+  {%- assign page = pages | where: "url", file | first -%}
+  {%- if page %}
+- [{{ page.data.title | raw }}]({{ file | append: ".md" | absolute_url }}): {{ page.data.description | raw }}
+  {%- endif -%}
+{%- endfor -%}
+{%- endfor %}
+
+## Optional
+
+- [Documentation of 3.x]({{ "/docs/3.x/index.html.md" | absolute_url }}): the previous version, still maintained
+- [API reference of 4.x]({{ "/docs/4.x/api/" | absolute_url }}): every public type (HTML)

@@ -323,7 +323,7 @@ function write(relative, content) {
     written.push(relative)
 }
 
-const docs = 'docs/.vuepress/public'
+const docs = 'docs/_content'
 
 // The SVGs, which are committed beside what they render to.
 write(`${docs}/favicon.svg`, markFile)
@@ -362,7 +362,9 @@ try {
     write(`${docs}/icon-512.png`, await browser.render(tileSvg(512, HOME_SCREEN), 512, 512))
 
     write('brand/github-avatar.png', await browser.render(tileSvg(500, AVATAR), 500, 500))
-    write('brand/github-social-preview.png', await browser.render(socialSvg(), 1280, 640))
+    const social = await browser.render(socialSvg(), 1280, 640)
+    write('brand/github-social-preview.png', social)
+    write(`${docs}/social-preview.png`, social)
 } finally {
     await browser.close()
 }

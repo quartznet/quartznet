@@ -33,4 +33,4 @@ Quartz.NET — thanks to Jaedyn for building it.
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/weasel.html>
+<https://www.quartz-scheduler.net/docs/4.x/stores/weasel/>

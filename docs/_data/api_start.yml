@@ -1,0 +1,84 @@
+# The start page of each API reference: the types most readers look for, and what each namespace is for.
+# A `link` is the folder of a type below /docs/<version>/api/.
+"4.x":
+  intro: >-
+    Every public type of the Quartz.NET packages, from the comments in their source. To learn how to use them,
+    start with the <a href="/docs/4.x/quick-start/">quick start</a>.
+  groups:
+    - title: Write a job
+      types:
+        - { name: IJob, link: quartz.ijob, text: The interface your job implements. }
+        - { name: "IJob<TInput>", link: quartz.ijob-1, text: A job with typed input. }
+        - { name: IJobExecutionContext, link: quartz.ijobexecutioncontext, text: "What a run knows: its trigger, times and data." }
+        - { name: JobDataMap, link: quartz.jobdatamap, text: Values stored with a job or a trigger. }
+    - title: Schedule it
+      types:
+        - { name: IScheduler, link: quartz.ischeduler, text: "Schedules, pauses and triggers jobs." }
+        - { name: JobBuilder, link: quartz.jobbuilder, text: Describes a job. }
+        - { name: TriggerBuilder, link: quartz.triggerbuilder, text: Describes when it runs. }
+        - { name: CronExpression, link: quartz.cronexpression, text: Parses and evaluates cron. }
+    - title: Set up the scheduler
+      types:
+        - { name: IQuartzBuilder, link: quartz.iquartzbuilder, text: What AddQuartz gives you to configure. }
+        - { name: QuartzSchedulerBuilder, link: quartz.quartzschedulerbuilder, text: A scheduler without a host. }
+        - { name: AdoJobStoreOptions, link: quartz.adojobstoreoptions, text: Options of the database store. }
+        - { name: ClusteringOptions, link: quartz.clusteringoptions, text: Options of a cluster. }
+    - title: Extend it
+      types:
+        - { name: IJobListener, link: quartz.ijoblistener, text: Runs before and after each job. }
+        - { name: ITriggerListener, link: quartz.itriggerlistener, text: Runs when a trigger fires. }
+        - { name: IJobStore, link: quartz.extensibility.ijobstore, text: Keeps jobs and triggers. }
+        - { name: ISchedulerPlugin, link: quartz.extensibility.ischedulerplugin, text: Starts and stops with the scheduler. }
+  namespaces:
+    Quartz: Jobs, triggers, the scheduler and its configuration. Most applications need only this one.
+    Quartz.Extensibility: Interfaces to replace or extend parts of the scheduler.
+    Quartz.Listeners: Base classes and helpers for listeners.
+    Quartz.Diagnostics: Names of the traces, metrics and tags.
+    Quartz.Jobs: Ready-made jobs.
+    Quartz.Impl: The implementation of the scheduler.
+    Quartz.Impl.AdoJobStore: The database store and its dialects.
+    Quartz.Impl.AdoJobStore.Common: Database drivers.
+    Quartz.Impl.Calendar: Calendars that exclude times.
+    Quartz.Impl.Triggers: The trigger types.
+    Quartz.Plugins.History: Log messages for jobs and triggers.
+    Quartz.Plugins.Json: Schedules from JSON files.
+    Quartz.Plugins.Xml: Schedules from XML files.
+    Quartz.Extensions.Redis: Cluster locks in Redis.
+    Quartz.Dashboard.Hubs: Live events of the dashboard.
+    Quartz.Dashboard.Plugins: Plugins that feed the dashboard.
+    Quartz.Dashboard.Services: Data and services of the dashboard.
+    Quartz.Serialization.SystemTextJson: Job data with System.Text.Json.
+    Quartz.Serialization.SystemTextJson.Calendars: JSON for calendars.
+    Quartz.Serialization.SystemTextJson.Triggers: JSON for triggers.
+    Quartz.Serialization.Newtonsoft: Job data with Newtonsoft.Json.
+    Quartz.Serialization.Newtonsoft.Calendars: JSON for calendars.
+    Quartz.Serialization.Newtonsoft.Triggers: JSON for triggers.
+    Aspire.Hosting: Adds the dashboard to an Aspire app host.
+    Aspire.Hosting.ApplicationModel: The dashboard as an Aspire resource.
+"3.x":
+  intro: >-
+    Every public type of the released Quartz.NET 3.x packages, from the comments in their source. To learn how to use
+    them, start with the <a href="/docs/3.x/quick-start/">quick start</a>.
+  groups:
+    - title: Write a job
+      types:
+        - { name: IJob, link: quartz.ijob, text: The interface your job implements. }
+        - { name: IJobExecutionContext, link: quartz.ijobexecutioncontext, text: "What a run knows: its trigger, times and data." }
+        - { name: JobDataMap, link: quartz.jobdatamap, text: Values stored with a job or a trigger. }
+    - title: Schedule it
+      types:
+        - { name: IScheduler, link: quartz.ischeduler, text: "Schedules, pauses and triggers jobs." }
+        - { name: JobBuilder, link: quartz.jobbuilder, text: Describes a job. }
+        - { name: TriggerBuilder, link: quartz.triggerbuilder, text: Describes when it runs. }
+        - { name: CronExpression, link: quartz.cronexpression, text: Parses and evaluates cron. }
+    - title: Set up the scheduler
+      types:
+        - { name: IServiceCollectionQuartzConfigurator, link: quartz.iservicecollectionquartzconfigurator, text: What AddQuartz gives you to configure. }
+        - { name: SchedulerBuilder, link: quartz.schedulerbuilder, text: A scheduler without a container. }
+        - { name: StdSchedulerFactory, link: quartz.impl.stdschedulerfactory, text: A scheduler from properties. }
+    - title: Extend it
+      types:
+        - { name: IJobListener, link: quartz.ijoblistener, text: Runs before and after each job. }
+        - { name: ITriggerListener, link: quartz.itriggerlistener, text: Runs when a trigger fires. }
+        - { name: IJobStore, link: quartz.spi.ijobstore, text: Keeps jobs and triggers. }
+        - { name: ISchedulerPlugin, link: quartz.spi.ischedulerplugin, text: Starts and stops with the scheduler. }

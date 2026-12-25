@@ -6,7 +6,7 @@ message bus. Since Wolverine 6.34
 a message on a cron expression, so the two are shown side by side — part 7 registers a Wolverine
 schedule, part 1 a Quartz trigger — along with the five ways the two runtimes are wired together. The
 prose that goes with it is
-[Quartz.NET with Wolverine](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/wolverine.html).
+[Quartz.NET with Wolverine](https://www.quartz-scheduler.net/docs/4.x/integrations/wolverine/).
 
 Every C# block on that page is copied from this project and checked against it by
 `WolverineHowToTest`, so the page cannot drift from code that compiles.

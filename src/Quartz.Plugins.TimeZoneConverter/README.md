@@ -35,4 +35,4 @@ ship, along with the `quartz.plugin.timeZoneConverter.type` key that named it.
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/timezoneconverter-integration.html>
+<https://www.quartz-scheduler.net/docs/4.x/triggers/time-zones/>

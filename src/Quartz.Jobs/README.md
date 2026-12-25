@@ -47,4 +47,4 @@ warning.
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/quartz-jobs.html>
+<https://www.quartz-scheduler.net/docs/4.x/integrations/quartz-jobs/>

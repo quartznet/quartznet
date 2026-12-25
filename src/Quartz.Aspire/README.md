@@ -121,10 +121,10 @@ database.
 ## Documentation
 
 Every setting, the provider-inference table and the connection ladder in full:
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/aspire.html>
+<https://www.quartz-scheduler.net/docs/4.x/integrations/aspire/>
 
 The AppHost beside this worker, the health probe, the schema and the dashboard:
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/aspire.html>
+<https://www.quartz-scheduler.net/docs/4.x/integrations/aspire/>
 
 The Quartz.NET dashboard as an AppHost resource is
 [Quartz.Aspire.Hosting](https://www.nuget.org/packages/Quartz.Aspire.Hosting).

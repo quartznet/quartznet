@@ -1,0 +1,16 @@
+{%- comment -%}
+  The 4.x API without the dashboard's Razor components: the compiler makes a public class of every .razor file, but they
+  are its pages and not something to call. PublicApiTest leaves them out for the same reason.
+{%- endcomment -%}
+{
+"url": {{ api4_all.url | json }},
+"assemblies": {{ api4_all.assemblies | json }},
+"namespaces": [
+{%- assign first = true -%}
+{%- for ns in api4_all.namespaces -%}
+{%- if ns.name == "Quartz.Dashboard" or ns.name contains "Quartz.Dashboard.Components" -%}{%- continue -%}{%- endif -%}
+{%- unless first -%},{%- endunless -%}{%- assign first = false -%}
+{{ ns | json }}
+{%- endfor -%}
+]
+}

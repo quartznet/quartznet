@@ -213,7 +213,7 @@ CREATE TABLE qrtz_locks
     PRIMARY KEY (sched_name, lock_name)
 );
 
--- The three execution history tables. Optional: only a store configured with
+-- The four execution history tables. Optional: only a store configured with
 -- UsePersistentStore(s => s.UseExecutionHistory()) reads or writes them, and nothing else in
 -- this schema references them.
 CREATE TABLE qrtz_execution_history

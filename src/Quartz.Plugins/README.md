@@ -51,4 +51,4 @@ as JSON.
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/quartz-plugins.html>
+<https://www.quartz-scheduler.net/docs/4.x/integrations/plugins/>

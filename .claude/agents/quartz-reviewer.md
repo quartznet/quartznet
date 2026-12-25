@@ -30,14 +30,15 @@ the scratchpad, only to prove or disprove a specific finding.
    on the base in a scratch worktree only when they leave a doubt. Call out by file and line: a test with no
    assertion, a `Task.Delay` standing in for a wait condition, a swallowed exception, an `[Ignore]` with no
    reason, NUnit `Assert` in new code, or a loosened assertion.
-3. **Public API.** Does the baseline diff match the intent, with a `migration-guide.md` entry in the same
-   pull request? Check `ValueTask`, a trailing `CancellationToken cancellationToken = default`, no `Async`
+3. **Public API.** Does the baseline diff match the intent, with its rows on the newest `upgrade/4.N.md` page in
+   the same pull request? Check `ValueTask`, a trailing `CancellationToken cancellationToken = default`, no `Async`
    suffix, concrete collections out and abstractions in, and visibility as narrow as it can be. An
    interface addition is a default interface member, declared on every forwarder. On a patch branch the
    diff is additions only. Is a decision in `maintainers/api-decisions.md` being reopened?
 4. **Repository rules.** Generated files are regenerated, never hand-edited: migrations, workflows,
-   snippets, the log-event page, baselines. A migration ships every dialect and its `schema-changes.md`
-   section. `quartz-3.x/` docs keep the old names. Pages follow `CONTRIBUTING.md`'s "Writing style". No
+   snippets, the log-event page, baselines. A migration ships every dialect and its section on
+   `upgrade/schema/4x-releases.md`. The 3.x docs keep the old names. A page leads with the preferred way and follows
+   `CONTRIBUTING.md`'s "Writing style"; a moved page has a redirect. No
    new trim or AOT warning.
 5. **Coverage.** Do new product lines reach a unit project (`maintainers/testing.md`)?
 6. **The other branch.** Does the bug exist on `3.x` too? Name the port it needs, or say it needs none.

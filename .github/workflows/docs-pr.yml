@@ -5,23 +5,20 @@ on:
       - main
     paths:
       - 'docs/**'
-      - 'package.json'
-      - 'package-lock.json'
       - '**/docs*.yml'
-      # the markdown lint's rules, and the trees it is scoped to
-      - '.markdownlint.jsonc'
-      - '.markdownlint-cli2.jsonc'
-      # the docfx project the API reference is generated from
-      - 'apidoc/**'
-      # the compiled samples the documentation shows, and the target that injects them
+      # the pinned Douze that builds the site
+      - '.config/dotnet-tools.json'
+      # the compiled samples the pages show, and the targets that inject them and build the site
       - 'src/Quartz.Documentation.Samples/**'
       - 'build/**'
       # the package readmes carry the same snippet markers, so they go stale the same way. Only the
       # pull request job: they are not site content, so a readme alone must not trigger a deploy that
       # would then find nothing to commit.
       - 'src/*/README.md'
-      # the snapshots the log event catalogue page is generated from
+      # the snapshots the log event table is generated from
       - 'src/*/Verify/LogEventCatalogTest_*.verified.txt'
+      # a page that links to a type fails when the type is renamed
+      - 'src/*/Verify/PublicApiTest_*.verified.txt'
 permissions:
   contents: read
 jobs:
@@ -31,6 +28,9 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v7
+        with:
+          # The date at the end of each page is the one of its last commit.
+          fetch-depth: 0
 
       - name: 'Setup: .NET SDK'
         uses: actions/setup-dotnet@v6
@@ -43,51 +43,23 @@ jobs:
       - name: 'Restore: dotnet tools'
         run: dotnet tool restore
 
-      # Its own step, and its own line, so the target's exit code is the step's result. It fails when a
-      # page names a snippet that no longer exists, when a marker was left empty, and when the committed
-      # markdown no longer matches the samples — the last of which the author fixes with
-      # 'dotnet fallout DocsSnippets'. Nothing regenerates the documentation behind the author's back.
-      - name: Verify documentation snippets
-        run: dotnet fallout VerifyDocsSnippets
+      # The compiler that shows types and errors on the C# samples, 150 MB, and the results of its last run.
+      - name: 'Cache: Douze'
+        uses: actions/cache@v6
+        with:
+          path: docs/.douze
+          key: douze-${{ runner.os }}-${{ hashFiles('.config/dotnet-tools.json', 'docs/douze.yml') }}-${{ github.sha }}
+          restore-keys: |
+            douze-${{ runner.os }}-${{ hashFiles('.config/dotnet-tools.json', 'docs/douze.yml') }}-
 
-      # The log event catalogue page is generated from the snapshots the log catalogue tests keep, so it
-      # goes stale the moment an event is added, renumbered or reworded. Fixed with
-      # 'dotnet fallout DocsLogEvents'.
-      - name: Verify the log event catalogue
-        run: dotnet fallout VerifyDocsLogEvents
+      # A step of its own, so the targets' exit code is the step's result. It fails when a page names a
+      # snippet that no longer exists, when a marker was left empty, and when the committed markdown no
+      # longer matches the samples or the log event snapshots. 'dotnet fallout DocsSnippets DocsLogEvents'
+      # fixes the last two. Nothing regenerates the documentation behind the author's back.
+      - name: Verify the generated parts of the pages
+        run: dotnet fallout VerifyDocsSnippets VerifyDocsLogEvents
 
-      # --ignore-scripts blocks the lifecycle scripts of every dependency. patch-package is ours, and
-      # package.json's postinstall is the only one this repository actually wants, so it is run as its
-      # own step. `npm run apply-patches`, not npx: npm run executes the copy npm ci just installed at
-      # the version package-lock.json pins, where npx is free to fetch an unpinned one from the registry
-      # and run its lifecycle scripts. package.json keeps postinstall as well, for contributors who run a
-      # plain npm ci and should not have to know about this step at all.
-      - name: Install
-        run: npm ci --ignore-scripts
-
-      - name: Apply dependency patches
-        run: npm run apply-patches
-
+      # The build the deploy runs. It fails on a broken link, anchor or API name, on a sample that does not
+      # parse, and on any warning.
       - name: Build
-        run: npm run docs:build
-
-      # The same target the deploy runs, for the same reason the snippet check runs here: the site is
-      # never published from a reference that does not generate. A doc comment whose <param> names a
-      # parameter that is gone, or an <see cref> that resolves nowhere, fails this step. It only sees
-      # a pull request that touches one of the paths above, so a doc comment broken by a change to
-      # src/ alone is caught by the next run rather than by its own pull request.
-      - name: Build the API reference
-        run: dotnet fallout ApiDoc
-
-      # markdownlint's MD051 cannot check fragments against a VuePress slugger, so it is off;
-      # this is the replacement. See the note in .markdownlint.jsonc.
-      - name: Test the link checker
-        run: npm run docs:check-links-test
-
-      - name: Check links and anchors
-        run: npm run docs:check-links
-
-      # The maintained pages only — .markdownlint-cli2.jsonc says which three trees are frozen and
-      # why. 'npm run docs:lint-fix' fixes most of what this reports.
-      - name: Lint markdown
-        run: npm run docs:lint
+        run: dotnet fallout Docs

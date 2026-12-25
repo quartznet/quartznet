@@ -196,8 +196,8 @@ public sealed class QuartzHttpApiOptions
     /// <para>
     /// A refused name is <c>403</c> with problem details naming the type the request asked for and
     /// nothing else — it is the caller's own input, so it gives nothing away. The refusal is per request
-    /// rather than per job, so <c>schedule-jobs</c> stores none of its batch when one job in it names a
-    /// type that is not allowed.
+    /// rather than per job, so <c>triggers/schedule-multiple</c> stores none of its batch when one job in
+    /// it names a type that is not allowed.
     /// </para>
     /// <para>
     /// It is one predicate for the process, like everything else here, so it cannot say that one

@@ -1,0 +1,39 @@
+---
+layout: theme/base.html
+---
+{%- assign language = lang | default: theme.lang | default: "en" -%}
+{%- assign text = theme_text[language] -%}
+{%- assign en = theme_text.default -%}
+{%- assign outline_html = toc | toc: max-depth: 3 -%}
+{%- assign line = page_versions[url].version.name -%}{%- assign here = url | replace: "index.html", "" -%}
+{%- if line == "3.x" -%}{%- assign ref = api3 -%}{%- else -%}{%- assign ref = api4 -%}{%- endif -%}
+<div class="shell shell--api">
+  <div class="sidebar" id="theme:menu">
+    <nav aria-label="Quartz.NET {{ line }} API">
+      <ul>
+        <li><a href="{{ ref.url }}"{% if here == ref.url %} aria-current="page"{% endif %}>Quartz.NET {{ line }} API</a></li>
+      {%- comment %} Quartz first, then what the packages add to other namespaces {% endcomment %}
+      {%- for own in (1..2) %}{% for ns in ref.namespaces %}
+        {%- assign ours = 2 -%}{%- assign root = ns.name | split: "." | first -%}{%- if root == "Quartz" -%}{%- assign ours = 1 -%}{%- endif -%}
+        {%- if ours != own -%}{%- continue -%}{%- endif -%}
+        {%- assign open = false -%}{%- if item.namespace == ns.name or item.name == ns.name -%}{%- assign open = true -%}{%- endif %}
+        <li><a href="{{ ns.url }}"{% if here == ns.url %} aria-current="page"{% endif %}>{{ ns.name | replace: ".", ".<wbr>" | raw }}</a>
+        {%- if open %}
+          <ul>{% for type in ns.types %}<li><a href="{{ type.url }}"{% if here == type.url %} aria-current="page"{% endif %}>{{ type.displayName }}</a></li>{% endfor %}</ul>
+        {%- endif %}</li>
+      {%- endfor %}{% endfor %}
+      </ul>
+    </nav>
+  </div>
+  <main class="doc" id="theme:content" tabindex="-1">
+    <article data-search-body><div class="prose">
+{{ content | raw }}
+    </div></article>
+  </main>
+  {%- if outline_html != blank %}
+  <nav class="outline" aria-labelledby="theme:outline">
+    <p id="theme:outline">{{ text.outline | default: en.outline }}</p>
+    {{ outline_html | raw }}
+  </nav>
+  {%- endif %}
+</div>

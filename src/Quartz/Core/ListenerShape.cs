@@ -34,7 +34,7 @@ namespace Quartz.Core;
 /// </remarks>
 internal static class ListenerShape
 {
-    private const string MigrationGuide = "https://www.quartz-scheduler.net/documentation/quartz-4.x/migration-guide.html";
+    private const string MigrationGuide = "https://www.quartz-scheduler.net/docs/4.x/upgrade/listeners/";
 
     /// <summary>
     /// What <see cref="Type.GetInterfaceMap" /> asks of the interface it is given. Only the three listener
@@ -136,30 +136,38 @@ internal static class ListenerShape
             .Append(method.Name)
             .Append(". ");
 
-        string? section = null;
+        // The page explains the refusal itself under this heading, so it is also where a message with no
+        // more specific change to name sends its reader.
+        string section = "#listeners-are-told-which-scheduler-is-calling";
 
         if (ReturnsTask(method))
         {
             message.Append("Listener members return ValueTask rather than Task since 4.0. ");
-            section = "#tasks-changed-to-valuetask";
+            section = "#listener-classes";
         }
 
         if (MissesTheScheduler(method, shadowed))
         {
             message.Append("Listener callbacks take IScheduler scheduler first in 4.0. ");
-            section ??= "#listeners-are-told-which-scheduler-is-calling";
+            section = "#listeners-are-told-which-scheduler-is-calling";
         }
+
+        bool isTriggerMisfired = listenerInterface == typeof(ITriggerListener)
+            && string.Equals(shadowed.Name, nameof(ITriggerListener.TriggerMisfired), StringComparison.Ordinal);
 
         if (ReordersTheParameters(method, shadowed))
         {
             message.Append("The parameters are the notification's own, in a different order. ");
 
-            if (listenerInterface == typeof(ITriggerListener)
-                && string.Equals(shadowed.Name, nameof(ITriggerListener.TriggerMisfired), StringComparison.Ordinal))
+            if (isTriggerMisfired)
             {
                 message.Append("TriggerMisfired takes the trigger first in 4.0. ");
-                section ??= "#triggermisfired-takes-the-trigger-first";
             }
+        }
+
+        if (isTriggerMisfired)
+        {
+            section = "#triggermisfired-takes-the-trigger-first";
         }
 
         message.Append("Correct the signature, or rename the method if it is not meant to be that notification. See ")

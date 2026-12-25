@@ -601,11 +601,15 @@ public enum ExecutionLimitScope
     /// <para>
     /// The count comes from the store, not from any node's memory: for the ADO.NET store it is the
     /// <c>QRTZ_FIRED_TRIGGERS</c> rows, which already hold both reservations and running executions and
-    /// are already cleaned up when a node dies. That makes the ceiling fail closed — a node that cannot
-    /// reach the store cannot acquire anything either — but also approximate: the default acquisition
-    /// path takes no cluster lock, so two nodes can read the same remaining count and each take from it.
-    /// The overshoot is bounded by the nodes acquiring at that instant, and setting
-    /// <c>AcquireTriggersWithinLock</c> removes it at the cost of serializing acquisition.
+    /// are already cleaned up when a node dies. That makes the ceiling fail closed: a node that cannot
+    /// reach the store cannot acquire anything either.
+    /// </para>
+    /// <para>
+    /// The ceiling is exact, because every round of a node with such a limit takes the cluster's lock and
+    /// counts under it. It is approximate only for a round of one trigger that acquires without the lock,
+    /// as 4.5 did: with <see cref="AdoJobStoreOptions.LockFreeFiringRounds"/> off, and on a SQL Server
+    /// database without <c>READ_COMMITTED_SNAPSHOT</c>. Two nodes can then read the same remaining count
+    /// and each take from it, and <see cref="AdoJobStoreOptions.AcquireTriggersWithinLock"/> removes that.
     /// </para>
     /// <para>
     /// A store whose <see cref="Extensibility.IJobStore.Clustered"/> is <see langword="false"/> has one

@@ -91,10 +91,10 @@ public sealed class DashboardAgentOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Only the operations that store a job <em>by type name</em> are refused — add-job, schedule-job with
-    /// a job, and schedule-jobs. Triggering, pausing, rescheduling and deleting a job the scheduler already
-    /// holds work with the predicate unset. The refusal is <c>403</c> with problem details naming this
-    /// option as the remedy.
+    /// Only the operations that store a job <em>by type name</em> are refused — <c>AddJob</c>,
+    /// <c>ScheduleJob</c> with a job, and <c>ScheduleJobs</c>. Triggering, pausing, rescheduling and deleting
+    /// a job the scheduler already holds work with the predicate unset. The refusal is <c>403</c> with
+    /// problem details naming this option as the remedy.
     /// </para>
     /// <para>
     /// The predicate is given the job type name as it was written, and nothing resolves it first — the

@@ -30,7 +30,7 @@ using Quartz.Impl;
 
 namespace Quartz.Mcp.Impl.Tools;
 
-// The ten tools that read. Each is a carrier of the HTTP API's read routes over SchedulerOperations, and each
+// The tools that read. Each is a carrier of the HTTP API's read routes over SchedulerOperations, and each
 // answers with keys, states, times and the schedule in words, never with a data value.
 
 internal sealed class ListSchedulersTool()

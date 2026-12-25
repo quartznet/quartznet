@@ -1,0 +1,92 @@
+# The documentation site, https://www.quartz-scheduler.net. `dotnet fallout Docs` fills _api and builds it;
+# `dotnet douze serve -s docs` then shows it while you write. maintainers/documentation.md explains the parts.
+site:
+  theme: docs
+  output: _site
+  url: https://www.quartz-scheduler.net
+
+vars:
+  # `--var version=4.x` builds the pages of one version, for a faster preview.
+  version: "*"
+  # `--var hovers=off` leaves out the types on hover, which start a language server.
+  hovers: "on"
+
+markdown:
+  mermaid: true
+
+steps:
+  # Data and pages
+  site-data:       { inputs: "_data/**/*.{yml,yaml,json}", uses: data, with: { scope: site } }
+  folder-data:     { inputs: "_content/**/*.yml", uses: data, with: { scope: folder, root: _content } }
+  pages:
+    inputs: ["_content/**", "!_content/docs/*/**", "_content/docs/{{ vars.version }}/**", "!_content/**/*.yml"]
+    needs: [site-data, folder-data]
+    uses: frontmatter
+  git:             { needs: pages, uses: git }
+
+  # API references, from the assemblies and XML files in _api. The last api-pages step owns the `api:` links of
+  # every page, so 4.x comes last.
+  api-3:           { inputs: "_api/3.x/*.{dll,xml,pdb}", uses: dotnet-api, with: { as: api3, url: /docs/3.x/api/ } }
+  api-pages-3:     { needs: api-3, uses: api-pages, with: { data: api3, title: Quartz.NET 3.x API, layout: api/doc.html, stylesheet: false } }
+  api-4:           { inputs: "_api/4.x/*.{dll,xml,pdb}", uses: dotnet-api, with: { as: api4_all, url: /docs/4.x/api/ } }
+  api-filter:      { inputs: "_filter/api4.json", needs: api-4, uses: liquid }
+  api-filtered:    { needs: api-filter, uses: data, with: { scope: site, root: _filter } }
+  api-pages-4:     { needs: [api-filtered, api-pages-3], uses: api-pages, with: { data: api4, title: Quartz.NET 4.x API, layout: api/doc.html, stylesheet: /assets/api.css } }
+
+  # Addresses and collections
+  permalink:       { needs: git, uses: permalink, with: { root: _content } }
+  versions:        { needs: [permalink, api-pages-3, api-pages-4], uses: versions }
+  collections:     { needs: permalink, uses: collect }
+  paginate:        { needs: [permalink, collections, versions], uses: paginate }
+
+  # Text to HTML
+  render:          { needs: [paginate, api-pages-3, api-pages-4], uses: liquid }
+  check-markdown:  { needs: render, uses: check-markdown }
+  twins:
+    needs: check-markdown
+    uses: fork
+    match: "docs/{3,4}.x/**/*.md"
+    with:
+      permalink: "{{ url | replace: 'index.html', 'index.html.md' }}"
+      content: "# {{ title }}\n\n> {% if url contains '/3.x/' %}Quartz.NET 3.x, the previous version. The current one: https://www.quartz-scheduler.net/docs/4.x/index.html.md{% else %}Quartz.NET 4.x, the current version.{% endif %}{% if description %} {{ description }}{% endif %}\n\n{{ content }}"
+      data: { markdown: false }
+  markdown:        { needs: twins, uses: markdown }
+  check-code:      { needs: markdown, uses: check-code, match: "docs/4.x/**/*.html" }
+  # Hovers with types from the compiler. The CS codes are those of samples that are only part of a program, and
+  # IDE0161 comes from the repository's .editorconfig.
+  csharp:
+    needs: check-code
+    uses: hover-csharp
+    enabled: "vars.hovers == 'on'"
+    match: ["docs/4.x/quick-start/*.html", "docs/4.x/concepts/*.html", "docs/4.x/{jobs,triggers}/**/*.html"]
+    with:
+      errors: warn
+      ignore: [IDE0161, CS0029, CS0103, CS0115, CS0117, CS0119, CS0128, CS0161, CS0246, CS0400, CS0501, CS0513, CS0535, CS1002, CS1003, CS1056, CS1061, CS1073, CS1106, CS1503, CS1513, CS1514, CS1519, CS1520, CS1525, CS1660, CS1729, CS1929, CS1994, CS1997, CS8031, CS8112, CS8635]
+      projects:
+        default:
+          sdk: Microsoft.NET.Sdk.Web
+          packages: { Quartz: "4.*", Quartz.AspNetCore: "4.*", Quartz.Dashboard: "4.*", Quartz.Jobs: "4.*", Quartz.Plugins: "4.*", Quartz.HttpClient: "4.*" }
+          usings: [Quartz]
+  headings:        { needs: csharp, uses: headings, with: { anchors: true } }
+  highlight:       { needs: headings, uses: highlight, with: { themes: [github-light, github-dark], stylesheet: assets/code.css, aliases: { promql: text } } }
+
+  # Navigation and layout
+  theme-nav-html:  { inputs: _includes/theme/theme_nav.json, needs: [site-data, collections], uses: liquid, with: { encode: html } }
+  theme-nav:       { needs: theme-nav-html, uses: data, match: "**/theme_nav.json", with: { scope: site, root: _includes/theme } }
+  layout:          { needs: [highlight, theme-nav], uses: layout }
+
+  # Links, redirects and search
+  links:           { needs: layout, uses: links }
+  redirects:       { needs: layout, uses: redirects, with: { data: _data/redirects.yml, template: redirect.html } }
+  redirects-old:   { needs: layout, uses: redirects, with: { data: _data/redirects-archive.yml, manifest: /redirects-archive.json } }
+  theme-nav-check: { inputs: _includes/theme/theme_nav.html, needs: [site-data, collections], uses: liquid }
+  theme-nav-links: { needs: theme-nav-check, uses: links }
+  check-links:     { needs: [links, theme-nav-links, redirects, redirects-old], uses: check-links, enabled: "vars.version == '*'" }
+  search:
+    needs: headings
+    uses: minisearch
+    group-by: "{% if data.url contains '/api/' %}api-{% endif %}{{ data.page_versions[data.url].version.name | default: 'site' }}"
+    with: { output: "search/{group}" }
+  sitemap:         { needs: links, uses: sitemap }
+
+  write:           { needs: [links, search, redirects, redirects-old, sitemap], uses: write }

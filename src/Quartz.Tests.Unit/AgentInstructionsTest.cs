@@ -61,7 +61,7 @@ public partial class AgentInstructionsTest
     /// Directories no tool searches for instructions. <c>.claude</c> is here because Claude Code checks
     /// agent worktrees out under <c>.claude/worktrees/</c>, each with an <c>AGENTS.md</c> of its own.
     /// </summary>
-    private static readonly string[] NotSearched = ["bin", "obj", "node_modules", ".git", ".vs", ".vuepress", "dist", "packages", "TestResults", ".claude"];
+    private static readonly string[] NotSearched = ["bin", "obj", "node_modules", ".git", ".vs", "_site", "packages", "TestResults", ".claude"];
 
     /// <summary>
     /// The topic documents <c>AGENTS.md</c> routes to, root-relative.

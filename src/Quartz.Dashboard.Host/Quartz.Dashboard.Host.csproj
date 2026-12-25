@@ -7,7 +7,7 @@
     ghcr.io/quartznet/quartz-dashboard. Quartz.Aspire.Hosting runs that image.
 
     Program is internal and nothing here is public: the contract is the configuration keys, which
-    docs/documentation/quartz-4.x/packages/dashboard-host.md lists and Quartz.Tests.Aspire holds the
+    docs/_content/docs/4.x/dashboard/host.md lists and Quartz.Tests.Aspire holds the
     Aspire resource to.
   -->
 
@@ -92,7 +92,7 @@
     -->
     <ContainerTitle>Quartz.NET Dashboard</ContainerTitle>
     <ContainerDescription>The Quartz.NET dashboard, configured from Quartz__Dashboard__* environment variables</ContainerDescription>
-    <ContainerDocumentationUrl>https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard-host.html</ContainerDocumentationUrl>
+    <ContainerDocumentationUrl>https://www.quartz-scheduler.net/docs/4.x/dashboard/host/</ContainerDocumentationUrl>
   </PropertyGroup>
 
   <ItemGroup>

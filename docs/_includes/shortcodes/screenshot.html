@@ -1,0 +1,9 @@
+---
+display: block
+args: [name]
+params: [alt, height]
+---
+<figure class="shot">
+<a class="only-light" href="/assets/dashboard/{{ name }}-light.webp"><img src="/assets/dashboard/{{ name }}-light.webp" alt="{{ alt }}" width="1280" height="{{ height | default: 800 }}" loading="lazy" decoding="async"></a>
+<a class="only-dark" href="/assets/dashboard/{{ name }}-dark.webp"><img src="/assets/dashboard/{{ name }}-dark.webp" alt="{{ alt }}" width="1280" height="{{ height | default: 800 }}" loading="lazy" decoding="async"></a>
+</figure>

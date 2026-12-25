@@ -41,4 +41,4 @@ The worker calls `UseDashboardAgent()` from
 - Run one replica of the dashboard.
 
 Every setting, and the environment variables the resource writes:
-[Aspire Hosting](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/aspire-hosting.html).
+[Aspire Hosting](https://www.quartz-scheduler.net/docs/4.x/integrations/aspire/dashboard/).

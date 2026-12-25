@@ -1,0 +1,41 @@
+{%- comment -%}
+  The start page of an API reference: the types most readers look for and what the namespaces are for, from
+  _data/api_start.yml, then the packages. Douze's own template is a table of assemblies and one of names.
+{%- endcomment -%}
+{%- assign line = item.url | split: "/" | slice: 2 | first -%}
+{%- assign start = api_start[line] -%}
+<div class="api">
+{% include 'api/title' %}
+<p class="lede">{{ start.intro | raw }}</p>
+<div class="api-start">
+{%- for group in start.groups %}
+  <section>
+    <h2>{{ group.title }}</h2>
+    <dl>
+    {%- for type in group.types %}
+      <dt><a href="{{ item.url }}{{ type.link }}/"><code>{{ type.name }}</code></a></dt>
+      <dd>{{ type.text }}</dd>
+    {%- endfor %}
+    </dl>
+  </section>
+{%- endfor %}
+</div>
+<h2>Namespaces</h2>
+<table class="api-table">
+  <thead data-search-ignore><tr><th>Namespace</th>{% if start.namespaces %}<th>What is in it</th>{% endif %}</tr></thead>
+  <tbody>
+  {%- for ns in item.namespaces %}
+    <tr><td><a href="{{ ns.url }}"><code>{{ ns.name }}</code></a></td>{% if start.namespaces %}<td>{{ start.namespaces[ns.name] }}</td>{% endif %}</tr>
+  {%- endfor %}
+  </tbody>
+</table>
+<h2>Packages</h2>
+<table class="api-table">
+  <thead data-search-ignore><tr><th>Package</th><th>Version</th></tr></thead>
+  <tbody>
+  {%- for assembly in item.assemblies %}
+    <tr><td><a href="https://www.nuget.org/packages/{{ assembly.name }}">{{ assembly.name }}</a></td><td>{{ assembly.version }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>

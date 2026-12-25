@@ -5,7 +5,7 @@
     `Microsoft.NET.Sdk.Worker`: a scheduler that runs no HTTP is still a resource the AppHost wants to
     poll, and `WithHttpHealthCheck` needs something serving the probe. Swapping the SDK and starting
     from `WebApplication.CreateBuilder` is the whole of that change — the application still hosts
-    nothing but the scheduler. See docs/documentation/quartz-4.x/how-tos/aspire.md, "Health".
+    nothing but the scheduler. See docs/_content/docs/4.x/integrations/aspire/index.md.
   -->
 
   <PropertyGroup>

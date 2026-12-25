@@ -30,7 +30,7 @@ namespace Quartz.AspNetCore.HttpApi.Util;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Three endpoints take a job in their body — add-job, schedule-job and schedule-jobs — and each used to
+/// Three endpoints take a job in their body — AddJob, ScheduleJob and ScheduleJobs — and each used to
 /// read the job detail out of <see cref="JobDetailDto.AsIJobDetail" />'s result pair and null-forgive it,
 /// throwing away the reason the conversion gives when it fails. Here the reason is used, and the throw is
 /// the same <see cref="BadHttpRequestException" /> a validation failure raises.

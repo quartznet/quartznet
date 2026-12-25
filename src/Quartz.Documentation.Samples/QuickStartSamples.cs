@@ -1,191 +1,164 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Quartz.Documentation.Samples;
 
 /// <summary>
-/// Samples for docs/documentation/quartz-4.x/quick-start.md.
+/// Samples for docs/_content/docs/4.x/quick-start.md.
 /// </summary>
 /// <remarks>
-/// The three whole-program listings on that page stay hand-written fences: they are top-level
-/// statements with their <c>using</c> directives shown, and a class library can host neither.
+/// Each <c>Program.cs</c> on that page is the body of a method here, because a class library cannot hold
+/// top-level statements. The page says which <c>using</c> directive the files need.
 /// </remarks>
 public static class QuickStartSamples
 {
-    public static async ValueTask TheShortestThingThatWorks(string[] args)
+    public static void Attributes(string[] args)
     {
-        #region sample_quick_start_shortest
+        #region sample_quick_start_attributes
 
+        // Program.cs
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
-        builder.AddQuartz();
+        builder.AddQuartz(q => q.AddDeclaredJobs());
         builder.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 
-        IHost host = builder.Build();
-        await host.StartAsync();
-
-        // Anything the container builds can do this — an endpoint, a consumer, a hosted service of
-        // your own. The job type and its payload type are both checked by the compiler.
-        IScheduler scheduler = host.Services.GetRequiredService<IScheduler>();
-        await scheduler.ScheduleJob<SendWelcomeEmail, string>("ada@example.com", TimeSpan.FromMinutes(5));
-
-        await host.WaitForShutdownAsync();
+        builder.Build().Run();
 
         #endregion
     }
 
-    public static async ValueTask UnderAHost(string[] args)
+    public static void Fluent(string[] args)
     {
-        #region sample_quick_start_host
+        #region sample_quick_start_fluent
 
+        // Program.cs
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+
+        builder.AddQuartz(q => q.ScheduleJob<SendDigest>(trigger => trigger
+            .WithIdentity("send-digest")
+            .WithCronSchedule("0/10 * * * * ?")));
+        builder.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+
+        builder.Build().Run();
+
+        #endregion
+    }
+
+    public static void Lambda(string[] args)
+    {
+        #region sample_quick_start_lambda
+
+        // Program.cs
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+
+        builder.AddQuartz(q => q.ScheduleJob(
+            "send-digest",
+            static (ILogger<Program> logger) => logger.LogInformation("Sending the digest"),
+            trigger => trigger.WithCronSchedule("0/10 * * * * ?")));
+        builder.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+
+        builder.Build().Run();
+
+        #endregion
+    }
+
+    public static void InADatabase(IHostApplicationBuilder builder, string connectionString)
+    {
+        #region sample_quick_start_database
 
         builder.AddQuartz(q =>
         {
-            q.ConfigureScheduler(options => options.InstanceName = "MyScheduler");
-
-            // default max concurrency is 10
-            q.UseDefaultThreadPool(maxConcurrency: 5);
-
             q.UsePersistentStore(store =>
             {
-                // there are other databases supported too
-                store.UseSqlServer("my connection string");
-                store.UseClustering();
+                store.UseSqlServer(connectionString);
+                store.ConfigureStore(options => options.StoreJobDataAsStrings = true);
+                store.UseExecutionHistory();
 
-                store.ConfigureStore(options =>
+                if (builder.Environment.IsDevelopment())
                 {
-                    // store job data as strings, which avoids surprises when a serialized
-                    // type changes shape later
-                    options.StoreJobDataAsStrings = true;
-                });
+                    store.ProvisionSchema(); // creates the tables that are missing
+                }
             });
 
-            // run HelloJob now, and then every ten seconds
-            q.ScheduleJob<HelloJob>(trigger => trigger
-                .WithIdentity("helloTrigger")
-                .StartNow()
-                .WithSimpleSchedule(x => x
-                    .WithInterval(TimeSpan.FromSeconds(10))
-                    .RepeatForever()));
+            q.AddDeclaredJobs();
         });
-
-        builder.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
-
-        IHost host = builder.Build();
-
-        // blocks until the host stops, and then until the last running job completes
-        await host.RunAsync();
 
         #endregion
     }
 
-    public static void UnderAHostFromAFile(IHostApplicationBuilder builder)
+    #region sample_quick_start_fluent_job
+
+    // SendDigest.cs
+    public sealed class SendDigest(ILogger<SendDigest> logger) : IJob
     {
-        builder.AddQuartz(q =>
+        public ValueTask Execute(
+            IJobExecutionContext context,
+            CancellationToken cancellationToken = default)
         {
-            #region sample_quick_start_host_json_file
-
-            // reads jobs and triggers from JSON; requires the Quartz.Plugins package
-            q.UseJsonSchedulingConfiguration(x =>
-            {
-                x.Files.Add("~/quartz_jobs.json");
-                x.FailOnSchedulingError = true;
-            });
-
-            #endregion
-        });
+            logger.LogInformation("Sending the digest");
+            return ValueTask.CompletedTask;
+        }
     }
 
-    public static void ProvisionSchema(IHostApplicationBuilder builder)
+    #endregion
+
+    public static class Declared
     {
-        builder.AddQuartz(q =>
+        #region sample_quick_start_attributes_job
+
+        // SendDigest.cs
+        [QuartzJob]
+        [CronTrigger("0/10 * * * * ?")]
+        public sealed class SendDigest(ILogger<SendDigest> logger) : IJob
         {
-            #region sample_quick_start_provision_schema
-
-            q.UsePersistentStore(store =>
+            public ValueTask Execute(
+                IJobExecutionContext context,
+                CancellationToken cancellationToken = default)
             {
-                store.UseSqlServer("my connection string");
-                store.ProvisionSchema();
-            });
-
-            #endregion
-        });
-    }
-
-    public static async ValueTask WithoutAHost()
-    {
-        #region sample_quick_start_standalone
-
-        IScheduler scheduler = await QuartzSchedulerBuilder
-            .Create(q => q
-                .ConfigureScheduler(options => options.InstanceName = "MyScheduler")
-                .UseDefaultThreadPool(maxConcurrency: 5)
-                .UseInMemoryStore())
-            .BuildScheduler();
-
-        await scheduler.Start();
+                logger.LogInformation("Sending the digest");
+                return ValueTask.CompletedTask;
+            }
+        }
 
         #endregion
     }
 
-    public static void FromConfiguration(IServiceCollection services, IConfiguration configuration)
+    /// <summary>Stands in for the class the compiler makes of a <c>Program.cs</c>.</summary>
+    public sealed class Program;
+}
+
+#region sample_quick_start_run_once
+
+public sealed class SignUp(IScheduler scheduler)
+{
+    public async ValueTask Complete(string email, CancellationToken cancellationToken)
     {
-        #region sample_quick_start_from_configuration
-
-        services.AddQuartz(configuration.GetSection("Quartz"));
-
-        #endregion
-    }
-
-    public static async ValueTask SchedulingTheJob(IScheduler scheduler)
-    {
-        #region sample_quick_start_scheduling
-
-        // define the job and tie it to our HelloJob class
-        IJobDetail job = JobBuilder.Create<HelloJob>()
-            .WithIdentity("job1", "group1")
-            .Build();
-
-        // Trigger the job to run now, and then repeat every 10 seconds forever
-        // (pass a repeat count as the second argument to stop after a while)
-        ITrigger trigger = TriggerBuilder.Create()
-            .WithIdentity("trigger1", "group1")
-            .StartNow()
-            .WithSimpleSchedule(TimeSpan.FromSeconds(10))
-            .Build();
-
-        // Tell Quartz to schedule the job using our trigger
-        await scheduler.ScheduleJob(job, trigger);
-
-        // several triggers for one job go together, in one call
-        // await scheduler.ScheduleJob(job, [trigger1, trigger2], ScheduleJobOptions.Replacing);
-
-        #endregion
+        await scheduler.ScheduleJob<SendWelcomeEmail, string>(
+            email,
+            TimeSpan.FromMinutes(5),
+            cancellationToken: cancellationToken);
     }
 }
+
+#endregion
 
 #region sample_quick_start_typed_job
 
-public sealed class SendWelcomeEmail : IJob<string>
+public sealed class SendWelcomeEmail(ILogger<SendWelcomeEmail> logger) : IJob<string>
 {
-    public async ValueTask Execute(IJobExecutionContext context, string emailAddress, CancellationToken cancellationToken = default)
+    public ValueTask Execute(
+        IJobExecutionContext context,
+        string email,
+        CancellationToken cancellationToken = default)
     {
-        await Console.Out.WriteLineAsync($"Welcome, {emailAddress}");
+        logger.LogInformation("Welcome, {Email}", email);
+        return ValueTask.CompletedTask;
     }
 }
 
 #endregion
-
-#region sample_quick_start_job
 
 public sealed class HelloJob : IJob
 {
-    public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
-    {
-        await Console.Out.WriteLineAsync("Greetings from HelloJob!");
-    }
+    public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
 }
-
-#endregion

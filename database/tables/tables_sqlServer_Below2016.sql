@@ -203,7 +203,7 @@ BEGIN
 
 END
 
--- The three execution history tables. Optional: only a store configured with
+-- The four execution history tables. Optional: only a store configured with
 -- UsePersistentStore(s => s.UseExecutionHistory()) reads or writes them, and nothing else in
 -- this schema references them.
 CREATE TABLE [dbo].[QRTZ_EXECUTION_HISTORY] (

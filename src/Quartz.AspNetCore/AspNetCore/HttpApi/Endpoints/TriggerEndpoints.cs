@@ -613,9 +613,8 @@ internal static class TriggerEndpoints
     }
 
     /// <summary>
-    /// Edits a trigger's details in place — description, priority, job data, calendar, misfire
-    /// instruction, node pin, execution group and retry policy — without touching its fire times or its
-    /// state.
+    /// Edits a trigger's details in place, without touching its fire times or its state. What can be
+    /// edited is what <see cref="TriggerDetailsUpdate" /> has.
     /// </summary>
     /// <remarks>
     /// A body member that is absent leaves its value alone and one present as <c>null</c> clears it, so

@@ -79,7 +79,7 @@ public class LegacyPropertyKeyExhaustivenessTest
     /// </summary>
     private static readonly string[] documentedKeys =
     [
-        // configuration/reference.md
+        // reference/property-keys.md
         "quartz.checkConfiguration",
         "quartz.context.key.environment",
         "quartz.dataSource.myDs.provider",
@@ -143,11 +143,7 @@ public class LegacyPropertyKeyExhaustivenessTest
         "quartz.threadPool.maxConcurrency",
         "quartz.threadPool.threadCount",
         "quartz.threadPool.type",
-
-        // tutorial/execution-groups.md
         "quartz.executionLimit.batch-jobs",
-
-        // migration-guide.md
         "quartz.timeProvider.type"
     ];
 
@@ -156,18 +152,16 @@ public class LegacyPropertyKeyExhaustivenessTest
     /// </summary>
     private static readonly string[] documentedRemovals =
     [
-        // configuration/reference.md, "Removed in 4.x"
+        // reference/property-keys.md, the keys it says are gone
         "quartz.scheduler.proxy",
         "quartz.scheduler.exporter",
         "quartz.scheduler.threadName",
         "quartz.scheduler.makeSchedulerThreadDaemon",
-
-        // migration-guide.md
         "quartz.jobStore.lockHandler.tablePrefix",
         "quartz.jobStore.lockHandler.schedName",
         "quartz.jobStore.lockHandler.schedulerName",
 
-        // configuration/reference.md, the keys it says are rejected rather than ignored
+        // reference/property-keys.md, the keys it says are rejected rather than ignored
         "quartz.jobListener.myListener.type",
         "quartz.triggerListener.myListener.type"
     ];
@@ -488,7 +482,7 @@ public class LegacyPropertyKeyExhaustivenessTest
 
     private static string ReadAllFourXDocumentation()
     {
-        string root = Path.Combine(RepositoryRoot.Find().FullName, "docs", "documentation", "quartz-4.x");
+        string root = Path.Combine(RepositoryRoot.Find().FullName, "docs", "_content", "docs", "4.x");
         Directory.Exists(root).Should().BeTrue($"the 4.x documentation is what this test reads, and '{root}' is where it lives");
 
         string[] pages = Directory.GetFiles(root, "*.md", SearchOption.AllDirectories);

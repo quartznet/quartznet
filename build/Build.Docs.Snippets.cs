@@ -24,11 +24,10 @@ using Serilog;
 /// <para>
 /// The engine is <see href="https://github.com/SimonCropp/MarkdownSnippets">MarkdownSnippets</see>, used
 /// through its library rather than its <c>mdsnippets</c> command line tool. The tool would be the obvious
-/// choice, but its directory filter hard-codes a list of names that are never scanned, and
-/// <c>packages</c> — the name of the directory holding the fifteen package pages this convention exists
-/// for — is on it (<c>DefaultDirectoryExclusions.ShouldExcludeDirectory</c>). The tool skips the whole
-/// directory and exits 0, which is the silent degradation the convention is meant to remove. The library
-/// takes the directory predicates as parameters, so they are spelled out below instead.
+/// choice, but its directory filter hard-codes a list of names that are never scanned, <c>packages</c>
+/// among them (<c>DefaultDirectoryExclusions.ShouldExcludeDirectory</c>). It skips such a directory and
+/// exits 0, which is the silent degradation the convention is meant to remove. The library takes the
+/// directory predicates as parameters, so they are spelled out below instead.
 /// </para>
 /// <para>
 /// The per-package <c>src/&lt;Package&gt;/README.md</c> files nuget.org shows are processed alongside the
@@ -59,16 +58,17 @@ public partial class Build
     /// </summary>
     static readonly string[] MarkdownDirectoryExclusions =
     [
-        "docs/documentation/quartz-1.x",
-        "docs/documentation/quartz-2.x",
-        "docs/documentation/quartz-3.x",
-        "docs/_posts",
-        "docs/.vuepress"
+        "docs/_content/docs/1.x",
+        "docs/_content/docs/2.x",
+        "docs/_content/docs/3.x",
+        "docs/_content/posts",
+        "docs/_site",
+        "docs/.douze"
     ];
 
     static readonly string[] TraversalExclusions =
     [
-        ".git", ".vs", ".vscode", ".idea", "node_modules", "bin", "obj", "artifacts", "dist"
+        ".git", ".vs", ".vscode", ".idea", "bin", "obj", "artifacts"
     ];
 
     static readonly Regex EmptySnippetMarker = new(
@@ -158,7 +158,7 @@ public partial class Build
              {changed.Count} documentation page(s) no longer match the samples they show:
              {string.Join(Environment.NewLine, changed.Select(x => "  " + RootDirectory.GetRelativePathTo(x)))}
 
-             Run 'dotnet fallout DocsSnippets' (or 'npm run docs:snippets') and commit the result.
+             Run 'dotnet fallout DocsSnippets' and commit the result.
              """);
     }
 
@@ -167,22 +167,29 @@ public partial class Build
     /// </summary>
     /// <remarks>
     /// MarkdownSnippets' own writer emits an <c>&lt;a id&gt;</c> anchor and a <c>&lt;sup&gt;</c> line
-    /// carrying a line-numbered permalink. Both are dropped here. The raw HTML would need the repository's
-    /// markdownlint MD033 allow-list widened, and the permalink carries the sample's line numbers — so
-    /// moving a sample within its own file would dirty every page that shows it, and a pull request that
-    /// touched no documentation would fail the staleness gate. Without the link the generated markdown
-    /// depends only on the sample's text. The fence language is spelled the way the rest of the
-    /// documentation spells it.
+    /// carrying a line-numbered permalink. Both are dropped here: moving a sample within its own file would
+    /// dirty every page that shows it, and a pull request that touched no documentation would fail the
+    /// staleness gate. Without the link the generated markdown depends only on the sample's text. The fence
+    /// language is spelled the way the rest of the documentation spells it. A sample whose first line is a
+    /// comment with a file name, <c>// Program.cs</c>, gets that name as the title of its block instead.
     /// </remarks>
     static void AppendSnippet(string key, IEnumerable<Snippet> snippets, Action<string> appendLine)
     {
         foreach (var snippet in snippets)
         {
-            appendLine($"```{FenceLanguage(snippet.Language)}");
-            appendLine(snippet.Value);
+            Match fileName = FileNameComment.Match(snippet.Value);
+            string title = fileName.Success ? $" title=\"{fileName.Groups["name"].Value}\"" : "";
+
+            appendLine($"```{FenceLanguage(snippet.Language)}{title}");
+            appendLine(snippet.Value[fileName.Length..]);
             appendLine("```");
         }
     }
+
+    static readonly Regex FileNameComment = new(
+        @"\A// (?<name>[\w.-]+\.cs)\r?\n",
+        RegexOptions.None,
+        TimeSpan.FromSeconds(5));
 
     static string FenceLanguage(string language) => language switch
     {

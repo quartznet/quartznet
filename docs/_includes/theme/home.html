@@ -1,0 +1,59 @@
+---
+layout: theme/base.html
+---
+{%- comment -%}
+  The home page: `hero` (title, text, image, actions) and `features` (title, text, link) from the front matter, then the
+  Markdown of the page.
+{%- endcomment -%}
+{%- assign language = lang | default: theme.lang | default: "en" -%}
+{%- assign text = theme_text[language] | default: theme_text[locale] -%}
+{%- assign en = theme_text.default -%}
+{%- assign page_url = url | replace: "index.html", "" -%}
+{%- assign home = "/" | nav_link -%}
+{%- assign tree = sidebar -%}
+{%- assign tree_id = tree | nav_id -%}
+{%- if tree_id == nil and tree -%}{%- assign tree = sidebars[sidebar] -%}{%- assign tree_id = tree | nav_id -%}{%- endif -%}
+{%- assign parts = content | split: "<!-- hero -->" -%}
+<div class="shell shell--wide">
+  {% include "theme/sidebar.html", menu_only: true %}
+  <main class="home" id="theme:content" tabindex="-1">
+    <div class="hero">
+      <div class="hero__text">
+        {%- if hero.eyebrow %}<p class="hero__eyebrow">{{ hero.eyebrow }}</p>{% endif %}
+        <h1>{{ hero.title }}{% if hero.title_accent %} <span>{{ hero.title_accent }}</span>{% endif %}</h1>
+        <p>{{ hero.text }}</p>
+        <div class="actions">
+          {%- for action in hero.actions %}
+          <a class="button{% if forloop.first %} button--main{% endif %}" href="{{ action | nav_link }}">{{ action | nav_label }}</a>
+          {%- endfor %}
+        </div>
+        {%- if hero.runtimes %}
+        <dl class="runtimes" aria-label="Maintained versions and where they run">
+          {%- for runtime in hero.runtimes %}
+          <div><dt><a href="{{ runtime.link }}">{{ runtime.version }}</a></dt><dd>{{ runtime.text }}</dd></div>
+          {%- endfor %}
+        </dl>
+        {%- endif %}
+      </div>
+      <div class="hero__code prose">
+{{ parts[0] | raw }}
+      </div>
+    </div>
+    {%- if hero.works_with %}
+    <p class="works-with"><span>Works with</span>{% for name in hero.works_with %} <strong>{{ name }}</strong>{% endfor %}</p>
+    {%- endif %}
+    <h2 class="features-title">{{ features_title }}</h2>
+    <ul class="features">
+      {%- for feature in features %}
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ feature.icon }}"/></svg>
+        <h3><a href="{{ feature | nav_link }}">{{ feature.title }}</a></h3>
+        <p>{{ feature.text }}</p>
+      </li>
+      {%- endfor %}
+    </ul>
+    <div class="prose">
+{{ parts[1] | raw }}
+    </div>
+  </main>
+</div>

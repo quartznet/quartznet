@@ -44,7 +44,7 @@ namespace Quartz.Tests.Unit.Diagnostics;
 /// <para>
 /// The counterpart of <c>TracingJobStoreTest_SpanNames</c>, which does the same for the store span
 /// names, and the table on the
-/// <a href="https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/opentelemetry-integration.html">OpenTelemetry
+/// <a href="https://www.quartz-scheduler.net/docs/4.x/operations/telemetry/">OpenTelemetry
 /// integration</a> page is what a reader sees of it.
 /// </para>
 /// </remarks>

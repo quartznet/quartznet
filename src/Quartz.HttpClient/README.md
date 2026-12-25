@@ -1,7 +1,7 @@
 # Quartz.HttpClient
 
 [Quartz.HttpClient](https://www.nuget.org/packages/Quartz.HttpClient) is the client half of the Quartz
-[HTTP API](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-api.html).
+[HTTP API](https://www.quartz-scheduler.net/docs/4.x/http-api/).
 `HttpScheduler` is a full `IScheduler` implementation whose calls go over the wire, so an operator
 process, a control panel or a deployment script schedules jobs against a remote scheduler with the same
 code it would use against a local one.
@@ -41,4 +41,4 @@ scheduler, and listeners run where the jobs run. The remaining property members 
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-client.html>
+<https://www.quartz-scheduler.net/docs/4.x/http-api/client/>

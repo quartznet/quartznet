@@ -78,10 +78,10 @@ public enum OverlapPolicy
     /// starts.
     /// </summary>
     /// <remarks>
-    /// An interrupt reaches only a firing on the node that is starting the new one. A running firing on
-    /// another node of a cluster cannot be interrupted from here, so the trigger waits for it instead,
-    /// as <see cref="BufferOne" /> does. Cancellation is cooperative: a job that ignores its token runs
-    /// on beside the new firing.
+    /// Cancellation is cooperative: a job that ignores its token runs on beside the new firing. A running
+    /// firing on another node of a cluster is asked to stop through the store and hears of it at that
+    /// node's next check-in, so both may run until then. A node older than 4.6 does not read such a
+    /// request, and the trigger waits for its firing as <see cref="BufferOne" /> does.
     /// </remarks>
     CancelPrevious = 3,
 
