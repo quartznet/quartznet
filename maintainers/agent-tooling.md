@@ -40,9 +40,9 @@ exception: it sets `omitClaudeMd`, so its definition says everything it has to k
 
 | Agent | Model, effort | Works in | Hands back |
 |---|---|---|---|
-| `quartz-implementer` | Opus, xhigh | Its own worktree | One scoped issue or spec as a pull request |
+| `quartz-implementer` | Opus, medium | Its own worktree | One scoped issue or spec as a pull request |
 | `quartz-grunt` | Sonnet, high | Its own worktree | One fully specified coding task, committed on its branch |
-| `quartz-backporter` | Opus, xhigh | Its own worktree | One merged change ported between `main` and `3.x`, as a pull request |
+| `quartz-backporter` | Opus, medium | Its own worktree | One merged change ported between `main` and `3.x`, as a pull request |
 | `quartz-docs-researcher` | Opus, xhigh | Its own worktree | A page that surveys prior art and recommends practice, as a pull request |
 | `quartz-reviewer` | Opus, xhigh | Read-only | A verdict on a pull request or a hand-off, before it merges |
 | `quartz-ci-triage` | Sonnet, high | Read-only | A diagnosis of a failing check, or a recommendation on a dependency bump |
