@@ -1024,7 +1024,10 @@ public interface IJobStore
     /// <see cref="ITrigger" />'s misfire instruction will be applied.
     /// </para>
     /// </summary>
-    /// <returns>The names of the trigger groups this call resumed.</returns>
+    /// <returns>
+    /// The names of the matching trigger groups: each that holds a trigger, and each whose pause this call
+    /// lifted, one that holds no trigger included.
+    /// </returns>
     ValueTask<List<string>> ResumeTriggerGroups(GroupMatcher<TriggerKey> matcher, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -1076,7 +1079,10 @@ public interface IJobStore
     /// misfire instruction will be applied.
     /// </para>
     /// </summary>
-    /// <returns>The names of the job groups this call resumed.</returns>
+    /// <returns>
+    /// The names of the matching job groups: each that holds a job, and each whose pause this call
+    /// lifted, one that holds no job included.
+    /// </returns>
     ValueTask<List<string>> ResumeJobGroups(GroupMatcher<JobKey> matcher, CancellationToken cancellationToken = default);
 
     /// <summary>

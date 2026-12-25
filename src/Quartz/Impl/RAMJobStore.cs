@@ -3029,18 +3029,23 @@ public sealed class RAMJobStore : IJobStore
 
         // Forget the pause of every group the matcher selects, whichever operator it carries — the
         // pause is recorded per matched group, so a resume that only understood equality would leave
-        // the groups a prefix pause recorded paused forever.
+        // the groups a prefix pause recorded paused forever. A group that holds no trigger is resumed by
+        // this alone, so it is in the answer too.
         StringOperator op = matcher.CompareWithOperator;
         string matcherGroup = matcher.CompareToValue;
         if (StringOperator.Equality.Equals(op))
         {
-            pausedTriggerGroups.Remove(matcherGroup);
+            if (pausedTriggerGroups.Remove(matcherGroup))
+            {
+                groups.Add(matcherGroup);
+            }
         }
         else
         {
             foreach (string group in pausedTriggerGroups.Keys.Where(group => op.Evaluate(group, matcherGroup)).ToList())
             {
                 pausedTriggerGroups.Remove(group);
+                groups.Add(group);
             }
         }
 
@@ -3128,7 +3133,7 @@ public sealed class RAMJobStore : IJobStore
     public async ValueTask<List<string>> ResumeJobGroups(GroupMatcher<JobKey> matcher, CancellationToken cancellationToken = default)
     {
         PendingSignals pending = default;
-        var resumedGroups = new List<string>();
+        HashSet<string> resumedGroups = [];
 
         lock (lockObject)
         {
@@ -3148,8 +3153,11 @@ public sealed class RAMJobStore : IJobStore
                 resumedJobsInPausedGroups.RemoveWhere(k => k.Group == resumedGroup);
             }
 
+            // A group that was not paused itself can hold jobs that were paused one by one, which are
+            // resumed here, so it is in the answer too, as on the ADO.NET store.
             foreach (JobKey key in keys)
             {
+                resumedGroups.Add(key.Group);
                 var triggerKeys = GetTriggerKeysForJobNoLock(key);
                 foreach (TriggerKey triggerKey in triggerKeys)
                 {
@@ -3159,7 +3167,7 @@ public sealed class RAMJobStore : IJobStore
         }
 
         await pending.Raise(signaler, cancellationToken).ConfigureAwait(false);
-        return resumedGroups;
+        return [.. resumedGroups];
     }
 
     /// <summary>
