@@ -145,6 +145,21 @@ internal abstract partial class AdoJobStoreBase
         AcceptEnlistedTransactions && AmbientConnection.Get(InstanceName) is not null;
 
     /// <summary>
+    /// Whether the current operation is serialized by the application's transaction instead of by
+    /// <see cref="LockHandler" />, which is so for a transaction enlisted on SQLite.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SqliteLockHandler" /> has a store's operation wait before it opens a transaction. The
+    /// application's is open already, and has SQLite's write lock as a rule: waiting for the handler in it
+    /// is waiting for an operation that itself waits for that transaction, until the command timeout fails
+    /// one of them. That lock keeps every other writer out until the application completes its transaction. It
+    /// does not wait for an operation of <see cref="ExternalTransactionJobStore" /> that is halfway: outside an ambient
+    /// transaction those commit statement by statement, and the application's can run between two of them.
+    /// </remarks>
+    private protected bool LocksWithApplicationTransaction =>
+        InApplicationOwnedTransaction && Delegate is SQLiteDelegate;
+
+    /// <summary>
     /// Opens a connection that belongs to the job store.
     /// </summary>
     /// <remarks>
@@ -229,7 +244,9 @@ internal abstract partial class AdoJobStoreBase
     /// <para>
     /// A re-entrant acquisition — the handler answering <see langword="false" /> because this requestor
     /// already holds the lock — is not measured. It waited on nothing, and recording it would pull the
-    /// histogram down towards zero with hand-backs the operator did not ask about.
+    /// histogram down towards zero with hand-backs the operator did not ask about. Nor is an operation in a
+    /// transaction the application enlisted on SQLite, which locks with that transaction
+    /// (<see cref="LocksWithApplicationTransaction" />) and leaves nothing to release.
     /// </para>
     /// </remarks>
     /// <returns>Whether this caller is the one that has to release the lock.</returns>
@@ -241,14 +258,14 @@ internal abstract partial class AdoJobStoreBase
     {
         if (!Meters.JobStoreLockWaitEnabled)
         {
-            return await LockHandler.AcquireLock(requestorId, conn, lockKind, cancellationToken).ConfigureAwait(false);
+            return await TakeLock(requestorId, conn, lockKind, cancellationToken).ConfigureAwait(false);
         }
 
         long started = timeProvider.GetTimestamp();
         bool acquired;
         try
         {
-            acquired = await LockHandler.AcquireLock(requestorId, conn, lockKind, cancellationToken).ConfigureAwait(false);
+            acquired = await TakeLock(requestorId, conn, lockKind, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -274,6 +291,21 @@ internal abstract partial class AdoJobStoreBase
         }
 
         return acquired;
+    }
+
+    private async ValueTask<bool> TakeLock(
+        Guid requestorId,
+        ConnectionAndTransactionHolder? conn,
+        SchedulerLock lockKind,
+        CancellationToken cancellationToken)
+    {
+        if (conn is not null && LocksWithApplicationTransaction)
+        {
+            await ((SQLiteDelegate) Delegate).TakeWriteLock(conn, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        return await LockHandler.AcquireLock(requestorId, conn, lockKind, cancellationToken).ConfigureAwait(false);
     }
 
     protected async ValueTask ReleaseLock(
@@ -585,7 +617,10 @@ internal abstract partial class AdoJobStoreBase
     /// </summary>
     /// <remarks>
     /// Forwards to <see cref="ExecuteInLock{T}" /> with no lock — except under
-    /// <see cref="LockAllOperations" />, where every operation including reads has to be serialized.
+    /// <see cref="LockAllOperations" />, where every operation including reads has to be serialized. A
+    /// transaction the application enlisted there serializes its reads itself
+    /// (<see cref="LocksWithApplicationTransaction" />), and one that only reads is not made to take SQLite's
+    /// write lock.
     /// </remarks>
     protected ValueTask<T> ExecuteWithoutLock<T>(
         Func<ConnectionAndTransactionHolder, ValueTask<T>> txCallback,
@@ -593,7 +628,7 @@ internal abstract partial class AdoJobStoreBase
     {
         // For SQLite, all operations must be serialized to avoid "database is locked" errors.
         // Route read operations through the same lock as write operations.
-        SchedulerLock? lockKind = LockAllOperations ? SchedulerLock.TriggerAccess : null;
+        SchedulerLock? lockKind = LockAllOperations && !LocksWithApplicationTransaction ? SchedulerLock.TriggerAccess : null;
         return ExecuteInLock(lockKind, txCallback, cancellationToken);
     }
 
@@ -797,7 +832,7 @@ internal abstract partial class AdoJobStoreBase
                 {
                     // If we aren't using db locks, then delay getting DB connection
                     // until after acquiring the lock since it isn't needed.
-                    if (LockHandler.RequiresConnection)
+                    if (LockHandler.RequiresConnection || LocksWithApplicationTransaction)
                     {
                         conn = await GetLocalTransactionConnection(cancellationToken).ConfigureAwait(false);
                     }
@@ -839,13 +874,12 @@ internal abstract partial class AdoJobStoreBase
                 // here is still before the application commits, so that notification finds nothing and
                 // the thread settles down for a whole idle interval. Taking the lock stands in for "this
                 // may have changed the schedule" - doing it for reads as well would signal an unknown
-                // earlier time on every query and keep bouncing acquired triggers back to waiting. That
-                // proxy does not hold once LockAllOperations routes reads through the lock too, so there
-                // we fall back to an explicit request only.
+                // earlier time on every query and keep bouncing acquired triggers back to waiting. A read
+                // in the application's transaction takes no lock, on SQLite either.
                 // Asked of the holder rather than the registry: a subclass overriding GetConnection can
                 // return one it opened itself even while an enlistment exists on this flow.
                 if (conn.BorrowedFrom is not null
-                    && (sigTime is not null || lockKind is not null && !LockAllOperations))
+                    && (sigTime is not null || lockKind is not null))
                 {
                     SignalSchedulingChangeOnApplicationCommit(conn, sigTime, cancellationToken);
                 }

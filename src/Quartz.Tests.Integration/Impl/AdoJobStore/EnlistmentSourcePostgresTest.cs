@@ -34,9 +34,9 @@ using Quartz.Extensibility;
 namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 
 /// <summary>
-/// <see cref="AdoJobStoreOptions.EnlistmentSource" /> on PostgreSQL, where the scheduling signal is
-/// deferred to the application's commit - the one thing a unit test over SQLite cannot reach, because
-/// SQLite locks in process and the store defers no signal there.
+/// <see cref="AdoJobStoreOptions.EnlistmentSource" /> on PostgreSQL, where a running scheduler looks for
+/// triggers while the application's transaction is open, and finds the application's only after the commit -
+/// the one thing a unit test over SQLite cannot reach, because there it waits for that transaction first.
 /// </summary>
 /// <remarks>
 /// The scheduler disposes the scope a source returns as the call ends, and disposing an enlistment of a

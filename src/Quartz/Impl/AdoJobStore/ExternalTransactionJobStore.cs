@@ -166,7 +166,7 @@ internal class ExternalTransactionJobStore : AdoJobStoreBase
             {
                 // If we aren't using db locks, then delay getting DB connection
                 // until after acquiring the lock since it isn't needed.
-                if (LockHandler.RequiresConnection)
+                if (LockHandler.RequiresConnection || LocksWithApplicationTransaction)
                 {
                     conn = await GetLocalTransactionConnection(cancellationToken).ConfigureAwait(false);
                 }
@@ -191,7 +191,7 @@ internal class ExternalTransactionJobStore : AdoJobStoreBase
             // from here at all.
             var sigTime = conn.SignalSchedulingChangeOnTxCompletion;
             if (conn.BorrowedFrom is not null
-                && (sigTime is not null || lockKind is not null && !LockAllOperations))
+                && (sigTime is not null || lockKind is not null))
             {
                 SignalSchedulingChangeOnApplicationCommit(conn, sigTime, cancellationToken);
             }

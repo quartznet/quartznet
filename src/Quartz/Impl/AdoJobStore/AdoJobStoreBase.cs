@@ -897,14 +897,15 @@ internal abstract partial class AdoJobStoreBase : IJobStore, ISharedExecutionGro
                 }
             }
 
-            // be ready to give a friendly warning if locks would be released before the application commits
+            // be ready to give a friendly warning if an enlisted transaction would hold up every other
+            // operation, or if locks would be released before the application commits
             if (AcceptEnlistedTransactions && !LockHandler.RequiresConnection)
             {
                 if (LockHandler is SqliteLockHandler)
                 {
-                    // SQLite gets this handler unconditionally, before the upgrade to database locks
-                    // can be applied, and it cannot be swapped for one - so this is a property of the
-                    // combination rather than something to reconfigure away.
+                    // An enlisted transaction locks with the database here too, but SQLite has only one
+                    // lock to give - so this is a property of the combination rather than something to
+                    // reconfigure away.
                     Logger.EnlistedTransactionsWithSqlite();
                 }
                 else

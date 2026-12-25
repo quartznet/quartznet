@@ -49,6 +49,11 @@ namespace Quartz.Impl.AdoJobStore;
 /// chicken-and-egg problem where a serializable transaction was needed just to
 /// acquire a database-based lock.
 /// </para>
+/// <para>
+/// An operation in a transaction the application enlisted does not come here. Its transaction is open
+/// before it could wait, so the store has it lock with that transaction instead
+/// (<c>AdoJobStoreBase.LocksWithApplicationTransaction</c>).
+/// </para>
 /// </remarks>
 /// <author>Marko Lahma</author>
 internal sealed class SqliteLockHandler : ILockHandler
