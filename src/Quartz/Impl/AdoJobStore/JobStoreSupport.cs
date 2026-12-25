@@ -624,6 +624,40 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         AcceptEnlistedTransactions && AmbientConnection.Get(InstanceName) != null;
 
     /// <summary>
+    /// Whether the current operation is serialized by the application's transaction instead of by
+    /// <see cref="LockHandler" />, which is so for a transaction enlisted on SQLite.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SQLiteSemaphore" /> has a store's operation wait before it opens a transaction. The
+    /// application's is open already, and has SQLite's write lock as a rule: waiting for the semaphore in it
+    /// is waiting for an operation that itself waits for that transaction, until the command timeout fails
+    /// one of them. That lock keeps every other writer out until the application completes its transaction. It
+    /// does not wait for an operation of <see cref="JobStoreCMT" /> that is halfway: outside an ambient
+    /// transaction those commit statement by statement, and the application's can run between two of them.
+    /// </remarks>
+    private protected bool LocksWithApplicationTransaction =>
+        InApplicationOwnedTransaction && Delegate is SQLiteDelegate;
+
+    /// <summary>
+    /// Takes the lock for an operation that may run in the application's transaction.
+    /// </summary>
+    /// <returns>Whether this caller is the one that has to release the lock.</returns>
+    private protected async Task<bool> ObtainLock(
+        Guid requestorId,
+        ConnectionAndTransactionHolder? conn,
+        string lockName,
+        CancellationToken cancellationToken)
+    {
+        if (conn != null && LocksWithApplicationTransaction)
+        {
+            await ((SQLiteDelegate) Delegate).TakeWriteLock(conn, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        return await LockHandler.ObtainLock(requestorId, conn, lockName, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Opens a connection that belongs to the job store.
     /// </summary>
     /// <remarks>
@@ -944,15 +978,16 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         }
         else
         {
-            // be ready to give a friendly warning if locks would be released before the application commits
+            // be ready to give a friendly warning if an enlisted transaction would hold up every other
+            // operation, or if locks would be released before the application commits
             if (AcceptEnlistedTransactions && !LockHandler.RequiresConnection)
             {
                 if (LockHandler is SQLiteSemaphore)
                 {
-                    // SQLite gets this handler unconditionally, before the ambient-mode upgrade to
-                    // database locks can be applied, and it cannot be swapped for one - so this is a
-                    // property of the combination rather than something to reconfigure away.
-                    Log.Warn("'quartz.jobStore.acceptEnlistedTransactions' with SQLite keeps in-process locking: SQLiteSemaphore releases the lock when the scheduling call returns, while the application's transaction still holds SQLite's writer lock, so a concurrent scheduler operation can fail with 'database is locked' until that transaction completes. Keep enlisted transactions short, or use a database that supports row locking.");
+                    // An enlisted transaction locks with the database here too, but SQLite has only one
+                    // lock to give - so this is a property of the combination rather than something to
+                    // reconfigure away.
+                    Log.Warn("'quartz.jobStore.acceptEnlistedTransactions' with SQLite, which has one write lock for the whole database: a transaction the application enlists holds it until the application completes that transaction. Every other scheduler operation waits for it, and an attempt that waits longer than the driver allows fails with 'database is locked'. Keep enlisted transactions short, or use a database that supports row locking.");
                 }
                 else
                 {
@@ -7315,7 +7350,9 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     /// (managed).
     /// </summary>
     /// <remarks>
-    /// This method just forwards to ExecuteInLock() with a null lockName.
+    /// This method just forwards to ExecuteInLock() with a null lockName, except on SQLite, where every
+    /// operation including reads has to be serialized. A transaction the application enlisted there serializes
+    /// its reads itself, and one that only reads is not made to take SQLite's write lock.
     /// </remarks>
     protected Task<T> ExecuteWithoutLock<T>(
         Func<ConnectionAndTransactionHolder, Task<T>> txCallback,
@@ -7323,7 +7360,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     {
         // For SQLite, all operations must be serialized to avoid "database is locked" errors.
         // Route read operations through the same lock as write operations.
-        string? lockName = LockAllOperations ? LockTriggerAccess : null;
+        string? lockName = LockAllOperations && !LocksWithApplicationTransaction ? LockTriggerAccess : null;
         return ExecuteInLock(lockName, txCallback, cancellationToken);
     }
 
@@ -7487,12 +7524,12 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                 {
                     // If we aren't using db locks, then delay getting DB connection
                     // until after acquiring the lock since it isn't needed.
-                    if (LockHandler.RequiresConnection)
+                    if (LockHandler.RequiresConnection || LocksWithApplicationTransaction)
                     {
                         conn = GetNonManagedTXConnection();
                     }
 
-                    transOwner = await LockHandler.ObtainLock(requestorId.Value, conn, lockName, cancellationToken).ConfigureAwait(false);
+                    transOwner = await ObtainLock(requestorId.Value, conn, lockName, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (conn == null)
@@ -7529,10 +7566,10 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                 // nothing and the thread settles down for a whole idle interval. Taking the lock
                 // stands in for "this may have changed the schedule" - doing it for reads as well
                 // would signal an unknown earlier time on every query and keep bouncing acquired
-                // triggers back to waiting. That proxy does not hold once LockAllOperations routes
-                // reads through the lock too, so there we fall back to an explicit request only.
+                // triggers back to waiting. A read in the application's transaction takes no lock, on
+                // SQLite either.
                 if (applicationOwnedTransaction
-                    && (sigTime != null || lockName != null && !LockAllOperations))
+                    && (sigTime != null || lockName != null))
                 {
                     SignalSchedulingChangeOnApplicationCommit(conn, sigTime);
                 }

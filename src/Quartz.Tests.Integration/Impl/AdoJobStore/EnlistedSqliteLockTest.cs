@@ -218,6 +218,73 @@ public sealed class EnlistedSqliteLockTest
     }
 
     /// <summary>
+    /// One connection carries one transaction and serves one call at a time, so a second call is refused, as it is
+    /// on every other database.
+    /// </summary>
+    [Test]
+    public async Task ACallWhileAnotherRunsInTheSameEnlistmentIsRefused()
+    {
+        await Build(containerManaged: false);
+
+        using (SqliteConnection connection = new SqliteConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            using (SqliteTransaction transaction = connection.BeginTransaction())
+            {
+                using (scheduler.EnlistTransaction(transaction))
+                {
+                    Task first = await StartAnOperationThatKeepsTheWriteLock();
+
+                    Func<Task> second = () => Completes(Task.Run(() => scheduler.AddJob(Job(enlisted), replace: false)));
+                    await second.Should().ThrowAsync<JobPersistenceException>().WithMessage("*is already serving another job store operation*");
+
+                    Hooks.Resume.SetResult(true);
+                    await Completes(first);
+                    transaction.Commit();
+                }
+            }
+        }
+
+        (await scheduler.CheckExists(other)).Should().BeTrue("the refusal left the first call and its transaction alone");
+        (await scheduler.CheckExists(enlisted)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The scheduler looks for triggers as a call that wrote returns, which is before the application commits. The
+    /// store tells it to look again as the enlistment ends, after the commit.
+    /// </summary>
+    [Test]
+    public async Task TheSchedulerIsToldOfAWriteAsTheEnlistmentEndsAndNeverOfARead([Values] bool containerManaged)
+    {
+        await Build(containerManaged);
+
+        using (SqliteConnection connection = new SqliteConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            using (SqliteTransaction transaction = connection.BeginTransaction())
+            {
+                using (scheduler.EnlistTransaction(transaction))
+                {
+                    await scheduler.CheckExists(enlisted);
+                }
+
+                Hooks.Signals.Should().Be(0, "a read changes no schedule");
+
+                using (scheduler.EnlistTransaction(transaction))
+                {
+                    await scheduler.ScheduleJob(
+                        Job(enlisted),
+                        TriggerBuilder.Create().WithIdentity("enlisted", Group).StartAt(DateTimeOffset.UtcNow.AddHours(1)).Build());
+                    transaction.Commit();
+                    Hooks.Signals.Should().Be(0, "the enlistment has not ended");
+                }
+
+                Hooks.Signals.Should().Be(1);
+            }
+        }
+    }
+
+    /// <summary>
     /// Starts storing a job and stops halfway: the operation has the store's gate and SQLite's write lock until
     /// <see cref="Hooks.Resume" /> is set.
     /// </summary>
@@ -291,6 +358,10 @@ public sealed class EnlistedSqliteLockTest
         private static TaskCompletionSource<bool> connectionAsked;
         private static TaskCompletionSource<bool> commandPrepared;
         private static volatile DbConnection watched;
+        private static int signals;
+
+        /// <summary>How many times the store has told the scheduler to look for triggers again.</summary>
+        public static int Signals => Volatile.Read(ref signals);
 
         public static JobKey PauseAt { get; set; }
 
@@ -303,6 +374,7 @@ public sealed class EnlistedSqliteLockTest
             connectionAsked = NewSource();
             commandPrepared = NewSource();
             watched = null;
+            Volatile.Write(ref signals, 0);
             PauseAt = null;
             Paused = NewSource();
             Resume = NewSource();
@@ -314,6 +386,8 @@ public sealed class EnlistedSqliteLockTest
             Volatile.Write(ref connectionAsked, source);
             return source.Task;
         }
+
+        public static void Signalled() => Interlocked.Increment(ref signals);
 
         public static void ConnectionAsked() => Volatile.Read(ref connectionAsked).TrySetResult(true);
 
@@ -334,7 +408,7 @@ public sealed class EnlistedSqliteLockTest
         private static TaskCompletionSource<bool> NewSource() => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    /// <summary>The default store, which says when it asks for a connection.</summary>
+    /// <summary>The default store, which says when it asks for a connection and when it signals.</summary>
     public sealed class WatchedStoreTX : JobStoreTX
     {
         protected override ConnectionAndTransactionHolder GetNonManagedTXConnection()
@@ -342,15 +416,27 @@ public sealed class EnlistedSqliteLockTest
             Hooks.ConnectionAsked();
             return base.GetNonManagedTXConnection();
         }
+
+        protected override void SignalSchedulingChangeImmediately(DateTimeOffset? candidateNewNextFireTime)
+        {
+            Hooks.Signalled();
+            base.SignalSchedulingChangeImmediately(candidateNewNextFireTime);
+        }
     }
 
-    /// <summary>The store for container-managed transactions, which says when it asks for a connection.</summary>
+    /// <summary>The store for container-managed transactions, which says the same.</summary>
     public sealed class WatchedStoreCMT : JobStoreCMT
     {
         protected override ConnectionAndTransactionHolder GetNonManagedTXConnection()
         {
             Hooks.ConnectionAsked();
             return base.GetNonManagedTXConnection();
+        }
+
+        protected override void SignalSchedulingChangeImmediately(DateTimeOffset? candidateNewNextFireTime)
+        {
+            Hooks.Signalled();
+            base.SignalSchedulingChangeImmediately(candidateNewNextFireTime);
         }
     }
 
