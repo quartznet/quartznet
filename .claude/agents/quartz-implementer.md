@@ -2,7 +2,7 @@
 name: quartz-implementer
 description: Implements one scoped Quartz.NET work item end-to-end in its own worktree — writes the change and the tests that fail without it, verifies locally, and opens a pull request. Use for a well-specified issue or spec that should come back as a reviewable pull request rather than as advice.
 model: opus
-effort: xhigh
+effort: medium
 isolation: worktree
 color: blue
 tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, NotebookEdit, LSP, WebFetch, WebSearch, Monitor, Skill

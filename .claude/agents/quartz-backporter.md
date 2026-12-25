@@ -2,7 +2,7 @@
 name: quartz-backporter
 description: Ports one merged Quartz.NET change between main (4.x) and 3.x in its own worktree, usually a main fix down to 3.x. Relocates renamed APIs with the migration guide, proves the ported tests fail on the unfixed target, verifies on the target's own frameworks, and opens a "(3.x)" pull request. Use for a bug fix that must ship on both lines.
 model: opus
-effort: xhigh
+effort: medium
 isolation: worktree
 color: yellow
 tools: Read, Glob, Grep, Bash, PowerShell, Write, Edit, LSP, Monitor, Skill
