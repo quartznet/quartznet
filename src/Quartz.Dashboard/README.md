@@ -66,8 +66,8 @@ An application that publishes trimmed or native AOT therefore does so without th
 remotely over the HTTP API.
 
 A scheduler in **another** process is rendered and driven all the same: register it with
-`AddQuartzHttpClient` and it joins the listing beside the local ones, history included. Live Logs is the
-one page that has nothing to show over HTTP, and it says so.
+`AddQuartzHttpClient` and it joins the listing beside the local ones, history and live events included.
+Only a scheduler attached through its database has no live events.
 
 With no web application to host it in, run the dashboard on its own: the
 [Quartz.Dashboard.Host](https://www.nuget.org/packages/Quartz.Dashboard.Host) tool, `quartz-dashboard`, or the
