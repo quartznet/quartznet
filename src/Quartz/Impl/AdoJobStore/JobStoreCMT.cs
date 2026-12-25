@@ -165,12 +165,12 @@ public class JobStoreCMT : JobStoreSupport
             {
                 // If we aren't using db locks, then delay getting DB connection
                 // until after acquiring the lock since it isn't needed.
-                if (LockHandler.RequiresConnection)
+                if (LockHandler.RequiresConnection || LocksWithApplicationTransaction)
                 {
                     conn = GetNonManagedTXConnection();
                 }
 
-                transOwner = await LockHandler.ObtainLock(requestorId, conn!, lockName, cancellationToken).ConfigureAwait(false);
+                transOwner = await ObtainLock(requestorId, conn, lockName, cancellationToken).ConfigureAwait(false);
             }
 
             if (conn == null)
@@ -190,7 +190,7 @@ public class JobStoreCMT : JobStoreSupport
             // is no signal from here at all.
             DateTimeOffset? sigTime = conn.SignalSchedulingChangeOnTxCompletion;
             if (conn.BorrowedFrom != null
-                && (sigTime != null || lockName != null && !LockAllOperations))
+                && (sigTime != null || lockName != null))
             {
                 SignalSchedulingChangeOnApplicationCommit(conn, sigTime);
             }
