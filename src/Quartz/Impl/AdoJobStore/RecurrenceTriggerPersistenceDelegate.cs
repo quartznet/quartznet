@@ -15,7 +15,7 @@ public sealed class RecurrenceTriggerPersistenceDelegate : SimplePropertiesTrigg
     /// <inheritdoc />
     public override bool CanHandleTriggerType(IOperableTrigger trigger)
     {
-        return trigger is RecurrenceTriggerImpl;
+        return trigger is RecurrenceTriggerImpl impl && !impl.HasAdditionalProperties;
     }
 
     /// <inheritdoc />

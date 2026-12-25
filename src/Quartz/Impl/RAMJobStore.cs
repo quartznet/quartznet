@@ -2502,7 +2502,7 @@ public sealed class RAMJobStore : IJobStore
             CronTriggerImpl { HasAdditionalProperties: false } => AdoConstants.TriggerTypeCron,
             CalendarIntervalTriggerImpl { HasAdditionalProperties: false } => AdoConstants.TriggerTypeCalendarInterval,
             DailyTimeIntervalTriggerImpl { HasAdditionalProperties: false } => AdoConstants.TriggerTypeDailyTimeInterval,
-            RecurrenceTriggerImpl => AdoConstants.TriggerTypeRecurrence,
+            RecurrenceTriggerImpl { HasAdditionalProperties: false } => AdoConstants.TriggerTypeRecurrence,
             _ => AdoConstants.TriggerTypeBlob
         };
     }
