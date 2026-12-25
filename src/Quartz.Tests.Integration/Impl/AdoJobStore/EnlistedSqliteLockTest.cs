@@ -417,7 +417,7 @@ public sealed class EnlistedSqliteLockTest
             return base.GetNonManagedTXConnection();
         }
 
-        protected override void SignalSchedulingChangeImmediately(DateTimeOffset? candidateNewNextFireTime)
+        protected internal override void SignalSchedulingChangeImmediately(DateTimeOffset? candidateNewNextFireTime)
         {
             Hooks.Signalled();
             base.SignalSchedulingChangeImmediately(candidateNewNextFireTime);
@@ -433,7 +433,7 @@ public sealed class EnlistedSqliteLockTest
             return base.GetNonManagedTXConnection();
         }
 
-        protected override void SignalSchedulingChangeImmediately(DateTimeOffset? candidateNewNextFireTime)
+        protected internal override void SignalSchedulingChangeImmediately(DateTimeOffset? candidateNewNextFireTime)
         {
             Hooks.Signalled();
             base.SignalSchedulingChangeImmediately(candidateNewNextFireTime);
