@@ -27,17 +27,19 @@ A new connection starts at the present, and `id` is only a counter. After a brea
 | `JobExecuting`, `JobExecuted` | A run starts or ends. The end has `runTime`, `vetoed` and `exceptionMessage` |
 | `JobInterrupted` | Somebody asked a run to stop |
 | `JobPaused`, `JobResumed` | One job was paused or resumed |
+| `JobsPaused`, `JobsResumed` | A job group was paused or resumed. `group` names it, and `null` means every group. From 4.11 |
 | `TriggerFired`, `TriggerCompleted` | A trigger fired, or its run ended |
 | `TriggerMisfired` | A fire time was missed |
 | `TriggerPaused`, `TriggerResumed` | One trigger was paused or resumed |
+| `TriggersPaused`, `TriggersResumed` | A trigger group, or everything, was paused or resumed. `group` names it, and `null` means every group. From 4.11 |
 | `TriggerInError` | A trigger stopped after an error |
 | `SchedulerStateChanged` | The scheduler started, stood by or shut down |
 | `SchedulerError` | The scheduler reported an error |
 | `Heartbeat` | The stream is alive |
 
-Pausing or resuming a whole group, or everything, sends no event.
+A paused or resumed group is one event, with none for each job or trigger in it.
 
-Ignore kinds you do not know. The first heartbeat comes at once, then one after every 15 seconds of silence. Change that with [`EventStreamHeartbeatInterval`](index.md#options).
+Ignore kinds you do not know. `Quartz.HttpClient` does from 4.4; in 4.3 or earlier, a group event ends the stream. The first heartbeat comes at once, then one after every 15 seconds of silence. Change that with [`EventStreamHeartbeatInterval`](index.md#options).
 
 ## Things to know
 

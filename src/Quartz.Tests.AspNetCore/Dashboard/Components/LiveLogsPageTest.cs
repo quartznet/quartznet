@@ -192,6 +192,25 @@ public class LiveLogsPageTest
     }
 
     [Test]
+    public void APausedOrResumedGroupIsListedByNameAndEveryGroupAsEvery()
+    {
+        IRenderedComponent<LiveLogs> page = context.Render<LiveLogs>();
+
+        Push(page, Event(SchedulerEventKind.TriggersPaused));
+        Push(page, Event(SchedulerEventKind.TriggersResumed) with { Group = "reports" });
+        Push(page, Event(SchedulerEventKind.JobsPaused) with { Group = "billing" });
+
+        page.WaitForAssertion(() =>
+        {
+            page.TextOfAll(".qz-live-type").Should().Equal(["JobsPaused", "TriggersResumed", "TriggersPaused"]);
+            page.TextOfAll(".qz-live-description").Should().Equal(
+                ["job group billing", "trigger group reports", "every trigger group"],
+                "an event with no group is everything, and a blank row would not say so");
+        });
+        page.FindAll("#qz-live-filter-TriggersPaused").Should().NotBeEmpty("every kind a scheduler raises is filterable");
+    }
+
+    [Test]
     public void TheNewestEventIsListedFirst()
     {
         IRenderedComponent<LiveLogs> page = context.Render<LiveLogs>();

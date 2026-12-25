@@ -117,6 +117,14 @@ public sealed class NameMatcher : IEquatable<NameMatcher>
     }
 
     /// <summary>
+    /// The matcher over bare group names that selects what <paramref name="matcher" /> does.
+    /// </summary>
+    internal static NameMatcher ForGroups<TKey>(GroupMatcher<TKey> matcher) where TKey : Key<TKey>
+    {
+        return new NameMatcher(matcher.CompareToValue, matcher.CompareWithOperator);
+    }
+
+    /// <summary>
     /// The string the name is compared against.
     /// </summary>
     public string CompareToValue { get; }

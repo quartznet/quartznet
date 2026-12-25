@@ -57,9 +57,9 @@ namespace Quartz.Dashboard.Hubs;
 /// sends.
 /// </para>
 /// <para>
-/// Three kinds are not forwarded: <see cref="SchedulerEventKind.JobInterrupted" /> and
-/// <see cref="SchedulerEventKind.TriggerInError" />, which the hub has no method for and which a 4.0
-/// client would not know what to do with, and <see cref="SchedulerEventKind.Heartbeat" />, which is the
+/// Some kinds are not forwarded: <see cref="SchedulerEventKind.JobInterrupted" />,
+/// <see cref="SchedulerEventKind.TriggerInError" /> and the four of a paused or resumed group, which the hub
+/// has no method for and which a 4.0 client would not know what to do with, and <see cref="SchedulerEventKind.Heartbeat" />, which is the
 /// transport talking about itself.
 /// </para>
 /// </remarks>

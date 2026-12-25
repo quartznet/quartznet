@@ -92,6 +92,32 @@ internal static class AgentProtocol
     public const string Close = "Close";
 
     /// <summary>
+    /// The event kinds this version reads, which a dashboard states in <see cref="AgentRegistered.EventKinds" />.
+    /// </summary>
+    public static string[] ReadableEventKinds() => Enum.GetNames<SchedulerEventKind>();
+
+    /// <summary>
+    /// Whether a dashboard that stated <paramref name="eventKinds" /> reads <paramref name="kind" />.
+    /// </summary>
+    /// <remarks>
+    /// The hub binds each streamed event to its own enum, and SignalR ends a stream at the first item it
+    /// cannot bind, so an agent sends no kind the dashboard does not read. A dashboard older than 4.11 states
+    /// nothing, and reads every kind there was before it.
+    /// </remarks>
+    public static bool ReadsEventKind(string[]? eventKinds, SchedulerEventKind kind)
+    {
+        if (eventKinds is not null)
+        {
+            return eventKinds.Contains(kind.ToString(), StringComparer.Ordinal);
+        }
+
+        return kind is not (SchedulerEventKind.TriggersPaused
+            or SchedulerEventKind.TriggersResumed
+            or SchedulerEventKind.JobsPaused
+            or SchedulerEventKind.JobsResumed);
+    }
+
+    /// <summary>
     /// Teaches <paramref name="options" /> how the protocol's payloads are written, which both ends have to
     /// agree on: the three enums a payload carries as their names, and the contract's generated metadata
     /// in front of whatever resolver the options already had.
@@ -210,6 +236,12 @@ internal sealed record AgentRegistered
 
     /// <summary>How many heartbeats may be missed before the hub reports the scheduler as unknown.</summary>
     public int OfflineAfterMissedHeartbeats { get; init; }
+
+    /// <summary>
+    /// The names of the event kinds the hub reads; the agent streams no other. Absent from a dashboard
+    /// older than 4.11: see <see cref="AgentProtocol.ReadsEventKind" />.
+    /// </summary>
+    public string[]? EventKinds { get; init; }
 }
 
 /// <summary>

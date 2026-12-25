@@ -111,7 +111,7 @@ The list shows planned times. It does not know about overlaps, limits or a sched
 
 ## Live Logs
 
-Live Logs shows events as they happen: jobs that start and end, misfires, pauses, errors. It starts when you open the page, keeps the last hundred events, and is empty after a reload.
+Live Logs shows events as they happen: jobs that start and end, misfires, pauses, errors. It starts when you open the page, keeps the last hundred events, and is empty after a reload. A paused or resumed group is one row (4.11 and later).
 
 - For a cluster, you see the events of the node the dashboard reaches, and the page names it. Give each node [its own target](remote.md#nodes-of-a-cluster) to see all of them.
 - It has nothing to show for a scheduler that is only [attached through the database](database.md).

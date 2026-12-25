@@ -417,6 +417,8 @@
             SchedulerEventKind.TriggerMisfired => Trigger(schedulerEvent) + Fires(schedulerEvent) + " · missed its firing",
             SchedulerEventKind.TriggerInError => Trigger(schedulerEvent) + " · will not fire until it is reset",
             SchedulerEventKind.TriggerPaused or SchedulerEventKind.TriggerResumed => Trigger(schedulerEvent),
+            SchedulerEventKind.TriggersPaused or SchedulerEventKind.TriggersResumed => Group(schedulerEvent, "trigger"),
+            SchedulerEventKind.JobsPaused or SchedulerEventKind.JobsResumed => Group(schedulerEvent, "job"),
             SchedulerEventKind.SchedulerStateChanged => schedulerEvent.Status?.ToString() ?? "",
             SchedulerEventKind.SchedulerError => Error(schedulerEvent),
             _ => ""
@@ -435,6 +437,7 @@
             SchedulerEventKind.JobExecuted when schedulerEvent.Vetoed == true => "info",
             SchedulerEventKind.JobExecuting or SchedulerEventKind.JobExecuted => "success",
             SchedulerEventKind.TriggerCompleted or SchedulerEventKind.TriggerResumed or SchedulerEventKind.JobResumed => "success",
+            SchedulerEventKind.TriggersResumed or SchedulerEventKind.JobsResumed => "success",
             SchedulerEventKind.TriggerMisfired or SchedulerEventKind.TriggerInError or SchedulerEventKind.SchedulerError => "error",
             _ => "info"
         };
@@ -443,6 +446,9 @@
     private static string Job(SchedulerEvent schedulerEvent) => Key(schedulerEvent.JobKey);
 
     private static string Trigger(SchedulerEvent schedulerEvent) => Key(schedulerEvent.TriggerKey);
+
+    private static string Group(SchedulerEvent schedulerEvent, string of) =>
+        schedulerEvent.Group is null ? "every " + of + " group" : of + " group " + schedulerEvent.Group;
 
     private static string FiredBy(SchedulerEvent schedulerEvent) =>
         schedulerEvent.TriggerKey is null ? "" : " · fired by " + Key(schedulerEvent.TriggerKey);

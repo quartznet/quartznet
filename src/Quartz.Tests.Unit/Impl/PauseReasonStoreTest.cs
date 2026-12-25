@@ -278,6 +278,64 @@ public sealed class PauseReasonStoreTest
     }
 
     [Test]
+    public async Task ResumingAPausedTriggerGroupThatHoldsNothingAnswersTheGroup()
+    {
+        GroupMatcher<TriggerKey> empty = GroupMatcher<TriggerKey>.GroupEquals("empty");
+        await store.PauseTriggerGroups(empty);
+
+        (await store.ResumeTriggerGroups(empty)).Should().Equal(["empty"],
+            "the pause was reported, so lifting it is too");
+        (await store.ResumeTriggerGroups(empty)).Should().BeEmpty("nothing is paused or stored under that name any more");
+    }
+
+    [Test]
+    public async Task ResumingTriggerGroupsByPatternAnswersThePausedOnesThatHoldNothingToo()
+    {
+        await Schedule("held", group: "tg-held");
+        await store.PauseTriggerGroups(GroupMatcher<TriggerKey>.GroupEquals("tg-empty"));
+        await store.PauseTriggerGroups(GroupMatcher<TriggerKey>.GroupEquals("other"));
+
+        (await store.ResumeTriggerGroups(GroupMatcher<TriggerKey>.GroupStartsWith("tg-")))
+            .Should().BeEquivalentTo(["tg-empty", "tg-held"]);
+        (await store.QueryTriggerGroups(new TriggerGroupQuery { Paused = true })).Items.Select(x => x.Name)
+            .Should().Equal(["other"], "the pattern does not select it");
+    }
+
+    [Test]
+    public async Task ResumingEveryTriggerGroupAfterAPauseAllAnswersGroupsOnly()
+    {
+        await Schedule("nightly");
+        await store.PauseAll();
+
+        (await store.ResumeTriggerGroups(GroupMatcher<TriggerKey>.AnyGroup())).Should().Equal([Group],
+            "the row that says everything is paused is not a group");
+    }
+
+    [Test]
+    public async Task ResumingAPausedJobGroupThatHoldsNothingAnswersTheGroup()
+    {
+        await StoreJob("held");
+        await store.PauseJobGroups(GroupMatcher<JobKey>.GroupEquals("empty"));
+
+        (await store.ResumeJobGroups(GroupMatcher<JobKey>.AnyGroup())).Should().BeEquivalentTo(["empty", Group]);
+
+        await store.PauseJobGroups(GroupMatcher<JobKey>.GroupEquals("empty"));
+        (await store.ResumeJobGroups(GroupMatcher<JobKey>.GroupEquals("empty"))).Should().Equal(["empty"]);
+        (await store.ResumeJobGroups(GroupMatcher<JobKey>.GroupEquals("empty"))).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task ResumingAJobGroupWhoseJobWasPausedOnItsOwnAnswersTheGroup()
+    {
+        IJobDetail job = await StoreJob("reports");
+        TriggerKey key = await Schedule("nightly", job);
+        await store.PauseJob(job.Key);
+
+        (await store.ResumeJobGroups(GroupMatcher<JobKey>.GroupEquals(Group))).Should().Equal([Group]);
+        (await store.GetTriggerState(key)).Should().Be(TriggerState.Normal);
+    }
+
+    [Test]
     public async Task ATriggerStoredIntoAPausedGroupAnswersTheGroupsReason()
     {
         await store.PauseTriggerGroupsWith(GroupMatcher<TriggerKey>.GroupEquals(Group), maintenance);

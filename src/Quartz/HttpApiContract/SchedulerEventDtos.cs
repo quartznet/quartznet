@@ -29,7 +29,7 @@ namespace Quartz.HttpApiContract;
 /// One record for every kind of event rather than one record per kind. A live view lists them together,
 /// filters them by kind and renders each as a line, so the shapes it would have to hold apart are shapes
 /// it would immediately join again — and one record is one wire body, one snapshot and one
-/// <c>[JsonSerializable]</c> entry rather than fourteen. <see cref="Kind" /> says which facets are
+/// <c>[JsonSerializable]</c> entry rather than one for each. <see cref="Kind" /> says which facets are
 /// filled: the rest are <see langword="null" />, which is the same statement they make on every other
 /// body this API writes.
 /// </para>
@@ -85,6 +85,14 @@ internal sealed record SchedulerEvent
     public KeyDto? TriggerKey { get; init; }
 
     /// <summary>
+    /// The group that was paused or resumed, on <see cref="SchedulerEventKind.TriggersPaused" />,
+    /// <see cref="SchedulerEventKind.TriggersResumed" />, <see cref="SchedulerEventKind.JobsPaused" /> and
+    /// <see cref="SchedulerEventKind.JobsResumed" />: a trigger group on the first two, a job group on the
+    /// others. <see langword="null" /> on one of those four means every group.
+    /// </summary>
+    public string? Group { get; init; }
+
+    /// <summary>
     /// The firing the event is about, matching <see cref="IJobExecutionContext.FireInstanceId" />, where
     /// the event belongs to one.
     /// </summary>
@@ -132,10 +140,14 @@ internal sealed record SchedulerEvent
 /// <c>event:</c> type of the frame that carries it.
 /// </summary>
 /// <remarks>
-/// The first eleven are what a scheduler's listeners report and what the dashboard's hub has always
-/// pushed. <see cref="JobInterrupted" /> and <see cref="TriggerInError" /> are the two listener events
-/// that had no wire form; <see cref="Heartbeat" /> is not a listener event at all — the route emits it
-/// so that a quiet scheduler is distinguishable from a dead connection.
+/// All but one are what a scheduler's listeners report. <see cref="Heartbeat" /> is not a listener event at
+/// all — the route emits it so that a quiet scheduler is distinguishable from a dead connection. A reader
+/// may be older than the kind it is sent: an HTTP client skips one it does not know from 4.4, and a dashboard
+/// states the kinds it reads to its agents, in <see cref="AgentRegistered.EventKinds" />.
+/// <para>
+/// Append a new kind, never insert one: the other Quartz packages are compiled against these numbers, and one
+/// of an earlier version runs on a later <c>Quartz</c>.
+/// </para>
 /// </remarks>
 internal enum SchedulerEventKind
 {
@@ -182,5 +194,17 @@ internal enum SchedulerEventKind
     /// Nothing happened, and the connection is still open. Emitted by the event route rather than by a
     /// scheduler, and consumed by a reader rather than shown.
     /// </summary>
-    Heartbeat
+    Heartbeat,
+
+    /// <summary>A trigger group has been paused, or every one: <see cref="SchedulerEvent.Group" /> says which.</summary>
+    TriggersPaused,
+
+    /// <summary>A trigger group has been resumed, or every one.</summary>
+    TriggersResumed,
+
+    /// <summary>A job group has been paused, or every one, and with it every trigger that fires its jobs.</summary>
+    JobsPaused,
+
+    /// <summary>A job group has been resumed, or every one.</summary>
+    JobsResumed
 }

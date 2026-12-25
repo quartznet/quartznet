@@ -747,6 +747,26 @@ public class HistoryPageTest
             "the actions are what the layout exists to keep");
     }
 
+    /// <summary>
+    /// A failure that will be retried has the longest result there is, wider than the result column below 1440px. A
+    /// state keeps to one line elsewhere, so there it ran over the error beside it; here it wraps between its words.
+    /// </summary>
+    [Test]
+    public void AResultWrapsInsideItsColumnRatherThanRunningOverTheError()
+    {
+        GivenHistory(Failed(retryAttempt: 0, retryScheduled: true));
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find(".qz-history-table td.qz-col-result .qz-state-indicator .qz-state-label").TextContent.Should().Be("Failed (retrying)");
+
+        string css = File.ReadAllText(DashboardStylesheet());
+        Regex.Match(css, @"(?m)^\.qz-state-indicator \{([^}]*)\}").Groups[1].Value.Should()
+            .Contain("white-space: nowrap;", "the shared rule this column has to override");
+        Regex.Match(css, @"(?m)^\.qz-history-table td\.qz-col-result \.qz-state-indicator \{([^}]*)\}").Groups[1].Value.Should()
+            .Contain("white-space: normal;", "the label wraps rather than running into the next column");
+    }
+
     /// <summary>The first width in px a History column declares in <paramref name="css" />.</summary>
     private static int Px(string css, string column)
     {

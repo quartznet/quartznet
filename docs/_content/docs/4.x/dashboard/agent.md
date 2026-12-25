@@ -208,6 +208,7 @@ builder.AddQuartz(q => q.UseDashboardAgent(agent =>
 - **Run one instance of the dashboard.** An agent is known only to the instance it connected to.
 - **The history is in memory**, unless the worker [keeps it in a database](../operations/history.md).
 - **Live Logs has a gap** while the connection is down. The history does not.
+- **Live Logs shows a paused or resumed group** only when the agent and the dashboard are both 4.11 or later.
 
 The package works in [trimmed and native AOT](../configuration/native-aot.md) apps.
 
