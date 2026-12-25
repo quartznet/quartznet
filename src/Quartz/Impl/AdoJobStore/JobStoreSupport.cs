@@ -4587,8 +4587,10 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
     {
         try
         {
+            // Read before the rows go: a paused group that holds no trigger is named nowhere else.
+            HashSet<string> groups = await SelectMatchingPausedTriggerGroups(conn, matcher, cancellationToken).ConfigureAwait(false);
+
             await Delegate.DeletePausedTriggerGroup(conn, matcher, cancellationToken).ConfigureAwait(false);
-            var groups = new HashSet<string>();
 
             IReadOnlyCollection<TriggerKey> keys = await Delegate.SelectTriggersInGroup(conn, matcher, cancellationToken).ConfigureAwait(false);
 
@@ -4637,6 +4639,42 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
         {
             throw new JobPersistenceException("Couldn't pause trigger group '" + matcher + "': " + e.Message, e);
         }
+    }
+
+    /// <summary>
+    /// The paused trigger groups a matcher selects, without the all-groups marker, which is a row and not
+    /// a group.
+    /// </summary>
+    private async Task<HashSet<string>> SelectMatchingPausedTriggerGroups(
+        ConnectionAndTransactionHolder conn,
+        GroupMatcher<TriggerKey> matcher,
+        CancellationToken cancellationToken)
+    {
+        StringOperator op = matcher.CompareWithOperator;
+        string matcherGroup = matcher.CompareToValue;
+        var groups = new HashSet<string>();
+
+        if (op.Equals(StringOperator.Equality))
+        {
+            // One row by its key: ResumeAll comes here once per group.
+            if (await Delegate.IsTriggerGroupPaused(conn, matcherGroup, cancellationToken).ConfigureAwait(false))
+            {
+                groups.Add(matcherGroup);
+            }
+        }
+        else
+        {
+            foreach (string group in await Delegate.SelectPausedTriggerGroups(conn, cancellationToken).ConfigureAwait(false))
+            {
+                if (op.Evaluate(group, matcherGroup))
+                {
+                    groups.Add(group);
+                }
+            }
+        }
+
+        groups.Remove(AllGroupsPaused);
+        return groups;
     }
 
     public virtual Task PauseAll(CancellationToken cancellationToken = default)

@@ -20,12 +20,15 @@
 #endregion
 
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Data.Sqlite;
 
 using Quartz.Impl.Matchers;
+using Quartz.Listener;
 
 namespace Quartz.Tests.Integration.Impl.AdoJobStore;
 
@@ -108,6 +111,42 @@ public sealed class ResumeAllEmptyPausedGroupSqliteTest
         try
         {
             await ResumeAllAndAssertTheEmptyGroupIsFree(scheduler);
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
+    /// <summary>
+    /// The store built its answer from the triggers it found, so listeners heard of the pause of an empty
+    /// group and never of its resume.
+    /// </summary>
+    [Test]
+    public async Task ListenersHearOfTheResumeOfAGroupThatHoldsNoTriggers()
+    {
+        IScheduler scheduler = await BuildPersistentScheduler();
+
+        try
+        {
+            ResumedGroups resumed = new ResumedGroups();
+            scheduler.ListenerManager.AddSchedulerListener(resumed);
+            await scheduler.ScheduleJob(Job("occupied", OccupiedGroup), Trigger("occupied", OccupiedGroup));
+
+            await scheduler.PauseTriggers(GroupMatcher<TriggerKey>.GroupEquals(EmptyGroup));
+            await scheduler.ResumeTriggers(GroupMatcher<TriggerKey>.GroupEquals(EmptyGroup));
+            resumed.Take().Should().Equal([EmptyGroup], "the pause was reported, so lifting it is too");
+
+            await scheduler.ResumeTriggers(GroupMatcher<TriggerKey>.GroupEquals(EmptyGroup));
+            resumed.Take().Should().BeEmpty("nothing is paused or stored under that name any more");
+
+            await scheduler.PauseTriggers(GroupMatcher<TriggerKey>.GroupEquals(EmptyGroup));
+            await scheduler.ResumeTriggers(GroupMatcher<TriggerKey>.GroupStartsWith("paused-"));
+            resumed.Take().Should().Equal([EmptyGroup]);
+
+            await scheduler.PauseAll();
+            await scheduler.ResumeTriggers(GroupMatcher<TriggerKey>.AnyGroup());
+            resumed.Take().Should().Equal([OccupiedGroup], "the row that says everything is paused is not a group");
         }
         finally
         {
@@ -202,6 +241,27 @@ public sealed class ResumeAllEmptyPausedGroupSqliteTest
         }
 
         throw new FileNotFoundException($"Could not find '{relativePath}' above '{AppContext.BaseDirectory}'.");
+    }
+
+    private sealed class ResumedGroups : SchedulerListenerSupport
+    {
+        private readonly ConcurrentQueue<string> groups = new ConcurrentQueue<string>();
+
+        public override Task TriggersResumed(string triggerGroup, CancellationToken cancellationToken = default)
+        {
+            groups.Enqueue(triggerGroup);
+            return Task.CompletedTask;
+        }
+
+        public string[] Take()
+        {
+            string[] taken = groups.ToArray();
+            while (groups.TryDequeue(out _))
+            {
+            }
+
+            return taken;
+        }
     }
 
     public sealed class NoOpTestJob : IJob

@@ -23,6 +23,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1682,16 +1683,24 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
             }
             // Forget the pause of every group the matcher selects, whichever operator it carries -
             // the pause is recorded per matched group, so a resume that only understood equality
-            // would leave the groups a prefix pause recorded paused forever.
+            // would leave the groups a prefix pause recorded paused forever. A group that holds no
+            // trigger is resumed by this alone, so it is in the answer too.
             StringOperator op = matcher.CompareWithOperator;
             var matcherGroup = matcher.CompareToValue;
             if (op.Equals(StringOperator.Equality))
             {
-                pausedTriggerGroups.Remove(matcherGroup);
+                if (pausedTriggerGroups.Remove(matcherGroup))
+                {
+                    groups.Add(matcherGroup);
+                }
             }
             else
             {
-                pausedTriggerGroups.RemoveWhere(group => op.Evaluate(group, matcherGroup));
+                foreach (string group in pausedTriggerGroups.Where(group => op.Evaluate(group, matcherGroup)).ToList())
+                {
+                    pausedTriggerGroups.Remove(group);
+                    groups.Add(group);
+                }
             }
             return groups;
         }
@@ -1756,8 +1765,11 @@ public class RAMJobStore : IJobStore, INextVersionJobStore
                 resumedJobsInPausedGroups.RemoveWhere(k => k.Group == resumedGroup);
             }
 
+            // A group that was not paused itself can hold jobs that were paused one by one, which are
+            // resumed here, so it is in the answer too, as on the ADO.NET store.
             foreach (JobKey key in keys)
             {
+                resumedGroups.Add(key.Group);
                 var triggers = GetTriggersForJobInternal(key);
                 foreach (IOperableTrigger trigger in triggers)
                 {
