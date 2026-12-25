@@ -1073,7 +1073,10 @@ public interface IScheduler : IAsyncDisposable
     /// misfire instruction will be applied.
     /// </para>
     /// </remarks>
-    /// <returns>The names of the job groups that were resumed by this call.</returns>
+    /// <returns>
+    /// The names of the matching job groups: each that holds a job, and each whose pause this call
+    /// lifted, one that holds no job included.
+    /// </returns>
     /// <seealso cref="PauseJobGroups" />
     /// <exception cref="ArgumentNullException"><paramref name="matcher" /> is <see langword="null" />.</exception>
     /// <exception cref="SchedulerException">The scheduler has been shut down.</exception>
@@ -1138,7 +1141,10 @@ public interface IScheduler : IAsyncDisposable
     /// <see cref="ITrigger" />'s misfire instruction will be applied.
     /// </para>
     /// </remarks>
-    /// <returns>The names of the trigger groups that were resumed by this call.</returns>
+    /// <returns>
+    /// The names of the matching trigger groups: each that holds a trigger, and each whose pause this call
+    /// lifted, one that holds no trigger included.
+    /// </returns>
     /// <seealso cref="PauseTriggerGroups" />
     /// <exception cref="ArgumentNullException"><paramref name="matcher" /> is <see langword="null" />.</exception>
     /// <exception cref="SchedulerException">The scheduler has been shut down.</exception>

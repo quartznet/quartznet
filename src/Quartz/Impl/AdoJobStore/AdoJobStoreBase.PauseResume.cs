@@ -1028,6 +1028,12 @@ internal abstract partial class AdoJobStoreBase
     {
         return ExecuteInLock(SchedulerLock.TriggerAccess, async conn =>
         {
+            // Read before the rows go: a paused group that holds no job is named nowhere else.
+            JobGroupQuery pausedQuery = new() { Name = NameMatcher.ForGroups(matcher), Paused = true, Take = PagedQuery.All };
+            PagedResult<JobGroup> pausedGroups = await Guarded(
+                () => Delegate.SelectJobGroups(conn, pausedQuery, cancellationToken),
+                "read the paused job groups to resume").ConfigureAwait(false);
+
             // Forget the pause of every group the matcher selects, whatever operator it carries —
             // a prefix pause recorded a row per matched group, so a resume that only understood
             // equality would leave them paused forever.
@@ -1040,7 +1046,7 @@ internal abstract partial class AdoJobStoreBase
             List<TriggerKey> triggerKeys = await GetTriggerKeysForJobs(conn, jobKeys, cancellationToken).ConfigureAwait(false);
             await ResumeTriggers(conn, triggerKeys, cancellationToken).ConfigureAwait(false);
 
-            var groupNames = new HashSet<string>();
+            HashSet<string> groupNames = new(pausedGroups.Items.Select(x => x.Name));
             foreach (JobKey jobKey in jobKeys)
             {
                 groupNames.Add(jobKey.Group);
@@ -1163,12 +1169,17 @@ internal abstract partial class AdoJobStoreBase
         return Guarded(
             async () =>
             {
+                // Read before the rows go: a paused group that holds no trigger is named nowhere else. The
+                // query leaves out the all-groups marker, which is a row and not a group.
+                TriggerGroupQuery pausedQuery = new() { Name = NameMatcher.ForGroups(matcher), Paused = true, Take = PagedQuery.All };
+                PagedResult<TriggerGroup> pausedGroups = await Delegate.SelectTriggerGroups(conn, pausedQuery, cancellationToken).ConfigureAwait(false);
+
                 await Delegate.DeletePausedTriggerGroup(conn, matcher, cancellationToken).ConfigureAwait(false);
 
                 List<TriggerKey> keys = await Delegate.SelectTriggerKeysInGroup(conn, matcher, cancellationToken).ConfigureAwait(false);
                 await ResumeTriggers(conn, keys, cancellationToken).ConfigureAwait(false);
 
-                var groups = new HashSet<string>();
+                HashSet<string> groups = new(pausedGroups.Items.Select(x => x.Name));
                 foreach (TriggerKey key in keys)
                 {
                     groups.Add(key.Group);
