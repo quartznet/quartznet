@@ -67,14 +67,17 @@ public sealed class AgentGroupEventsTest
         await worker.Scheduler.ResumeJobGroups(GroupMatcher<JobKey>.GroupEquals("billing"));
         await worker.Scheduler.PauseTrigger(trigger);
 
-        await Eventually.Until(() => !OlderDashboardHub.Received.IsEmpty);
-        OlderDashboardHub.Received.Should().Equal([OlderEventKind.TriggerPaused],
+        await Eventually.Until(() => OlderDashboardHub.Received.Contains(OlderEventKind.TriggerPaused));
+
+        // The agent dials while its scheduler is still starting, so the end of the start is streamed too when
+        // the stream opens before it.
+        OlderDashboardHub.Received.Where(kind => kind != OlderEventKind.SchedulerStateChanged).Should().Equal([OlderEventKind.TriggerPaused],
             "the stream survived the four events before it, which this dashboard cannot read");
     }
 
     /// <summary>
     /// The part of a 4.10 dashboard's hub that matters here: it states no event kinds, and binds the stream to
-    /// an enum without the new ones.
+    /// 4.10's enum, which is without the new ones.
     /// </summary>
     internal sealed class OlderDashboardHub : Hub
     {
@@ -108,10 +111,25 @@ public sealed class AgentGroupEventsTest
         public OlderEventKind Kind { get; init; }
     }
 
+    /// <summary>
+    /// Every kind 4.10 has: one missing here would end the stream over an event a 4.10 dashboard reads.
+    /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter<OlderEventKind>))]
     internal enum OlderEventKind
     {
+        JobExecuting,
+        JobExecuted,
+        TriggerFired,
+        TriggerCompleted,
+        TriggerMisfired,
         TriggerPaused,
-        TriggerResumed
+        TriggerResumed,
+        JobPaused,
+        JobResumed,
+        JobInterrupted,
+        TriggerInError,
+        SchedulerStateChanged,
+        SchedulerError,
+        Heartbeat
     }
 }
