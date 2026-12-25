@@ -38,4 +38,4 @@ var schedulerFactory = SchedulerBuilder.Create()
 
 ## Documentation
 
-📖 Full documentation, including property-based configuration and design details: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/redis.html>
+📖 Full documentation, including property-based configuration and design details: <https://www.quartz-scheduler.net/docs/3.x/packages/redis/>

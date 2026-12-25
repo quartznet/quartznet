@@ -17,4 +17,4 @@ dotnet add package Quartz.Jobs
 
 ## Documentation
 
-📖 Full documentation: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/quartz-jobs.html>
+📖 Full documentation: <https://www.quartz-scheduler.net/docs/3.x/packages/quartz-jobs/>

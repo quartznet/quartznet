@@ -27,4 +27,4 @@ quartz.plugin.timeZoneConverter.type = Quartz.Plugin.TimeZoneConverter.TimeZoneC
 
 ## Documentation
 
-📖 Full documentation: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/timezoneconverter-integration.html>
+📖 Full documentation: <https://www.quartz-scheduler.net/docs/3.x/packages/timezoneconverter-integration/>

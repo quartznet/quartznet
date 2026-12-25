@@ -32,4 +32,4 @@ quartz.serializer.type = stj
 
 ## Documentation
 
-📖 Full documentation, including migrating from binary serialization and customizing serialization: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/system-text-json.html>
+📖 Full documentation, including migrating from binary serialization and customizing serialization: <https://www.quartz-scheduler.net/docs/3.x/packages/system-text-json/>

@@ -27,7 +27,7 @@ services.AddQuartzServer(options =>
 });
 ```
 
-See the [Microsoft DI integration docs](https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/microsoft-di-integration.html) for configuring jobs and triggers.
+See the [Microsoft DI integration docs](https://www.quartz-scheduler.net/docs/3.x/packages/microsoft-di-integration/) for configuring jobs and triggers.
 
 ## Health checks
 
@@ -41,4 +41,4 @@ services.AddQuartzServer(
 
 ## Documentation
 
-📖 Full documentation: <https://www.quartz-scheduler.net/documentation/quartz-3.x/packages/aspnet-core-integration.html>
+📖 Full documentation: <https://www.quartz-scheduler.net/docs/3.x/packages/aspnet-core-integration/>
