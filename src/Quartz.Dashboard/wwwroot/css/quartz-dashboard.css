@@ -3270,6 +3270,12 @@
     width: 136px;
 }
 
+/* The longest result, Failed (retrying), wraps between its words where the column steps down, rather than running
+   over the error beside it. */
+.qz-history-table td.qz-col-result .qz-state-indicator {
+    white-space: normal;
+}
+
 .qz-history-table th.qz-col-summary,
 .qz-history-table td.qz-col-summary {
     width: 160px;
@@ -3386,9 +3392,9 @@
     }
 }
 
-/* The narrow columns step down to 604px, each still holding its header, its widest value and a type such as
-   JobExecutionException, and the key floor to 11.5rem, so the table fits a 1280px window beside the open sidebar
-   without scrolling. */
+/* The narrow columns step down to 604px, each still holding its header, its widest value, Failed (retrying) on two
+   lines, and a type such as JobExecutionException, and the key floor to 11.5rem, so the table fits a 1280px window
+   beside the open sidebar without scrolling. */
 @media (max-width: 1439px) {
     .qz-history-table {
         min-width: 974px;
