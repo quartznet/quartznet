@@ -19,6 +19,8 @@
 
 #endregion
 
+using Microsoft.Extensions.Time.Testing;
+
 using Quartz.Jobs;
 
 namespace Quartz.Tests.Unit.Job;
@@ -30,6 +32,7 @@ public class FileScanJobTest
     {
         string fileName = Path.Combine(Path.GetTempPath(), $"QuartzTest_{Guid.NewGuid()}.txt");
         await File.WriteAllTextAsync(fileName, "content");
+        File.SetLastWriteTimeUtc(fileName, DateTime.UtcNow.AddMinutes(-1));
 
         try
         {
@@ -68,6 +71,65 @@ public class FileScanJobTest
     }
 
     [Test]
+    public async Task ShouldReportAFreshChangeOnlyOnceItIsOldEnough()
+    {
+        DateTimeOffset start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider clock = new(start);
+        TestFileScanListener listener = new();
+        SettableFileScanJob job = new(clock) { LastModified = start.AddHours(-1) };
+        JobDataMap jobData = new FileScanOptions
+        {
+            FileName = "watched.txt",
+            ScanListenerName = "listener",
+        }.ToJobData();
+
+        await Scan(job, listener, jobData);
+        listener.UpdatedFiles.Should().BeEmpty("the first scan only records the time");
+
+        job.LastModified = start;
+        await Scan(job, listener, jobData);
+        listener.UpdatedFiles.Should().BeEmpty("the file may still be being written");
+
+        // Written to again: the age counts from the last write.
+        clock.Advance(TimeSpan.FromSeconds(4));
+        job.LastModified = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromSeconds(4.999));
+        await Scan(job, listener, jobData);
+        listener.UpdatedFiles.Should().BeEmpty("the last write is not yet five seconds old, the default age");
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await Scan(job, listener, jobData);
+        listener.UpdatedFiles.Should().Equal("watched.txt");
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Scan(job, listener, jobData);
+        listener.UpdatedFiles.Should().ContainSingle("the change was reported already");
+    }
+
+    [Test]
+    public async Task ShouldReportAChangeMadeAfterAFirstScanOfAFreshFile()
+    {
+        DateTimeOffset start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider clock = new(start);
+        TestFileScanListener listener = new();
+        SettableFileScanJob job = new(clock) { LastModified = start };
+        JobDataMap jobData = new FileScanOptions
+        {
+            FileName = "watched.txt",
+            ScanListenerName = "listener",
+        }.ToJobData();
+
+        await Scan(job, listener, jobData);
+
+        job.LastModified = start.AddSeconds(1);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Scan(job, listener, jobData);
+
+        listener.UpdatedFiles.Should().Equal(["watched.txt"],
+            "the first scan records the time however fresh the file is, so the next change shows against it");
+    }
+
+    [Test]
     public async Task ShouldSayWhichSettingIsMissing()
     {
         var job = new FileScanJob();
@@ -76,6 +138,32 @@ public class FileScanJobTest
         Func<Task> act = async () => await job.Execute(context);
 
         await act.Should().ThrowAsync<JobExecutionException>().WithMessage($"*{FileScanJob.FileName}*");
+    }
+
+    /// <summary>
+    /// Runs the job once and carries what it stored over to the next run, as a job store does.
+    /// </summary>
+    private static async Task Scan(FileScanJob job, TestFileScanListener listener, JobDataMap jobData)
+    {
+        IJobExecutionContext context = TestUtil.NewJobExecutionContextFor(job, new SchedulerContext { ["listener"] = listener });
+        foreach (KeyValuePair<string, object> pair in jobData)
+        {
+            context.MergedJobDataMap[pair.Key] = pair.Value;
+        }
+
+        await job.Execute(context);
+
+        foreach (KeyValuePair<string, object> pair in context.JobDetail.JobDataMap)
+        {
+            jobData[pair.Key] = pair.Value;
+        }
+    }
+
+    private sealed class SettableFileScanJob(TimeProvider timeProvider) : FileScanJob(timeProvider)
+    {
+        public DateTimeOffset LastModified { get; set; }
+
+        protected override DateTimeOffset? GetLastModifiedTime(string fileName) => LastModified;
     }
 
     private sealed class TestFileScanListener : IFileScanListener

@@ -402,6 +402,7 @@ matching on its text is not.
 | 7100 | Warning | `Quartz.Jobs` | `"File '{FileName}' does not exist."` |
 | 7101 | Information | `Quartz.Jobs` | `"File '{FileName}' updated, notifying listener."` |
 | 7102 | Debug | `Quartz.Jobs` | `"File '{FileName}' unchanged."` |
+| 7103 | Debug | `Quartz.Jobs` | `"File '{FileName}' updated too recently, leaving it for a later scan."` |
 | 7200 | Information | `Quartz.Jobs` | `"About to run {Command} {Temp}..."` |
 | 7201 | Information | `Quartz.Jobs` | `"stdout>{Line}"` |
 | 7202 | Warning | `Quartz.Jobs` | `"stderr>{Line}"` |

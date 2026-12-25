@@ -130,6 +130,9 @@ IJobDetail job = JobBuilder.Create<FileScanJob>()
 | `ScanListenerName` | `FILE_SCAN_LISTENER_NAME` | required |
 | `MinimumUpdateAge` | `MINIMUM_UPDATE_AGE`, in milliseconds | 5 seconds |
 
+A change younger than `MinimumUpdateAge` is left for a later check, so a file another process is still writing
+is not handed over half-finished.
+
 ### NativeJob
 
 Runs a native executable in a separate process.

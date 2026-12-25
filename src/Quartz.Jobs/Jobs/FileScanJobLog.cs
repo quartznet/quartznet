@@ -43,4 +43,7 @@ internal static partial class FileScanJobLog
 
     [LoggerMessage(EventId = 7102, Level = LogLevel.Debug, Message = "File '{FileName}' unchanged.")]
     public static partial void FileUnchanged(this ILogger logger, string fileName);
+
+    [LoggerMessage(EventId = 7103, Level = LogLevel.Debug, Message = "File '{FileName}' updated too recently, leaving it for a later scan.")]
+    public static partial void FileUpdatedTooRecently(this ILogger logger, string fileName);
 }
