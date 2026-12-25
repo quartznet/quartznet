@@ -194,6 +194,7 @@ internal sealed class AgentCanaryHubState
             MaxMessageBytes = MaxMessageBytes,
             HeartbeatInterval = HeartbeatInterval,
             OfflineAfterMissedHeartbeats = 3,
+            EventKinds = AgentProtocol.ReadableEventKinds(),
         };
     }
 

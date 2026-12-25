@@ -275,7 +275,7 @@ an event kind or a body member, and a 4.4 client keeps working.
 - Each name is logged once per client, under the category `Quartz.HttpClient`: events `9200`–`9203` in
   [Log Events](../log-events.md). Without a container, the client logs through `LogProvider.SetLogProvider`.
 - A malformed frame is skipped and logged too (`9201`). A malformed listing still fails.
-- A 4.3 client fails on any name it does not know, so a host keeps new names from it: see
+- A 4.3 client fails on any name it does not know, and a host does not keep every new name from it: see
   [Enums travel as names](http-api.md#enums-travel-as-names).
 
 ## What is not supported remotely

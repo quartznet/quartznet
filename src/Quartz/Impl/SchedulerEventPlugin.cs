@@ -242,6 +242,18 @@ internal sealed class SchedulerEventPlugin : ISchedulerPlugin, IJobListener, ITr
     }
 
     /// <inheritdoc />
+    public ValueTask TriggersPaused(IScheduler scheduler, string? triggerGroup, CancellationToken cancellationToken = default)
+    {
+        return PublishGroup(SchedulerEventKind.TriggersPaused, triggerGroup);
+    }
+
+    /// <inheritdoc />
+    public ValueTask TriggersResumed(IScheduler scheduler, string? triggerGroup, CancellationToken cancellationToken = default)
+    {
+        return PublishGroup(SchedulerEventKind.TriggersResumed, triggerGroup);
+    }
+
+    /// <inheritdoc />
     public ValueTask JobPaused(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken = default)
     {
         return PublishJob(SchedulerEventKind.JobPaused, jobKey);
@@ -251,6 +263,18 @@ internal sealed class SchedulerEventPlugin : ISchedulerPlugin, IJobListener, ITr
     public ValueTask JobResumed(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken = default)
     {
         return PublishJob(SchedulerEventKind.JobResumed, jobKey);
+    }
+
+    /// <inheritdoc />
+    public ValueTask JobsPaused(IScheduler scheduler, string? jobGroup, CancellationToken cancellationToken = default)
+    {
+        return PublishGroup(SchedulerEventKind.JobsPaused, jobGroup);
+    }
+
+    /// <inheritdoc />
+    public ValueTask JobsResumed(IScheduler scheduler, string? jobGroup, CancellationToken cancellationToken = default)
+    {
+        return PublishGroup(SchedulerEventKind.JobsResumed, jobGroup);
     }
 
     /// <summary>
@@ -412,6 +436,21 @@ internal sealed class SchedulerEventPlugin : ISchedulerPlugin, IJobListener, ITr
         }
 
         Publish(Blank(kind) with { JobKey = KeyDto.Create(jobKey) });
+        return default;
+    }
+
+    /// <summary>
+    /// One group, or every group when <paramref name="group" /> is <see langword="null" />. The scheduler
+    /// raises no event per member of the group, so this is the only one a reader is sent.
+    /// </summary>
+    private ValueTask PublishGroup(SchedulerEventKind kind, string? group)
+    {
+        if (!Watched())
+        {
+            return default;
+        }
+
+        Publish(Blank(kind) with { Group = group });
         return default;
     }
 

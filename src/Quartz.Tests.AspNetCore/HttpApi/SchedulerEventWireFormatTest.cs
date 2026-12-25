@@ -96,7 +96,8 @@ public sealed class SchedulerEventWireFormatTest
     }
 
     /// <summary>
-    /// One event of every kind a scheduler publishes, with every facet that kind carries filled.
+    /// One event of every kind a scheduler publishes, with every facet that kind carries filled, and one that
+    /// names no group, which is how everything being paused is written.
     /// </summary>
     /// <remarks>
     /// <see cref="SchedulerEventKind.Heartbeat" /> is not here: it is the route's own frame rather than
@@ -143,8 +144,13 @@ public sealed class SchedulerEventWireFormatTest
         },
         Event(SchedulerEventKind.TriggerPaused) with { TriggerKey = new KeyDto("at-midnight", "reports") },
         Event(SchedulerEventKind.TriggerResumed) with { TriggerKey = new KeyDto("at-midnight", "reports") },
+        Event(SchedulerEventKind.TriggersPaused) with { Group = "reports" },
+        Event(SchedulerEventKind.TriggersResumed) with { Group = "reports" },
+        Event(SchedulerEventKind.TriggersPaused),
         Event(SchedulerEventKind.JobPaused) with { JobKey = new KeyDto("nightly", "reports") },
         Event(SchedulerEventKind.JobResumed) with { JobKey = new KeyDto("nightly", "reports") },
+        Event(SchedulerEventKind.JobsPaused) with { Group = "reports" },
+        Event(SchedulerEventKind.JobsResumed) with { Group = "reports" },
         Event(SchedulerEventKind.JobInterrupted) with
         {
             JobKey = new KeyDto("nightly", "reports"),

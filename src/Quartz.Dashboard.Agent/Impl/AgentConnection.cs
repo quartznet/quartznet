@@ -21,6 +21,7 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
 using Microsoft.AspNetCore.Http.Connections.Client;
@@ -99,6 +100,12 @@ internal sealed class AgentConnection : IAsyncDisposable
     private Task? streaming;
     private string? refusedFor;
     private volatile bool registered;
+
+    /// <summary>
+    /// What the dashboard said it reads when it accepted this connection's registration; <see langword="null" />
+    /// before it answered, and from a dashboard that says nothing about it.
+    /// </summary>
+    private volatile string[]? eventKinds;
 
     public AgentConnection(
         DashboardAgentOptions options,
@@ -339,6 +346,7 @@ internal sealed class AgentConnection : IAsyncDisposable
     private async Task EndSession()
     {
         registered = false;
+        eventKinds = null;
         StopWatching();
 
         // The session's token is what the heartbeat and registration loops run on; cancelled first, so
@@ -401,6 +409,7 @@ internal sealed class AgentConnection : IAsyncDisposable
                 refusedFor = null;
                 registered = true;
                 carrier.MaxMessageBytes = answer.MaxMessageBytes;
+                eventKinds = answer.EventKinds;
                 logger.Registered(endpoint, options.Target ?? Environment.MachineName, scheduler.SchedulerName);
 
                 // Nothing to do about a watch here: the one the old session carried ended with it, and the
@@ -734,11 +743,28 @@ internal sealed class AgentConnection : IAsyncDisposable
     {
         try
         {
-            await hub.SendAsync(AgentProtocol.Events, broker.Subscribe(scheduler.SchedulerName, token), token).ConfigureAwait(false);
+            await hub.SendAsync(AgentProtocol.Events, ReadableEvents(token), token).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // The watch was stopped, or the connection went; the dashboard asks again when it reconnects.
+        }
+    }
+
+    /// <summary>
+    /// The scheduler's events, without the kinds the dashboard cannot read.
+    /// </summary>
+    /// <remarks>
+    /// Asked per event, because a watch can start before the registration is answered.
+    /// </remarks>
+    private async IAsyncEnumerable<SchedulerEvent> ReadableEvents([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (SchedulerEvent schedulerEvent in broker.Subscribe(scheduler.SchedulerName, cancellationToken).ConfigureAwait(false))
+        {
+            if (AgentProtocol.ReadsEventKind(eventKinds, schedulerEvent.Kind))
+            {
+                yield return schedulerEvent;
+            }
         }
     }
 

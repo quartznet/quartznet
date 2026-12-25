@@ -150,16 +150,20 @@ public class DashboardHubForwarderTest
             FireInstanceId = "fire-1"
         });
         forwarding.Publish(Event(SchedulerEventKind.TriggerInError) with { TriggerKey = new KeyDto("at-midnight", "reports") });
+        forwarding.Publish(Event(SchedulerEventKind.TriggersPaused) with { Group = "reports" });
+        forwarding.Publish(Event(SchedulerEventKind.TriggersResumed));
+        forwarding.Publish(Event(SchedulerEventKind.JobsPaused) with { Group = "reports" });
+        forwarding.Publish(Event(SchedulerEventKind.JobsResumed) with { Group = "reports" });
         forwarding.Publish(Event(SchedulerEventKind.Heartbeat));
 
-        // Something that is forwarded, behind them: it is what says the three above were passed over rather
+        // Something that is forwarded, behind them: it is what says those above were passed over rather
         // than merely late.
         forwarding.Publish(Event(SchedulerEventKind.JobPaused) with { JobKey = new KeyDto("nightly", "reports") });
 
         await Eventually.Until(() => forwarding.Methods.Count == 1);
 
         forwarding.Methods.Should().Equal(["JobPaused"],
-            "a client written against the hub's interface has no method for the other three");
+            "a client written against the hub's interface has no method for the others");
     }
 
     /// <summary>

@@ -105,6 +105,61 @@ public sealed class SchedulerEventsRegistrationTest
             "a plugin is told its own scheduler's name, which is what the stream is keyed by");
     }
 
+    /// <summary>
+    /// The scheduler raises only the group's notification for a group, and none per member, so without an
+    /// event for it a pause-all would leave the stream silent.
+    /// </summary>
+    [Test]
+    public async Task PausingAndResumingAGroupOrEverythingReachesAReader()
+    {
+        await using ServiceProvider provider = Container(services =>
+        {
+            services.AddQuartz(quartz => quartz.UseInMemoryStore());
+            services.AddQuartzSchedulerEvents();
+        });
+
+        IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        await scheduler.ScheduleJob(
+            JobBuilder.Create<SignallingJob>().WithIdentity("nightly", "billing").Build(),
+            TriggerBuilder.Create().WithIdentity("at-midnight", "reports").StartAt(DateTimeOffset.UtcNow.AddDays(1)).Build());
+
+        SchedulerEventBroker broker = provider.GetRequiredService<SchedulerEventBroker>();
+        using CancellationTokenSource subscription = new(TimeSpan.FromSeconds(30));
+        await using IAsyncEnumerator<SchedulerEvent> events = broker
+            .Subscribe(scheduler.SchedulerName, subscription.Token)
+            .GetAsyncEnumerator(CancellationToken.None);
+
+        // The subscription exists once its first read has begun.
+        Task<bool> reading = events.MoveNextAsync().AsTask();
+
+        await scheduler.PauseTriggerGroups(GroupMatcher<TriggerKey>.GroupEquals("reports"));
+        await scheduler.ResumeTriggerGroups(GroupMatcher<TriggerKey>.GroupEquals("reports"));
+        await scheduler.PauseJobGroups(GroupMatcher<JobKey>.GroupEquals("billing"));
+        await scheduler.ResumeJobGroups(GroupMatcher<JobKey>.GroupEquals("billing"));
+        await scheduler.PauseAll();
+        await scheduler.ResumeAll();
+
+        List<(SchedulerEventKind Kind, string Group)> published = [];
+        while (published.Count < 6 && await reading)
+        {
+            published.Add((events.Current.Kind, events.Current.Group));
+            if (published.Count < 6)
+            {
+                reading = events.MoveNextAsync().AsTask();
+            }
+        }
+
+        published.Should().Equal(
+        [
+            (SchedulerEventKind.TriggersPaused, "reports"),
+            (SchedulerEventKind.TriggersResumed, "reports"),
+            (SchedulerEventKind.JobsPaused, "billing"),
+            (SchedulerEventKind.JobsResumed, "billing"),
+            (SchedulerEventKind.TriggersPaused, null),
+            (SchedulerEventKind.TriggersResumed, null)
+        ]);
+    }
+
     private static ServiceProvider Container(Action<IServiceCollection> configure)
     {
         ServiceCollection services = new();
