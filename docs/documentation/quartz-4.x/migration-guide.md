@@ -11175,7 +11175,7 @@ Every other type lost them.
   of your own, or one deriving from a shipped implementation with `HasAdditionalProperties` returning
   `true`). The whole object is written, so the trigger class hierarchy is part of the blob graph.
 * **`RecurrenceTriggerImpl`** is not on the list. `RecurrenceTriggerPersistenceDelegate` writes it to
-  `SIMPROP_TRIGGERS`, so it never takes the blob path. It did carry the attribute on 3.x, so a 3.x database
+  `SIMPROP_TRIGGERS`, so only a type derived from it takes the blob path. It did carry the attribute on 3.x, so a 3.x database
   holding a binary recurrence-trigger blob (possible only with that delegate removed from the delegate
   list) must migrate that row to JSON on 3.x before upgrading.
 * **Job data:** `StringKeyDirtyFlagMap` and `DirtyFlagMap<TKey, TValue>`, listed there on 3.x, are

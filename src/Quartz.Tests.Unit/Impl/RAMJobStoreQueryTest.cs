@@ -312,10 +312,23 @@ public class RAMJobStoreQueryTest
         custom.ComputeFirstFireTimeUtc(null);
         await store.AddTrigger(custom);
 
+        await StoreBuiltTrigger(TriggerBuilder.Create().WithIdentity("f", "g").ForJob(job).StartAt(startTime).WithRecurrenceSchedule("FREQ=DAILY"));
+
+        RecurrenceTriggerWithAdditionalProperties customRecurrence = new RecurrenceTriggerWithAdditionalProperties
+        {
+            Key = new TriggerKey("g", "g"),
+            JobKey = job.Key,
+            StartTimeUtc = startTime,
+            RecurrenceRule = "FREQ=DAILY"
+        };
+
+        customRecurrence.ComputeFirstFireTimeUtc(null);
+        await store.AddTrigger(customRecurrence);
+
         PagedResult<TriggerHeader> result = await store.QueryTriggers(new TriggerQuery());
 
         result.Items.Select(x => x.TriggerType).Should().Equal(
-            ["SIMPLE", "CRON", "CAL_INT", "DAILY_I", "BLOB"],
+            ["SIMPLE", "CRON", "CAL_INT", "DAILY_I", "BLOB", "RECUR", "BLOB"],
             "the discriminators are the AdoConstants.TriggerType* values, and a trigger no persistence delegate handles is a blob");
     }
 
@@ -867,6 +880,12 @@ public class RAMJobStoreQueryTest
     /// A trigger no persistence delegate can handle, which the ADO store would therefore store as a blob.
     /// </summary>
     private sealed class TriggerWithAdditionalProperties : SimpleTriggerImpl
+    {
+        public override bool HasAdditionalProperties => true;
+    }
+
+    /// <inheritdoc cref="TriggerWithAdditionalProperties" />
+    private sealed class RecurrenceTriggerWithAdditionalProperties : RecurrenceTriggerImpl
     {
         public override bool HasAdditionalProperties => true;
     }
