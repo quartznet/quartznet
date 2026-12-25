@@ -151,7 +151,7 @@ Front matter needs a `title` and a `description`. The page shows both: the title
 | A change to make | ` ```diff lang=csharp ` with `-` and `+` lines |
 | A long sample | ` ```json collapse={10-40} ` |
 | A type of the API | `[](api:Quartz.IScheduler.PauseJob)`. A misspelt name fails the build |
-| A flow | A `mermaid` fence |
+| An order, a flow or connections that a list or a table cannot show | A `mermaid` fence with an `accTitle`, its name for screen readers |
 | A stable anchor for a heading | `## Heading {#anchor}` |
 | A sample that is only part of a file | `nocheck` after `json`, `yaml` or `xml` |
 

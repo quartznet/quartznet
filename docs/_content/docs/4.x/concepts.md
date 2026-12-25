@@ -8,6 +8,7 @@ A **job** is your code. A **trigger** says when it runs. The **scheduler** bring
 
 ```mermaid
 flowchart LR
+  accTitle: Two triggers fire one job
   T1[Trigger<br/>weekdays at 7:00] --> J[Job<br/>send-digest]
   T2[Trigger<br/>once, now] --> J
   J --> C[SendDigest.Execute]

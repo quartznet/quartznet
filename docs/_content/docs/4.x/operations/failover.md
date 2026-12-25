@@ -7,6 +7,7 @@ Each node writes a timestamp to the database every 7.5 seconds. When a timestamp
 
 ```mermaid
 sequenceDiagram
+  accTitle: Node B takes over from node A
   participant A as Node A
   participant D as Database
   participant B as Node B

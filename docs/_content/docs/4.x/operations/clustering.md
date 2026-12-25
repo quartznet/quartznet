@@ -32,6 +32,7 @@ Deploy the same code to every server. A node gets a new unique id at each start.
 
 ```mermaid
 flowchart LR
+  accTitle: Three nodes share one database
   A[Node A] <--> D[(Database<br/>orders)]
   B[Node B] <--> D
   C[Node C] <--> D

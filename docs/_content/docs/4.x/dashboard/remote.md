@@ -3,7 +3,20 @@ title: Schedulers in other processes
 description: Show and control the schedulers of other apps in one dashboard, over their HTTP API.
 ---
 
-One dashboard can cover many apps. There are three ways to reach them:
+One dashboard can cover many apps. There are three ways to reach them. Each arrow starts at the side that opens the connection:
+
+```mermaid
+flowchart LR
+  accTitle: Three ways to reach a scheduler
+  accDescr: The dashboard calls the HTTP API of one app. It reads the database that the nodes of a cluster share. An app with the agent, in another network, connects to the dashboard.
+  subgraph Another network
+    W[App with the agent]
+  end
+  W -- Agent --> D[Dashboard]
+  D -- HTTP API --> A[App]
+  D -- Database --> S[(Job store)]
+  N[Nodes of a cluster] --> S
+```
 
 | | HTTP API | [Database](database.md) | [Agent](agent.md) |
 |---|---|---|---|

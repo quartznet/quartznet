@@ -135,6 +135,7 @@ The members without a default implementation are required. The defaults of the o
 
 ```mermaid
 flowchart LR
+    accTitle: The calls to a job store for one run
     A[AcquireNextTriggersAndFireDue] -->|due now| R[The job runs]
     A -->|due soon| F[TriggersFired]
     A -->|given back| L[ReleaseAcquiredTrigger]
