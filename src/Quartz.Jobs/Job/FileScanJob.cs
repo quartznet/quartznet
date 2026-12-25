@@ -137,9 +137,7 @@ public class FileScanJob : IJob
         {
             minAge = mergedJobDataMap.GetLong(MinimumUpdateAge);
         }
-            
-        DateTime maxAgeDate = DateTime.Now.AddMilliseconds(minAge);
-        
+
         DateTime newDate = GetLastModifiedDate(fileName);
 
         if (newDate == DateTime.MinValue)
@@ -148,8 +146,16 @@ public class FileScanJob : IJob
             return;
         }
 
-        if (lastDate != DateTime.MinValue && newDate != lastDate && newDate < maxAgeDate)
+        if (lastDate != DateTime.MinValue && newDate != lastDate)
         {
+            DateTime maxAgeDate = DateTime.Now.AddMilliseconds(-minAge);
+            if (newDate > maxAgeDate)
+            {
+                // The recorded time stays as it is, so that a later scan still sees the change.
+                Log.Debug($"File '{fileName}' updated too recently, leaving it for a later scan.");
+                return;
+            }
+
             // notify call back...
             Log.Info($"File '{fileName}' updated, notifying listener.");
             await listener.FileUpdated(fileName).ConfigureAwait(false);
