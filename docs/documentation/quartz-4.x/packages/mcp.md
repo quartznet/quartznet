@@ -95,8 +95,8 @@ most 200; above is refused, never cut) and answer `hasMore`.
 | `query_history` | `QueryExecutionHistory` | View | `job`, `trigger`, `includeBackfills` (from 4.9: the trigger's backfilled slots too), `results`, `firedFrom`, `firedBefore`, `failedFinally`, `hasFailedItems` (from 4.10: only the runs with a failed item, or only the others). From 4.10 a row of a run with [items](../how-tos/job-outcomes.md#report-items) carries `itemCount` and `failedItemCount`; the summary's tally names the failed items, and the item list is never answered |
 | `get_job_run_status` | `GetJobRunStatus` | View | `group`, `name` |
 | `list_jobs_needing_attention` | `QueryJobHealth` | View | none. From 4.10: the jobs failing, with a trigger in `ERROR`, or past their [success window](../how-tos/job-outcomes.md#jobs-that-need-attention), and why, gravest first |
-| `pause_trigger` | `PauseTrigger` | Operate | `group`, `name`, `reason` (3–500 characters) |
-| `pause_job` | `PauseJob` | Operate | `group`, `name`, `reason` (3–500 characters) |
+| `pause_trigger` | `PauseTrigger` | Operate | `group`, `name`, `reason` (3–250 characters) |
+| `pause_job` | `PauseJob` | Operate | `group`, `name`, `reason` (3–250 characters) |
 | `resume_trigger` | `ResumeTrigger` | Operate | `group`, `name` |
 | `resume_job` | `ResumeJob` | Operate | `group`, `name` |
 | `trigger_job` | `TriggerJob`, without data | Operate | `group`, `name` |
