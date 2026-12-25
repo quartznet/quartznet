@@ -1,0 +1,15 @@
+{%- comment %}Pages of an older version say how it stands and link to the same page of the current one.{% endcomment %}
+{%- assign v = page_versions[url] %}
+{%- if v and v.version.status != "stable" %}
+{%- for link in v.links %}{% if link.version.status == "stable" %}{% assign stable = link %}{% endif %}{% endfor %}
+<aside class="version-banner version-banner--{{ v.version.status }}" data-search-ignore>
+  {%- if v.version.status == "maintained" %}
+  <strong>{{ v.version.label }} is maintained</strong>, and runs on .NET Framework and .NET Standard too.
+  {%- else %}
+  <strong>{{ v.version.label }} is no longer maintained.</strong>
+  {%- endif %}
+  {%- if stable.exact %} <a href="{{ stable.url }}">See this page in {{ stable.version.label }}</a>
+  {%- elsif stable %} <a href="{{ stable.url }}">See the {{ stable.version.label }} docs</a>
+  {%- endif %}
+</aside>
+{%- endif %}

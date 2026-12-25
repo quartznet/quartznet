@@ -46,8 +46,8 @@ report of one will be closed with a link back to this section — so please save
   type or supply the data a `NativeJob` runs. A role is per caller, not per scheduler, and the
   dashboard's visitor is not forwarded to an agent or an HTTP target, which see the dashboard.
   Authorize these surfaces the way you would authorize a shell —
-  [HTTP API](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-api.html#production-hardening),
-  [dashboard](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard.html#production-hardening).
+  [HTTP API](https://www.quartz-scheduler.net/docs/4.x/http-api/#limit-what-callers-may-do),
+  [dashboard](https://www.quartz-scheduler.net/docs/4.x/dashboard/#before-production).
 - **An agent is a scheduler's outbound connection to a dashboard, and the dashboard is trusted by
   every agent that dials it.** The agent's token or host credential authenticates the *dashboard* to
   the agent as much as the reverse: whoever runs the dashboard can perform on the worker every
@@ -59,7 +59,7 @@ report of one will be closed with a link back to this section — so please save
   grants the dashboard. The dashboard's `ReadOnly` and its operator roles hide buttons and bind its
   visitors; they do not bind an agent. Tokens are shared secrets with two slots for rotation; keep them in a secret store,
   and treat the dashboard host as the trust anchor of the fleet —
-  [dashboard agent](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard-agent.html#trust-model).
+  [dashboard agent](https://www.quartz-scheduler.net/docs/4.x/dashboard/agent/#3-limit-what-the-dashboard-may-do).
 - **There is no rate limiting on any Quartz surface**, by design. ASP.NET Core's own rate limiter
   middleware applies to Quartz's endpoints like any others, and configuring one is the application's
   call rather than a scheduling library's.
@@ -75,7 +75,7 @@ report of one will be closed with a link back to this section — so please save
 - **Job data is not a secret store.** A `JobDataMap` is persisted in the job store, is readable through
   the HTTP API and the dashboard, and appears in logs and traces. A password or a connection string
   belongs in configuration or a secret manager and reaches the job through the container —
-  [Keep the SMTP credential out of job data](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/quartz-jobs.html#keep-the-smtp-credential-out-of-job-data)
+  [Keep secrets out of job data](https://www.quartz-scheduler.net/docs/4.x/operations/security/#keep-secrets-out-of-job-data)
   is the worked example.
 
 ## What to expect

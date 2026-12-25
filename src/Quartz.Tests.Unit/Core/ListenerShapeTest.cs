@@ -202,8 +202,30 @@ public class ListenerShapeTest
 
         act.Should().Throw<SchedulerConfigException>()
             .Which.Message.Should()
-            .Contain("migration-guide.html#listeners-are-told-which-scheduler-is-calling",
+            .Contain("https://www.quartz-scheduler.net/docs/4.x/upgrade/listeners/#listeners-are-told-which-scheduler-is-calling.",
                 "a reader who has never heard of this change needs somewhere to go");
+    }
+
+    [Test]
+    public void AThreeXRefusalPointsAtTheListenerClasses()
+    {
+        Action act = () => manager.AddJobListener(new ThreeXJobListener());
+
+        act.Should().Throw<SchedulerConfigException>()
+            .Which.Message.Should()
+            .Contain("https://www.quartz-scheduler.net/docs/4.x/upgrade/listeners/#listener-classes.",
+                "the return type is all that is wrong, and that section shows it");
+    }
+
+    [Test]
+    public void AMisfireRefusalPointsAtTheSectionOfItsOwn()
+    {
+        Action withoutScheduler = () => manager.AddTriggerListener(new AlphaOneTriggerListener());
+        Action schedulerFirst = () => manager.AddTriggerListener(new SchedulerFirstMisfireListener());
+
+        const string Expected = "https://www.quartz-scheduler.net/docs/4.x/upgrade/listeners/#triggermisfired-takes-the-trigger-first.";
+        withoutScheduler.Should().Throw<SchedulerConfigException>().Which.Message.Should().Contain(Expected);
+        schedulerFirst.Should().Throw<SchedulerConfigException>().Which.Message.Should().Contain(Expected);
     }
 
     [Test]

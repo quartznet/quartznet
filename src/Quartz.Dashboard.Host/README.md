@@ -1,6 +1,6 @@
 # Quartz.Dashboard.Host
 
-The [Quartz.NET dashboard](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard.html)
+The [Quartz.NET dashboard](https://www.quartz-scheduler.net/docs/4.x/dashboard/)
 as a program of its own: no web application to write, configured from `Quartz:Dashboard` settings alone. It
 fronts schedulers over their HTTP API, reads every scheduler in a database, and accepts workers that dial
 in as agents. The same program ships as the container image `ghcr.io/quartznet/quartz-dashboard`.
@@ -31,4 +31,4 @@ directory.
 - `Agents:Tokens:Primary` accepts workers that call `UseDashboardAgent()`.
 
 Every setting, the container image and the Aspire resource:
-[Dashboard Host](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard-host.html).
+[Dashboard Host](https://www.quartz-scheduler.net/docs/4.x/dashboard/host/).

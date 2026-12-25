@@ -709,8 +709,9 @@ public interface IScheduler : IAsyncDisposable
     /// <summary>
     /// Updates trigger metadata and selected settings without rescheduling.
     /// Fire times and trigger state are preserved. Supported properties are the description,
-    /// priority, job data map, calendar name, misfire instruction, execution group and
-    /// preferred node.
+    /// priority, job data map, calendar name, misfire instruction, misfire threshold,
+    /// execution group, preferred node, retry policy, overlap policy and whether an interval
+    /// is measured from completion.
     /// </summary>
     /// <param name="triggerKey">The key identifying the trigger to update.</param>
     /// <param name="update">The details to update. See <see cref="TriggerDetailsUpdate"/> for available properties.</param>
@@ -1154,13 +1155,18 @@ public interface IScheduler : IAsyncDisposable
 
     /// <summary>
     /// Pause all triggers - similar to calling <see cref="PauseTriggerGroups" />
-    /// on every group, however, after using this method <see cref="ResumeAll" />
-    /// must be called to clear the scheduler's state of 'remembering' that all
-    /// new triggers will be paused as they are added.
+    /// on every group.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// A trigger added later to a group that was paused is paused too. A trigger in a new group is
+    /// paused by a database store, which remembers the pause until <see cref="ResumeAll" /> is called;
+    /// in memory it runs.
+    /// </para>
+    /// <para>
     /// When <see cref="ResumeAll" /> is called (to un-pause), trigger misfire
     /// instructions WILL be applied.
+    /// </para>
     /// </remarks>
     /// <seealso cref="ResumeAll" />
     /// <seealso cref="PauseTriggerGroups" />

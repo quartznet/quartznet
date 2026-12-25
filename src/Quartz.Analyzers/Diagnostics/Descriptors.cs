@@ -31,9 +31,7 @@ internal static class Descriptors
 {
     private const string Category = "Quartz";
 
-    private const string HelpLink = "https://www.quartz-scheduler.net/documentation/quartz-4.x/tutorial/compile-time-checks.html";
-
-    private const string DeclaredJobsHelpLink = "https://www.quartz-scheduler.net/documentation/quartz-4.x/tutorial/declaring-jobs-with-attributes.html";
+    private const string HelpLink = "https://www.quartz-scheduler.net/docs/4.x/reference/diagnostics/";
 
     /// <summary>
     /// A cron literal that the parser refuses.
@@ -200,7 +198,7 @@ internal static class Descriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "[QuartzJob] declares a job for the generator to register with AddJob<T>, which takes a concrete, non-generic IJob the generated file can name. An IJob<TInput> implementer qualifies, since it is an IJob.",
-        helpLinkUri: DeclaredJobsHelpLink + "#qz1001-declaredjobtypenotschedulable");
+        helpLinkUri: HelpLink + "#qz1001-declaredjobtypenotschedulable");
 
     /// <summary>
     /// Two declarations that resolve to one key.
@@ -217,7 +215,7 @@ internal static class Descriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "A job key and a trigger key are identities within a scheduler. Two declarations resolving to one of them is one registration overwriting another, which is never what was meant. Keys are compared per scheduler, so the same key on two schedulers named by the Scheduler property is two jobs rather than a clash.",
-        helpLinkUri: DeclaredJobsHelpLink + "#qz1002-duplicatedeclaredidentity");
+        helpLinkUri: HelpLink + "#qz1002-duplicatedeclaredidentity");
 
     /// <summary>
     /// A schedule declared on a class that declares no job.
@@ -234,7 +232,7 @@ internal static class Descriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "[CronTrigger] and [SimpleTrigger] are read as part of the job [QuartzJob] declares. On a class carrying no [QuartzJob] they register nothing, and a schedule that silently registers nothing is worse than a build error.",
-        helpLinkUri: DeclaredJobsHelpLink + "#qz1003-crontriggerwithoutquartzjob");
+        helpLinkUri: HelpLink + "#qz1003-crontriggerwithoutquartzjob");
 
     /// <summary>
     /// This assembly's registration renamed, because another assembly's is visible here through
@@ -256,7 +254,7 @@ internal static class Descriptors
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true,
         description: "Every assembly that declares jobs gets an internal QuartzDeclaredJobs class. When another assembly that declares jobs grants this one InternalsVisibleTo, both classes are in scope here and AddDeclaredJobs() would be ambiguous, so this assembly's class is named after it and carries only its AddDeclaredJobsFrom method, and AddDeclaredJobs() keeps meaning the other assembly's. Every assembly's registration carries an AddDeclaredJobsFrom method named after that assembly, so each set of declared jobs has a name that binds.",
-        helpLinkUri: DeclaredJobsHelpLink + "#qz1004-declaredjobsregistrationrenamed");
+        helpLinkUri: HelpLink + "#qz1004-declaredjobsregistrationrenamed");
 
     /// <summary>
     /// A <c>ConfigurationKey</c> in an assembly that cannot read configuration.
@@ -273,5 +271,5 @@ internal static class Descriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "ConfigurationKey on [CronTrigger] or [SimpleTrigger] makes the generated registration read the expression or interval from the container's IConfiguration, falling back to the attribute's own. The generated code names IConfiguration, so an assembly that does not reference it cannot compile that read, and ignoring the key would leave a configured schedule that is never used.",
-        helpLinkUri: DeclaredJobsHelpLink + "#qz1005-configurationkeywithoutconfiguration");
+        helpLinkUri: HelpLink + "#qz1005-configurationkeywithoutconfiguration");
 }

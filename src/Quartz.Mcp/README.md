@@ -54,4 +54,4 @@ Authorize the endpoint with a bearer token, never a cookie: a browser sends a co
 `ModelContextProtocol.AspNetCore` 2.3.1 or later, the first release outside GHSA-x863-g495-4cjc, which asks for
 `Microsoft.Extensions.*.Abstractions` 10.0.13 and `Microsoft.Extensions.AI.Abstractions` 10.11.0.
 
-Documentation: [Quartz.NET MCP endpoint](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/mcp.html)
+Documentation: [Quartz.NET MCP endpoint](https://www.quartz-scheduler.net/docs/4.x/mcp/)

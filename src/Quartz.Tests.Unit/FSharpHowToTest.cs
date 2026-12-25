@@ -13,7 +13,7 @@ namespace Quartz.Tests.Unit;
 /// </remarks>
 public class FSharpHowToTest
 {
-    private const string PagePath = "docs/documentation/quartz-4.x/migration-guide.md";
+    private const string PagePath = "docs/_content/docs/4.x/upgrade/fsharp.md";
 
     private const string ExampleDirectory = "src/Quartz.Examples.FSharp";
 

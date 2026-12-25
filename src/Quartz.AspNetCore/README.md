@@ -2,7 +2,7 @@
 
 [Quartz.AspNetCore](https://www.nuget.org/packages/Quartz.AspNetCore) adds what a Quartz.NET scheduler
 wants from an ASP.NET Core application: an
-[HTTP API](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-api.html) that exposes
+[HTTP API](https://www.quartz-scheduler.net/docs/4.x/http-api/) that exposes
 scheduler management endpoints.
 
 Hosting and the scheduler's health check are both in the core
@@ -50,6 +50,6 @@ opts out.
 
 ## Documentation
 
-- [ASP.NET Core integration](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/aspnet-core-integration.html)
-- [HTTP API](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-api.html)
-- [Quartz.NET documentation](https://www.quartz-scheduler.net/documentation/quartz-4.x/)
+- [ASP.NET Core integration](https://www.quartz-scheduler.net/docs/4.x/configuration/hosting/)
+- [HTTP API](https://www.quartz-scheduler.net/docs/4.x/http-api/)
+- [Quartz.NET documentation](https://www.quartz-scheduler.net/docs/4.x/)

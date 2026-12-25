@@ -21,7 +21,7 @@ dotnet add package Quartz
 
 That is the whole install for a scheduler — dependency injection, hosting, the health check and
 System.Text.Json serialization are in that package. The
-[quick start](https://www.quartz-scheduler.net/documentation/quartz-4.x/quick-start.html) lists the
+[quick start](https://www.quartz-scheduler.net/docs/4.x/quick-start/) lists the
 optional packages and what each one is for.
 
 * [Every released package on NuGet](https://www.nuget.org/packages?q=owner%3AQuartz.NET)
@@ -51,7 +51,6 @@ Licensed under the Apache License, Version 2.0 (the "License"); you may not
 use this file except in compliance with the License. You may obtain a copy
 of the License [here](http://www.apache.org/licenses/LICENSE-2.0).
 
-For API documentation, please refer to the
-[4.x API reference](https://www.quartz-scheduler.net/apidoc/4.x/), which is generated from the XML
-documentation comments of the shipped packages and rolls forward with every 4.x minor release. The
-3.x set stays at [/apidoc/3.0](https://docs.quartz-scheduler.net/apidoc/3.0).
+The API reference is generated from the XML documentation comments of the shipped packages:
+[4.x](https://www.quartz-scheduler.net/docs/4.x/api/) and
+[3.x](https://www.quartz-scheduler.net/docs/3.x/api/).

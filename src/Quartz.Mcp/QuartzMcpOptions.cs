@@ -61,7 +61,7 @@ public sealed class QuartzMcpOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Read-only, <c>tools/list</c> offers the ten tools that read and none that change anything, and a call of
+    /// Read-only, <c>tools/list</c> offers the tools that read and none that change anything, and a call of
     /// a changing tool is refused before anything is looked up. It differs from the HTTP API's and the
     /// dashboard's defaults on purpose: those surfaces had writable releases before they had a switch, and
     /// this one starts with the safe setting.

@@ -1,0 +1,9 @@
+{%- assign parts = item.url | split: "/" -%}{%- assign line = parts[2] -%}
+{%- if item.kind != "index" %}
+<nav class="api-breadcrumb" aria-label="Breadcrumb" data-search-ignore>
+  <a href="/docs/{{ line }}/api/">Quartz.NET {{ line }} API</a>
+  {%- if item.namespaceUrl %} <span aria-hidden="true">/</span> <a href="{{ item.namespaceUrl }}">{{ item.namespace | default: "Global" }}</a>{% endif %}
+  {%- if item.declaringType %} <span aria-hidden="true">/</span> {{ item.declaringType.html | raw }}{% endif %}
+</nav>
+{%- endif %}
+<h1>{{ item.title }}</h1>

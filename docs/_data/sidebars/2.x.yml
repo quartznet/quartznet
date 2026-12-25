@@ -1,0 +1,21 @@
+- /docs/2.x/quick-start/
+- label: Tutorial
+  link: /docs/2.x/tutorial/
+  collapsed: true
+  items:
+    - /docs/2.x/tutorial/using-quartz/
+    - /docs/2.x/tutorial/jobs-and-triggers/
+    - /docs/2.x/tutorial/more-about-jobs/
+    - /docs/2.x/tutorial/more-about-triggers/
+    - /docs/2.x/tutorial/simpletriggers/
+    - /docs/2.x/tutorial/crontriggers/
+    - /docs/2.x/tutorial/trigger-and-job-listeners/
+    - /docs/2.x/tutorial/scheduler-listeners/
+    - /docs/2.x/tutorial/job-stores/
+    - /docs/2.x/tutorial/configuration-resource-usage-and-scheduler-factory/
+    - /docs/2.x/tutorial/advanced-enterprise-features/
+    - /docs/2.x/tutorial/miscellaneous-features/
+    - /docs/2.x/tutorial/crontrigger/
+- /docs/2.x/configuration/
+- /docs/2.x/migration-guide/
+- { label: API Documentation, link: https://docs.quartz-scheduler.net/apidoc/2.0/html }

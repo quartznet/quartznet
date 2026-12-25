@@ -20,7 +20,7 @@ body:
       options:
         - label: I have searched [open](https://github.com/quartznet/quartznet/issues) and [closed](https://github.com/quartznet/quartznet/issues?q=is%3Aissue+is%3Aclosed) issues and could not find a duplicate.
           required: true
-        - label: I have checked the [documentation](https://www.quartz-scheduler.net/documentation/index.html).
+        - label: I have checked the [documentation](https://www.quartz-scheduler.net/docs/4.x/).
           required: true
         - label: I can reproduce this against the latest 4.x or 3.x release of Quartz.NET.
           required: true

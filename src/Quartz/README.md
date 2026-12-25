@@ -60,7 +60,7 @@ builder.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 A recurring job can instead be declared on its class with `[QuartzJob]` and `[CronTrigger("0 0 0/6 * * ?")]`;
 a source generator in this package writes the registration, and an analyzer fails the build on a cron
 expression that would not parse. See
-[Declaring jobs with attributes](https://www.quartz-scheduler.net/documentation/quartz-4.x/tutorial/declaring-jobs-with-attributes.html).
+[Declaring jobs with attributes](https://www.quartz-scheduler.net/docs/4.x/jobs/attributes/).
 
 Console applications and tests build a scheduler without a host, from the same configuration API:
 
@@ -90,11 +90,11 @@ await scheduler.Start();
 
 ## Documentation
 
-- [Quick start](https://www.quartz-scheduler.net/documentation/quartz-4.x/quick-start.html)
-- [Tutorial](https://www.quartz-scheduler.net/documentation/quartz-4.x/tutorial/)
-- [Job continuations](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/job-continuations.html)
-- [Job outcomes: results, run status and statistics](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/job-outcomes.html)
-- [Retrying failed jobs](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/retrying-failed-jobs.html)
-- [Configuration reference](https://www.quartz-scheduler.net/documentation/quartz-4.x/configuration/reference.html)
-- [Publishing trimmed and native AOT](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/trimming-and-native-aot.html)
-- [Migrating from Quartz 3](https://www.quartz-scheduler.net/documentation/quartz-4.x/migration-guide.html)
+- [Quick start](https://www.quartz-scheduler.net/docs/4.x/quick-start/)
+- [Concepts](https://www.quartz-scheduler.net/docs/4.x/concepts/)
+- [Job continuations](https://www.quartz-scheduler.net/docs/4.x/triggers/continuations/)
+- [Job outcomes: results, run status and statistics](https://www.quartz-scheduler.net/docs/4.x/jobs/results/)
+- [Retrying failed jobs](https://www.quartz-scheduler.net/docs/4.x/jobs/retries/)
+- [Configuration reference](https://www.quartz-scheduler.net/docs/4.x/reference/configuration/)
+- [Publishing trimmed and native AOT](https://www.quartz-scheduler.net/docs/4.x/configuration/native-aot/)
+- [Migrating from Quartz 3](https://www.quartz-scheduler.net/docs/4.x/upgrade/)

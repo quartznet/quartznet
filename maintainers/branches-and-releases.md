@@ -10,9 +10,8 @@ and wins where the two differ.
 ## Porting changes between 3.x and main
 
 `3.x` is the maintenance branch and `main` is 4.x, and a change written against one usually needs
-relocating for the other. **The map is `docs/documentation/quartz-4.x/migration-guide.md`** — every
-namespace move, every contract that changed shape, and an appendix indexed by the name you would have
-typed. Ported code that fails to build is usually a rename, not a missing feature, so look there
+relocating for the other. **The map is `docs/_content/docs/4.x/upgrade/`**: a page per topic with every
+contract that changed shape, and `names.md`, indexed by the name you would have typed. Ported code that fails to build is usually a rename, not a missing feature, so look there
 before assuming the feature is missing.
 
 ## What a port to 3.x meets
@@ -25,8 +24,8 @@ before assuming the feature is missing.
 | No central package versions: versions are inline in each project. The root `Directory.Packages.props` only turns central management off, and the empty root `Directory.Build.targets` beside it keeps a 3.x worktree inside this checkout from importing `main`'s files | Add a package version in the project, not centrally |
 | `Assert` is a global alias of NUnit's `ClassicAssert` | Use `.Should()` only, so a test file can be the same on both branches |
 | `BinaryObjectSerializer` still ships, and `BinaryFormatter` matches fields by name | A `[Serializable]` auto-property that gains logic uses the `field` keyword, never a renamed backing field |
-| `Quartz.Extensions.DependencyInjection` and `Quartz.Extensions.Hosting` are separate packages | `migration-guide.md`'s appendix maps each type back |
-| No `docs/` tree | A 3.x documentation change is a `main` pull request under `docs/documentation/quartz-3.x/` |
+| `Quartz.Extensions.DependencyInjection` and `Quartz.Extensions.Hosting` are separate packages | `upgrade/names.md` maps each type back |
+| No `docs/` tree | A 3.x documentation change is a `main` pull request under `docs/_content/docs/3.x/` |
 | Pull request titles end in `(3.x)` | Keep the `main` title and add the suffix |
 
 `main`'s analyzers are stricter. Write a change both branches carry so it passes `main`'s, and the shared

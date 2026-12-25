@@ -144,8 +144,8 @@ Pluggable serialization for job store persistence:
   run loads an asset other than the one its framework gets, and when `JobRunShell.Run` in the `net11.0` asset
   has a state machine.
 - **Packaging.** `buildTransitive/net10.0/Quartz.targets` and the analyzer under `analyzers/dotnet/cs` serve
-  both assets: NuGet picks the `net10.0` build folder as the nearest one for `net11.0`. docfx documents the
-  `net10.0` asset.
+  both assets: NuGet picks the `net10.0` build folder as the nearest one for `net11.0`. The API
+  reference documents the `net10.0` asset.
 
 ## Trimming and AOT
 

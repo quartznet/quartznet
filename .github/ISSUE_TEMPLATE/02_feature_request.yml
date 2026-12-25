@@ -16,7 +16,7 @@ body:
       options:
         - label: I have searched [open](https://github.com/quartznet/quartznet/issues) and [closed](https://github.com/quartznet/quartznet/issues?q=is%3Aissue+is%3Aclosed) issues and could not find an existing proposal.
           required: true
-        - label: I have checked the [documentation](https://www.quartz-scheduler.net/documentation/index.html) and confirmed this is not already supported.
+        - label: I have checked the [documentation](https://www.quartz-scheduler.net/docs/4.x/) and confirmed this is not already supported.
           required: true
 
   - type: textarea

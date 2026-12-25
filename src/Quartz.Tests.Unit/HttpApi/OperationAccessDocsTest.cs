@@ -5,9 +5,8 @@ using Quartz.HttpApiContract;
 namespace Quartz.Tests.Unit.HttpApi;
 
 /// <summary>
-/// The access tables under "Operator roles" on the HTTP API and dashboard pages are the route table's: every
-/// operation a row names needs the role the row states, and the HTTP API's table names every operation that
-/// needs more than View.
+/// The access table under "Operator roles" on the security page is the route table's: every operation a row
+/// names needs the role the row states, and the table names every operation that needs more than View.
 /// </summary>
 /// <remarks>
 /// A row's role is the one backticked level it names, and its operations are the backticked words that are
@@ -16,15 +15,13 @@ namespace Quartz.Tests.Unit.HttpApi;
 /// </remarks>
 public partial class OperationAccessDocsTest
 {
-    private const string HttpApiPage = "docs/documentation/quartz-4.x/packages/http-api.md";
-    private const string DashboardPage = "docs/documentation/quartz-4.x/packages/dashboard.md";
+    private const string Page = "docs/_content/docs/4.x/operations/security.md";
 
-    [TestCase(HttpApiPage)]
-    [TestCase(DashboardPage)]
-    public void EveryOperationARowNamesNeedsTheRowsRole(string page)
+    [Test]
+    public void EveryOperationARowNamesNeedsTheRowsRole()
     {
-        List<Row> rows = Rows(page);
-        rows.Should().NotBeEmpty($"{page} has an access table under its Operator roles heading");
+        List<Row> rows = Rows();
+        rows.Should().NotBeEmpty($"{Page} has an access table under its Operator roles heading");
 
         List<string> wrong = [];
         foreach (Row row in rows)
@@ -39,13 +36,13 @@ public partial class OperationAccessDocsTest
             }
         }
 
-        wrong.Should().BeEmpty($"the table on {page} is the route table's");
+        wrong.Should().BeEmpty($"the table on {Page} is the route table's");
     }
 
     [Test]
-    public void TheHttpApiTableNamesEveryOperationAboveView()
+    public void TheTableNamesEveryOperationAboveView()
     {
-        List<Row> rows = Rows(HttpApiPage);
+        List<Row> rows = Rows();
         HashSet<string> named = rows.SelectMany(row => row.Operations).Select(route => route.Name).ToHashSet(StringComparer.Ordinal);
 
         List<string> missing = SchedulerRoutes.All
@@ -54,18 +51,18 @@ public partial class OperationAccessDocsTest
             .Where(name => !named.Contains(name))
             .ToList();
 
-        missing.Should().BeEmpty("every change, and every read that is not a GET, is named in the HTTP API's table");
+        missing.Should().BeEmpty("every change, and every read that is not a GET, is named in the table");
 
         rows.Should().Contain(row => row.Role == SchedulerAccess.Administer && row.WithJobData
                                      && row.Operations.Contains(SchedulerRoutes.TriggerJob),
             "triggering with job data is Administer, and the table says so");
     }
 
-    private static List<Row> Rows(string page)
+    private static List<Row> Rows()
     {
-        string[] lines = File.ReadAllLines(Path.Combine(RepositoryRoot.Find().FullName, page));
+        string[] lines = File.ReadAllLines(Path.Combine(RepositoryRoot.Find().FullName, Page));
         int start = Array.FindIndex(lines, line => line.TrimStart('#', ' ') == "Operator roles" && line.StartsWith('#'));
-        start.Should().BeGreaterThanOrEqualTo(0, $"{page} has an Operator roles heading");
+        start.Should().BeGreaterThanOrEqualTo(0, $"{Page} has an Operator roles heading");
 
         List<Row> rows = [];
         for (int i = start + 1; i < lines.Length && !lines[i].StartsWith('#'); i++)

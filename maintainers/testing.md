@@ -13,7 +13,7 @@ integration suites on every database, so a local run is for what the change can 
 
 | The change | Check it with |
 |---|---|
-| Documentation pages | `dotnet fallout VerifyDocsSnippets`, `npm run docs:lint` and `npm run docs:check-links` |
+| Documentation pages | `dotnet fallout Docs`, which fills in the samples and fails on a broken link, anchor, API name or sample |
 | A package readme | `dotnet fallout VerifyDocsSnippets` and `PackageReadmeTest` |
 | `AGENTS.md`, a file that points to it, `maintainers/`, `.claude/agents/` | `AgentInstructionsTest` |
 | Code | `dotnet build Quartz.slnx`, the tests for the change, then each unit project it touches, whole |

@@ -632,6 +632,19 @@ public class CronExpressionHashTest
         act.Should().Throw<FormatException>("resolving H is a parse, and a parse that cannot finish throws");
     }
 
+    [TestCase("0 H 3 * * ?", "'H' is an H (hash) token*ParseWithHash", "the message says what gives H its value")]
+    [TestCase("0 0 H(9-17) * * ?", "'H(9-17)' is an H (hash) token*ParseWithHash", "a range in the token changes nothing about the missing key")]
+    [TestCase("H,30 0 3 * * ?", "'H' is an H (hash) token*ParseWithHash", "a list is refused for the token in it")]
+    [TestCase("0 0 12 ? * H", "'H' is an H (hash) token*ParseWithHash", "a day field reads names, and H is not a misspelled one")]
+    [TestCase("0 0 12 * * ? H", "H (hash) token is not supported in the year field", "no key would help here")]
+    public void Parse_AHashToken_SaysThatItNeedsAKey(string expression, string expectedInMessage, string reason)
+    {
+        Action parse = () => CronExpression.Parse(expression);
+
+        parse.Should().Throw<FormatException>().WithMessage($"*{expectedInMessage}*", reason);
+        CronExpression.TryParse(expression, out _).Should().BeFalse("an expression that needs a key is not one without it");
+    }
+
     [Test]
     public void ParseWithHash_NullArguments_Throw()
     {

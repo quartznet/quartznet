@@ -12,7 +12,7 @@ body:
 
         - [GitHub Discussions](https://github.com/quartznet/quartznet/discussions) — community Q&A.
         - [Stack Overflow `[quartz.net]`](https://stackoverflow.com/questions/tagged/quartz.net) — searchable, broad reach.
-        - [Documentation](https://www.quartz-scheduler.net/documentation/index.html) — covers most common scenarios.
+        - [Documentation](https://www.quartz-scheduler.net/docs/4.x/) — covers most common scenarios.
 
         If none of those fit and you still want to ask here, please fill in every required field.
 
@@ -25,7 +25,7 @@ body:
           required: true
         - label: I have searched the [`[quartz.net]` tag on Stack Overflow](https://stackoverflow.com/questions/tagged/quartz.net).
           required: true
-        - label: I have checked the [documentation](https://www.quartz-scheduler.net/documentation/index.html).
+        - label: I have checked the [documentation](https://www.quartz-scheduler.net/docs/4.x/).
           required: true
 
   - type: textarea

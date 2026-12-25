@@ -28,4 +28,4 @@ builder.Services.AddQuartz(q => q.UsePersistentStore(store =>
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/weasel.html>
+<https://www.quartz-scheduler.net/docs/4.x/stores/weasel/>

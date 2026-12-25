@@ -13,7 +13,7 @@ namespace Quartz.Tests.Unit;
 /// </remarks>
 public class WolverineHowToTest
 {
-    private const string PagePath = "docs/documentation/quartz-4.x/how-tos/wolverine.md";
+    private const string PagePath = "docs/_content/docs/4.x/integrations/wolverine.md";
 
     private const string ExampleDirectory = "src/Quartz.Examples.Wolverine";
 

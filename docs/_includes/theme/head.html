@@ -1,0 +1,18 @@
+{%- comment -%} wrap_names: long names in the first column of the tables may break. {%- endcomment -%}
+{%- if wrap_names %}
+<style>.prose td:first-child { overflow-wrap: anywhere; }</style>
+{%- endif %}
+{%- if item.kind and url contains "/api/" %}
+<link rel="stylesheet" href="/assets/api.css">
+{%- endif %}
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:image" content="{{ site.url }}/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Quartz.NET">
+<meta name="twitter:card" content="summary_large_image">
+{%- if summary %}
+<meta property="og:description" content="{{ summary }}">
+{%- endif %}
+<link rel="alternate" type="application/rss+xml" title="Quartz.NET blog" href="/feed.xml">

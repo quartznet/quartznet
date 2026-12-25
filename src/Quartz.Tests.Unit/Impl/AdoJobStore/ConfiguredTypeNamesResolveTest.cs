@@ -27,9 +27,10 @@ using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.DependencyInjection;
 
-using Quartz.Documentation.Samples.HowTos;
 using Quartz.Extensibility;
 using Quartz.Impl.AdoJobStore;
+
+using static Quartz.Documentation.Samples.Extend.DatabaseSamples;
 
 namespace Quartz.Tests.Unit.Impl.AdoJobStore;
 
@@ -126,7 +127,7 @@ public sealed class ConfiguredTypeNamesResolveTest
     /// The same key, naming a delegate from an assembly that is <b>not</b> a friend of Quartz.
     /// </summary>
     /// <remarks>
-    /// <see cref="MyDatabaseDelegate" /> is the documentation's own sample, declared in
+    /// <see cref="AcmeDatabaseDelegate" /> is the documentation's own sample, declared in
     /// <c>Quartz.Documentation.Samples</c>, which has no <c>InternalsVisibleTo</c> grant. So this
     /// asserts what the test above cannot: that a delegate written outside Quartz, against nothing but
     /// the public kit, is a type <c>driverDelegateType</c> can name. It stops at registration, because
@@ -138,15 +139,15 @@ public sealed class ConfiguredTypeNamesResolveTest
         ServiceCollection services = new();
         services.AddQuartz(StoreAndDelegateByName(
             nameof(ADelegateFromAnAssemblyThatIsNotAFriendResolves),
-            typeof(MyDatabaseDelegate).AssemblyQualifiedName!));
+            typeof(AcmeDatabaseDelegate).AssemblyQualifiedName!));
 
         using ServiceProvider container = services.BuildServiceProvider();
 
-        container.GetRequiredService<IDriverDelegate>().Should().BeOfType<MyDatabaseDelegate>();
+        container.GetRequiredService<IDriverDelegate>().Should().BeOfType<AcmeDatabaseDelegate>();
 
         typeof(IScheduler).Assembly.GetCustomAttributes<InternalsVisibleToAttribute>()
             .Select(grant => grant.AssemblyName.Split(',')[0])
-            .Should().NotContain(typeof(MyDatabaseDelegate).Assembly.GetName().Name,
+            .Should().NotContain(typeof(AcmeDatabaseDelegate).Assembly.GetName().Name,
                 "the samples project's second job is to be the compile-time proof that the delegate "
                 + "kit is complete, and one InternalsVisibleTo grant would end that quietly — the "
                 + "samples would go on compiling and would stop meaning anything");

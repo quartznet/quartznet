@@ -75,69 +75,105 @@ through `dotnet test` rather than through the build; `ClusteredSoakTestBase` giv
 
 ## Documentation
 
-The documentation website is built and published from this **`main`** branch. All versioned docs live under `docs/documentation/` — `docs/documentation/quartz-3.x/` for the 3.x maintenance line and `docs/documentation/quartz-4.x/` for 4.x. Edit the docs here; the `3.x` branch no longer carries the docs site, and `quartz-3.x/` keeps 3.x's names, so a rename that lands on `main` is written into `quartz-4.x/` only.
+The site, <https://www.quartz-scheduler.net>, is built from this **`main`** branch. The `3.x` branch has no `docs/` folder.
 
-Both branches carry a `src/<Project>/README.md` per packable project, and each one describes the package as that branch builds it. When a change spans both — a 3.x page under `docs/documentation/quartz-3.x/packages/` and its `3.x` readme, say — update them in a companion PR so the published page and the shipped package README stay consistent.
+| Folder | What it holds |
+|---|---|
+| `docs/_content/docs/4.x/` | The current version. New features and renames are documented here. |
+| `docs/_content/docs/3.x/` | The maintained version. It keeps the names of 3.x. |
+| `docs/_content/docs/2.x/`, `1.x/` | Old versions, left as they are. |
+| `docs/_content/posts/` | Blog posts. |
+| `docs/_data/` | The sidebar of each version, the redirects, the list of versions, the theme. |
+| `docs/douze.yml` | How the pages become a site. |
+
+Every packable project also has a `src/<Project>/README.md`, on both branches. When a change touches a 3.x page and its package's readme, change the readme in a companion pull request to `3.x`.
 
 ### Writing style
 
-The pages are reference material. Readers arrive from a search with one question and scan for the
-answer, so write for scanning.
+Readers arrive from a search with one question and scan for the answer. A page is reference material, and most pages are shorter than 1,500 words.
 
-* **Answer first.** A section's first sentence says what to do or what happens. Add a reason only if
-  it changes what the reader does, and keep it to a sentence or two.
+**The shape of a page**
+
+1. **What you get**, in one or two sentences. No "this page describes".
+2. **The preferred way**, with a sample that works when copied.
+3. **Options**, as a table with their defaults.
+4. **Limits and warnings.**
+5. **Other ways**, each with when to choose it.
+6. **Links** to the next pages a reader needs.
+
+A page leaves out the parts it has no use for.
+
+**The preferred way comes first.** Where there are several ways to do something and one is better, lead with it and say so:
+
+| Task | Preferred way |
+|---|---|
+| Host a scheduler | `builder.AddQuartz(…)` and `AddQuartzHostedService(options => options.WaitForJobsToComplete = true)` |
+| Run a job once | `scheduler.ScheduleJob<TJob, TInput>(input, delay)` with an `IJob<TInput>` |
+| Keep jobs in a database | `UsePersistentStore` with `StoreJobDataAsStrings = true`, `UseClustering()` and `UseExecutionHistory()` |
+| Set an option | The typed option, not its `quartz.*` key |
+
+Attributes, fluent code and lambdas are three equal ways to declare a recurring job. A page that needs one uses the way that fits its topic, or shows all three in tabs named `Declare a job`.
+
+**The text**
+
+* **Answer first.** A section's first sentence says what to do or what happens. Add a reason only if it changes what the reader does, and keep it to a sentence.
 * **Short sentences.** One idea each, rarely over 25 words. No chains of dashes and asides.
-* **Structure over paragraphs.** Use a table for options, defaults and comparisons, a numbered list
-  for steps, and bullets for conditions. Keep table cells to a phrase, a value or a link.
-* **Show, then stop.** When a sample shows something, do not narrate the sample line by line.
+* **Structure over paragraphs.** A table for options, defaults and comparisons, a numbered list for steps, bullets for conditions. A table cell is a phrase, a value or a link.
+* **Show, then stop.** Do not narrate a sample line by line.
 * **Say it once.** Link to the page that owns a topic instead of explaining it again.
-* **No meta-text.** Do not announce what a page or section is about to do.
-* **No quotations and no "Sources" sections.** If another product's behaviour matters, say it in one
-  line and link to it.
 * **Plain words.** Prefer "use", "set", "runs", "fails" to metaphor.
-* **Keep every fact.** Defaults, limits, version differences and warnings stay. Cut words, not facts.
+* **No quotations and no "Sources" sections.** If another product's behaviour matters, say it in one line and link to it.
+* **One version per page.** A 4.x page does not explain 3.x. What changed since 3.x belongs under `upgrade/`.
 
-An example from [#3856](https://github.com/quartznet/quartznet/issues/3856). Before:
+**What stays and what goes**
 
-> A misfire is a firing whose scheduled time has passed by more than the misfire threshold without the
-> job having run — because the scheduler was down, the pool was full, or the trigger was held back.
+* **Always keep** defaults, limits, warnings, security notes, breaking changes, and the version a feature arrived in.
+* **Leave out** what changes nothing for the reader: why the code is built that way, how it behaved in an earlier 4.x release, what a screen looks like, measurements, rare cases with no action to take.
+
+An example. Before:
+
+> ADO.NET counts whole seconds, and Quartz rounds **up** — `00:00:01.500` is applied as 2 seconds — because rounding a sub-second value down gives `0`, which every provider reads as "wait forever".
 
 After:
 
-> A misfire is a firing that did not run within the misfire threshold of its scheduled time. Causes:
-> the scheduler was down, the thread pool was full, or the trigger was held back.
+> Rounded up to whole seconds: `00:00:01.500` becomes 2 seconds.
 
-### Package readmes
+### Markdown on the site
 
-Every packable project carries its own `src/<Project>/README.md`. That file is what `dotnet pack` puts in
-the `.nupkg` and what nuget.org renders on the package page, and it is deliberately **not** a
-documentation page: nuget.org renders CommonMark with none of VuePress's extensions, so frontmatter comes
-out as a horizontal rule followed by a literal `title:`, a `::: tip` container comes out as literal text,
-and a relative link 404s. `PackageReadmeTest` fails on all three, on a missing or undeclared readme, and
-on a csproj that packs anything out of `docs/`.
+Front matter needs a `title` and a `description`. The page shows both: the title as its heading and the description, one sentence, below it. The text starts with a paragraph that does not repeat them.
 
-Keep them short — what the package is, how to install it, the smallest useful example, and absolute links
-to the documentation site, which is where longer prose belongs. Their code samples come from the same
-compiled-snippet mechanism as the documentation pages, described below, so a readme carries snippet
-markers rather than typed C#.
+| For | Write |
+|---|---|
+| A note, a tip, a warning, a danger | `:::note`, `:::tip`, `:::caution`, `:::danger`, with an optional `[Title]`, and `:::` after it |
+| The same thing in several forms | `::::tabs[Name]` around `:::tab[Label]` … `:::`, then `::::`. Tabs with the same name remember the reader's choice on every page |
+| A file name on a sample | ` ```json title="appsettings.json" `. A first line `// Program.cs` in a sample does the same for C# |
+| Lines to look at | ` ```json {2,5-7} ` |
+| A change to make | ` ```diff lang=csharp ` with `-` and `+` lines |
+| A long sample | ` ```json collapse={10-40} ` |
+| A type of the API | `[](api:Quartz.IScheduler.PauseJob)`. A misspelt name fails the build |
+| A flow | A `mermaid` fence |
+| A stable anchor for a heading | `## Heading {#anchor}` |
+| A sample that is only part of a file | `nocheck` after `json`, `yaml` or `xml` |
+
+Link to another page with its file, `[Retries](../jobs/retries.md#backoff)`. When a page moves, add its old address to `docs/_data/redirects.yml`.
+
+The tab group names in use: `Declare a job` (`Attributes`, `Fluent`, `Lambda`), `Configure in` (`C#`, `appsettings.json`), `Database` (`SQL Server`, `PostgreSQL`, `MySQL`, `Oracle`, `SQLite`, `Firebird`).
 
 ### Building the site
 
-`npm ci` then `npm run docs:build`. `npm ci` runs `postinstall`, which is `patch-package`, which applies
-the files in `patches/` — VuePress needs the `gray-matter` patch to parse front matter, so a build from an
-unpatched tree fails in a way that does not name the cause.
+```shell
+dotnet tool restore
+dotnet fallout Docs              # builds the site and both API references into docs/_site
+dotnet douze serve -s docs       # shows it at http://localhost:8080 and rebuilds what you change
+```
 
-CI installs with `npm ci --ignore-scripts`, so that no dependency's lifecycle script runs on a machine
-holding a deploy secret, and then calls `npm run apply-patches` explicitly. The two entries in
-`package.json` are the same command for different callers: `postinstall` is for you, `apply-patches` is for
-CI. Keep both.
+Add `--var hovers=off` to `serve` to leave out the types on hover, which take a few seconds to compute.
+
+`dotnet fallout Docs` fails on a broken link, anchor or API name, on a JSON, YAML or XML sample that does not parse, and on any warning. Run it once before `serve`: it collects the assemblies of the API references.
 
 ### Code samples in the documentation
 
-**Do not type C# into a markdown file.** Write it as ordinary code in
-[`src/Quartz.Documentation.Samples`](src/Quartz.Documentation.Samples), which is a project in the
-solution, and let the build inject it into the page. A sample that stops compiling then fails the
-build like any other code, and the page cannot drift from it, because the page is generated from it.
+**Do not type C# into a markdown file.** Write it as ordinary code in [`src/Quartz.Documentation.Samples`](src/Quartz.Documentation.Samples), a project in the solution. A sample that stops compiling fails the build, and the page is generated from it.
 
 Wrap the lines the page should show in a `#region`, named `sample_` followed by something unique:
 
@@ -159,42 +195,24 @@ Then put a marker pair where the fenced block would have gone:
 <!-- endSnippet -->
 ```
 
-and run `npm run docs:snippets` (or `dotnet fallout DocsSnippets`) to fill it in. Commit the filled-in
-markdown: it is what GitHub and the published site both render, and reviewing the generated code is
-half the point. The same markers work in the package readmes under `src/<Project>/README.md`, which are
-processed by the same target.
+and run `dotnet fallout DocsSnippets` to fill it in. Commit the filled-in markdown. The same markers work in the package readmes.
 
-A few things worth knowing:
+* **Names are unique across the samples project.** `DocsSnippets` fails on a duplicate.
+* **The region's indentation is removed.** Put the region inside an `AddQuartz(q => { … })` body, and the page shows just the `q.…` lines.
+* **Two samples can show a type of the same name** in different namespaces or nested classes. The region never includes the enclosing declaration.
+* **A page that must show `using` directives** needs its region to start at the top of a file, which then has no namespace of its own. See `CustomCalendarSample.cs`.
+* **Keep lines under 90 characters.** A longer one is cut off on the page. Put the parameters of `Execute` on lines of their own.
+* **Warnings are errors here too.** Only the style analyzers are turned down.
+* **Some blocks stay plain fences**: a package this repository does not reference, AppHost code (`src/Quartz.Examples.Aspire.AppHost` compiles the same calls), the `BinaryFormatter` migration sample. Do not add a dependency only to compile a sample. An HTML comment above the fence, beginning `Not a compiled sample`, says why.
+* **A plain fence that a compiled example backs says where it came from**, in an HTML comment `Copied from <path>:<line>` above it. The Wolverine page and the F# upgrade page do this, and `WolverineHowToTest` and `FSharpHowToTest` compare each fence with those lines.
 
-* **Names must be unique across the whole samples project.** Two regions with one name are not an error
-  upstream — both are emitted, one after the other — so `DocsSnippets` treats a duplicate as an error.
-* **The region's indentation is removed**, so a fragment can live inside whatever scaffolding makes it
-  compile: put the region inside an `AddQuartz(q => { … })` body and the page shows just the `q.…` lines.
-* **Two samples can show a type of the same name** by living in different namespaces or in different
-  nested classes; the region never includes the enclosing declaration.
-* **A page that must show `using` directives** needs its region to start at the top of a file, which
-  means that file has no namespace of its own — see `CustomCalendarSample.cs`.
-* **Sample code still has to satisfy the compiler.** The samples project turns the *style* analyzers
-  down so a sample reads like a documentation page rather than like library code, but it is built with
-  the same `TreatWarningsAsErrors` as everything else.
-* Some blocks are deliberately left as plain fences: those calling a package this repository does not
-  reference, AppHost code, whose generated `Projects` class exists only inside an Aspire AppHost project
-  (`src/Quartz.Examples.Aspire.AppHost` compiles the same calls), and the `BinaryFormatter` migration
-  sample, which would drag in an unsupported compatibility package. Adding a NuGet dependency purely to
-  compile a sample is not worth it. A plain fence says why in an HTML comment above it, beginning
-  `Not a compiled sample`.
-* A plain fence that a compiled example *does* back says where it came from. Two pages are in that
-  position: the Wolverine how-to, because the samples project may not reference `WolverineFx`, and
-  the migration guide's "Upgrading an F# project", because the samples project is C# and cannot hold
-  a line of F#. Each fence on them is preceded by an HTML comment reading
-  `Copied from <path>:<line>`, naming `src/Quartz.Examples.Wolverine` or `src/Quartz.Examples.FSharp`,
-  and `WolverineHowToTest` and `FSharpHowToTest` compare the fence with those lines of that file. Add
-  a fence to either page the same way, or the test fails it for being unattributed.
+CI runs `dotnet fallout VerifyDocsSnippets`. It fails when a page names a snippet that does not exist, when a marker is empty, and when the committed markdown does not match the samples.
 
-`dotnet fallout VerifyDocsSnippets` is what CI runs. It fails when a page names a snippet that does not
-exist, when a marker was left empty, and when the committed markdown no longer matches the samples.
-Nothing regenerates the documentation behind your back — a stale page is your pull request's problem,
-not a bot's.
+### Package readmes
+
+`src/<Project>/README.md` is what nuget.org shows on the package page. It is not a documentation page: nuget.org renders plain CommonMark, so front matter, `:::tip` and relative links come out as literal text or 404. `PackageReadmeTest` fails on those, on a missing readme, and on a project that packs anything out of `docs/`.
+
+Keep it short: what the package is, how to install it, the smallest useful example, and absolute links to the site. Its C# comes from the same snippets as the pages.
 
 ## Bugs and feature requests?
 

@@ -314,6 +314,8 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
     private static Regex LastDayExpression() => lastDayExpression;
 #endif
 
+    private const string HashInYearMessage = "H (hash) token is not supported in the year field.";
+
     // Field ranges for H (hash) token resolution: [min, max] indexed by field type (Second=0 through DayOfWeek=5)
     private static readonly int[] HashFieldMins = { 0, 0, 0, 1, 1, 1 };
     private static readonly int[] HashFieldMaxes = { 59, 59, 23, 31, 12, 7 };
@@ -1281,7 +1283,7 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
                 {
                     if (!yt.IsEmpty && yt[0] == 'H')
                     {
-                        throw new FormatException("H (hash) token is not supported in the year field.");
+                        throw new FormatException(HashInYearMessage);
                     }
                 }
                 result.Append(field);
@@ -1734,9 +1736,18 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
 
     private void StoreExpressionGeneralValue(int type, ReadOnlySpan<char> s, int i)
     {
+        // Whatever resolves an 'H' does so before the parser runs, so one that gets here came without a key.
+        if (s[i] == 'H')
+        {
+            CronThrow.FormatException(type == CronExpressionConstants.Year
+                ? HashInYearMessage
+                : $"'{s.ToString()}' is an H (hash) token, which stands for a value computed from a key, and no key was given. "
+                  + "Use CronExpression.ParseWithHash(expression, key), or pass the string to WithCronSchedule, which uses the trigger's key.");
+        }
+
         var incr = 0;
         var start = i;
-        var sub = s.Slice(i, 3);
+        var sub = NameAt(s, i);
         int sval;
         var eval = -1;
         if (type == CronExpressionConstants.Month)
@@ -1764,7 +1775,7 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
                 if (s[i + 3] == '-')
                 {
                     i += 4;
-                    sub = s.Slice(i, 3);
+                    sub = NameAt(s, i);
                     eval = GetMonthNumber(sub) + 1;
                     if (eval <= 0)
                     {
@@ -1812,7 +1823,7 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
                 {
                     case '-':
                         i += 4;
-                        sub = s.Slice(i, 3);
+                        sub = NameAt(s, i);
                         eval = GetDayOfWeekNumber(sub);
                         if (eval < 0)
                         {
@@ -1880,6 +1891,12 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
 
         AddToSet(sval, eval, incr, type);
     }
+
+    /// <summary>
+    /// The three letters a month or day name takes, or what is left when there are fewer: that is no name
+    /// either, and the caller refuses it by naming it.
+    /// </summary>
+    private static ReadOnlySpan<char> NameAt(ReadOnlySpan<char> s, int i) => s.Slice(i, Math.Min(3, s.Length - i));
 
     private void StoreExpressionValues(int pos, ReadOnlySpan<char> s, int type)
     {
@@ -1977,7 +1994,7 @@ public sealed partial class CronExpression : ISerializable, IEquatable<CronExpre
             case 'C':
                 CronThrow.FormatException(
                     $"'C' (calendar) is not supported. It was never implemented - '{val}C' behaved exactly like '{val}' - so remove it. "
-                    + "To skip days a calendar excludes, attach the calendar to the trigger with .ModifiedByCalendar(name).");
+                    + "To skip days a calendar excludes, attach the calendar to the trigger with .WithCalendarName(name).");
                 return;
 
             case '-':

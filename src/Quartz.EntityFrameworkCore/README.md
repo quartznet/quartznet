@@ -32,4 +32,4 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/entity-framework-core.html>
+<https://www.quartz-scheduler.net/docs/4.x/stores/ef-core/>

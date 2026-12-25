@@ -206,7 +206,7 @@ CREATE TABLE QRTZ_LOCKS (
     CONSTRAINT PK_QRTZ_LOCKS PRIMARY KEY (SCHED_NAME, LOCK_NAME)
 );
 
--- The three execution history tables. Optional: only a store configured with
+-- The four execution history tables. Optional: only a store configured with
 -- UsePersistentStore(s => s.UseExecutionHistory()) reads or writes them, and nothing else in
 -- this schema references them.
 CREATE TABLE QRTZ_EXECUTION_HISTORY (
@@ -303,7 +303,7 @@ CREATE INDEX IDX_QRTZ_T_C ON QRTZ_TRIGGERS(SCHED_NAME,CALENDAR_NAME);
 CREATE INDEX IDX_QRTZ_T_G_N ON QRTZ_TRIGGERS(SCHED_NAME,TRIGGER_GROUP,TRIGGER_NAME);
 -- The acquisition index is three columns here and five everywhere else. Acquisition orders by
 -- NEXT_FIRE_TIME ASC, PRIORITY DESC, and a Firebird index is ascending or descending as a whole,
--- so this is the widest shape the server will accept. See docs/documentation/quartz-4.x/db/.
+-- so this is the widest shape the server will accept. See docs/_content/docs/4.x/stores/schema.md.
 CREATE INDEX IDX_QRTZ_T_NFT_ST ON QRTZ_TRIGGERS(SCHED_NAME,TRIGGER_STATE,NEXT_FIRE_TIME);
 
 CREATE INDEX IDX_QRTZ_FT_INST_JOB_REQ_RCVRY ON QRTZ_FIRED_TRIGGERS(SCHED_NAME,INSTANCE_NAME,REQUESTS_RECOVERY);

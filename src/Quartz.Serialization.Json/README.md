@@ -5,7 +5,7 @@ This package is empty. The Json.NET job store serializer is
 on — the name says which JSON library it uses, now that the System.Text.Json one is built into
 [Quartz](https://www.nuget.org/packages/Quartz) and is the default. Reference
 `Quartz.Serialization.Newtonsoft` instead of this, call `UseNewtonsoftJsonSerializer()` as before, and read
-the [migration guide](https://www.quartz-scheduler.net/documentation/quartz-4.x/migration-guide.html) for
+the [migration guide](https://www.quartz-scheduler.net/docs/4.x/upgrade/) for
 the rest of the upgrade.
 
 It is published at every 4.x version for one reason: a dependency bot that updates `Quartz` and this

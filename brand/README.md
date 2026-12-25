@@ -31,13 +31,14 @@ surfaces.
 | File | What it is | Used by |
 | --- | --- | --- |
 | `src/quartz-logo-small.png` | 128 px icon on a white rounded tile | Every NuGet package (`PackageIcon`) |
-| `docs/.vuepress/public/quartz-mark.svg`, `quartz-mark-dark.svg` | The mark in light and dark colours | Docs navigation bar (`logo`, `logoDark`) |
-| `docs/.vuepress/public/quartz-logo.svg`, `quartz-logo-dark.svg` | The QUARTZ lockup, the mark as its Q | Docs home page (`heroImage`, `heroImageDark`) |
-| `docs/.vuepress/public/favicon.svg` | The dashboard's mark, coloured by `prefers-color-scheme` | Docs and API reference favicon, API reference logo |
-| `docs/.vuepress/public/favicon.ico` | 16, 32 and 48 px frames on a white tile | Browsers without SVG favicons |
-| `docs/.vuepress/public/apple-touch-icon.png` | 180 px, opaque | iOS home screen |
-| `docs/.vuepress/public/icon-192.png`, `icon-512.png` | Opaque | `manifest.json` (Android) |
-| `docs/.vuepress/public/quartz-logo-small.png`, `quartz-logo-large.png` | The NuGet icon, and the lockup on white | Nothing here; kept because pages elsewhere link to them |
+| `docs/_content/quartz-mark.svg`, `quartz-mark-dark.svg` | The mark in light and dark colours | Docs header (`logo`, `logo_dark` in `docs/_data/theme.yml`) |
+| `docs/_content/quartz-logo.svg`, `quartz-logo-dark.svg` | The QUARTZ lockup, the mark as its Q | Nothing here; kept because pages elsewhere link to them |
+| `docs/_content/favicon.svg` | The dashboard's mark, coloured by `prefers-color-scheme` | Docs favicon |
+| `docs/_content/favicon.ico` | 16, 32 and 48 px frames on a white tile | Browsers without SVG favicons |
+| `docs/_content/apple-touch-icon.png` | 180 px, opaque | iOS home screen |
+| `docs/_content/icon-192.png`, `icon-512.png` | Opaque | `manifest.json` (Android) |
+| `docs/_content/social-preview.png` | The repository's social preview | The image of a shared link to the site |
+| `docs/_content/quartz-logo-small.png`, `quartz-logo-large.png` | The NuGet icon, and the lockup on white | Nothing here; kept because pages elsewhere link to them |
 | `src/Quartz.Examples.AspNetCore/wwwroot/favicon.ico` | The docs' `.ico` | The example app |
 | `brand/github-social-preview.png` (`.svg`) | 1280 × 640, opaque, the QUARTZ.NET lockup on a light card | The repository's social preview, uploaded by hand |
 | `brand/github-avatar.png` (`.svg`) | 500 × 500, opaque, the mark on the white tile; it stays inside GitHub's round crop | The organization's profile picture, uploaded by hand |

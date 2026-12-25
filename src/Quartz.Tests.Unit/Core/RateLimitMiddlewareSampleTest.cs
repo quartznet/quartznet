@@ -22,9 +22,10 @@
 using System.Diagnostics;
 using System.Threading.RateLimiting;
 
-using Quartz.Documentation.Samples.Tutorial;
 using Quartz.Extensibility;
 using Quartz.Impl;
+
+using static Quartz.Documentation.Samples.JobPages.ExecutionGroupsSamples;
 
 namespace Quartz.Tests.Unit.Core;
 
@@ -100,7 +101,7 @@ public sealed class RateLimitMiddlewareSampleTest
 
         await act.Should().ThrowAsync<JobExecutionException>(
                 "a lease the limiter refuses is a failure, so the trigger's retry policy decides what follows")
-            .WithMessage("*tenant:acme*");
+            .WithMessage("*queue is full*");
         job.Runs.Should().Be(1, "a refused firing never reaches the job");
     }
 

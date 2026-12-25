@@ -2,9 +2,9 @@
 
 A console application that holds no scheduler of its own. `AddQuartzHttpClient` registers an
 `IScheduler` that talks to another process's
-[HTTP API](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-api.html), so every
+[HTTP API](https://www.quartz-scheduler.net/docs/4.x/http-api/), so every
 call your code already writes against `IScheduler` goes over the wire instead. The page is
-[Quartz.HttpClient](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/http-client.html).
+[Quartz.HttpClient](https://www.quartz-scheduler.net/docs/4.x/http-api/client/).
 
 ## Running it
 

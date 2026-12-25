@@ -2,9 +2,9 @@
 
 What `Quartz.Aspire` is for, in three lines: an Aspire connection name becomes a persistent job store,
 its telemetry subscriptions and the scheduler's health check. The reference is
-[Aspire Integration](https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/aspire.html)
+[Aspire Integration](https://www.quartz-scheduler.net/docs/4.x/integrations/aspire/)
 and the recipe is
-[Running Quartz under Aspire](https://www.quartz-scheduler.net/documentation/quartz-4.x/how-tos/aspire.html).
+[Running Quartz under Aspire](https://www.quartz-scheduler.net/docs/4.x/integrations/aspire/).
 
 ## Running it
 

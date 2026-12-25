@@ -31,7 +31,7 @@ namespace Quartz;
 /// The expression is read at build time with the parser that reads it at run time, so one that
 /// cannot parse is <c>QZ0001</c> rather than an exception while the host starts. <c>H</c> is
 /// resolved against the trigger's key, exactly as it is for
-/// <c>WithCronSchedule</c> — see <see href="https://www.quartz-scheduler.net/documentation/quartz-4.x/cron-expressions.html">cron expressions</see>.
+/// <c>WithCronSchedule</c> — see <see href="https://www.quartz-scheduler.net/docs/4.x/reference/cron/">cron expressions</see>.
 /// </para>
 /// <para>
 /// This attribute says nothing on a class that does not also carry

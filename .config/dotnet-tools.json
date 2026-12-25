@@ -8,10 +8,10 @@
         "fallout"
       ]
     },
-    "docfx": {
-      "version": "2.82.0",
+    "douze": {
+      "version": "0.6.1",
       "commands": [
-        "docfx"
+        "douze"
       ]
     }
   }

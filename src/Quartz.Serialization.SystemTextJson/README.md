@@ -4,7 +4,7 @@ This package is empty. The System.Text.Json job store serializer was folded into
 [Quartz](https://www.nuget.org/packages/Quartz) in 4.0, where it is the default — nothing has to be
 referenced or registered to get it, and `JsonSerializationException` is in the `Quartz` package now.
 Remove this reference, keep `Quartz`, and read the
-[migration guide](https://www.quartz-scheduler.net/documentation/quartz-4.x/migration-guide.html) for the
+[migration guide](https://www.quartz-scheduler.net/docs/4.x/upgrade/) for the
 rest of the upgrade.
 
 It is published at every 4.x version for one reason: a dependency bot that updates `Quartz` and this

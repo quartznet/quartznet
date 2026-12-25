@@ -53,7 +53,7 @@ public static class QuartzInstrumentation
     /// The meter builds its instruments from these constants, and a test asserts that every instrument
     /// it creates is named by one and every one of these names an instrument, so the two cannot drift.
     /// What each instrument measures, in what unit and under which tags, is in the
-    /// <a href="https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/opentelemetry-integration.html">OpenTelemetry
+    /// <a href="https://www.quartz-scheduler.net/docs/4.x/operations/telemetry/">OpenTelemetry
     /// integration</a> page.
     /// </para>
     /// </remarks>

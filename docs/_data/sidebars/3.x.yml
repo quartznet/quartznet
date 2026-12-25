@@ -1,0 +1,63 @@
+- label: Start
+  items:
+    - { label: Overview, link: /docs/3.x/ }
+    - /docs/3.x/quick-start/
+    - label: Tutorial
+      link: /docs/3.x/tutorial/
+      collapsed: true
+      items:
+        - /docs/3.x/tutorial/using-quartz/
+        - /docs/3.x/tutorial/overview/
+        - /docs/3.x/tutorial/jobs-and-triggers/
+        - /docs/3.x/tutorial/more-about-jobs/
+        - /docs/3.x/tutorial/more-about-triggers/
+        - /docs/3.x/tutorial/execution-groups/
+        - /docs/3.x/tutorial/node-affinity/
+        - /docs/3.x/tutorial/simpletriggers/
+        - /docs/3.x/tutorial/crontriggers/
+        - /docs/3.x/tutorial/recurrencetrigger/
+        - /docs/3.x/tutorial/trigger-and-job-listeners/
+        - /docs/3.x/tutorial/scheduler-listeners/
+        - /docs/3.x/tutorial/job-stores/
+        - /docs/3.x/tutorial/scheduler-builder/
+        - /docs/3.x/tutorial/configuration-resource-usage-and-scheduler-factory/
+        - /docs/3.x/tutorial/advanced-enterprise-features/
+    - /docs/3.x/configuration/reference/
+    - /docs/3.x/packages/json-configuration/
+    - /docs/3.x/multi-tenancy/
+    - /docs/3.x/faq/
+    - /docs/3.x/best-practices/
+    - /docs/3.x/tenancy-patterns/
+    - /docs/3.x/troubleshooting/
+    - { label: API reference, link: /docs/3.x/api/ }
+    - /docs/3.x/db/
+    - /docs/3.x/db/schema-changes/
+    - /docs/3.x/migration-guide/
+    - /docs/3.x/miscellaneous-features/
+- label: How-tos
+  items:
+    - /docs/3.x/how-tos/one-off-job/
+    - /docs/3.x/how-tos/multiple-triggers/
+    - /docs/3.x/how-tos/job-template/
+    - /docs/3.x/how-tos/crontrigger/
+    - /docs/3.x/how-tos/rescheduling-jobs/
+- label: Packages
+  items:
+    - label: Quartz Core Additions
+      items:
+        - /docs/3.x/packages/dashboard/
+        - /docs/3.x/packages/quartz-jobs/
+        - /docs/3.x/packages/system-text-json/
+        - /docs/3.x/packages/json-serialization/
+        - /docs/3.x/packages/quartz-plugins/
+    - label: Integrations
+      items:
+        - /docs/3.x/packages/aspnet-core-integration/
+        - /docs/3.x/packages/hosted-services-integration/
+        - /docs/3.x/packages/microsoft-di-integration/
+        - /docs/3.x/packages/multiple-schedulers/
+        - /docs/3.x/packages/opentelemetry-integration/
+        - /docs/3.x/packages/opentracing-integration/
+        - /docs/3.x/packages/redis/
+        - /docs/3.x/packages/timezoneconverter-integration/
+    - /docs/3.x/packages/quartz-3rd-party-plugins/

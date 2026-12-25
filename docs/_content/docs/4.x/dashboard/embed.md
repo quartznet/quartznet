@@ -1,0 +1,105 @@
+---
+title: Put it in your application
+description: Make the dashboard part of your admin app, with a way back, or inside your own Blazor layout.
+---
+
+There are two ways to make the dashboard part of an app that already has pages:
+
+| | Beside your pages | Inside your Blazor layout |
+|---|---|---|
+| Choose it | Almost always | When it must have your app's menu and header |
+| Works with | Any ASP.NET Core app | Blazor Server apps |
+| Address | Any path | `/quartz` only |
+| Look | The dashboard's own | Your layout, without the dashboard's styles |
+
+## Beside your pages
+
+Give the dashboard a path of its own and a link back to your app (4.10 and later for the link):
+
+<!-- snippet: sample_dashboard_embed_application -->
+```csharp
+builder.Services.AddQuartzDashboard(options =>
+{
+    options.AuthorizationPolicy = "SchedulerAdmins";
+    options.DashboardPath = "/admin/scheduler";
+    options.ApplicationPath = "/admin";       // where "Back to Acme admin" leads
+    options.ApplicationName = "Acme admin";   // also ends every tab title
+});
+```
+<!-- endSnippet -->
+
+Then map it as in [Set up the dashboard](index.md), and link to `/admin/scheduler` from your menu.
+
+- The first row of the sidebar reads *Back to Acme admin*. Without a name, it reads *Back to application*.
+- `ApplicationPath` is a path in your app or a full `http` or `https` address.
+- Tab titles read *Jobs · Quartz.NET · Acme admin*.
+
+:::caution[Blazor apps need a custom path]
+If your app calls `MapRazorComponents` itself, do not map the dashboard at the default `/quartz` this way. Both would then use `/_blazor`, and pages stop responding. Any other path works, from 4.10.1 on. Earlier versions break some of your app's own `/_framework` addresses.
+:::
+
+## Inside your Blazor layout
+
+Your app renders the dashboard's pages as if they were its own. Register both:
+
+<!-- snippet: sample_dashboard_embed_layout_services -->
+```csharp
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddQuartzDashboard(options =>
+    options.AuthorizationPolicy = "SchedulerAdmins");
+```
+<!-- endSnippet -->
+
+Pass your app's Razor components to `MapQuartzDashboard`:
+
+<!-- snippet: sample_dashboard_embed_layout -->
+```csharp
+app.UseAntiforgery();
+app.MapStaticAssets();
+
+RazorComponentsEndpointConventionBuilder blazor = app
+    .MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+app.MapQuartzDashboard(blazor);
+```
+<!-- endSnippet -->
+
+Then tell your router about the pages:
+
+```razor title="Routes.razor"
+<Router AppAssembly="typeof(App).Assembly"
+        AdditionalAssemblies="new[] { typeof(Quartz.Dashboard.Components.QuartzDashboardApp).Assembly }">
+    ...
+</Router>
+```
+
+Without this, a page appears for a moment and is then replaced by *not found*.
+
+What is different here:
+
+- **The path is fixed.** Another `DashboardPath` stops the app at startup.
+- **The sidebar, header and link back are not drawn.** Link to the [pages](pages.md) from your own menu.
+- **The connection and static files are your app's.** Its authorization applies to them, not that of the dashboard.
+- **There is no *not authorized* page** for a scheduler a visitor may not see. The dashboard still refuses to read or change it. Do not link visitors to such a scheduler.
+
+## Open it without a sign-in
+
+If your app has a `FallbackPolicy`, `AllowAnonymous()` on the [dashboard](index.md#when-the-app-refuses-to-start) is not enough:
+
+- At `/quartz`, also call `app.MapStaticAssets().AllowAnonymous()`. The policy blocks your app's files otherwise.
+- **On .NET 11, the files then load, but the pages do not respond.** [A bug in ASP.NET Core](https://github.com/dotnet/aspnetcore/issues/69624) applies the policy to the connection. Put the dashboard in an app without a `FallbackPolicy`.
+
+## Show data from somewhere else
+
+The pages read everything through [](api:Quartz.Dashboard.Services.IQuartzApiClient). Register your own implementation before `AddQuartzDashboard()`, and the pages use that. You rarely need it: [other processes](remote.md) and [databases](database.md) are supported already.
+
+- Throw `KeyNotFoundException` for a scheduler, job, trigger or calendar that does not exist. The page then says *not found*.
+- Members added in later 4.x releases have a default implementation, so your class still compiles. Most defaults say that the data is not available, and the page leaves it out.
+- Return `ExecutionLimitsDto.CannotReport` when you do not know the limits.
+
+## Next
+
+- [Set up the dashboard](index.md)
+- [Dashboard pages](pages.md): the addresses to link to
+- [Secure the dashboard, HTTP API and MCP](../operations/security.md)

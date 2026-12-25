@@ -52,4 +52,4 @@ and nothing the dashboard sends can widen them.
 
 ## Documentation
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard-agent.html>
+<https://www.quartz-scheduler.net/docs/4.x/dashboard/agent/>

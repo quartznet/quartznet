@@ -6,14 +6,14 @@ body:
     attributes:
       value: |
         Thanks for helping improve the docs. Documentation lives at
-        <https://www.quartz-scheduler.net/documentation/> and the source is in this repository under `docs/`.
+        <https://www.quartz-scheduler.net/docs/4.x/> and the source is in this repository under `docs/`.
 
   - type: input
     id: page
     attributes:
       label: Documentation page or file
       description: URL of the docs page, or path inside the `docs/` folder.
-      placeholder: https://www.quartz-scheduler.net/documentation/quartz-4.x/configuration/...
+      placeholder: https://www.quartz-scheduler.net/docs/4.x/configuration/...
     validations:
       required: true
 

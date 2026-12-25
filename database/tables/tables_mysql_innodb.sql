@@ -191,7 +191,7 @@ LOCK_NAME VARCHAR(40) NOT NULL,
 PRIMARY KEY (SCHED_NAME,LOCK_NAME))
 ENGINE=InnoDB;
 
--- The three execution history tables. Optional: only a store configured with
+-- The four execution history tables. Optional: only a store configured with
 -- UsePersistentStore(s => s.UseExecutionHistory()) reads or writes them, and nothing else in
 -- this schema references them.
 CREATE TABLE QRTZ_EXECUTION_HISTORY (

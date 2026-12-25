@@ -160,10 +160,10 @@ public class BrandMarkTest
     /// the docs' navigation bar and home page, the NuGet icon's source and the GitHub images' sources. The script is run
     /// by hand, so this is what notices a change to the mark it was not run after.
     /// </summary>
-    [TestCase("docs/.vuepress/public/quartz-mark.svg", "light")]
-    [TestCase("docs/.vuepress/public/quartz-mark-dark.svg", "dark")]
-    [TestCase("docs/.vuepress/public/quartz-logo.svg", "light")]
-    [TestCase("docs/.vuepress/public/quartz-logo-dark.svg", "dark")]
+    [TestCase("docs/_content/quartz-mark.svg", "light")]
+    [TestCase("docs/_content/quartz-mark-dark.svg", "dark")]
+    [TestCase("docs/_content/quartz-logo.svg", "light")]
+    [TestCase("docs/_content/quartz-logo-dark.svg", "dark")]
     [TestCase("brand/nuget-icon.svg", "light")]
     [TestCase("brand/github-avatar.svg", "light")]
     [TestCase("brand/github-social-preview.svg", "light")]
@@ -185,7 +185,7 @@ public class BrandMarkTest
     [Test]
     public void TheDocsFaviconIsTheDashboardsMark()
     {
-        File.ReadAllText(RepositoryPath("docs/.vuepress/public/favicon.svg")).ReplaceLineEndings("\n").Should()
+        File.ReadAllText(RepositoryPath("docs/_content/favicon.svg")).ReplaceLineEndings("\n").Should()
             .Be(File.ReadAllText(AssetPath("quartz-mark.svg")).ReplaceLineEndings("\n"));
     }
 

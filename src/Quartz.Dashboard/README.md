@@ -78,4 +78,4 @@ With no web application to host it in, run the dashboard on its own: the
 The full guide covers custom paths and reverse proxies, authorization, integrating into an existing
 Blazor application, and production hardening:
 
-<https://www.quartz-scheduler.net/documentation/quartz-4.x/packages/dashboard.html>
+<https://www.quartz-scheduler.net/docs/4.x/dashboard/>

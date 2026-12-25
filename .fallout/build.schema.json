@@ -24,12 +24,12 @@
     "ExecutableTarget": {
       "type": "string",
       "enum": [
-        "ApiDoc",
         "BenchmarkSmoke",
         "Clean",
         "Compile",
         "ContainerSmoke",
-        "DocsBuild",
+        "Docs",
+        "DocsApi",
         "DocsLogEvents",
         "DocsSnippets",
         "DraftRelease",

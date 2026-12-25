@@ -34,7 +34,7 @@ using Serilog;
 /// </remarks>
 public partial class Build
 {
-    AbsolutePath LogEventsPage => DocsDirectory / "documentation" / "quartz-4.x" / "log-events.md";
+    AbsolutePath LogEventsPage => DocsDirectory / "_content" / "docs" / "4.x" / "reference" / "log-events.md";
 
     /// <summary>
     /// The snapshots the log catalogue tests keep, one per packable assembly that logs. Both test
