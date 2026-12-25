@@ -25,6 +25,12 @@ namespace Quartz.Impl.AdoJobStore;
 /// <author>Marko Lahma</author>
 public class SQLiteDelegate : StdAdoDelegate
 {
+    /// <summary>
+    /// Changes nothing. SQLite takes its write lock as an <c>UPDATE</c> begins, whichever rows it then finds.
+    /// </summary>
+    private static readonly string sqlTakeWriteLock =
+        $"UPDATE {StdAdoConstants.TablePrefixSubst}{AdoConstants.TableLocks} SET {AdoConstants.ColumnLockName} = {AdoConstants.ColumnLockName} WHERE 1 = 0";
+
     /// <inheritdoc />
     protected override string? SchemaResourceName => "Quartz.Impl.AdoJobStore.Schema.create_sqlite.sql";
 
@@ -57,4 +63,26 @@ public class SQLiteDelegate : StdAdoDelegate
     /// SQLite limits rows with a trailing <c>LIMIT n</c>.
     /// </summary>
     protected override SqlRowLimit GetRowLimit(int count) => SqlRowLimit.AtStatementEnd("LIMIT", count);
+
+    /// <summary>
+    /// Makes sure that the transaction has SQLite's write lock, waiting for a transaction that has it as long as
+    /// the command timeout allows.
+    /// </summary>
+    /// <remarks>
+    /// For a transaction the application began, which has the lock already unless it is a deferred one. A deferred
+    /// one gets it here, before the operation reads anything: a transaction that has read keeps a writer from
+    /// committing, and would then wait for that writer's lock.
+    /// </remarks>
+    internal async ValueTask TakeWriteLock(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(sqlTakeWriteLock));
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Throw.LockException("Failure obtaining SQLite's write lock in the enlisted transaction: " + e.Message, e);
+        }
+    }
 }

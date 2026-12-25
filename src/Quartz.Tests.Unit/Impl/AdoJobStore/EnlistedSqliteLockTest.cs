@@ -23,9 +23,12 @@
 
 using System.Data.Common;
 
+using FakeItEasy;
+
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
+using Quartz.Extensibility;
 using Quartz.Impl.AdoJobStore;
 using Quartz.Impl.AdoJobStore.Common;
 using Quartz.Jobs;
@@ -61,11 +64,13 @@ public sealed class EnlistedSqliteLockTest
     private IScheduler scheduler = null!;
     private WatchedDbProvider connections = null!;
     private PausingSqliteDelegate driverDelegate = null!;
+    private ISchedulerSignaler signaler = null!;
 
     [SetUp]
     public void CreateEmptyDatabase()
     {
         driverDelegate = new PausingSqliteDelegate();
+        signaler = A.Fake<ISchedulerSignaler>();
         database = new SqliteTestDatabase("enlisted-lock");
         connectionString = new SqliteConnectionStringBuilder(database.ConnectionString)
         {
@@ -195,6 +200,72 @@ public sealed class EnlistedSqliteLockTest
     }
 
     /// <summary>
+    /// One connection carries one transaction and serves one call at a time, so a second call is refused, as it is
+    /// on every other database.
+    /// </summary>
+    [Test]
+    public async Task ACallWhileAnotherRunsInTheSameEnlistmentIsRefused()
+    {
+        await Build(ambientTransactions: false);
+
+        await using SqliteConnection connection = new(connectionString);
+        await connection.OpenAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        using (scheduler.EnlistTransaction(transaction))
+        {
+            Task first = await StartAnOperationThatKeepsTheWriteLock();
+
+            Func<Task> second = () => Task.Run(async () => await scheduler.AddJob(Job(enlisted))).WaitAsync(patience);
+            await second.Should().ThrowAsync<JobPersistenceException>().WithMessage("*is already serving another job store operation*");
+
+            driverDelegate.Resume.SetResult();
+            await first.WaitAsync(patience);
+            await transaction.CommitAsync();
+        }
+
+        (await scheduler.Exists(other)).Should().BeTrue("the refusal left the first call and its transaction alone");
+        (await scheduler.Exists(enlisted)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The scheduler looks for triggers as a call that wrote returns, which is before the application commits. The
+    /// store tells it to look again as the enlistment ends, after the commit.
+    /// </summary>
+    [Test]
+    public async Task TheSchedulerIsToldOfAWriteAsTheEnlistmentEndsAndNeverOfARead([Values] bool ambientTransactions)
+    {
+        await Build(ambientTransactions);
+
+        await using SqliteConnection connection = new(connectionString);
+        await connection.OpenAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        using (scheduler.EnlistTransaction(transaction))
+        {
+            await scheduler.Exists(enlisted);
+        }
+
+        SignalsReceived().Should().Be(0, "a read changes no schedule");
+
+        using (scheduler.EnlistTransaction(transaction))
+        {
+            await scheduler.ScheduleJob(
+                Job(enlisted),
+                TriggerBuilder.Create().WithIdentity("enlisted", Group).StartAt(DateTimeOffset.UtcNow.AddHours(1)).Build());
+            await transaction.CommitAsync();
+            SignalsReceived().Should().Be(0, "the enlistment has not ended");
+        }
+
+        SignalsReceived().Should().Be(1);
+    }
+
+    private int SignalsReceived()
+    {
+        return Fake.GetCalls(signaler).Count(call => call.Method.Name == nameof(ISchedulerSignaler.SignalSchedulingChange));
+    }
+
+    /// <summary>
     /// Starts storing a job and stops halfway: the operation has the store's gate and SQLite's write lock until
     /// <see cref="PausingSqliteDelegate.Resume" /> is set.
     /// </summary>
@@ -211,6 +282,7 @@ public sealed class EnlistedSqliteLockTest
     private async Task Build(bool ambientTransactions)
     {
         ServiceCollection services = new();
+        services.AddSingleton(signaler);
         services.AddQuartz(q =>
         {
             q.ConfigureScheduler(options =>

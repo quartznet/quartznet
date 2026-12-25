@@ -629,9 +629,15 @@ Before you enable this:
   the first failure has already doomed it, so handle the error yourself, including your own work in that
   transaction.
 * Because your transaction outlives the scheduling operation, this mode uses database locks even when the
-  scheduler is not clustered; an in-process lock would be released before you commit. SQLite is the
-  exception: it always locks in process, so a concurrent scheduler operation can fail with "database is
-  locked" until your transaction completes. Quartz logs a warning about it at startup.
+  scheduler is not clustered; an in-process lock would be released before you commit.
+* On SQLite that lock is SQLite's own write lock, and there is one for the whole database. Your transaction
+  holds it from `BeginTransaction()` until it completes, and every other scheduler operation waits for it.
+  An attempt that waits longer than the driver allows, 30 seconds unless the connection string sets
+  `Default Timeout`, fails with "database is locked"; the default store then
+  [tries it again](../operations.md#what-counts-as-transient). Quartz logs a warning about this at startup.
+* A deferred SQLite transaction, `BeginTransaction(deferred: true)`, gets the write lock at the first call
+  that writes. Make that call before you read anything in the transaction: once it has read, it can keep
+  another operation from committing while it waits for that operation's lock.
 * On SQLite, enlist a `DbTransaction`, not a `TransactionScope`. `Microsoft.Data.Sqlite` implements no
   `DbConnection.EnlistTransaction`, so a connection opened inside a scope never joins it.
   `EnlistConnection` refuses such a connection with a `SchedulerException` that names the driver:

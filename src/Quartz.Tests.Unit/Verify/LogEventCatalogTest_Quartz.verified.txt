@@ -159,7 +159,7 @@
 3009  Warning  AdoJobStoreLog.RowLockStatementIgnoredBySuppliedHandler
     "A row-lock statement is configured, but lock handler {LockHandlerType} was supplied rather than built by the job store, so the statement is ignored. Pass it to the handler's constructor, or remove the lock handler and let the store choose one."
 3010  Warning  AdoJobStoreLog.EnlistedTransactionsWithSqlite
-    "Accepting enlisted transactions with SQLite keeps in-process locking: SqliteLockHandler releases the lock when the scheduling call returns, while the application transaction still holds the SQLite writer lock, so a concurrent scheduler operation can fail with 'database is locked' until that transaction completes. Keep enlisted transactions short, or use a database that supports row locking."
+    "Accepting enlisted transactions with SQLite, which has one write lock for the whole database: a transaction the application enlists holds it until the application completes that transaction. Every other scheduler operation waits for it, and an attempt that waits longer than the driver allows fails with 'database is locked'. Keep enlisted transactions short, or use a database that supports row locking."
 3011  Warning  AdoJobStoreLog.EnlistedTransactionsWithInProcessLocking
     "Accepting enlisted transactions with lock handler {LockHandlerType}, which does not lock in the database. Its locks are released before the application commits its transaction, so concurrent callers can act on scheduling data that is not visible to them yet."
 3012  Warning  AdoJobStoreLog.SqlServerCouldUseRowLocking
