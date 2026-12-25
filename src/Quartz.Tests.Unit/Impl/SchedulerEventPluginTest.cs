@@ -232,6 +232,38 @@ public class SchedulerEventPluginTest
     }
 
     /// <summary>
+    /// The other Quartz packages have these numbers compiled in, and an earlier one of them runs on a later
+    /// <c>Quartz</c>: a kind inserted among them would make its heartbeat another event.
+    /// </summary>
+    [Test]
+    public void AKindKeepsItsNumber()
+    {
+        Enum.GetValues<SchedulerEventKind>().Should().Equal(
+        [
+            SchedulerEventKind.JobExecuting,
+            SchedulerEventKind.JobExecuted,
+            SchedulerEventKind.TriggerFired,
+            SchedulerEventKind.TriggerCompleted,
+            SchedulerEventKind.TriggerMisfired,
+            SchedulerEventKind.TriggerPaused,
+            SchedulerEventKind.TriggerResumed,
+            SchedulerEventKind.JobPaused,
+            SchedulerEventKind.JobResumed,
+            SchedulerEventKind.JobInterrupted,
+            SchedulerEventKind.TriggerInError,
+            SchedulerEventKind.SchedulerStateChanged,
+            SchedulerEventKind.SchedulerError,
+            SchedulerEventKind.Heartbeat,
+            SchedulerEventKind.TriggersPaused,
+            SchedulerEventKind.TriggersResumed,
+            SchedulerEventKind.JobsPaused,
+            SchedulerEventKind.JobsResumed
+        ], "a new kind is appended");
+        ((int) SchedulerEventKind.JobExecuting).Should().Be(0);
+        ((int) SchedulerEventKind.JobsResumed).Should().Be(17);
+    }
+
+    /// <summary>
     /// A group is one event that names the group, and everything is the same event naming none.
     /// </summary>
     [TestCase("reports")]

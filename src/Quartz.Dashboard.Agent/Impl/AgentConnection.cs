@@ -346,7 +346,6 @@ internal sealed class AgentConnection : IAsyncDisposable
     private async Task EndSession()
     {
         registered = false;
-        eventKinds = null;
         StopWatching();
 
         // The session's token is what the heartbeat and registration loops run on; cancelled first, so
@@ -364,6 +363,9 @@ internal sealed class AgentConnection : IAsyncDisposable
 
         await Observe(heartbeats).ConfigureAwait(false);
         await Observe(registering).ConfigureAwait(false);
+
+        // Only now: an answer that arrived late has been read, and what the next dashboard reads is its own to say.
+        eventKinds = null;
         await Observe(streaming).ConfigureAwait(false);
         heartbeats = null;
         registering = null;
@@ -407,9 +409,9 @@ internal sealed class AgentConnection : IAsyncDisposable
             if (answer.Accepted)
             {
                 refusedFor = null;
+                eventKinds = answer.EventKinds;
                 registered = true;
                 carrier.MaxMessageBytes = answer.MaxMessageBytes;
-                eventKinds = answer.EventKinds;
                 logger.Registered(endpoint, options.Target ?? Environment.MachineName, scheduler.SchedulerName);
 
                 // Nothing to do about a watch here: the one the old session carried ended with it, and the

@@ -144,6 +144,10 @@ internal sealed record SchedulerEvent
 /// all — the route emits it so that a quiet scheduler is distinguishable from a dead connection. A reader
 /// may be older than the kind it is sent: an HTTP client skips one it does not know from 4.4, and a dashboard
 /// states the kinds it reads to its agents, in <see cref="AgentRegistered.EventKinds" />.
+/// <para>
+/// Append a new kind, never insert one: the other Quartz packages are compiled against these numbers, and one
+/// of an earlier version runs on a later <c>Quartz</c>.
+/// </para>
 /// </remarks>
 internal enum SchedulerEventKind
 {
@@ -168,23 +172,11 @@ internal enum SchedulerEventKind
     /// <summary>A trigger has been resumed.</summary>
     TriggerResumed,
 
-    /// <summary>A trigger group has been paused, or every one: <see cref="SchedulerEvent.Group" /> says which.</summary>
-    TriggersPaused,
-
-    /// <summary>A trigger group has been resumed, or every one.</summary>
-    TriggersResumed,
-
     /// <summary>A job has been paused, and with it every trigger that fires it.</summary>
     JobPaused,
 
     /// <summary>A job has been resumed.</summary>
     JobResumed,
-
-    /// <summary>A job group has been paused, or every one, and with it every trigger that fires its jobs.</summary>
-    JobsPaused,
-
-    /// <summary>A job group has been resumed, or every one.</summary>
-    JobsResumed,
 
     /// <summary>One firing of a job was interrupted.</summary>
     JobInterrupted,
@@ -202,5 +194,17 @@ internal enum SchedulerEventKind
     /// Nothing happened, and the connection is still open. Emitted by the event route rather than by a
     /// scheduler, and consumed by a reader rather than shown.
     /// </summary>
-    Heartbeat
+    Heartbeat,
+
+    /// <summary>A trigger group has been paused, or every one: <see cref="SchedulerEvent.Group" /> says which.</summary>
+    TriggersPaused,
+
+    /// <summary>A trigger group has been resumed, or every one.</summary>
+    TriggersResumed,
+
+    /// <summary>A job group has been paused, or every one, and with it every trigger that fires its jobs.</summary>
+    JobsPaused,
+
+    /// <summary>A job group has been resumed, or every one.</summary>
+    JobsResumed
 }
