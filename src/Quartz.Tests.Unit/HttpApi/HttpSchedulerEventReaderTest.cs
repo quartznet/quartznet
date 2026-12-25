@@ -308,7 +308,15 @@ public class HttpSchedulerEventReaderTest
         private readonly CancellationTokenSource cancellation = new();
         private readonly IAsyncEnumerator<SchedulerEvent> events;
 
+        /// <summary>
+        /// The read nothing has taken the answer of yet, which the next one to ask for it gets.
+        /// </summary>
         private Task<bool> pending;
+
+        /// <summary>
+        /// The read started last, whether or not its answer was taken: it may still be running.
+        /// </summary>
+        private Task<bool> lastRead;
 
         private Subscriber(HttpSchedulerEventReader reader)
         {
@@ -321,7 +329,7 @@ public class HttpSchedulerEventReaderTest
         public static async Task<Subscriber> Watching(HttpSchedulerEventReader reader, SseHandler handler)
         {
             Subscriber subscriber = new(reader);
-            subscriber.pending = subscriber.events.MoveNextAsync().AsTask();
+            _ = subscriber.Read();
 
             using CancellationTokenSource timeout = new(waitForEvent);
             while (handler.Requests == 0)
@@ -356,16 +364,16 @@ public class HttpSchedulerEventReaderTest
 
         public async Task<bool> Ended() => !await Read().WaitAsync(waitForEvent);
 
-        private Task<bool> Read() => pending ??= events.MoveNextAsync().AsTask();
+        private Task<bool> Read() => pending ??= lastRead = events.MoveNextAsync().AsTask();
 
+        /// <summary>
+        /// Ends the read in flight before the enumerator, which refuses to be disposed during one. How that
+        /// read ended is not thrown: it would replace the failure of the test that is being unwound.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
             await cancellation.CancelAsync();
-
-            if (pending is not null)
-            {
-                await pending;
-            }
+            await ((Task) lastRead).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
             await events.DisposeAsync();
             cancellation.Dispose();
@@ -389,7 +397,20 @@ public class HttpSchedulerEventReaderTest
 
         public string LastRequestUri { get; private set; }
 
-        public int Requests { get; private set; }
+        /// <summary>
+        /// How many streams have been opened. One is counted once it is the stream a frame is written to, so
+        /// a test that waits for the count does not write to the one before it.
+        /// </summary>
+        public int Requests
+        {
+            get
+            {
+                lock (streams)
+                {
+                    return streams.Count;
+                }
+            }
+        }
 
         public void Respond(HttpStatusCode status, string body)
         {
@@ -424,7 +445,6 @@ public class HttpSchedulerEventReaderTest
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastRequestUri = request.RequestUri?.ToString();
-            Requests++;
 
             if (statusCode != HttpStatusCode.OK)
             {
