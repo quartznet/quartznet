@@ -17,6 +17,7 @@ The table shows the newest releases as of December 2026.
 | [NaturalCron.Quartz](https://github.com/hugoj0s3/NaturalCron) | Schedules written as sentences | No, an alpha release for 3.x |
 | [Quartz.NET-CosmosDB](https://github.com/Oriflame/cosmosdb-quartznet) | Job store in Azure Cosmos DB | No |
 | [Quartz.NET-MongoDB](https://github.com/glucaci/mongodb-quartz-net) | Job store in MongoDB | No, the 4.0.0 previews of the package need Quartz.NET 3 |
+| [Quartz Supervisor](https://github.com/nathan5580/QuartzSupervisor) | Monitor Quartz.NET 3 and 4 services together; separate ASP.NET Core connector for Quartz 3.18.1+ | Yes. Dashboard on .NET 10/11, currently 1.0.0-rc.1. |
 | [SilkierQuartz](https://github.com/maikebing/SilkierQuartz) | A web page to manage schedulers | No. Use [Quartz.Dashboard](../dashboard/index.md) |
 | [Weasel.Quartz](https://github.com/Hawxy/Weasel.Quartz) | Creates the Quartz tables with Weasel | No, archived. Use [Quartz.Weasel](../stores/weasel.md) |
 
