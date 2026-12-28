@@ -24,14 +24,15 @@ steps:
     uses: frontmatter
   git:             { needs: pages, uses: git }
 
-  # API references, from the assemblies and XML files in _api. The last api-pages step owns the `api:` links of
-  # every page, so 4.x comes last.
+  # API references, from the assemblies and XML files in _api. An `api:` link leads to the reference of its version.
   api-3:           { inputs: "_api/3.x/*.{dll,xml,pdb}", uses: dotnet-api, with: { as: api3, url: /docs/3.x/api/ } }
   api-pages-3:     { needs: api-3, uses: api-pages, with: { data: api3, title: Quartz.NET 3.x API, layout: api/doc.html, stylesheet: false } }
-  api-4:           { inputs: "_api/4.x/*.{dll,xml,pdb}", uses: dotnet-api, with: { as: api4_all, url: /docs/4.x/api/ } }
-  api-filter:      { inputs: "_filter/api4.json", needs: api-4, uses: liquid }
-  api-filtered:    { needs: api-filter, uses: data, with: { scope: site, root: _filter } }
-  api-pages-4:     { needs: [api-filtered, api-pages-3], uses: api-pages, with: { data: api4, title: Quartz.NET 4.x API, layout: api/doc.html, stylesheet: /assets/api.css } }
+  # The compiler makes a public class of every .razor file. They are the pages of the dashboard, not an API.
+  api-4:
+    inputs: "_api/4.x/*.{dll,xml,pdb}"
+    uses: dotnet-api
+    with: { as: api4, url: /docs/4.x/api/, exclude: [Quartz.Dashboard._Imports, "Quartz.Dashboard.Components*"] }
+  api-pages-4:     { needs: api-4, uses: api-pages, with: { data: api4, title: Quartz.NET 4.x API, layout: api/doc.html, stylesheet: /assets/api.css } }
 
   # Addresses and collections
   permalink:       { needs: git, uses: permalink, with: { root: _content } }
@@ -77,7 +78,7 @@ steps:
 
   # Links, redirects and search
   links:           { needs: layout, uses: links }
-  redirects:       { needs: layout, uses: redirects, with: { data: _data/redirects.yml, template: redirect.html } }
+  redirects:       { needs: layout, uses: redirects, with: { data: _data/redirects.yml } }
   redirects-old:   { needs: layout, uses: redirects, with: { data: _data/redirects-archive.yml, manifest: /redirects-archive.json } }
   theme-nav-check: { inputs: _includes/theme/theme_nav.html, needs: [site-data, collections], uses: liquid }
   theme-nav-links: { needs: theme-nav-check, uses: links }

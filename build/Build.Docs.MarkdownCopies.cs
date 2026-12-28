@@ -15,8 +15,8 @@ using Serilog;
 /// </summary>
 /// <remarks>
 /// The site has a Markdown copy of each documentation page, <c>index.html.md</c> beside <c>index.html</c>, and
-/// <c>llms.txt</c> lists them for AI tools. Douze 0.6.1 copies the text as it is, so a link still names the source
-/// file it was written for. This goes away with the Douze version that rewrites them.
+/// <c>llms.txt</c> lists them for AI tools. Douze's <c>fork</c> step copies the text as it is, so a link still names
+/// the source file it was written for. <c>maintainers/documentation.md</c> says when this can go.
 /// </remarks>
 public partial class Build
 {

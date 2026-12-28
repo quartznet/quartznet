@@ -1,6 +1,5 @@
 /* Quartz.NET on top of Douze's docs theme. Colours come from brand/README.md. */
 .header { background: color-mix(in srgb, var(--background) 78%, transparent); backdrop-filter: saturate(160%) blur(14px); }
-.version-picker summary { white-space: nowrap; }
 /* A phone has no room for the link to GitHub, which the footer has too. */
 @media (max-width: 30rem) { .repo-button { display: none; } }
 .prose :is(h2, h3) { letter-spacing: -.015em; }
@@ -57,16 +56,12 @@ body:has(.home)::before { content: ""; position: absolute; inset: 0 0 auto; heig
 .code, .code pre { border-radius: 12px; }
 :root .code pre { background: light-dark(#f8fafc, #0f1829); }
 .hero__code .code { border: 0; }
-/* Type information on hover. Douze's popup is cut off by the code block: ours is placed against the window. */
+/* Type information on hover. */
 .twoslash-hover { border-bottom-color: transparent; transition: border-color .15s; }
 .code:hover .twoslash-hover, .twoslash-hover:focus { border-bottom-color: color-mix(in srgb, currentColor 45%, transparent); }
-.twoslash-popup { min-width: 0; max-width: min(40rem, 90vw); width: max-content; padding: .75rem .9rem; border: 1px solid var(--border); border-radius: 12px; background: var(--background); color: var(--muted); box-shadow: 0 18px 50px -12px rgb(0 0 0 / 45%); font: .9rem/1.5 var(--font); }
+.twoslash-popup { padding: .75rem .9rem; border: 1px solid var(--border); border-radius: 12px; background: var(--background); color: var(--muted); box-shadow: 0 18px 50px -12px rgb(0 0 0 / 45%); font: .9rem/1.5 var(--font); }
 :root .twoslash-popup .code { margin-block-end: .4rem; border: 0; border-radius: 0; }
-:root .twoslash-popup .code pre { padding: 0; border: 0; background: none; white-space: pre-wrap; }
-@supports (position-anchor: --a) {
-  .twoslash-hover:is(:hover, :focus) { anchor-name: --qz-hover; }
-  .twoslash-popup { position: fixed; position-anchor: --qz-hover; inset: auto; top: calc(anchor(bottom) + 6px); left: anchor(left); position-try-fallbacks: flip-block, flip-inline; }
-}
+:root .twoslash-popup .code pre { padding: 0; border: 0; background: none; }
 :root .twoslash-error { margin: .4rem 0; padding: .5rem .8rem; border-inline-start: 3px solid var(--danger); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--danger) 12%, transparent); font: .9rem/1.5 var(--font); }
 /* The start page of an API reference. */
 .api-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; margin-block: 1.5rem 2.5rem; }
@@ -106,8 +101,3 @@ body:has(.home)::before { content: ""; position: absolute; inset: 0 0 auto; heig
 .shell--api .sidebar { font-size: .875rem; }
 .shell--api .sidebar li ul { margin: .15rem 0 .5rem .65rem; padding-inline-start: .4rem; border-inline-start: 1px solid var(--border); }
 .shell--api .outline a { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-/* The note on the pages of an older version. */
-.version-banner { margin-block-end: 1.25rem; padding: .6rem 1rem; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: .925rem; }
-.version-banner--unmaintained { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, transparent); }
-.version-banner a { white-space: nowrap; }
