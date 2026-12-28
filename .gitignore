@@ -86,9 +86,11 @@ node_modules
 /temp
 /src/Quartz.Examples.AspNetCore/healthchecksdb
 
-# The documentation site: what Douze writes, and the assemblies `dotnet fallout Docs` puts there for the API reference.
+# The documentation site: what Douze writes, and the assemblies `dotnet fallout Docs` puts there for the API reference
+# and the playground.
 /docs/_site
 /docs/_api
+/docs/_playground
 /docs/.douze
 
 BenchmarkDotNet.Artifacts

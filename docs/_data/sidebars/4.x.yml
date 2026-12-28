@@ -33,6 +33,7 @@
     - /docs/4.x/triggers/
     - /docs/4.x/triggers/simple/
     - /docs/4.x/triggers/cron/
+    - /docs/4.x/triggers/try/
     - { label: "Calendar-interval and daily", link: /docs/4.x/triggers/intervals/ }
     - { label: "Recurrence rules", link: /docs/4.x/triggers/recurrence/ }
     - { label: "Calendars", link: /docs/4.x/triggers/calendars/ }

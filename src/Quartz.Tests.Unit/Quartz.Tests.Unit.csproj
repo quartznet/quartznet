@@ -66,6 +66,8 @@
       coverage gate sees.
     -->
     <Compile Include="..\Quartz.Tests.Integration\Impl\AdoJobStore\MigratedSchemaWorkload.cs" Link="EntityFrameworkCore\MigratedSchemaWorkload.cs" />
+    <!-- The documentation's playground is a WebAssembly application outside the solution, so its logic is tested here. -->
+    <Compile Include="..\Quartz.Documentation.Playground\SchedulePreview.cs" Link="Documentation\SchedulePreview.cs" />
   </ItemGroup>
 
   <ItemGroup>

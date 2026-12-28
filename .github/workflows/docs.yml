@@ -10,6 +10,8 @@ on:
       - '.config/dotnet-tools.json'
       # the compiled samples the pages show, and the targets that inject them and build the site
       - 'src/Quartz.Documentation.Samples/**'
+      # Quartz in the browser, for the page that tries a schedule
+      - 'src/Quartz.Documentation.Playground/**'
       - 'build/**'
       # the snapshots the log event table is generated from
       - 'src/*/Verify/LogEventCatalogTest_*.verified.txt'

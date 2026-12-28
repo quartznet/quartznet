@@ -13,7 +13,7 @@ description: Use a cron expression from a crontab, Kubernetes, Spring, Cronos or
 | Cronos, NCrontab with seconds | 6 | Replace weekday numbers with names |
 | Java Quartz | 6 or 7 | Check `H`, both day fields and `MON/2` |
 
-After that, [print the next few times](cron.md#check-an-expression) and compare them with what you expect.
+After that, [look at the next few times](../triggers/try.md) and compare them with what you expect.
 
 ## Unix: five fields
 

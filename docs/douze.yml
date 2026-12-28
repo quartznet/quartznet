@@ -90,4 +90,8 @@ steps:
     with: { output: "search/{group}" }
   sitemap:         { needs: links, uses: sitemap }
 
+  # Quartz as WebAssembly for the page "Try a schedule", copied as it is.
+  playground:       { inputs: "_playground/**", uses: permalink, match: "**", with: { root: _playground } }
+  playground-write: { needs: playground, uses: write }
+
   write:           { needs: [links, search, redirects, redirects-old, sitemap], uses: write }

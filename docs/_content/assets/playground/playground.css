@@ -1,0 +1,21 @@
+.try { margin-block: 1.5rem 2.5rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.try__fields { display: flex; flex-wrap: wrap; gap: 1rem; }
+.try label { display: grid; flex: 1 1 11rem; gap: .3rem; color: var(--muted); font-size: .875rem; font-weight: 600; }
+.try .try__wide { flex: 1 1 100%; }
+.try :is(input, select) { box-sizing: border-box; width: 100%; min-height: 2.6rem; padding: .45rem .7rem; border: 1px solid var(--control); border-radius: 8px; background: var(--background); color: var(--text); font: 1rem var(--font); }
+.try #try-expression { font: 1.15rem var(--font-code); }
+.try :is(input, select):focus-visible, .try button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.try [aria-invalid="true"] { border-color: var(--danger); }
+.try button { min-height: 1.75rem; padding: .2rem .7rem; border: 1px solid var(--control); border-radius: 999px; background: var(--background); color: var(--text); font: .85rem var(--font); cursor: pointer; }
+.try button:hover { border-color: var(--accent); }
+.try .try__examples { margin-block-start: 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; color: var(--muted); font-size: .875rem; }
+.try :is(.try__error, .try__status):empty { display: none; }
+.try__error { color: var(--danger); overflow-wrap: anywhere; }
+.try__meaning { font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+.try__warning { color: var(--caution); }
+.try__columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.5rem; }
+.try h2 { margin-block: 1rem .5rem; padding: 0; border: 0; font-size: 1.05rem; }
+.try ol { margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.try small { color: var(--muted); }
+.try__code { display: flex; align-items: start; gap: .6rem; margin-block-end: .6rem; }
+.try__code pre { flex: 1; min-width: 0; margin: 0; padding: .7rem .9rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--background); font: .85rem/1.5 var(--font-code); }

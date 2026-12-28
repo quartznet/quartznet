@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!--
+    Quartz in the browser, for the "Try a schedule" page of the documentation: docs/_content/docs/4.x/triggers/try.md.
+
+    `dotnet fallout DocsPlayground` publishes it into docs/_playground, and docs/douze.yml copies that into the site.
+    No workload is needed: the publish is trimmed and interpreted.
+
+    It is not in Quartz.slnx. Every build of the solution would otherwise restore the browser runtime for a project that
+    only the documentation publishes. SchedulePreview.cs has the logic, and Quartz.Tests.Unit compiles and tests it.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <SignAssembly>false</SignAssembly>
+    <!-- [JSExport] generates unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishTrimmed>true</PublishTrimmed>
+    <!-- Every text is English, and the time zone data is separate from ICU. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Exception messages are shown to the reader, so they are not trimmed to resource keys. -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    <!-- GitHub Pages compresses by itself and never serves the .br and .gz copies. -->
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Quartz/Quartz.csproj" />
+  </ItemGroup>
+
+</Project>

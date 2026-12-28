@@ -31,6 +31,7 @@
         "Docs",
         "DocsApi",
         "DocsLogEvents",
+        "DocsPlayground",
         "DocsSnippets",
         "DraftRelease",
         "ExamplesSmoke",

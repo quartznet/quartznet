@@ -124,7 +124,7 @@ CronExpression nightly = CronExpression.ParseWithHash(
 
 ## Check an expression
 
-Ask the parser what an expression means, and print the next times. A wrong day is easy to see in a list of dates:
+[Try a schedule](../triggers/try.md) shows what an expression means and its next runs. In code, ask the parser and print the next times. A wrong day is easy to see in a list of dates:
 
 <!-- snippet: sample_reference_cron_preview -->
 ```csharp

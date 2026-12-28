@@ -10,6 +10,8 @@ on:
       - '.config/dotnet-tools.json'
       # the compiled samples the pages show, and the targets that inject them and build the site
       - 'src/Quartz.Documentation.Samples/**'
+      # Quartz in the browser, for the page that tries a schedule
+      - 'src/Quartz.Documentation.Playground/**'
       - 'build/**'
       # the package readmes carry the same snippet markers, so they go stale the same way. Only the
       # pull request job: they are not site content, so a readme alone must not trigger a deploy that
