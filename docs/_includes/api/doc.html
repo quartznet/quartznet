@@ -5,21 +5,20 @@ layout: theme/base.html
 {%- assign text = theme_text[language] -%}
 {%- assign en = theme_text.default -%}
 {%- assign outline_html = toc | toc: max-depth: 3 -%}
-{%- assign line = page_versions[url].version.name -%}{%- assign here = url | replace: "index.html", "" -%}
-{%- if line == "3.x" -%}{%- assign ref = api3 -%}{%- else -%}{%- assign ref = api4 -%}{%- endif -%}
+{%- assign here = url | replace: "index.html", "" -%}
 <div class="shell shell--api">
   <div class="sidebar" id="theme:menu">
-    <nav aria-label="Quartz.NET {{ line }} API">
+    <nav aria-label="{{ apiReference.title }}">
       <ul>
-        <li><a href="{{ ref.url }}"{% if here == ref.url %} aria-current="page"{% endif %}>Quartz.NET {{ line }} API</a></li>
+        <li><a href="{{ apiReference.url }}"{% if here == apiReference.url %} aria-current="page"{% endif %}>{{ apiReference.title }}</a></li>
       {%- comment %} Quartz first, then what the packages add to other namespaces {% endcomment %}
-      {%- for own in (1..2) %}{% for ns in ref.namespaces %}
-        {%- assign ours = 2 -%}{%- assign root = ns.name | split: "." | first -%}{%- if root == "Quartz" -%}{%- assign ours = 1 -%}{%- endif -%}
+      {%- for own in (1..2) %}{% for ns in apiReference.sidebar %}
+        {%- assign ours = 2 -%}{%- assign root = ns.label | split: "." | first -%}{%- if root == "Quartz" -%}{%- assign ours = 1 -%}{%- endif -%}
         {%- if ours != own -%}{%- continue -%}{%- endif -%}
-        {%- assign open = false -%}{%- if item.namespace == ns.name or item.name == ns.name -%}{%- assign open = true -%}{%- endif %}
-        <li><a href="{{ ns.url }}"{% if here == ns.url %} aria-current="page"{% endif %}>{{ ns.name | replace: ".", ".<wbr>" | raw }}</a>
+        {%- assign open = false -%}{%- if item.namespace == ns.label or item.name == ns.label -%}{%- assign open = true -%}{%- endif %}
+        <li><a href="{{ ns.link }}"{% if here == ns.link %} aria-current="page"{% endif %}>{{ ns.label | replace: ".", ".<wbr>" | raw }}</a>
         {%- if open %}
-          <ul>{% for type in ns.types %}<li><a href="{{ type.url }}"{% if here == type.url %} aria-current="page"{% endif %}>{{ type.displayName }}</a></li>{% endfor %}</ul>
+          <ul>{% for type in ns.items %}<li><a href="{{ type.link }}"{% if here == type.link %} aria-current="page"{% endif %}>{{ type.label }}</a></li>{% endfor %}</ul>
         {%- endif %}</li>
       {%- endfor %}{% endfor %}
       </ul>

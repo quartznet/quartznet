@@ -1,0 +1,4 @@
+# The texts of the theme that differ from Douze's. `dotnet douze theme _data/theme_text/default.yml` lists them all.
+versions:
+  maintained: "{version} is maintained, and runs on .NET Framework and .NET Standard too."
+  unmaintained: "{version} is no longer maintained."
