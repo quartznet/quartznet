@@ -141,6 +141,10 @@
         {
             // No browser to tell.
         }
+        catch (TaskCanceledException)
+        {
+            // The circuit ended while the browser was asked, and the listener goes with the document.
+        }
     }
 
     private void Start()

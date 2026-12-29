@@ -158,5 +158,9 @@ public partial class TimelineChart : ComponentBase, IAsyncDisposable
         catch (JSDisconnectedException)
         {
         }
+        catch (TaskCanceledException)
+        {
+            // The circuit ended while the browser was asked. What is left to let go of still is.
+        }
     }
 }
