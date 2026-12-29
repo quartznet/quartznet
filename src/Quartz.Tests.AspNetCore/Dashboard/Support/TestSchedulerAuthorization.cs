@@ -35,6 +35,9 @@ internal sealed class TestSchedulerAuthorizationService : IAuthorizationService
     /// </summary>
     public bool Yields { get; set; }
 
+    /// <summary>The schedulers whose answer waits for something, by name.</summary>
+    public Dictionary<string, Task> Waits { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, IEnumerable<IAuthorizationRequirement> requirements)
     {
         throw new NotSupportedException("The dashboard evaluates a named policy, never a bare requirement set.");
@@ -65,6 +68,11 @@ internal sealed class TestSchedulerAuthorizationService : IAuthorizationService
         if (Yields)
         {
             await Task.Yield();
+        }
+
+        if (resource is SchedulerResource { SchedulerName: { } asked } && Waits.TryGetValue(asked, out Task? answer))
+        {
+            await answer;
         }
 
         bool succeeded = policyName == OperationPolicyName

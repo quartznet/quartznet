@@ -164,6 +164,9 @@
     private OperatorChannel? _via;
     private bool _audited;
 
+    /// <summary>How many reads there have been: only the last one's entries are shown.</summary>
+    private int _reads;
+
     protected override async Task OnInitializedAsync()
     {
         _audited = OperatorAudit.Of(Services) is not null;
@@ -189,7 +192,13 @@
 
     private async Task RefreshEntriesAsync()
     {
+        int read = ++_reads;
         IReadOnlyList<DashboardActionLogEntry> entries = await ActionLogs.ReadLatest(Scheduler.ActiveSchedulerName, _via, 100);
+        if (read != _reads)
+        {
+            return;
+        }
+
         _entries.Clear();
         _entries.AddRange(entries);
     }
