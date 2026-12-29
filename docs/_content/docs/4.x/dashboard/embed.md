@@ -80,8 +80,18 @@ What is different here:
 
 - **The path is fixed.** Another `DashboardPath` stops the app at startup.
 - **The sidebar, header and link back are not drawn.** Link to the [pages](pages.md) from your own menu.
-- **The connection and static files are your app's.** Its authorization applies to them, not that of the dashboard.
+- **The connection and static files are your app's.** Its authorization applies to them, not that of the dashboard. The pages [check the dashboard's policy](#who-may-open-the-pages) themselves.
 - **There is no *not authorized* page** for a scheduler a visitor may not see. The dashboard still refuses to read or change it. Do not link visitors to such a scheduler.
+
+### Who may open the pages
+
+The dashboard's policy applies to a page whichever way the visitor gets to it, by its address or by a link inside your app (4.10.2 and later). It is what you set with `AuthorizationPolicy`, with `RequireAuthorization()` on what `MapQuartzDashboard` returns, or with your app's `FallbackPolicy`. Others see *Not authorized*.
+
+The pages run in your app's Blazor connection, where there is no request. Write a policy that needs only the visitor's roles and claims, because one that needs more refuses everyone:
+
+- The visitor is the one your app's default authentication scheme signs in. Schemes that the policy names are not used.
+- A handler gets no `HttpContext`: `context.Resource` is `null`.
+- Pages that your app's router knows but nothing maps open only if `AuthorizationPolicy` or your `FallbackPolicy` admits the visitor. `MapQuartzDashboard` maps them, and so does `AddAdditionalAssemblies` on your Razor components.
 
 ## Open it without a sign-in
 

@@ -7,7 +7,7 @@
 @using Quartz.Dashboard.Services
 @using Routes = Quartz.HttpApiContract.SchedulerRoutes
 @using WireRoute = Quartz.HttpApiContract.WireRoute
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
@@ -16,6 +16,12 @@
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="RefreshExecutingAsync" />
@@ -850,7 +856,7 @@
         _recentActions.AddRange(ActionLog.GetLatest(schedulerName, 10));
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

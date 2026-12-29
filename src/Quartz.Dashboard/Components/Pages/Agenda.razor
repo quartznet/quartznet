@@ -6,7 +6,7 @@
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
 @using Routes = Quartz.HttpApiContract.SchedulerRoutes
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
@@ -16,6 +16,12 @@
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
 @inject Quartz.Dashboard.Services.DashboardScript Script
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 @* Every fire of every trigger in a window, earliest first, grouped by the hours of the header's time zone. It reads
    on load, on a change and on Refresh, never on a timer: one read can compute over thousands of triggers. *@
@@ -404,7 +410,7 @@
         Scheduler.OnDisplayChanged += OnDisplayChanged;
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

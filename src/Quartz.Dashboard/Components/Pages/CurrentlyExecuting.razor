@@ -3,13 +3,19 @@
 @using Quartz
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject IOptions<QuartzDashboardOptions> Options
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <AutoRefresh Every="TimeSpan.FromSeconds(1)" Refresh="RefreshAsync" />
@@ -398,7 +404,7 @@
         return DisplayValueHelper.FormatClock(runTime);
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

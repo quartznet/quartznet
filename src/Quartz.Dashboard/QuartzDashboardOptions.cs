@@ -196,6 +196,11 @@ public sealed class QuartzDashboardOptions
     /// default — applies none of its own, so what guards the dashboard is whatever the application's
     /// pipeline already does.
     /// </summary>
+    /// <remarks>
+    /// Inside an application's own Blazor app the circuit and the framework's files are the application's. Its router opens
+    /// the pages there without a request, so each page asks for itself, as whoever the application's default scheme signed
+    /// in: a policy that needs the <c>HttpContext</c>, or another scheme, refuses.
+    /// </remarks>
     public string? AuthorizationPolicy { get; set; }
 
     /// <summary>

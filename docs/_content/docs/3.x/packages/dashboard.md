@@ -131,7 +131,7 @@ app.UseEndpoints(endpoints =>
 });
 ```
 
-With `AuthorizationPolicy` set, the policy applies to the dashboard pages, the SignalR hub, the Blazor circuit (`/_blazor`) and the dashboard static asset endpoint. The whole dashboard is gated consistently, including under a fail-closed `FallbackPolicy`.
+With `AuthorizationPolicy` set, the policy applies to the dashboard pages, the SignalR hub, the Blazor circuit (`/_blazor`) and the dashboard static asset endpoint. The whole dashboard is gated consistently, including under a fail-closed `FallbackPolicy`. In an [existing Blazor Server app](#who-may-open-the-pages) the circuit is the app's own, and the pages check the policy themselves.
 
 Without a policy, the dashboard adds no authorization of its own:
 
@@ -219,6 +219,17 @@ With a [custom `DashboardPath`](#hosting-under-a-custom-path) the dashboard has 
 :::tip
 The dashboard pages declare no render mode, so the host must use global interactive server rendering (for example `<Routes @rendermode="InteractiveServer" />` in `App.razor`). With per-page/component interactivity the pages render as static SSR and their actions do not work.
 :::
+
+### Who may open the pages
+
+The dashboard's policy applies to a page whichever way the visitor gets to it, by its address or by a link inside your app (3.22.16 and later). Set `AuthorizationPolicy`: it covers the live-events hub too. `RequireAuthorization()` on your Razor components covers the pages and not the hub. Without either, your app's `FallbackPolicy` applies to both. Others see *Not authorized*.
+
+The pages run in your app's Blazor connection, where there is no request. Write a policy that needs only the visitor's roles and claims, because one that needs more refuses everyone:
+
+- The visitor is the one your app's default authentication scheme signs in. Schemes that the policy names are not used.
+- A handler gets no `HttpContext`: `context.Resource` is `null`.
+- Pages that your app's router knows but nothing maps open only if `AuthorizationPolicy` or your `FallbackPolicy` admits the visitor. `MapQuartzDashboard` maps them, and so does `AddAdditionalAssemblies` on your Razor components.
+- All pages open or none does. A stricter policy on one page applies to all of them.
 
 ## API-only projects (no .razor files)
 

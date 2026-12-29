@@ -165,6 +165,7 @@ public static class QuartzDashboardServiceCollectionExtensions
         // application that registers its own IQuartzApiClient first is the one that answers.
         services.TryAddScoped<SchedulerState>();
         services.TryAddScoped<SchedulerAuthorization>();
+        services.TryAddScoped<PageAuthorization>();
         services.TryAddScoped<IQuartzApiClient>(static provider => new InProcessQuartzApiClient(
             provider.GetRequiredService<ISchedulerRepository>(),
             provider.GetRequiredService<ISchedulerRegistry>(),

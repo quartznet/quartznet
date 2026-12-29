@@ -6,7 +6,7 @@
 @using Quartz.Dashboard.Services
 @using Routes = Quartz.HttpApiContract.SchedulerRoutes
 @using WireRoute = Quartz.HttpApiContract.WireRoute
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
@@ -15,6 +15,12 @@
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <PageHeader Title="@(ShowsNotFound ? NotFoundTitle : "Trigger Detail")" TabTitle="@DashboardTitle.Detail(DisplayValueHelper.FormatKey(Group, Name), ShowsNotFound ? NotFoundTitle : "Trigger")" HeadingCaptured="heading => _heading = heading">
@@ -1090,7 +1096,7 @@
         }
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

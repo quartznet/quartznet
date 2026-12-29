@@ -149,7 +149,7 @@ Lists leave out the schedulers a caller may not see. A direct request gets `403`
 For a different role on each scheduler, name such a policy in `OperationAuthorizationPolicy`. The handler then also gets `resource.Operation`, and the level it needs in `resource.Access`. To keep the logs of the runs from someone, refuse `GetExecution` and `GetFireInstanceLog` there.
 
 :::caution[Dashboard pages in your own layout]
-When the dashboard runs inside [your own Blazor app](../dashboard/embed.md), the page of a forbidden scheduler shows no message. Its data stays protected.
+When the dashboard runs inside [your own Blazor app](../dashboard/embed.md#who-may-open-the-pages), the page of a forbidden scheduler shows no message. Its data stays protected.
 :::
 
 ## Limit the job classes

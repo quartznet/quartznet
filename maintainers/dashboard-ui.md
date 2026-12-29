@@ -18,6 +18,31 @@ The dashboard is embedded in other people's applications, so what it brings must
   needs its server for every read and every live event, so a client that runs in the browser gains nothing and
   would be a second project to build and package.
 
+## Who may open a page
+
+**Every page derives from `DashboardPage` and starts its markup with the refusal**, before the page title:
+
+```razor
+@inherits DashboardPage
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
+```
+
+An endpoint's policy is asked on a request. In an application's own Blazor app (`MapQuartzDashboard(blazor)`) the
+application's router opens a page in its circuit without one, so the page asks for itself through `PageAuthorization`.
+`DashboardPage` runs none of the page's code until the answer is yes.
+
+- **The policy is the endpoint's, not the option's.** `RequireAuthorization()` and the `FallbackPolicy` protect the
+  dashboard as `AuthorizationPolicy` does.
+- **A page lets go of what it holds in `Leave()`.** `Dispose()` is the base class's.
+- **A page that nothing maps opens only where a policy says so.** Without one it is refused: that the application's
+  router knows it does not say who may have it.
+- **The dashboard's own `Routes` does not ask again.** A circuit starts it only for a visitor whose request for a page was
+  authorized, and a policy that reads the `HttpContext` works there.
+
 ## Page anatomy
 
 **Every page leads with what the visitor came for.** A page added feature by feature ends with its content
@@ -104,6 +129,7 @@ nothing is designed, measured or reported for them.
 
 | Guard | Holds |
 |---|---|
+| `HostBlazorNavigationTest` | In an application's own Blazor app, each page opens for whoever its endpoint admits, and reads nothing for others |
 | `PageAnatomyTest` | Each of the sixteen pages has one `[data-qz-main]` once it has read, one when its reads fail, and none while it reads |
 | `DashboardStylesheetTest.EveryPageDrawsItsTitleWithThePageHeader` | Every page draws its title with `PageHeader` and marks a main content |
 | `DashboardStylesheetTest.ThemeTokensPassAA` | Every colour pair a page draws passes WCAG AA in the four theme blocks |

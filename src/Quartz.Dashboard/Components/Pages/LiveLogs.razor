@@ -6,10 +6,17 @@
 @using Quartz.Dashboard.Services
 @using Quartz.Extensibility
 @using Quartz.HttpApiContract
+@inherits DashboardPage
 @implements IAsyncDisposable
 @inject SchedulerState Scheduler
 @inject IQuartzApiClient Api
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <PageHeader Title="Live Logs">
@@ -525,6 +532,7 @@
         await _cancellation.CancelAsync();
         await StopAsync();
         _cancellation.Dispose();
+        Dispose();
     }
 
     private sealed record LiveEventItem(

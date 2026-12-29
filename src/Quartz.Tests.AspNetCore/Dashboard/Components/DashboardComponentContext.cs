@@ -6,11 +6,14 @@ using FakeItEasy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
+using Quartz.Dashboard.Components;
 using Quartz.Dashboard.Services;
 using Quartz.Extensibility;
 using Quartz.Tests.AspNetCore.Dashboard.Support;
@@ -148,6 +151,14 @@ internal sealed class DashboardComponentContext : BunitContext
         Services.AddSingleton<AuthenticationStateProvider>(AuthenticationState);
         Services.AddSingleton<SchedulerState>();
         Services.AddSingleton<SchedulerAuthorization>();
+
+        // What a page asks before it starts. Every page is mapped and no policy says anything here, so every page opens.
+        Services.AddSingleton<EndpointDataSource>(new DefaultEndpointDataSource(typeof(QuartzDashboardApp).Assembly.GetTypes()
+            .Where(static type => type.IsSubclassOf(typeof(DashboardPage)))
+            .Select(static type => new Endpoint(requestDelegate: null, new EndpointMetadataCollection(new ComponentTypeMetadata(type)), type.Name))));
+        Services.AddSingleton<IAuthorizationPolicyProvider>(new DefaultAuthorizationPolicyProvider(
+            Microsoft.Extensions.Options.Options.Create(new AuthorizationOptions())));
+        Services.AddSingleton<PageAuthorization>();
         Services.AddSingleton<ToastService>();
         Services.AddSingleton<DashboardScript>();
         Services.AddSingleton<DashboardActionLogService>();
