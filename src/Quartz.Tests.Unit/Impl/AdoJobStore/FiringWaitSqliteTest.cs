@@ -91,7 +91,9 @@ public sealed class FiringWaitSqliteTest
         result.Outcome.Should().Be(ExecutionOutcome.Succeeded);
         result.Execution!.SchedulerInstanceId.Should().Be("node-b", "node A refuses the job's execution group, so B ran it");
         result.Execution.Manual.Should().BeTrue();
-        (await a.GetTriggerState(result.TriggerKey)).Should().Be(TriggerState.None);
+
+        // The row answers the wait, and node B writes it before it completes the trigger.
+        await WaitUntilGone(a, result.TriggerKey);
     }
 
     /// <summary>
@@ -295,6 +297,16 @@ public sealed class FiringWaitSqliteTest
             }
 
             DateTimeOffset.UtcNow.Should().BeBefore(deadline, "the recorder writes as the firing completes");
+            await Task.Delay(50);
+        }
+    }
+
+    private static async Task WaitUntilGone(IScheduler scheduler, TriggerKey key)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + waitLimit;
+        while (await scheduler.GetTriggerState(key) != TriggerState.None)
+        {
+            DateTimeOffset.UtcNow.Should().BeBefore(deadline, "a one-off is removed as its firing completes");
             await Task.Delay(50);
         }
     }
