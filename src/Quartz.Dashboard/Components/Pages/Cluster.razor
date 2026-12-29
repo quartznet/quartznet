@@ -6,13 +6,19 @@
 @using Quartz.Dashboard.Services
 @using Routes = Quartz.HttpApiContract.SchedulerRoutes
 @using WireRoute = Quartz.HttpApiContract.WireRoute
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
 @inject IOptions<QuartzDashboardOptions> Options
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     @* Every tick is a database read on a persistent store, so this is deliberately slower than the
@@ -630,7 +636,7 @@
         return interval.HasValue ? DisplayValueHelper.FormatClock(interval.Value) : "—";
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

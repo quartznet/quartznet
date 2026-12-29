@@ -4,7 +4,7 @@
 @using Quartz
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
@@ -13,6 +13,12 @@
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <PageHeader Title="Job Detail" TabTitle="@DashboardTitle.Detail(DisplayValueHelper.FormatKey(Group, Name), "Job")" HeadingCaptured="heading => _heading = heading">
@@ -952,7 +958,7 @@
         }
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

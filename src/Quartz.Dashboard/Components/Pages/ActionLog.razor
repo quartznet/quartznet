@@ -2,10 +2,16 @@
 @using Quartz.AspNetCore
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
-@implements IDisposable
+@inherits DashboardPage
 @inject DashboardActionLog ActionLogs
 @inject SchedulerState Scheduler
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <PageHeader Title="Action Log">
@@ -204,7 +210,7 @@
         _ => "qz-tag-via-dashboard",
     };
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

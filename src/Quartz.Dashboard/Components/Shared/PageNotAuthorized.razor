@@ -1,0 +1,48 @@
+@*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+*@
+@* What a page draws in its own place for a visitor who may not open it (DashboardPage). It is drawn in an application's
+   own layout, without the dashboard's stylesheet, so it is a heading and two lines and has no icon, which fills the
+   window unstyled. The link asks for the page's address with a request, which the application answers with its sign-in or
+   its own refusal, as it does for a visitor who types the address: the circuit can do neither. The target is what makes
+   it a request, because Blazor follows a link without one in the circuit. Going from one refused address to another of
+   the same page draws nothing new here, so the link follows the address itself. *@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<div class="qz-page">
+    <div class="qz-empty" role="alert" data-testid="page-not-authorized">
+        <h1 tabindex="-1" class="qz-empty-title">Not authorized</h1>
+        <p class="qz-empty-description">You may not open the Quartz.NET dashboard. Sign in with an account that may, or ask an administrator of this application.</p>
+        <a href="@Navigation.Uri" target="_top" class="qz-button">Sign in</a>
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

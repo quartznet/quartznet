@@ -33,11 +33,11 @@ using Quartz.Dashboard.Services.Timeline;
 
 namespace Quartz.Dashboard.Components.Pages;
 
-// ComponentBase is named here as well as by the Razor source generator's half of the class: the
+// DashboardPage is named here as well as by the Razor source generator's half of the class: the
 // overrides below need it, and docfx compiles this file with a Roslyn older than the one the .NET SDK's
 // generator is built against, so the generated half never exists there (build/Build.Docs.cs,
 // ToleratedDocfxWarning).
-public partial class Timeline : ComponentBase
+public partial class Timeline : DashboardPage
 {
     private const string JobsRefreshStorageKey = "qz-timeline-jobs-refresh";
     private const string TriggersRefreshStorageKey = "qz-timeline-triggers-refresh";
@@ -192,13 +192,12 @@ public partial class Timeline : ComponentBase
             PathsEqual);
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;
         _cancellation.Cancel();
         _cancellation.Dispose();
-        GC.SuppressFinalize(this);
     }
 
     internal async Task OnGroupCollapsedChangedAsync(string jobGroup, bool collapsed)

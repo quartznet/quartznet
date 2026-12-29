@@ -153,6 +153,15 @@ in one cluster.
 |---|---|
 | `QuartzHostedServiceOptions.StartFailureBehavior`, `SchedulerStartFailureBehavior` | `Ignore` (default) or `StopHost`, per scheduler: whether a start that fails after the host has started stops the host. `StopHost` logs event `4039`, calls `IHostApplicationLifetime.StopApplication()`, and once every scheduler is shut down throws the start failure from the hosted service's `StopAsync`, so `RunAsync` throws and the process exits non-zero, on the .NET 10 and .NET 11 hosts alike. Modelled on `BackgroundServiceExceptionBehavior`, with the opposite default. See [When a scheduler fails to start](packages/hosted-services-integration.md#when-a-scheduler-fails-to-start) |
 
+### What 4.10.2 changed
+
+An application on 4.10.1 compiles on 4.10.2 unchanged. There is no database migration, and 4.10.1 and 4.10.2 nodes run
+in one cluster.
+
+| Changed in 4.10.2 | What to check |
+|---|---|
+| The dashboard inside your own Blazor app, `MapQuartzDashboard(blazor)` | **Each page applies the dashboard's authorization policy itself**, also when your app's router opens it. A policy there can use the visitor's roles and claims. One that needs the `HttpContext`, or an authentication scheme that is not your app's default, refuses everyone. A page that your router knows but nothing maps opens only if `AuthorizationPolicy` or your `FallbackPolicy` admits the visitor. `MapQuartzDashboard()` on its own is unchanged |
+
 ## Upgrading from 4.8 to 4.9
 
 An application on 4.8 compiles on 4.9 unchanged. The upgrade has four database migrations, in

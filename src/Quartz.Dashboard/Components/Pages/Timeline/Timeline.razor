@@ -4,7 +4,7 @@
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
 @using Quartz.Dashboard.Services.Timeline
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
@@ -13,6 +13,12 @@
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 @inject Quartz.Dashboard.Services.DashboardScript Script
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page qz-page-timeline">
     @* Ticks every second and reads when the Jobs or Triggers refresh chosen below is due. *@

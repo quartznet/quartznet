@@ -3,7 +3,7 @@
 @using Microsoft.Extensions.Options
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
@@ -12,6 +12,12 @@
 @inject DashboardActionLog ActionLog
 @inject NavigationManager Navigation
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <PageHeader Title="Calendar Detail" TabTitle="@DashboardTitle.Detail(CalendarName, "Calendar")" HeadingCaptured="heading => _heading = heading">
@@ -470,7 +476,7 @@
         return Task.CompletedTask;
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         Scheduler.OnDisplayChanged -= OnDisplayChanged;

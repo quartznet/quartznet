@@ -4,13 +4,19 @@
 @using Quartz
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
-@implements IDisposable
+@inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject SchedulerAuthorization Authorization
 @inject IOptions<QuartzDashboardOptions> Options
 @inject NavigationManager Navigation
 @inject IServiceProvider Services
+
+@if (Refused)
+{
+    <PageNotAuthorized />
+    return;
+}
 
 <div class="qz-page">
     <PageHeader Title="Schedulers"
@@ -225,7 +231,7 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
-    public void Dispose()
+    protected override void Leave()
     {
         Scheduler.OnDisplayChanged -= OnDisplayChanged;
         _cancellation.Cancel();

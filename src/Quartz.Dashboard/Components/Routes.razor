@@ -6,21 +6,24 @@
 
 @* The built-in Blazor Router can only match the compile-time "/quartz" page templates, so the
    standalone dashboard matches routes itself to honor a custom QuartzDashboardOptions.DashboardPath (#3093). *@
-@if (_routeData is not null)
-{
-    <RouteView RouteData="_routeData" DefaultLayout="typeof(DashboardLayout)" />
-    <FocusOnNavigate RouteData="_routeData" Selector="h1" />
-}
-else
-{
-    <LayoutView Layout="typeof(DashboardLayout)">
-        <div class="qz-page">
-            <h1>Not Found</h1>
-            <p class="qz-muted">The requested page was not found.</p>
-            <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Return to Dashboard</a>
-        </div>
-    </LayoutView>
-}
+@* Cascaded so that a page knows the dashboard opened it, and not an application's router (DashboardPage). *@
+<CascadingValue Value="this" IsFixed="true">
+    @if (_routeData is not null)
+    {
+        <RouteView RouteData="_routeData" DefaultLayout="typeof(DashboardLayout)" />
+        <FocusOnNavigate RouteData="_routeData" Selector="h1" />
+    }
+    else
+    {
+        <LayoutView Layout="typeof(DashboardLayout)">
+            <div class="qz-page">
+                <h1>Not Found</h1>
+                <p class="qz-muted">The requested page was not found.</p>
+                <a href="@DashboardLink.To(Options.Value, "")" class="qz-button">Return to Dashboard</a>
+            </div>
+        </LayoutView>
+    }
+</CascadingValue>
 
 @code
 {
