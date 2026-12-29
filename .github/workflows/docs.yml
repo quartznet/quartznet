@@ -47,6 +47,11 @@ jobs:
           # too, for its runtime.
           dotnet-version: 10.0.x
 
+      # Rebuilds the browser runtime of the page that tries a schedule without what it does not use: the page
+      # downloads 1.5 MB instead of 2.1 MB. The build works without the workload.
+      - name: 'Install: WebAssembly build tools'
+        run: dotnet workload install wasm-tools-net10 --skip-manifest-update
+
       - name: 'Restore: dotnet tools'
         run: dotnet tool restore
 

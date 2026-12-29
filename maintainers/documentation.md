@@ -26,6 +26,8 @@ and wins where the two differ.
 - **"Try a schedule" runs Quartz in the browser.** `dotnet fallout DocsPlayground` publishes
   `src/Quartz.Documentation.Playground` as WebAssembly. The project is outside `Quartz.slnx`, so that a build of the
   solution does not need the browser runtime. `Quartz.Tests.Unit` compiles and tests its `SchedulePreview.cs`.
+  The docs workflows install the workload `wasm-tools-net10`, which makes the download 1.5 MB instead of 2.1 MB. A local
+  build works without it.
 - **A new page goes into `docs/_data/sidebars/4.x.yml`.** The build does not add it by itself.
 - **A warning fails the `Docs` target.** `Build.Docs.cs` lists the few it tolerates, with the reason.
 

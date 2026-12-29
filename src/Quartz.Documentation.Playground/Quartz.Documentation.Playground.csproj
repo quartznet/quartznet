@@ -4,7 +4,8 @@
     Quartz in the browser, for the "Try a schedule" page of the documentation: docs/_content/docs/4.x/triggers/try.md.
 
     `dotnet fallout DocsPlayground` publishes it into docs/_playground, and docs/douze.yml copies that into the site.
-    No workload is needed: the publish is trimmed and interpreted.
+    The publish is trimmed and interpreted. With the workload wasm-tools-net10, which the docs workflows install, it also
+    rebuilds the runtime without what is not used, and the page downloads less. Without the workload it still works.
 
     It is not in Quartz.slnx. Every build of the solution would otherwise restore the browser runtime for a project that
     only the documentation publishes. SchedulePreview.cs has the logic, and Quartz.Tests.Unit compiles and tests it.
