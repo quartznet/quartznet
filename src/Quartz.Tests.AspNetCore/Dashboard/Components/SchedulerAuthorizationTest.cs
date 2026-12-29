@@ -275,6 +275,8 @@ public class SchedulerAuthorizationTest
         IRenderedComponent<DashboardLayout> layout = RenderLayoutAround<Jobs>();
         layout.WaitForAssertion(() => layout.FindAll("h1").Should().Contain(heading => heading.TextContent.Trim() == "Jobs",
             "the visitor's own page has to be up before the switch, since a page that was never rendered has no subscription"));
+        layout.WaitForAssertion(() => context.SchedulerState.AvailableSchedulers.Select(scheduler => scheduler.SchedulerName).Should().Equal(["acme"],
+            "until the filtered listing is there, the state has nothing to check the picker's value against and takes any name"));
 
         layout.Find(".qz-scheduler-selector select").Change("globex");
 
