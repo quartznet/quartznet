@@ -18,7 +18,6 @@
 #endregion
 
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Security.Cryptography;
 
@@ -38,6 +37,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
+using Quartz.Dashboard;
 using Quartz.Dashboard.Components;
 using Quartz.Dashboard.Hubs;
 
@@ -124,11 +124,20 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
     /// to avoid registering a second <c>/_blazor</c> SignalR endpoint.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The host application's interactive router must also be able to resolve the dashboard pages:
     /// add <c>typeof(QuartzDashboardApp).Assembly</c> to the <c>AdditionalAssemblies</c> of the
     /// <c>&lt;Router&gt;</c> in the host's <c>Routes.razor</c>. Otherwise the dashboard renders on the
     /// initial request but the interactive router replaces it with the application's not-found page
     /// once the circuit starts.
+    /// </para>
+    /// <para>
+    /// That router opens a page without a request, so the dashboard's layout asks what the pages' endpoints are held to
+    /// before it draws one: <see cref="QuartzDashboardOptions.AuthorizationPolicy" />, <c>RequireAuthorization()</c> on
+    /// <paramref name="existingComponents" />, or the host's fallback policy. The live-events hub is not one of the
+    /// components: <see cref="QuartzDashboardOptions.AuthorizationPolicy" /> and the fallback policy cover it,
+    /// <c>RequireAuthorization()</c> does not.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -568,7 +577,7 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
     /// <summary>
     /// Whether the host's authorization admits this request to <paramref name="rootEndpoint" />, as <c>UseAuthorization</c>
     /// decides it for a request to <paramref name="rootPath" />: anyone where the endpoint allows anonymous, else by the
-    /// policy <see cref="PolicyOfAsync" /> names. With no endpoint, a file of the web root, that is the
+    /// policy <see cref="EndpointPolicy.Of" /> names. With no endpoint, a file of the web root, that is the
     /// <c>FallbackPolicy</c>. Evaluated, never challenged: a refusal is the caller's 404.
     /// </summary>
     /// <remarks>
@@ -589,7 +598,7 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         {
             // No authorization services, so nothing enforces a fallback; an endpoint that asks for authorization cannot
             // be judged here and is not served.
-            return !StatesAuthorization(rootEndpoint);
+            return !EndpointPolicy.IsStatedBy(rootEndpoint);
         }
 
         PathString originalPath = context.Request.Path;
@@ -598,7 +607,7 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
         context.SetEndpoint(rootEndpoint);
         try
         {
-            AuthorizationPolicy? policy = await PolicyOfAsync(provider, rootEndpoint).ConfigureAwait(false);
+            AuthorizationPolicy? policy = await EndpointPolicy.Of(provider, rootEndpoint).ConfigureAwait(false);
             if (policy is null)
             {
                 return true;
@@ -613,47 +622,6 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
             context.Request.Path = originalPath;
             context.SetEndpoint(originalEndpoint);
         }
-    }
-
-    /// <summary>
-    /// The policy <c>UseAuthorization</c> holds a request to <paramref name="endpoint" /> to: what the endpoint states,
-    /// combined, with the requirements an attribute states about itself joining it, or the <c>FallbackPolicy</c> when it
-    /// states nothing. <see langword="null" /> when there is nothing to hold it to.
-    /// </summary>
-    private static async Task<AuthorizationPolicy?> PolicyOfAsync(IAuthorizationPolicyProvider provider, Endpoint? endpoint)
-    {
-        if (!StatesAuthorization(endpoint))
-        {
-            return await provider.GetFallbackPolicyAsync().ConfigureAwait(false);
-        }
-
-        EndpointMetadataCollection metadata = endpoint.Metadata;
-        AuthorizationPolicy? policy = await AuthorizationPolicy.CombineAsync(
-                provider,
-                metadata.GetOrderedMetadata<IAuthorizeData>(),
-                metadata.GetOrderedMetadata<AuthorizationPolicy>())
-            .ConfigureAwait(false);
-
-        IAuthorizationRequirement[] requirements =
-        [
-            .. metadata.GetOrderedMetadata<IAuthorizationRequirementData>().SelectMany(static data => data.GetRequirements())
-        ];
-        if (requirements.Length == 0)
-        {
-            return policy;
-        }
-
-        AuthorizationPolicy stated = new AuthorizationPolicyBuilder().AddRequirements(requirements).Build();
-        return policy is null ? stated : AuthorizationPolicy.Combine(policy, stated);
-    }
-
-    /// <summary>Whether <paramref name="endpoint" /> says anything about authorization beyond allowing anonymous.</summary>
-    private static bool StatesAuthorization([NotNullWhen(true)] Endpoint? endpoint)
-    {
-        return endpoint is not null
-            && (endpoint.Metadata.GetMetadata<IAuthorizeData>() is not null
-                || endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is not null
-                || endpoint.Metadata.GetMetadata<IAuthorizationRequirementData>() is not null);
     }
 
     private static readonly ConcurrentDictionary<string, (long Length, DateTimeOffset LastModified, EntityTagHeaderValue ETag)> ETagCache = new();

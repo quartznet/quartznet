@@ -6,13 +6,17 @@ using Bunit.TestDoubles;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using Quartz.Dashboard.Components.Layout;
+using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -82,6 +86,12 @@ internal sealed class DashboardComponentContext : BunitContext
         PersistentState = AddBunitPersistentComponentState();
 
         Services.AddSingleton<SchedulerState>();
+
+        // What the layout asks before it draws a page. A page is mapped and no policy says anything here, so every page opens.
+        Services.AddSingleton<EndpointDataSource>(new DefaultEndpointDataSource(
+            new Endpoint(requestDelegate: null, new EndpointMetadataCollection(new ComponentTypeMetadata(typeof(Jobs))), nameof(Jobs))));
+        Services.AddSingleton<IAuthorizationPolicyProvider>(new DefaultAuthorizationPolicyProvider(Options.Create(new AuthorizationOptions())));
+        Services.AddSingleton<PageAuthorization>();
         Services.AddSingleton<ToastService>();
         Services.AddSingleton<DashboardScript>();
         Services.AddSingleton<DashboardActionLogService>();

@@ -1,0 +1,78 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Quartz.Dashboard.Services
+@inject PageAuthorization PageAuthorization
+@inject NavigationManager Navigation
+
+@* What the dashboard's layout draws for a visitor who may open the dashboard: the menu, the scheduler picker and the
+   page. Every page carries that layout, in an application's router too, so none of them is even created before the
+   policy has said yes, and one that is refused reads nothing.
+
+   A request for a page is authorized by its endpoint. Inside an application's own Blazor app the application's router
+   opens the page in a circuit, with no request, so the gate asks (PageAuthorization). The dashboard's own router
+   (Routes) is not asked again: only the dashboard's own document renders it, and a circuit starts it only with what that
+   document sent to a visitor whose request was authorized.
+
+   The link of the refusal asks for the page's address with a request, which the application answers with its sign-in or
+   its own refusal, as it does for a visitor who types the address: the circuit can do neither. The target is what makes
+   it a request, because Blazor follows a link without one in the circuit. *@
+@if (_admitted is true)
+{
+    @_content
+}
+else if (_admitted is false)
+{
+    <main class="qz-content" role="main">
+        <div class="qz-page" role="alert" data-testid="page-not-authorized">
+            <h1 tabindex="-1">Not authorized</h1>
+            <p class="qz-muted">You may not open the Quartz.NET dashboard. Sign in with an account that may, or ask an administrator of this application.</p>
+            <div>
+                <a href="@Navigation.Uri" target="_top" class="qz-button">Sign in</a>
+            </div>
+        </div>
+    </main>
+}
+
+@code {
+    private int _question;
+
+    /// <summary>What the policy last said, or null until it has said anything.</summary>
+    private bool? _admitted;
+
+    /// <summary>
+    /// What the visitor was admitted to. It stays on screen while the policy is asked about the next page: that one is
+    /// taken with its own answer.
+    /// </summary>
+    private RenderFragment? _content;
+
+    /// <summary>The dashboard's own router, or null in an application's.</summary>
+    [CascadingParameter]
+    private Routes? DashboardRoutes { get; set; }
+
+    /// <summary>
+    /// The visitor, where the application cascades them. Taken so that the policy is asked again when they sign in or out;
+    /// who they are is asked of the circuit, which knows with or without the cascade.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? Visitor { get; set; }
+
+    [Parameter, EditorRequired]
+    public RenderFragment? ChildContent { get; set; }
+
+    public override async Task SetParametersAsync(ParameterView parameters)
+    {
+        // Read before anything is awaited: a ParameterView does not outlive the call it was made for.
+        parameters.SetParameterProperties(this);
+
+        int question = ++_question;
+        bool admitted = DashboardRoutes is not null || await PageAuthorization.AdmitsVisitor();
+        if (question != _question)
+        {
+            // Asked again since, about the page that is wanted now.
+            return;
+        }
+
+        _admitted = admitted;
+        _content = admitted ? ChildContent : null;
+        StateHasChanged();
+    }
+}

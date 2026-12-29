@@ -21,55 +21,57 @@
 <div class="@(_settling ? "qz-dashboard qz-settling" : "qz-dashboard")"
      data-theme="@SchedulerState.SelectedTheme"
      @ref="_root">
-    <div class="qz-layout">
-        <aside class="qz-sidebar" role="navigation" aria-label="Dashboard navigation">
-            <NavMenu />
-        </aside>
+    <PolicyGate>
+        <div class="qz-layout">
+            <aside class="qz-sidebar" role="navigation" aria-label="Dashboard navigation">
+                <NavMenu />
+            </aside>
 
-        <div class="qz-main">
-            <header class="qz-header">
-                <div class="qz-header-left">
-                    <SchedulerSelector />
-                </div>
-                <div class="qz-header-right">
-                    <div class="qz-header-control">
-                        <label class="qz-header-control-label" for="qz-timezone-select">Time zone</label>
-                        <select id="qz-timezone-select"
-                                class="qz-scheduler-select qz-header-select"
-                                value="@SchedulerState.SelectedTimeZoneId"
-                                @onchange="OnTimeZoneChanged">
-                            @foreach (TimeZoneInfo timeZone in _timeZones)
-                            {
-                                string optionLabel = timeZone.Id;
-                                if (string.Equals(timeZone.Id, TimeZoneInfo.Local.Id, StringComparison.Ordinal))
+            <div class="qz-main">
+                <header class="qz-header">
+                    <div class="qz-header-left">
+                        <SchedulerSelector />
+                    </div>
+                    <div class="qz-header-right">
+                        <div class="qz-header-control">
+                            <label class="qz-header-control-label" for="qz-timezone-select">Time zone</label>
+                            <select id="qz-timezone-select"
+                                    class="qz-scheduler-select qz-header-select"
+                                    value="@SchedulerState.SelectedTimeZoneId"
+                                    @onchange="OnTimeZoneChanged">
+                                @foreach (TimeZoneInfo timeZone in _timeZones)
                                 {
-                                    optionLabel += " (Local)";
+                                    string optionLabel = timeZone.Id;
+                                    if (string.Equals(timeZone.Id, TimeZoneInfo.Local.Id, StringComparison.Ordinal))
+                                    {
+                                        optionLabel += " (Local)";
+                                    }
+
+                                    <option value="@timeZone.Id">@optionLabel</option>
                                 }
-
-                                <option value="@timeZone.Id">@optionLabel</option>
-                            }
-                        </select>
+                            </select>
+                        </div>
+                        <div class="qz-header-control">
+                            <label class="qz-header-control-label" for="qz-theme-select">Theme</label>
+                            <select id="qz-theme-select"
+                                    class="qz-scheduler-select qz-header-select"
+                                    value="@SchedulerState.SelectedTheme"
+                                    @onchange="OnThemeChanged">
+                                <option value="system">System</option>
+                                <option value="light">Light</option>
+                                <option value="dark">Dark</option>
+                            </select>
+                        </div>
                     </div>
-                    <div class="qz-header-control">
-                        <label class="qz-header-control-label" for="qz-theme-select">Theme</label>
-                        <select id="qz-theme-select"
-                                class="qz-scheduler-select qz-header-select"
-                                value="@SchedulerState.SelectedTheme"
-                                @onchange="OnThemeChanged">
-                            <option value="system">System</option>
-                            <option value="light">Light</option>
-                            <option value="dark">Dark</option>
-                        </select>
-                    </div>
-                </div>
-            </header>
+                </header>
 
-            <main class="qz-content" role="main">
-                @Body
-            </main>
+                <main class="qz-content" role="main">
+                    @Body
+                </main>
+            </div>
         </div>
-    </div>
-    <ToastHost />
+        <ToastHost />
+    </PolicyGate>
 </div>
 
 @code {

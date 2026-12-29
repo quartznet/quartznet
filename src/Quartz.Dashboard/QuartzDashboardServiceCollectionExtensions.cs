@@ -63,6 +63,7 @@ public static class QuartzDashboardServiceCollectionExtensions
         services.AddHttpContextAccessor();
 
         services.TryAddScoped<IQuartzApiClient, InProcessQuartzApiClient>();
+        services.TryAddScoped<PageAuthorization>();
         services.TryAddScoped<SchedulerState>();
         services.TryAddScoped<ToastService>();
         services.TryAddScoped<DashboardScript>();
