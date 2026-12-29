@@ -110,7 +110,7 @@ public class HostBlazorNavigationTest
 
         circuit.Navigate("/quartz/schedulers");
 
-        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Refusal).Should().ContainSingle());
+        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(HostCircuit.RefusalOf(statedBy)).Should().ContainSingle());
         Fake.GetCalls(circuit.Api).Should().BeEmpty();
     }
 
@@ -124,12 +124,22 @@ public class HostBlazorNavigationTest
         Fake.GetCalls(circuit.Api).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Open to everyone as far as the dashboard goes. An application's router that asks the fallback policy itself keeps to
+    /// its own answer.
+    /// </summary>
     [Test]
     public async Task ADashboardOpenToEveryoneStaysOpen([Values] StatedBy statedBy)
     {
         await using HostCircuit circuit = await HostCircuit.Open(statedBy, Anonymous, map: static dashboard => dashboard.AllowAnonymous());
 
         circuit.Navigate("/quartz/schedulers");
+
+        if (HostCircuit.RouterAsks(statedBy))
+        {
+            circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(HostCircuit.RoutersRefusal).Should().ContainSingle());
+            return;
+        }
 
         circuit.Page.WaitForAssertion(() => circuit.Page.Find("table").TextContent.Should().Contain(Scheduler));
     }
@@ -144,17 +154,18 @@ public class HostBlazorNavigationTest
     [TestCase(null, false)]
     public async Task APageNothingMappedOpensOnlyForWhoeverAPolicyAdmits(StatedBy? statedBy, bool opensForAnAdmin)
     {
+        string refusal = HostCircuit.RefusalOf(statedBy);
         await using HostCircuit circuit = await HostCircuit.Open(statedBy, Anonymous, mapsTheDashboard: false);
 
         circuit.Navigate("/quartz/schedulers");
 
-        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Refusal).Should().ContainSingle());
+        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(refusal).Should().ContainSingle());
         Fake.GetCalls(circuit.Api).Should().BeEmpty();
 
         await circuit.SignInAs(Admin);
 
         circuit.Page.WaitForAssertion(() => circuit.Page.FindAll("table").Should().HaveCount(opensForAnAdmin ? 1 : 0));
-        circuit.Page.FindAll(Refusal).Should().HaveCount(opensForAnAdmin ? 0 : 1);
+        circuit.Page.FindAll(refusal).Should().HaveCount(opensForAnAdmin ? 0 : 1);
     }
 
     /// <summary>

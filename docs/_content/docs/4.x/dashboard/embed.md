@@ -92,6 +92,7 @@ The pages run in your app's Blazor connection, where there is no request. Write 
 - The visitor is the one your app's default authentication scheme signs in. Schemes that the policy names are not used.
 - A handler gets no `HttpContext`: `context.Resource` is `null`.
 - Pages that your app's router knows but nothing maps open only if `AuthorizationPolicy` or your `FallbackPolicy` admits the visitor. `MapQuartzDashboard` maps them, and so does `AddAdditionalAssemblies` on your Razor components.
+- On .NET 11, an `AuthorizeRouteView` in your router asks your `FallbackPolicy` about these pages too, whatever the dashboard's own policy is. A visitor it refuses sees your router's `<NotAuthorized>` content, also when the dashboard is mapped with `AllowAnonymous()`.
 
 ## When a visitor signs out
 
@@ -99,7 +100,7 @@ When the visitor of an open page changes, the dashboard asks its policy again (4
 
 An open page is a Blazor connection. It learns of a sign-out, or of a role that was taken away, only when your app's `AuthenticationStateProvider` reports it. The provider that Blazor registers reports a visitor only when the connection starts or returns. To have open pages checked at an interval, derive one from [`RevalidatingServerAuthenticationStateProvider`](https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.components.server.revalidatingserverauthenticationstateprovider) and register it as a scoped `AuthenticationStateProvider`. Apps with ASP.NET Core Identity from the Blazor template have one already.
 
-- Beside your pages, a policy may need the `HttpContext` or an authentication scheme of its own. It decides when the page is loaded, and that holds while the visitor stays the same. It refuses another visitor until they load the page again.
+- Beside your pages, a policy may need the `HttpContext` or an authentication scheme of its own. It decides when the page is loaded, and that holds while the visitor stays the same. It refuses another visitor until they load the page again. On .NET 11, when that policy is your `FallbackPolicy`, a lost connection does not come back and the visitor has to load the page again. This is [a bug in ASP.NET Core](https://github.com/dotnet/aspnetcore/issues/69624).
 - A visitor whose name, roles or other claims change counts as another one. Their page starts again if the policy admits them, with a scheduler of their own selected.
 - After a page was opened, calls to `IQuartzApiClient` from your own components in the same connection are held to the policy too. A refused call throws `UnauthorizedAccessException`.
 

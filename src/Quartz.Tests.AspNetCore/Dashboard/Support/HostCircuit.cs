@@ -75,6 +75,9 @@ internal sealed class HostCircuit : IAsyncDisposable
     public const string Scheduler = "AcmeScheduler";
     public const string Refusal = "[data-testid=page-not-authorized]";
 
+    /// <summary>What the application's own router shows for a page of the dashboard that it refuses.</summary>
+    public const string RoutersRefusal = "[data-refused^='Quartz.Dashboard.']";
+
     public static readonly ClaimsPrincipal Anonymous = new(new ClaimsIdentity());
     public static readonly ClaimsPrincipal SignedIn = Visitor("reader");
     public static readonly ClaimsPrincipal Admin = Visitor("admin", Role);
@@ -94,6 +97,10 @@ internal sealed class HostCircuit : IAsyncDisposable
         BunitPersistentComponentState persisted = browser.AddBunitPersistentComponentState();
         browser.Services.AddFallbackServiceProvider(circuit.ServiceProvider);
         browser.Services.AddSingleton(circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>());
+
+        // bUnit has a placeholder for each of these, so it would not ask the fallback for the application's.
+        browser.Services.AddSingleton(circuit.ServiceProvider.GetRequiredService<IAuthorizationService>());
+        browser.Services.AddSingleton(circuit.ServiceProvider.GetRequiredService<IAuthorizationPolicyProvider>());
 
         // What a component looks up in the container it is handed, which is bUnit's and does not ask the fallback.
         browser.Services.AddSingleton<ISchedulerEventSource>(events);
@@ -133,6 +140,22 @@ internal sealed class HostCircuit : IAsyncDisposable
     public static ClaimsPrincipal Visitor(string name, params string[] roles)
     {
         return new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, name), .. roles.Select(static role => new Claim(ClaimTypes.Role, role))], "test"));
+    }
+
+    /// <summary>
+    /// Whether the application's router asks about the dashboard's pages before the dashboard does. From .NET 11 on, an
+    /// <see cref="AuthorizeRouteView" /> holds a page to the <see cref="AuthorizationOptions.FallbackPolicy" /> when its
+    /// class states nothing itself, which the dashboard's pages do not. It does not know what their mapping states.
+    /// </summary>
+    public static bool RouterAsks(StatedBy? statedBy, OpenedBy openedBy = OpenedBy.ApplicationsRouter)
+    {
+        return Environment.Version.Major >= 11 && statedBy == StatedBy.FallbackPolicy && openedBy == OpenedBy.ApplicationsRouter;
+    }
+
+    /// <summary>What a visitor sees whom the policy does not admit: the refusal of whichever asks it first.</summary>
+    public static string RefusalOf(StatedBy? statedBy, OpenedBy openedBy = OpenedBy.ApplicationsRouter)
+    {
+        return RouterAsks(statedBy, openedBy) ? RoutersRefusal : Refusal;
     }
 
     /// <param name="statedBy">Where the application says who may open the dashboard, or nowhere.</param>

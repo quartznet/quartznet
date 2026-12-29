@@ -87,19 +87,25 @@ public class VisitorChangeTest
     [Test]
     public async Task ThePolicyIsAskedAgainWhereverItIsStated([Values] StatedBy statedBy, [Values] OpenedBy openedBy)
     {
+        string refusal = HostCircuit.RefusalOf(statedBy, openedBy);
         await using HostCircuit circuit = await HostCircuit.Open(statedBy, Admin, startsAt: "/quartz/schedulers", openedBy: openedBy);
         circuit.Page.WaitForAssertion(() => circuit.Page.Find(".qz-page table").TextContent.Should().Contain(Scheduler));
 
         await circuit.SignInAs(SignedIn);
 
-        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Refusal).Should().ContainSingle());
+        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(refusal).Should().ContainSingle());
+        circuit.Page.Markup.Should().NotContain(Scheduler);
 
         await circuit.SignInAs(Admin);
 
         circuit.Page.WaitForAssertion(() => circuit.Page.Find(".qz-page table").TextContent.Should().Contain(Scheduler));
-        circuit.Page.FindAll(Refusal).Should().BeEmpty();
+        circuit.Page.FindAll(refusal).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Open to everyone as far as the dashboard goes. An application's router that asks the fallback policy itself keeps to
+    /// its own answer.
+    /// </summary>
     [Test]
     public async Task ADashboardOpenToEveryoneStaysOpenWhoeverIsThere([Values] OpenedBy openedBy)
     {
@@ -108,6 +114,12 @@ public class VisitorChangeTest
 
         await circuit.SignInAs(Anonymous);
         await circuit.Rendered();
+
+        if (HostCircuit.RouterAsks(StatedBy.FallbackPolicy, openedBy))
+        {
+            circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(HostCircuit.RoutersRefusal).Should().ContainSingle());
+            return;
+        }
 
         circuit.Page.WaitForAssertion(() => circuit.Page.Find(".qz-page table").TextContent.Should().Contain(Scheduler));
         circuit.Page.FindAll(Refusal).Should().BeEmpty();
@@ -496,6 +508,50 @@ public class VisitorChangeTest
         (provider.Asked - asked).Should().BeLessThan(15);
     }
 
+    /// <summary>A read can outlast its visitor. It finds the one who is there, and the page goes without another.</summary>
+    [Test]
+    public async Task AReadThatOutlastsItsVisitorIsThePagesLast([Values] OpenedBy openedBy)
+    {
+        Task answer = Task.CompletedTask;
+        await using HostCircuit circuit = await HostCircuit.Open(
+            StatedBy.AuthorizationPolicyOption,
+            Admin,
+            startsAt: "/quartz/schedulers",
+            openedBy: openedBy,
+            services: static services => services.AddScoped<AuthenticationStateProvider>(static _ => new ReportingVisitor(Reports.AtOnce)));
+        ReportingVisitor provider = (ReportingVisitor) circuit.Services.GetRequiredService<AuthenticationStateProvider>();
+        A.CallTo(() => circuit.Api.QueryFireInstances(A<string>._, A<DashboardFireInstanceQuery>._, A<CancellationToken>._)).ReturnsLazily(() => Read());
+        circuit.Select(Scheduler);
+        circuit.Navigate("/quartz/executing");
+        circuit.Page.WaitForAssertion(() => circuit.Page.Markup.Should().Contain("Nothing is running"));
+        await circuit.Rendered();
+        TaskCompletionSource late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        answer = late.Task;
+        int read = Reads(circuit);
+        await Eventually.Until(() =>
+        {
+            circuit.Clock.Advance(TimeSpan.FromSeconds(1));
+            return Reads(circuit) > read;
+        });
+
+        provider.Becomes(Anonymous);
+        read = Reads(circuit);
+        late.SetResult();
+
+        circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Refusal).Should().ContainSingle());
+        circuit.Clock.Advance(TimeSpan.FromSeconds(1));
+        await circuit.Rendered();
+        Reads(circuit).Should().Be(read);
+        circuit.EndedBy.Should().BeNull();
+
+        async ValueTask<PagedResult<Quartz.Dashboard.Services.FireInstanceDto>> Read()
+        {
+            await answer;
+            await circuit.Services.GetRequiredService<SchedulerAuthorization>().EnsureOpen();
+            return new PagedResult<Quartz.Dashboard.Services.FireInstanceDto>([], HasMore: false, TotalCount: 0);
+        }
+    }
+
     private static async Task AReportingProviderSettles(OpenedBy openedBy, Reports reports, bool eachSchedulerHasAPolicy)
     {
         const string Read = "Nothing is running";
@@ -528,27 +584,32 @@ public class VisitorChangeTest
 
         // Found by a read of the page, and then by one of the page that opened because of that.
         provider.Becomes(HostCircuit.Visitor("another admin", HostCircuit.Role));
-        await NextRead();
-        circuit.Page.WaitForAssertion(() => circuit.Services.GetRequiredService<SchedulerState>().VisitorChanged.Should().BeTrue());
+        await NextRead(() => circuit.Schedulers.VisitorChanged);
+        circuit.Page.WaitForAssertion(() => circuit.Schedulers.VisitorChanged.Should().BeTrue());
         circuit.Select(Scheduler);
         circuit.Page.WaitForAssertion(() => circuit.Page.Markup.Should().Contain(Read));
         await circuit.Rendered();
         provider.Becomes(Anonymous);
-        await NextRead();
+        await NextRead(() => circuit.Page.FindAll(Refusal).Count > 0);
 
         circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Refusal).Should().ContainSingle());
         provider.Asked.Should().BeLessThan(ReportingVisitor.Many);
         circuit.EndedBy.Should().BeNull();
 
-        // The page takes no tick while it reads, so one can pass without a read.
-        async Task NextRead()
+        // The page takes no tick while it reads, so one can pass without a read. A read that is under way finds the next
+        // visitor as well, and then the page goes, and there is no other one.
+        async Task NextRead(Func<bool>? gone = null)
         {
             int read = Reads(circuit);
-            await Eventually.Until(() =>
-            {
-                circuit.Clock.Advance(TimeSpan.FromSeconds(1));
-                return Reads(circuit) > read;
-            });
+            await Eventually.Value(
+                async () =>
+                {
+                    circuit.Clock.Advance(TimeSpan.FromSeconds(1));
+                    bool done = false;
+                    await circuit.Run(() => done = Reads(circuit) > read || gone?.Invoke() == true);
+                    return done;
+                },
+                static done => done);
         }
 
         async ValueTask<PagedResult<Quartz.Dashboard.Services.FireInstanceDto>> ReadAsTheDashboardsClientDoes()

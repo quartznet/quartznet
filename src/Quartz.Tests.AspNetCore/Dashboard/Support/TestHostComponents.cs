@@ -91,6 +91,16 @@ public sealed class TestHostRoutes : ComponentBase
             }
 
             found.AddComponentParameter(2, nameof(RouteView.RouteData), routeData);
+            if (Authorizes)
+            {
+                found.AddComponentParameter(3, nameof(AuthorizeRouteView.NotAuthorized), (RenderFragment<AuthenticationState>) (_ => refused =>
+                {
+                    refused.OpenElement(0, "p");
+                    refused.AddAttribute(1, "data-refused", routeData.PageType.FullName);
+                    refused.CloseElement();
+                }));
+            }
+
             found.CloseComponent();
         }));
         builder.CloseComponent();

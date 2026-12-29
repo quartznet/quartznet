@@ -33,6 +33,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.AspNetCore.TestHost;
@@ -70,6 +71,20 @@ public class DashboardCircuitTest
         await using Circuit circuit = await browser.Connect("admin", document);
 
         await circuit.Shows(Opened);
+        if (statedBy == StatedBy.FallbackPolicy && Environment.Version.Major >= 11)
+        {
+            // From .NET 11 on, SignalR holds a hub method that has any attribute to the fallback policy, though the hub is
+            // open to everyone (dotnet/aspnetcore#69624). The compiler puts one on ConnectCircuit, and no request is there for
+            // the policy. So the circuit works, and cannot be taken up again. When this fails, the framework is fixed: the
+            // test then goes on below on every runtime, and embed.md need not say it.
+            await circuit.Navigate("/actions");
+            await circuit.Shows("Action Log");
+            circuit.Text.Should().NotContain("Not authorized");
+            Func<Task> reconnects = () => circuit.Reconnect("admin");
+            (await reconnects.Should().ThrowAsync<HubException>()).WithMessage("Failed to invoke 'ConnectCircuit' because user is unauthorized*");
+            return;
+        }
+
         await circuit.Reconnect("admin");
         await circuit.Navigate("/actions");
         await circuit.Shows("Action Log");
