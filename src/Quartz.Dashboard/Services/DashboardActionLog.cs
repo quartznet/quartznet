@@ -53,17 +53,20 @@ internal sealed class DashboardActionLog
     private readonly ILogger<DashboardActionLog> logger;
     private readonly AuthenticationStateProvider authenticationStateProvider;
     private readonly SchedulerState schedulerState;
+    private readonly SchedulerAuthorization? authorization;
 
     public DashboardActionLog(
         DashboardActionLogService store,
         ILogger<DashboardActionLog> logger,
         AuthenticationStateProvider authenticationStateProvider,
-        SchedulerState schedulerState)
+        SchedulerState schedulerState,
+        SchedulerAuthorization? authorization = null)
     {
         this.store = store;
         this.logger = logger;
         this.authenticationStateProvider = authenticationStateProvider;
         this.schedulerState = schedulerState;
+        this.authorization = authorization;
     }
 
     /// <summary>
@@ -179,8 +182,36 @@ internal sealed class DashboardActionLog
     /// <inheritdoc cref="DashboardActionLogService.GetLatest(string?, int)" />
     public IReadOnlyList<DashboardActionLogEntry> GetLatest(string? schedulerName, int maxCount) => store.GetLatest(schedulerName, maxCount);
 
-    /// <inheritdoc cref="DashboardActionLogService.GetLatest(string?, OperatorChannel?, int)" />
-    public IReadOnlyList<DashboardActionLogEntry> GetLatest(string? schedulerName, OperatorChannel? via, int maxCount) => store.GetLatest(schedulerName, via, maxCount);
+    /// <summary>
+    /// The latest entries of <see cref="DashboardActionLogService.GetLatest(string?, OperatorChannel?, int)" /> about the
+    /// schedulers the visitor may see.
+    /// </summary>
+    /// <remarks>
+    /// The schedulers are asked about before the count is taken, as the store does with its own filters.
+    /// </remarks>
+    public async ValueTask<IReadOnlyList<DashboardActionLogEntry>> ReadLatest(
+        string? schedulerName,
+        OperatorChannel? via,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
+        if (authorization is not { IsEnabled: true })
+        {
+            return store.GetLatest(schedulerName, via, maxCount);
+        }
+
+        IReadOnlyList<DashboardActionLogEntry> entries = store.GetLatest(schedulerName, via, int.MaxValue);
+        HashSet<string> visible = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string scheduler in entries.Select(static entry => entry.SchedulerName).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (await authorization.IsAuthorized(scheduler, cancellationToken).ConfigureAwait(false))
+            {
+                visible.Add(scheduler);
+            }
+        }
+
+        return entries.Where(entry => visible.Contains(entry.SchedulerName)).Take(maxCount).ToList();
+    }
 
     /// <summary>
     /// Who the circuit belongs to, or a placeholder when nothing has said.
