@@ -5,6 +5,7 @@ using Bunit;
 using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
@@ -63,6 +64,30 @@ public class TimelinePageTest
         {
             page.FindAll("[data-testid=timeline-node-scope]").Should().BeEmpty();
         }
+    }
+
+    /// <summary>
+    /// A page that is left or reloaded can end its circuit while the chart asks the browser to let go of its listeners.
+    /// The rest of the chart is let go of all the same.
+    /// </summary>
+    [Test]
+    public async Task ACircuitThatEndsWhileTheChartIsDisposedLeavesNothingOfItBehind()
+    {
+        DateTimeOffset now = context.Clock.GetUtcNow();
+        GivenHistory(now.AddMinutes(-10));
+        GivenTriggersOfJob("demo", "demo-job", CreateTrigger("demo", "demo-trigger", nextFire: now.AddMinutes(5)));
+        context.JSInterop.SetupVoid("quartzDashboardDom.detachTimelineStickyPin", _ => true).SetCanceled();
+        context.JSInterop.SetupVoid("quartzDashboardDom.detachTimelineAxisPan", _ => true).SetCanceled();
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardDom.attachTimelineStickyPin").Should().ContainSingle());
+        DotNetObjectReference<TimelineChart> chart = context.Invoked("quartzDashboardDom.attachTimelineAxisPan").Should().ContainSingle()
+            .Which.Arguments.OfType<DotNetObjectReference<TimelineChart>>().Should().ContainSingle().Subject;
+
+        await context.DisposeComponentsAsync();
+
+        context.Invoked("quartzDashboardDom.detachTimelineStickyPin").Should().ContainSingle();
+        context.Invoked("quartzDashboardDom.detachTimelineAxisPan").Should().ContainSingle("the first call that was cancelled is not the last thing to do");
+        chart.Invoking(reference => reference.Value).Should().Throw<ObjectDisposedException>();
     }
 
     [Test]
