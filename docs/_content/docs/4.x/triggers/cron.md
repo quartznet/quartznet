@@ -74,7 +74,7 @@ Always name the time zone, here or [once for the scheduler](time-zones.md). With
 └──────────────── second        0-59
 ```
 
-A seventh field for the year is optional. The characters you need most:
+[Try an expression](try.md) to see when it runs. A seventh field for the year is optional. The characters you need most:
 
 | Character | Means | Example |
 |---|---|---|

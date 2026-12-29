@@ -1,0 +1,53 @@
+---
+layout: theme/doc.html
+---
+{%- comment -%}
+  A page with the form of assets/playground/playground.js above its text. Quartz runs in the browser, from
+  src/Quartz.Documentation.Playground.
+{%- endcomment -%}
+<link rel="stylesheet" href="/assets/playground/playground.css">
+<form class="try" id="try" data-search-ignore hidden>
+  <div class="try__fields">
+    <label class="try__wide">Cron expression
+      <input id="try-expression" name="cron" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="try-error">
+    </label>
+    <label>Format
+      <select id="try-format" name="format"><option value="quartz">Quartz</option><option value="unix">Unix</option></select>
+    </label>
+    <label>Time zone
+      <input id="try-zone" name="tz" type="text" list="try-zones" autocomplete="off" spellcheck="false" aria-describedby="try-error">
+      <datalist id="try-zones"></datalist>
+    </label>
+  </div>
+  <p class="try__examples">Examples:
+    <button type="button" data-cron="0 0 7 ? * MON-FRI">weekdays at 7</button>
+    <button type="button" data-cron="0 0/15 8-17 ? * MON-FRI">every 15 minutes, 8 to 17</button>
+    <button type="button" data-cron="0 0 6 L * ?">last day of the month</button>
+    <button type="button" data-cron="0 0 9 ? * MON#1">first Monday</button>
+    <button type="button" data-cron="0 30 3 * * ?">3:30 every night</button>
+  </p>
+  <p class="try__error" id="try-error" role="alert"></p>
+  <p class="try__status" id="try-status" role="status">Loading Quartz.NET…</p>
+  <div id="try-result" hidden>
+    <p class="try__meaning" id="try-meaning"></p>
+    <p class="try__warning" id="try-warning" hidden>The seconds are <code>*</code>, so this runs 60 times in each minute. For one run a minute, start with <code>0</code>.</p>
+    <div class="try__columns">
+      <section aria-labelledby="try-runs-title">
+        <h2 id="try-runs-title">Next runs</h2>
+        <ol id="try-runs"></ol>
+      </section>
+      <section id="try-change" aria-labelledby="try-change-title">
+        <h2 id="try-change-title">When the clocks change</h2>
+        <p id="try-change-text"></p>
+        <ol id="try-change-runs"></ol>
+      </section>
+    </div>
+    <h2 id="try-code-title">Use it</h2>
+    <div class="try__code"><pre tabindex="0" aria-label="Fluent code"><code id="try-fluent"></code></pre><button type="button" data-copy="try-fluent">Copy</button></div>
+    <div class="try__code"><pre tabindex="0" aria-label="Attribute"><code id="try-attribute"></code></pre><button type="button" data-copy="try-attribute">Copy</button></div>
+    <p><button type="button" id="try-share">Copy a link to this schedule</button></p>
+  </div>
+</form>
+<noscript><p class="notice">Trying a schedule needs JavaScript.</p></noscript>
+<script type="module" src="/assets/playground/playground.js"></script>
+{{ content | raw }}

@@ -19,7 +19,8 @@ using static Fallout.Common.Tools.DotNet.DotNetTasks;
 /// </summary>
 /// <remarks>
 /// <c>docs/douze.yml</c> says how the pages become a site. What it cannot make itself is prepared here: the
-/// assemblies the API references are read from. <c>maintainers/documentation.md</c> is the guide to both.
+/// assemblies the API references are read from, and Quartz as WebAssembly for the page that tries a schedule.
+/// <c>maintainers/documentation.md</c> is the guide to both.
 /// </remarks>
 public partial class Build
 {
@@ -66,7 +67,7 @@ public partial class Build
 
     Target Docs => _ => _
         .Description("Builds the documentation site into docs/_site")
-        .DependsOn(DocsSnippets, DocsApi)
+        .DependsOn(DocsSnippets, DocsApi, DocsPlayground)
         .Executes(() =>
         {
             var process = ProcessTasks.StartProcess("dotnet", "douze build -s docs --plain", workingDirectory: RootDirectory);
@@ -90,6 +91,24 @@ public partial class Build
             RewriteMarkdownCopies();
 
             Log.Information("The site is in {Directory}. 'dotnet douze serve -s docs' shows it", DocsDirectory / "_site");
+        });
+
+    Target DocsPlayground => _ => _
+        .Description("Publishes Quartz as WebAssembly for the documentation page that tries a schedule")
+        .Executes(() =>
+        {
+            AbsolutePath output = ArtifactsDirectory / "docs-playground";
+            output.CreateOrCleanDirectory();
+            DotNetPublish(_ => _
+                .SetProject(SourceDirectory / "Quartz.Documentation.Playground" / "Quartz.Documentation.Playground.csproj")
+                .SetConfiguration("Release")
+                .SetVerbosity(DotNetVerbosity.quiet)
+                .SetOutput(output));
+
+            // Beside worker.js, which loads it.
+            AbsolutePath playground = DocsDirectory / "_playground" / "assets" / "playground";
+            playground.CreateOrCleanDirectory();
+            (output / "wwwroot" / "_framework").CopyToDirectory(playground);
         });
 
     Target DocsApi => _ => _
