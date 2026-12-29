@@ -11,9 +11,9 @@
 @inject DashboardActionLog ActionLog
 @inject IOptions<QuartzDashboardOptions> Options
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 

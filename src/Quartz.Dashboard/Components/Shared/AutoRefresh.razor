@@ -6,6 +6,9 @@
 @* Calls a page's Refresh every Every while its browser tab is visible. The timer stops while the tab is hidden,
    and the page is refreshed once when the tab is shown again. Renders nothing.
 
+   Nothing is refreshed while the browser's connection is lost either (DashboardConnection): the first refresh after it
+   returned reads for whoever came back.
+
    The browser reports the tab through quartzDashboardVisibility in the dashboard's script (DashboardScript), which
    listens for visibilitychange once this has rendered. Until it says otherwise the tab counts as visible, so a page
    with no browser behind it refreshes on its timer. *@
@@ -168,6 +171,11 @@
         {
             while (await ticks.WaitForNextTickAsync(cancellationToken))
             {
+                if (Services.GetService<Quartz.Dashboard.Services.DashboardConnection>() is { IsAway: true })
+                {
+                    continue;
+                }
+
                 try
                 {
                     await InvokeAsync(Refresh);

@@ -22,23 +22,13 @@ using System.Security.Claims;
 using System.Text.RegularExpressions;
 
 using Bunit;
-using Bunit.Rendering;
 
 using FakeItEasy;
 
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 
 using Quartz.Dashboard.Components;
-using Quartz.Dashboard.Components.Pages;
-using Quartz.Dashboard.Services;
-using Quartz.Extensibility;
 using Quartz.Tests.AspNetCore.Dashboard.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard;
@@ -53,22 +43,13 @@ namespace Quartz.Tests.AspNetCore.Dashboard;
 /// </remarks>
 public class HostBlazorNavigationTest
 {
-    private const string Policy = "SchedulerAdmins";
-    private const string Role = "scheduler-admin";
-    private const string Scheduler = "AcmeScheduler";
-    private const string Refusal = "[data-testid=page-not-authorized]";
+    private const string Role = HostCircuit.Role;
+    private const string Scheduler = HostCircuit.Scheduler;
+    private const string Refusal = HostCircuit.Refusal;
 
-    private static readonly ClaimsPrincipal Anonymous = new(new ClaimsIdentity());
-    private static readonly ClaimsPrincipal SignedIn = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "reader")], "test"));
-    private static readonly ClaimsPrincipal Admin = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "admin"), new Claim(ClaimTypes.Role, Role)], "test"));
-
-    /// <summary>Where an application says who may open the dashboard: each is a way the startup guard accepts.</summary>
-    public enum StatedBy
-    {
-        AuthorizationPolicyOption,
-        RequireAuthorizationOnTheMapping,
-        FallbackPolicy,
-    }
+    private static readonly ClaimsPrincipal Anonymous = HostCircuit.Anonymous;
+    private static readonly ClaimsPrincipal SignedIn = HostCircuit.SignedIn;
+    private static readonly ClaimsPrincipal Admin = HostCircuit.Admin;
 
     /// <summary>Every page of the dashboard, so one added later is held to this too.</summary>
     private static IEnumerable<TestCaseData> Pages()
@@ -177,8 +158,8 @@ public class HostBlazorNavigationTest
     }
 
     /// <summary>
-    /// An application that cascades its authentication state has its own <c>[Authorize]</c> pages go when the visitor signs
-    /// out in an open circuit, and the dashboard's go with them.
+    /// An application's own <c>[Authorize]</c> pages go when the visitor signs out in an open circuit, and the dashboard's
+    /// go with them.
     /// </summary>
     [Test]
     public async Task AnOpenPageGoesWhenTheVisitorSignsOutAndComesBackWhenTheySignIn()
@@ -277,163 +258,13 @@ public class HostBlazorNavigationTest
     }
 
     /// <summary>
-    /// In a document of the dashboard's own, a circuit starts the router only for a visitor whose request for a page was
-    /// authorized, so the pages do not ask again: a policy that reads the request, as one about an address or a port does,
-    /// has none to read there.
+    /// A page has to start its markup with the gate, which a class outside the dashboard would not know: only its own pages
+    /// derive from <see cref="DashboardPage" />.
     /// </summary>
     [Test]
-    public async Task TheDashboardsOwnRouterLeavesThePolicyToItsEndpoints()
+    public void OnlyTheDashboardsOwnPagesDeriveFromItsPage()
     {
-        await using HostCircuit circuit = await HostCircuit.Open(
-            StatedBy.AuthorizationPolicyOption,
-            Admin,
-            policy: static policy => policy.RequireAssertion(static context => context.Resource is HttpContext));
-
-        IRenderedComponent<Routes> standalone = circuit.RenderTheDashboardsOwnRouter("/quartz/schedulers");
-
-        standalone.WaitForAssertion(() => standalone.FindComponent<Schedulers>().Find("table").TextContent.Should().Contain(Scheduler));
-    }
-
-    /// <summary>
-    /// The application, one circuit of it, and the browser's half: bUnit renders the application's router over the
-    /// circuit's services.
-    /// </summary>
-    private sealed class HostCircuit : IAsyncDisposable
-    {
-        private readonly WebApplication app;
-        private readonly AsyncServiceScope circuit;
-        private readonly BunitContext browser = new();
-
-        private HostCircuit(WebApplication app, IQuartzApiClient api, FakeSchedulerEventSource events)
-        {
-            this.app = app;
-            Api = api;
-            Events = events;
-            circuit = app.Services.CreateAsyncScope();
-
-            browser.JSInterop.Mode = JSRuntimeMode.Loose;
-            browser.AddBunitPersistentComponentState();
-            browser.Services.AddFallbackServiceProvider(circuit.ServiceProvider);
-            browser.Services.AddSingleton(circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>());
-
-            // Live Logs looks its source up in the container it is handed, which is bUnit's and does not ask the fallback.
-            browser.Services.AddSingleton<ISchedulerEventSource>(events);
-        }
-
-        /// <summary>What the pages read from.</summary>
-        public IQuartzApiClient Api { get; }
-
-        public FakeSchedulerEventSource Events { get; }
-
-        /// <summary>What the application's router shows.</summary>
-        public IRenderedComponent<ContainerFragment> Page { get; private set; } = null!;
-
-        public static async Task<HostCircuit> Open(
-            StatedBy? statedBy,
-            ClaimsPrincipal visitor,
-            Action<AuthorizationPolicyBuilder>? policy = null,
-            Action<IEndpointConventionBuilder>? map = null,
-            bool mapsTheDashboard = true,
-            string startsAt = "/host-page")
-        {
-            policy ??= static policy => policy.RequireRole(Role);
-
-            IQuartzApiClient api = A.Fake<IQuartzApiClient>();
-            A.CallTo(() => api.GetSchedulers(A<CancellationToken>._)).ReturnsLazily(() => new ValueTask<List<SchedulerHeaderDto>>(
-                [new SchedulerHeaderDto(Scheduler, "node-1", SchedulerStatus.Running, SchedulerOrigin.Container)]));
-            FakeSchedulerEventSource events = new();
-
-            WebApplicationBuilder builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseTestServer();
-            builder.Services.AddRazorComponents().AddInteractiveServerComponents();
-            builder.Services
-                .AddAuthentication(TestAuthenticationHandler.SchemeName)
-                .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(TestAuthenticationHandler.SchemeName, null);
-            builder.Services.AddAuthorization(options =>
-            {
-                options.AddPolicy(Policy, policy);
-                if (statedBy == StatedBy.FallbackPolicy)
-                {
-                    options.FallbackPolicy = options.GetPolicy(Policy);
-                }
-            });
-            builder.Services.AddQuartz();
-            builder.Services.AddSingleton(api);
-            builder.Services.AddQuartzDashboard(options =>
-                options.AuthorizationPolicy = statedBy == StatedBy.AuthorizationPolicyOption ? Policy : null);
-            builder.Services.AddSingleton<ISchedulerEventSource>(events);
-
-            WebApplication app = builder.Build();
-            app.UseAntiforgery();
-            RazorComponentsEndpointConventionBuilder blazor = app.MapRazorComponents<TestHostDocument>().AddInteractiveServerRenderMode();
-            if (mapsTheDashboard)
-            {
-                IEndpointConventionBuilder dashboard = app.MapQuartzDashboard(blazor);
-                if (statedBy == StatedBy.RequireAuthorizationOnTheMapping)
-                {
-                    dashboard.RequireAuthorization(Policy);
-                }
-
-                map?.Invoke(dashboard);
-            }
-
-            await app.StartAsync();
-
-            HostCircuit circuit = new(app, api, events);
-            circuit.SetVisitor(visitor);
-            circuit.Navigate(startsAt);
-            circuit.Page = circuit.browser.Render(static builder =>
-            {
-                builder.OpenComponent<CascadingAuthenticationState>(0);
-                builder.AddComponentParameter(1, nameof(CascadingAuthenticationState.ChildContent), (RenderFragment) (static content =>
-                {
-                    content.OpenComponent<TestHostRoutes>(0);
-                    content.CloseComponent();
-                }));
-                builder.CloseComponent();
-            });
-            return circuit;
-        }
-
-        /// <summary>What a component threw that ends a circuit, or <see langword="null" />.</summary>
-        public Exception? EndedBy => browser.Renderer.UnhandledException is { IsCompletedSuccessfully: true } unhandled ? unhandled.Result : null;
-
-        /// <summary>Goes to <paramref name="address" /> as a link of the application does: in the circuit, with no request.</summary>
-        public void Navigate(string address)
-        {
-            browser.Services.GetRequiredService<NavigationManager>().NavigateTo(address);
-        }
-
-        /// <summary>Makes <paramref name="schedulerName" /> the one the pages are about.</summary>
-        public void Select(string schedulerName)
-        {
-            circuit.ServiceProvider.GetRequiredService<SchedulerState>().ActiveSchedulerName = schedulerName;
-        }
-
-        public Task SignInAs(ClaimsPrincipal visitor)
-        {
-            return browser.Renderer.Dispatcher.InvokeAsync(() => SetVisitor(visitor));
-        }
-
-        public IRenderedComponent<Routes> RenderTheDashboardsOwnRouter(string address)
-        {
-            Navigate(address);
-            return browser.Render<Routes>();
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await browser.DisposeAsync();
-            await circuit.DisposeAsync();
-            await app.StopAsync();
-            await app.DisposeAsync();
-        }
-
-        /// <summary>As Blazor seeds a circuit with the visitor its connection was signed in as.</summary>
-        private void SetVisitor(ClaimsPrincipal visitor)
-        {
-            ((IHostEnvironmentAuthenticationStateProvider) circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>())
-                .SetAuthenticationState(Task.FromResult(new AuthenticationState(visitor)));
-        }
+        typeof(DashboardPage).GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Should().ContainSingle().Which.IsFamilyAndAssembly.Should().BeTrue();
     }
 }

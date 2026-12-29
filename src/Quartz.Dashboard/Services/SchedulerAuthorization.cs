@@ -63,11 +63,15 @@ internal sealed class SchedulerAuthorization
     private readonly AuthenticationStateProvider authenticationStateProvider;
     private readonly SchedulerState? schedulerState;
     private readonly SchedulerTargets? targets;
+    private readonly PageAuthorization? opening;
 
     /// <summary>
     /// The operation policy's answers for this circuit's visitor, by scheduler, operation and level.
     /// </summary>
     private readonly ConcurrentDictionary<OperationQuestion, bool> operationAnswers = new();
+
+    /// <summary>Whom <see cref="operationAnswers" /> are about: they go when somebody else is asked about.</summary>
+    private string? answeredFor;
 
     /// <param name="options">The dashboard's options, for the policy name.</param>
     /// <param name="authorizationService">What evaluates the policy.</param>
@@ -81,19 +85,41 @@ internal sealed class SchedulerAuthorization
     /// bounds what a visitor may do on their schedulers; <see langword="null" /> where there is no registry
     /// to ask.
     /// </param>
+    /// <param name="opening">
+    /// The policy that opens the dashboard, which every read and change in a circuit is held to first;
+    /// <see langword="null" /> where there are no pages.
+    /// </param>
     public SchedulerAuthorization(
         IOptions<QuartzDashboardOptions> options,
         IAuthorizationService authorizationService,
         AuthenticationStateProvider authenticationStateProvider,
         SchedulerState? schedulerState = null,
-        SchedulerTargets? targets = null)
+        SchedulerTargets? targets = null,
+        PageAuthorization? opening = null)
     {
         this.options = options;
         this.authorizationService = authorizationService;
         this.authenticationStateProvider = authenticationStateProvider;
         this.schedulerState = schedulerState;
         this.targets = targets;
+        this.opening = opening;
     }
+
+    /// <summary>
+    /// Refuses a read or a change when the circuit's visitor may not have the dashboard any more, with or without the
+    /// policies here (<see cref="PageAuthorization.StillAdmits" />).
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">The policy that opens the dashboard refuses the visitor.</exception>
+    public async ValueTask EnsureOpen(CancellationToken cancellationToken = default)
+    {
+        if (opening is not null && !await opening.StillAdmits(cancellationToken).ConfigureAwait(false))
+        {
+            throw new UnauthorizedAccessException("Not authorized to open the Quartz.NET dashboard.");
+        }
+    }
+
+    /// <summary>Who the visitor is, asked where the reports of the provider are told apart when there are pages.</summary>
+    private Task<AuthenticationState> LookUpVisitor() => opening?.LookUpVisitor() ?? authenticationStateProvider.GetAuthenticationStateAsync();
 
     /// <summary>
     /// Whether a per-scheduler or an operation policy is configured at all. A component reads it to know
@@ -145,7 +171,7 @@ internal sealed class SchedulerAuthorization
 
         async ValueTask<bool> Evaluate(SchedulerResource resource, CancellationToken cancellationToken)
         {
-            AuthenticationState state = await authenticationStateProvider.GetAuthenticationStateAsync().ConfigureAwait(false);
+            AuthenticationState state = await LookUpVisitor().ConfigureAwait(false);
             return await IsAuthorized(state.User, resource, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -222,7 +248,7 @@ internal sealed class SchedulerAuthorization
         }
 
         SchedulerResource resource = ResourceFor(schedulerKey);
-        AuthenticationState state = await authenticationStateProvider.GetAuthenticationStateAsync().ConfigureAwait(false);
+        AuthenticationState state = await LookUpVisitor().ConfigureAwait(false);
 
         foreach (WireRoute route in SchedulerRoutes.All)
         {
@@ -295,7 +321,7 @@ internal sealed class SchedulerAuthorization
         Task<AuthenticationState> pending;
         try
         {
-            pending = authenticationStateProvider.GetAuthenticationStateAsync();
+            pending = LookUpVisitor();
         }
         catch (InvalidOperationException)
         {
@@ -316,7 +342,7 @@ internal sealed class SchedulerAuthorization
         Task<AuthenticationState> pending;
         try
         {
-            pending = authenticationStateProvider.GetAuthenticationStateAsync();
+            pending = LookUpVisitor();
         }
         catch (InvalidOperationException)
         {
@@ -346,7 +372,7 @@ internal sealed class SchedulerAuthorization
 
         SchedulerAccess required = SchedulerRoutes.RequiredAccess(route, carriesJobData);
         SchedulerResource resource = new(identity.SchedulerName) { Target = identity.Target };
-        AuthenticationState state = await authenticationStateProvider.GetAuthenticationStateAsync().ConfigureAwait(false);
+        AuthenticationState state = await LookUpVisitor().ConfigureAwait(false);
 
         if (!await IsAllowed(state.User, resource, route.Name, required, reuseAnswer: false).ConfigureAwait(false))
         {
@@ -378,8 +404,8 @@ internal sealed class SchedulerAuthorization
     /// <param name="reuseAnswer">
     /// <see langword="true" /> reads the circuit's kept answer and fills it on a miss: for rendering, which
     /// cannot wait for a policy. <see langword="false" /> asks the policy every time and writes the fresh
-    /// answer back so rendered controls catch up: for enforcement, because the key of a kept answer has no
-    /// visitor in it, and a visitor who has changed since would be let through on the old one.
+    /// answer back so rendered controls catch up: for enforcement, because the kept answers are about the visitor
+    /// who was asked about last, and a policy may have changed its mind since.
     /// </param>
     private async ValueTask<bool> IsAllowed(ClaimsPrincipal user, SchedulerResource resource, string? operation, SchedulerAccess access, bool reuseAnswer)
     {
@@ -387,6 +413,12 @@ internal sealed class SchedulerAuthorization
         if (string.IsNullOrWhiteSpace(policyName))
         {
             return true;
+        }
+
+        string visitor = VisitorIdentity.Of(user);
+        if (Interlocked.Exchange(ref answeredFor, visitor) is { } previous && previous != visitor)
+        {
+            operationAnswers.Clear();
         }
 
         OperationQuestion question = new(resource.SchedulerName, resource.Target, operation, access);
@@ -399,7 +431,11 @@ internal sealed class SchedulerAuthorization
             .AuthorizeAsync(user, resource with { Operation = operation, Access = access }, policyName)
             .ConfigureAwait(false);
 
-        operationAnswers[question] = result.Succeeded;
+        if (Volatile.Read(ref answeredFor) == visitor)
+        {
+            operationAnswers[question] = result.Succeeded;
+        }
+
         return result.Succeeded;
     }
 
@@ -427,7 +463,7 @@ internal sealed class SchedulerAuthorization
             return [.. schedulers];
         }
 
-        AuthenticationState state = await authenticationStateProvider.GetAuthenticationStateAsync().ConfigureAwait(false);
+        AuthenticationState state = await LookUpVisitor().ConfigureAwait(false);
 
         List<SchedulerHeaderDto> allowed = new(schedulers.Count);
         foreach (SchedulerHeaderDto scheduler in schedulers)

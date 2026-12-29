@@ -16,7 +16,8 @@
 @* Every page's title row: the title on the left, at one height on every page, and the page's actions on the right
    (Last updated, Refresh). Under the title, when the page has them, a line that says what the page shows and a way
    back. The heading is focusable from code only, so the router can focus it as the page opens and a dialog can give
-   focus back to it when the control that opened it has gone; the page is handed it with HeadingCaptured. The title
+   focus back to it when the control that opened it has gone; the page is handed it with HeadingCaptured. It takes the
+   focus itself in an application's router when its page took the place of another visitor's (DashboardPage). The title
    names the browser's tab and history entry too, through the document's head outlet. *@
 @inject Microsoft.Extensions.Options.IOptions<QuartzDashboardOptions> Options
 <PageTitle>@FullTabTitle</PageTitle>
@@ -43,6 +44,10 @@
 
 @code {
     private ElementReference _heading;
+
+    /// <summary>What asked for the page in an application's router; <see langword="null" /> in the dashboard's own.</summary>
+    [CascadingParameter]
+    private DashboardPage? OpenedBy { get; set; }
 
     /// <summary>The page's title.</summary>
     [Parameter, EditorRequired]
@@ -78,6 +83,23 @@
     /// </summary>
     [Parameter]
     public string? TabTitle { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || OpenedBy?.HandOverFocus() is not true)
+        {
+            return;
+        }
+
+        try
+        {
+            await _heading.FocusAsync();
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // The visitor went on before it was drawn, or nobody is there to focus it for.
+        }
+    }
 
     /// <summary>What the browser's tab and history entry say.</summary>
     private string FullTabTitle => DashboardTitle.Tab(TabTitle ?? Title, Options.Value);

@@ -90,7 +90,7 @@
     {
         try
         {
-            bool copied = await Script.InvokeAsync<bool>("quartzDashboardClipboard.copyText", new object?[] { FullKey });
+            bool copied = await Script.CopyText(FullKey);
             _copied = copied;
         }
         catch (System.Text.Json.JsonException)

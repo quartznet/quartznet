@@ -17,9 +17,9 @@
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 
@@ -667,7 +667,7 @@
             _unhealthyNodes = nodes.Count(node => node.State != ClusterNodeState.Alive);
             _mixedVersions = NodeVersions.Mixed(nodes, NodeVersions.Reports(nodes, _isWindow)) is not null;
 
-            RefreshRecentActions(schedulerName);
+            await RefreshRecentActionsAsync(schedulerName);
             _error = null;
             MarkRead();
             TellTheHeaderIfTheStatusChanged(statusShown);
@@ -836,6 +836,12 @@
         // which scheduler the page moves to next, so an unfiltered list here would hand a visitor a
         // scheduler they may not see - and the read below would go straight to it.
         List<SchedulerHeaderDto> schedulers = await Authorization.Filter(registered);
+        if (_cancellation.IsCancellationRequested)
+        {
+            // The page was left, by its visitor perhaps: the listing is not the next one's.
+            return;
+        }
+
         Scheduler.AvailableSchedulers = schedulers.AsReadOnly();
 
         // The preferred scheduler has to still exist, not merely still be registered: shutting one down
@@ -850,10 +856,11 @@
         Scheduler.ActiveSchedulerName = nextActive;
     }
 
-    private void RefreshRecentActions(string schedulerName)
+    private async Task RefreshRecentActionsAsync(string schedulerName)
     {
+        IReadOnlyList<DashboardActionLogEntry> actions = await ActionLog.ReadLatest(schedulerName, via: null, 10);
         _recentActions.Clear();
-        _recentActions.AddRange(ActionLog.GetLatest(schedulerName, 10));
+        _recentActions.AddRange(actions);
     }
 
     protected override void Leave()

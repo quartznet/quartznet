@@ -15,9 +15,9 @@
 @inject Quartz.Dashboard.Services.DashboardScript Script
 @inject IServiceProvider Services
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 
@@ -1856,7 +1856,7 @@
     {
         try
         {
-            _copiedKey = await Script.InvokeAsync<bool>("quartzDashboardClipboard.copyText", new object?[] { key }) ? key : null;
+            _copiedKey = await Script.CopyText(key) ? key : null;
         }
         catch (System.Text.Json.JsonException)
         {

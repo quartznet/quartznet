@@ -12,9 +12,9 @@
 @inject NavigationManager Navigation
 @inject IServiceProvider Services
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 
@@ -284,6 +284,9 @@
             CancellationToken cancellationToken = _cancellation.Token;
             List<SchedulerHeaderDto> registered = await Api.GetSchedulers(cancellationToken);
             List<SchedulerHeaderDto> schedulers = await Authorization.Filter(registered, cancellationToken);
+
+            // The listing is not the next visitor's, and a client need not look at the token.
+            cancellationToken.ThrowIfCancellationRequested();
             Scheduler.AvailableSchedulers = schedulers.AsReadOnly();
 
             // By target, the schedulers of this process first, and by name within a target: the fleet

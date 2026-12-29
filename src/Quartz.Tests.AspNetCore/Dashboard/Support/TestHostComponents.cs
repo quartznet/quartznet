@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
@@ -66,6 +67,13 @@ public sealed class TestHeadAndBody : ComponentBase
 /// </summary>
 public sealed class TestHostRoutes : ComponentBase
 {
+    /// <summary>
+    /// Whether the pages are opened by an <see cref="AuthorizeRouteView" />, as in an application with accounts: it draws
+    /// the page again each time the authentication state cascades.
+    /// </summary>
+    [Parameter]
+    public bool Authorizes { get; set; }
+
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         builder.OpenComponent<Router>(0);
@@ -73,8 +81,16 @@ public sealed class TestHostRoutes : ComponentBase
         builder.AddComponentParameter(2, nameof(Router.AdditionalAssemblies), new[] { typeof(QuartzDashboardApp).Assembly });
         builder.AddComponentParameter(3, nameof(Router.Found), (RenderFragment<RouteData>) (routeData => found =>
         {
-            found.OpenComponent<RouteView>(0);
-            found.AddComponentParameter(1, nameof(RouteView.RouteData), routeData);
+            if (Authorizes)
+            {
+                found.OpenComponent<AuthorizeRouteView>(0);
+            }
+            else
+            {
+                found.OpenComponent<RouteView>(1);
+            }
+
+            found.AddComponentParameter(2, nameof(RouteView.RouteData), routeData);
             found.CloseComponent();
         }));
         builder.CloseComponent();

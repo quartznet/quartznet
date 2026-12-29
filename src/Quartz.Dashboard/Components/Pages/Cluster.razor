@@ -14,9 +14,9 @@
 @inject ToastService Toasts
 @inject DashboardActionLog ActionLog
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 

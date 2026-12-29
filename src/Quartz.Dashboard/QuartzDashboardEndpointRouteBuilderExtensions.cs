@@ -188,7 +188,7 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
     /// <para>
     /// That router opens a page without a request, so each page asks what its endpoint is held to before it starts:
     /// <see cref="QuartzDashboardOptions.AuthorizationPolicy" />, <c>RequireAuthorization()</c> on what comes back, or the
-    /// host's fallback policy.
+    /// host's fallback policy. It asks again when the visitor of the circuit changes.
     /// </para>
     /// </remarks>
     /// <example>

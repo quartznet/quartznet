@@ -13,9 +13,9 @@
 @inject DashboardActionLog ActionLog
 @inject IServiceProvider Services
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 

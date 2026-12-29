@@ -20,6 +20,7 @@
 using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Components.Endpoints.Infrastructure;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -166,6 +167,11 @@ public static class QuartzDashboardServiceCollectionExtensions
         services.TryAddScoped<SchedulerState>();
         services.TryAddScoped<SchedulerAuthorization>();
         services.TryAddScoped<PageAuthorization>();
+
+        // Told by Blazor when the circuit's connection goes and returns, so that what the pages do on their own waits.
+        services.TryAddScoped<DashboardConnection>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, DashboardConnection>(
+            static provider => provider.GetRequiredService<DashboardConnection>()));
         services.TryAddScoped<IQuartzApiClient>(static provider => new InProcessQuartzApiClient(
             provider.GetRequiredService<ISchedulerRepository>(),
             provider.GetRequiredService<ISchedulerRegistry>(),

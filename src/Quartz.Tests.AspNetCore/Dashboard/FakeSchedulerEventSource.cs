@@ -20,6 +20,7 @@ internal sealed class FakeSchedulerEventSource : ISchedulerEventSource
 {
     private readonly ConcurrentDictionary<string, Channel<SchedulerEvent>> streams = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> subscribed = [];
+    private int open;
 
     /// <summary>
     /// The schedulers that have been subscribed to, in order, so a test can say what was watched — and what
@@ -35,6 +36,9 @@ internal sealed class FakeSchedulerEventSource : ISchedulerEventSource
             }
         }
     }
+
+    /// <summary>How many subscriptions are being read now.</summary>
+    public int Open => Volatile.Read(ref open);
 
     /// <summary>
     /// What <see cref="Subscribe" /> should raise instead of streaming, for the case a target serves no
@@ -63,12 +67,20 @@ internal sealed class FakeSchedulerEventSource : ISchedulerEventSource
         using CancellationTokenRegistration registration = cancellationToken.Register(
             static state => ((Channel<SchedulerEvent>) state!).Writer.TryComplete(), stream);
 
-        while (await stream.Reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
+        Interlocked.Increment(ref open);
+        try
         {
-            while (stream.Reader.TryRead(out SchedulerEvent? schedulerEvent))
+            while (await stream.Reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
             {
-                yield return schedulerEvent;
+                while (stream.Reader.TryRead(out SchedulerEvent? schedulerEvent))
+                {
+                    yield return schedulerEvent;
+                }
             }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref open);
         }
     }
 

@@ -17,9 +17,9 @@
 @inject IServiceProvider Services
 @inject Quartz.Dashboard.Services.DashboardScript Script
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 
