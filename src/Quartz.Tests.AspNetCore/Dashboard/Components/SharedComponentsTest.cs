@@ -8,6 +8,7 @@ using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Shared;
@@ -653,6 +654,26 @@ public class SharedComponentsTest
 
         context.JSInterop.VerifyInvoke("quartzDashboardVisibility.unobserve").Arguments.Should().ContainSingle()
             .Which.Should().Be(7, "the listener removed is the one the browser registered for this page");
+    }
+
+    /// <summary>
+    /// The circuit can end while the browser is asked to stop reporting the tab. The timer is let go of all the same.
+    /// </summary>
+    [Test]
+    public async Task ACircuitThatEndsWhileATimerIsDisposedLeavesNothingOfItBehind()
+    {
+        context.JSInterop.Setup<int>("quartzDashboardVisibility.observe", _ => true).SetResult(7);
+        context.JSInterop.SetupVoid("quartzDashboardVisibility.unobserve", _ => true).SetCanceled();
+        context.Render<AutoRefresh>(parameters => parameters
+            .Add(x => x.Every, TimeSpan.FromSeconds(1))
+            .Add(x => x.Refresh, () => Task.CompletedTask));
+        DotNetObjectReference<AutoRefresh> timer = context.Invoked("quartzDashboardVisibility.observe").Should().ContainSingle()
+            .Which.Arguments.OfType<DotNetObjectReference<AutoRefresh>>().Should().ContainSingle().Subject;
+
+        await context.DisposeComponentsAsync();
+
+        context.Invoked("quartzDashboardVisibility.unobserve").Should().ContainSingle();
+        timer.Invoking(reference => reference.Value).Should().Throw<ObjectDisposedException>();
     }
 
     [Test]

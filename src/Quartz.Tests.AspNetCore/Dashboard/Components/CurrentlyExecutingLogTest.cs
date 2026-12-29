@@ -30,6 +30,7 @@ using FakeItEasy;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
@@ -637,6 +638,26 @@ public sealed class CurrentlyExecutingLogTest
         context.Clock.Advance(TimeSpan.FromSeconds(10));
         reads.Should().ContainSingle();
         pending.TrySetCanceled();
+    }
+
+    /// <summary>
+    /// The circuit can end while the dialog asks the browser to stop watching its log. The dialog is let go of all the same.
+    /// </summary>
+    [Test]
+    public async Task ACircuitThatEndsWhileTheDialogIsDisposedLeavesNothingOfItBehind()
+    {
+        GivenLog(Running(["line 1"], next: 1));
+        context.JSInterop.Setup<int>("quartzDashboardLogFollow.observe", _ => true).SetResult(7);
+        context.JSInterop.SetupVoid("quartzDashboardLogFollow.unobserve", _ => true).SetCanceled();
+        IRenderedComponent<CurrentlyExecuting> page = Open();
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardLogFollow.observe").Should().ContainSingle());
+        DotNetObjectReference<FireInstanceLogDialog> dialog = context.Invoked("quartzDashboardLogFollow.observe").Single()
+            .Arguments.OfType<DotNetObjectReference<FireInstanceLogDialog>>().Should().ContainSingle().Subject;
+
+        await context.DisposeComponentsAsync();
+
+        context.Invoked("quartzDashboardLogFollow.unobserve").Should().ContainSingle();
+        dialog.Invoking(reference => reference.Value).Should().Throw<ObjectDisposedException>();
     }
 
     /// <summary>B10: a host older than 4.9 is said in the data source's words, and nothing is retried.</summary>

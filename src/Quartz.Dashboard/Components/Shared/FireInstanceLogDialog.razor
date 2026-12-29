@@ -644,6 +644,10 @@
             catch (InvalidOperationException)
             {
             }
+            catch (TaskCanceledException)
+            {
+                // The circuit ended while the browser was asked. What is left to let go of still is.
+            }
         }
 
         _self?.Dispose();
