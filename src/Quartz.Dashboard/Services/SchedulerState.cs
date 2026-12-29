@@ -53,6 +53,7 @@ internal sealed class SchedulerState
     private string? activeSchedulerName;
     private IReadOnlyList<SchedulerHeaderDto> availableSchedulers = [];
     private bool schedulersListed;
+    private string? visitor;
     private string selectedTimeZoneId = TimeZoneInfo.Local.Id;
     private string selectedTheme = "system";
 
@@ -117,6 +118,37 @@ internal sealed class SchedulerState
     /// rely on.
     /// </remarks>
     public string? RememberedSchedulerKey { get; set; }
+
+    /// <summary>
+    /// Whether the circuit has been with another visitor than the one it is with now. The scheduler the prerender showed
+    /// is not theirs then.
+    /// </summary>
+    public bool VisitorChanged { get; private set; }
+
+    /// <summary>
+    /// Says whom the dashboard is about to be drawn for. The listing, the selection and the remembered key are one
+    /// visitor's, so they go when it is another: what the listing carries for the new one decides anew.
+    /// </summary>
+    /// <remarks>
+    /// Nothing is raised: what listens is the page of the visitor before, which is being removed.
+    /// </remarks>
+    /// <param name="visitorIdentity">The visitor, as <see cref="VisitorIdentity" /> names them.</param>
+    /// <returns>Whether it is another visitor than before.</returns>
+    public bool BeginFor(string visitorIdentity)
+    {
+        bool another = visitor is not null && visitor != visitorIdentity;
+        if (another)
+        {
+            availableSchedulers = [];
+            schedulersListed = false;
+            activeSchedulerName = null;
+            RememberedSchedulerKey = null;
+            VisitorChanged = true;
+        }
+
+        visitor = visitorIdentity;
+        return another;
+    }
 
     /// <summary>
     /// The scheduler the dashboard is currently about, as its key: <c>target/name</c>, or the bare name

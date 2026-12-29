@@ -167,7 +167,8 @@
             SchedulerState.Apply(restored);
         }
 
-        if (ApplicationState.TryTakeFromJson(SchedulerStateKey, out string? shownScheduler) && !string.IsNullOrWhiteSpace(shownScheduler))
+        // It is the scheduler of whoever the document was sent to, and nobody else's.
+        if (ApplicationState.TryTakeFromJson(SchedulerStateKey, out string? shownScheduler) && !string.IsNullOrWhiteSpace(shownScheduler) && !SchedulerState.VisitorChanged)
         {
             SchedulerState.RememberedSchedulerKey = shownScheduler.Trim();
         }

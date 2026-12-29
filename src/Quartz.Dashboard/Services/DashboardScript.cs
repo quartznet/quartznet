@@ -62,13 +62,29 @@ internal sealed class DashboardScript
         | DynamicallyAccessedMemberTypes.PublicProperties;
 
     private readonly IJSRuntime jsRuntime;
+    private readonly PageAuthorization? opening;
 
     /// <summary>The import, once a call has started it; started again when it failed.</summary>
     private Task? loading;
 
-    public DashboardScript(IJSRuntime jsRuntime)
+    public DashboardScript(IJSRuntime jsRuntime, PageAuthorization? opening = null)
     {
         this.jsRuntime = jsRuntime;
+        this.opening = opening;
+    }
+
+    /// <summary>
+    /// Puts a text of a page on the clipboard, for a visitor who may still have the page. <see langword="false" /> when
+    /// they may not, or the browser did not take it.
+    /// </summary>
+    public async ValueTask<bool> CopyText(string text)
+    {
+        if (opening is not null && !await opening.StillAdmits().ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        return await InvokeAsync<bool>("quartzDashboardClipboard.copyText", text).ConfigureAwait(true);
     }
 
     /// <summary>Calls a helper that answers nothing, once the script has loaded.</summary>

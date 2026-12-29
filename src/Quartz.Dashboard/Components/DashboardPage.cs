@@ -20,56 +20,106 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 
+using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 
 namespace Quartz.Dashboard.Components;
 
 /// <summary>
-/// What every page of the dashboard derives from: a page that starts only for a visitor who may open it, however they got
-/// to it.
+/// What every page of the dashboard derives from: a page that runs only for a visitor who may open it, however they got
+/// to it, and only for as long as they may.
 /// </summary>
 /// <remarks>
 /// <para>
 /// A request for a page is authorized by its endpoint. Inside an application's own Blazor app the application's router
-/// opens the page in a circuit, with no request, so the page asks for itself (<see cref="PageAuthorization" />). Until the
-/// answer is yes none of its own code runs, neither its initialization nor what it does after a render: it reads nothing
-/// and subscribes to nothing.
+/// opens the page in a circuit, with no request, so the page asks for itself (<see cref="PageGate" />).
 /// </para>
 /// <para>
-/// A page asks again whenever its parameters are set, and an application that cascades its authentication state sets one
-/// each time the visitor signs in or out. That is what <c>AuthorizeRouteView</c> does for the application's own pages.
+/// The instance that router creates only does that (<see cref="IsGate" />): none of the page's own code runs in it. Once
+/// the visitor is admitted it draws a second instance, which is the page, and removes that one when they no longer are. A
+/// page that is not the visitor's any more thus ends as every page does, by being disposed, and starts from nothing for
+/// whoever is admitted next.
 /// </para>
 /// <para>
-/// The dashboard's own router (<see cref="Routes" />) opens pages without asking. Only the dashboard's own document renders
-/// it, and a circuit starts it only with what that document sent to a visitor whose request was authorized.
+/// The dashboard's own router (<see cref="Routes" />) asks before it draws anything, so its pages are the page at once.
+/// </para>
+/// <para>
+/// Only the dashboard's pages derive from it, because each has to start its markup with <see cref="IsGate" />.
 /// </para>
 /// </remarks>
 public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDisposable
 {
-    private int _question;
-    private bool _admitted;
-    private bool _renderedAdmitted;
+    private PageGate? _gate;
+    private Dictionary<string, object?> _parameters = [];
+    private bool _started;
+    private bool _rendered;
     private bool _disposed;
+
+    private protected DashboardPage()
+    {
+    }
 
     [Inject]
     private PageAuthorization PageAuthorization { get; set; } = null!;
+
+    [Inject]
+    private SchedulerState SchedulerState { get; set; } = null!;
+
+    [Inject]
+    private ToastService ToastService { get; set; } = null!;
+
+    [Inject]
+    private SchedulerAuthorization SchedulerAuthorization { get; set; } = null!;
+
+    [Inject]
+    private IQuartzApiClient ApiClient { get; set; } = null!;
 
     /// <summary>The dashboard's own router, or <see langword="null" /> in an application's.</summary>
     [CascadingParameter]
     private Routes? DashboardRoutes { get; set; }
 
-    /// <summary>
-    /// The visitor, where the application cascades them. Taken so that the parameters are set again when they change; who
-    /// they are is asked of the circuit, which knows with or without the cascade.
-    /// </summary>
+    /// <summary>The instance that asked for this one, or <see langword="null" /> where a router created it.</summary>
     [CascadingParameter]
-    private Task<AuthenticationState>? Visitor { get; set; }
+    private DashboardPage? OpenedBy { get; set; }
 
     /// <summary>
-    /// Whether the visitor may not open this page. A page starts its markup with it, and draws
-    /// <see cref="Shared.PageNotAuthorized" /> and nothing else then.
+    /// Whether this instance only asks for the page. A page starts its markup with it, and draws <see cref="Gate" /> and
+    /// nothing else then.
     /// </summary>
-    protected bool Refused => !_admitted;
+    private protected bool IsGate => DashboardRoutes is null && OpenedBy is null;
+
+    /// <summary>The page for a visitor who may open it, <see cref="PageNotAuthorized" /> for one who may not.</summary>
+    private protected RenderFragment Gate => builder =>
+    {
+        if (_gate?.Current is not { } admission)
+        {
+            return;
+        }
+
+        if (!admission.Admitted)
+        {
+            builder.OpenComponent<PageNotAuthorized>(0);
+            builder.AddComponentParameter(1, nameof(PageNotAuthorized.TakesFocus), _gate.TookPageAway);
+            builder.CloseComponent();
+            return;
+        }
+
+        builder.OpenComponent<CascadingValue<DashboardPage>>(2);
+        builder.SetKey(admission.Visitor);
+        builder.AddComponentParameter(3, nameof(CascadingValue<>.Value), this);
+        builder.AddComponentParameter(4, nameof(CascadingValue<>.IsFixed), true);
+        builder.AddComponentParameter(5, nameof(CascadingValue<>.ChildContent), (RenderFragment) (content =>
+        {
+            content.OpenComponent(0, GetType());
+            foreach ((string name, object? value) in _parameters)
+            {
+                content.AddComponentParameter(1, name, value);
+            }
+
+            content.CloseComponent();
+        }));
+        builder.CloseComponent();
+    };
 
     /// <inheritdoc />
     public sealed override async Task SetParametersAsync(ParameterView parameters)
@@ -77,44 +127,85 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
         // Read before anything is awaited: a ParameterView does not outlive the call it was made for.
         parameters.SetParameterProperties(this);
 
-        if (DashboardRoutes is not null)
+        if (!IsGate)
         {
-            _admitted = true;
-        }
-        else
-        {
-            int question = ++_question;
-            bool admitted = await PageAuthorization.Admits(GetType());
-            if (question != _question || _disposed)
+            if (!_started)
             {
-                // Asked again since, which decides, or left: a page that is started once disposed would end the circuit.
-                return;
+                _started = true;
+                await SelectScheduler();
+                if (_disposed)
+                {
+                    return;
+                }
             }
 
-            _admitted = admitted;
-            if (!admitted)
+            await base.SetParametersAsync(ParameterView.Empty);
+            return;
+        }
+
+        // What cascades reaches the page by itself.
+        Dictionary<string, object?> own = [];
+        foreach (ParameterValue parameter in parameters)
+        {
+            if (!parameter.Cascading)
             {
-                StateHasChanged();
-                return;
+                own[parameter.Name] = parameter.Value;
             }
         }
 
-        await base.SetParametersAsync(ParameterView.Empty);
+        _parameters = own;
+        _gate ??= new PageGate(PageAuthorization, SchedulerState, ToastService, InvokeAsync, StateHasChanged, DispatchExceptionAsync);
+        await _gate.Ask(GetType());
     }
 
     /// <summary>
-    /// What <see cref="ComponentBase" /> does after a render, for the renders with the page in them. The refusal is
-    /// rendered by the same component, and the first render the page hears of is the first of its own.
+    /// Whether the page this drew took the place of an open one and has the focus to take that was in there. It answers
+    /// yes once, to the page's heading (<see cref="PageHeader" />), which can come after the page has read.
     /// </summary>
+    internal bool HandOverFocus() => _gate?.HandOverFocus() is true;
+
+    /// <summary>
+    /// In an application's router no header selects a scheduler for a visitor who came after another one, whose selection
+    /// went with them. The page selects one then, as the header does.
+    /// </summary>
+    private async Task SelectScheduler()
+    {
+        if (OpenedBy is null || !SchedulerState.VisitorChanged || SchedulerState.ActiveSchedulerName is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            List<SchedulerHeaderDto> schedulers = await SchedulerAuthorization.Filter(await ApiClient.GetSchedulers());
+            if (!_disposed)
+            {
+                SchedulerState.AvailableSchedulers = schedulers.AsReadOnly();
+                SchedulerState.ActiveSchedulerName ??= SchedulerState.DefaultSchedulerName;
+            }
+        }
+        catch (Exception)
+        {
+            // The page starts with none, as it does wherever nothing was selected.
+        }
+    }
+
+    /// <summary>
+    /// Whether the visitor there is now may still have the page, for what the page does on its own: it waits while the
+    /// browser is gone.
+    /// </summary>
+    private protected ValueTask<bool> StillAdmitted(CancellationToken cancellationToken) => PageAuthorization.StillAdmitsOnceConnected(cancellationToken);
+
+    /// <summary>What <see cref="ComponentBase" /> does after a render, for the page alone.</summary>
     Task IHandleAfterRender.OnAfterRenderAsync()
     {
-        if (!_admitted)
+        if (IsGate)
         {
             return Task.CompletedTask;
         }
 
-        bool firstRender = !_renderedAdmitted;
-        _renderedAdmitted = true;
+        bool firstRender = !_rendered;
+        _rendered = true;
         OnAfterRender(firstRender);
         return OnAfterRenderAsync(firstRender);
     }
@@ -123,6 +214,7 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
     public void Dispose()
     {
         _disposed = true;
+        _gate?.Dispose();
         Leave();
         GC.SuppressFinalize(this);
     }

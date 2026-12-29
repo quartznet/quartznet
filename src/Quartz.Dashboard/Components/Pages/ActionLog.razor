@@ -7,9 +7,9 @@
 @inject SchedulerState Scheduler
 @inject IServiceProvider Services
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 
@@ -164,18 +164,21 @@
     private OperatorChannel? _via;
     private bool _audited;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         _audited = OperatorAudit.Of(Services) is not null;
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
-        RefreshEntries();
+        await RefreshEntriesAsync();
     }
 
     private void OnSchedulerChanged(object? sender, EventArgs e)
     {
-        RefreshEntries();
-        InvokeAsync(StateHasChanged);
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshEntriesAsync();
+            StateHasChanged();
+        });
     }
 
     /// <summary>The time zone changed: draw the times again in it.</summary>
@@ -184,16 +187,17 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
-    private void RefreshEntries()
+    private async Task RefreshEntriesAsync()
     {
+        IReadOnlyList<DashboardActionLogEntry> entries = await ActionLogs.ReadLatest(Scheduler.ActiveSchedulerName, _via, 100);
         _entries.Clear();
-        _entries.AddRange(ActionLogs.GetLatest(Scheduler.ActiveSchedulerName, _via, 100));
+        _entries.AddRange(entries);
     }
 
-    private void OnViaChanged(ChangeEventArgs args)
+    private async Task OnViaChanged(ChangeEventArgs args)
     {
         _via = Enum.TryParse(args.Value?.ToString(), out OperatorChannel channel) ? channel : null;
-        RefreshEntries();
+        await RefreshEntriesAsync();
     }
 
     private static string ViaLabel(OperatorChannel channel) => channel switch

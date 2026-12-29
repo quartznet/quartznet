@@ -76,6 +76,7 @@
     private string _statusLabel = "Loading…";
 
     private SchedulerStatus? _schedulerStatus;
+    private bool _disposed;
 
     /// <summary>
     /// How many nodes a window's or a cluster's status was read from, or null for a scheduler of this
@@ -162,7 +163,14 @@
 
             // Filtered before anything is offered: a name in this list is a name the visitor can select,
             // and the one thing a per-scheduler policy has to prevent is reaching another tenant's.
-            SchedulerState.AvailableSchedulers = (await Authorization.Filter(schedulers)).AsReadOnly();
+            schedulers = await Authorization.Filter(schedulers);
+            if (_disposed)
+            {
+                // The header has gone, with its visitor perhaps: the listing is not the next one's.
+                return;
+            }
+
+            SchedulerState.AvailableSchedulers = schedulers.AsReadOnly();
 
             // The default is the key the browser remembered when the listing still carries it, and the
             // first scheduler that exists otherwise.
@@ -274,6 +282,7 @@
 
     public void Dispose()
     {
+        _disposed = true;
         SchedulerState.OnSchedulerChanged -= OnStateChanged;
         SchedulerState.OnRefreshed -= OnStateChanged;
     }

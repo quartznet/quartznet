@@ -1,5 +1,6 @@
 @inject Microsoft.AspNetCore.Components.NavigationManager Navigation
 @inject Microsoft.Extensions.Options.IOptions<QuartzDashboardOptions> Options
+@inject Quartz.Dashboard.Services.PageAuthorization PageAuthorization
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -19,13 +20,27 @@
 </head>
 <body>
     <AntiforgeryToken />
-    <Routes @rendermode="RenderMode.InteractiveServer" />
+    @if (_sentTo is not null)
+    {
+        @* A root component's parameters are protected in the document, so the circuit reads who this server sent it to. *@
+        <Routes SentTo="@_sentTo" @rendermode="RenderMode.InteractiveServer" />
+    }
     <script src="_framework/blazor.web.js"></script>
 </body>
 </html>
 
 @code
 {
+    private string? _sentTo;
+
+    [CascadingParameter]
+    private Microsoft.AspNetCore.Http.HttpContext? HttpContext { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _sentTo = await PageAuthorization.SendDocument(HttpContext?.User ?? new System.Security.Claims.ClaimsPrincipal());
+    }
+
     private string BaseHref
     {
         get

@@ -52,6 +52,11 @@ namespace Quartz.Dashboard.Services;
 /// refusal hold.
 /// </para>
 /// <para>
+/// Before any of them, every read and every change is held to the policy that opens the dashboard
+/// (<see cref="SchedulerAuthorization.EnsureOpen" />): the visitor of a circuit can change while a page of it is
+/// open.
+/// </para>
+/// <para>
 /// And the application's <see cref="IOperatorActionAuditor" />s are asked here, from 4.10, after the policy and
 /// before the scheduler, in the circuit's scope, and told how each change ended (#4505): every member that
 /// changes something goes through <see cref="Change{T}" />.
@@ -103,6 +108,7 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     /// </remarks>
     public async ValueTask<List<SchedulerHeaderDto>> GetSchedulers(CancellationToken cancellationToken = default)
     {
+        await authorization.EnsureOpen(cancellationToken).ConfigureAwait(false);
         List<SchedulerRegistration> registrations = await schedulerRegistry.QuerySchedulers(cancellationToken).ConfigureAwait(false);
 
         List<SchedulerHeaderDto> result = new(registrations.Count);
@@ -1657,12 +1663,13 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
     }
 
     /// <summary>
-    /// Refuses the call when the visitor does not pass
+    /// Refuses the call when the visitor may not have the dashboard any more, or does not pass
     /// <see cref="QuartzDashboardOptions.SchedulerAuthorizationPolicy" /> for the scheduler
-    /// <paramref name="identity" /> names. With no policy configured this asks nothing and refuses nothing.
+    /// <paramref name="identity" /> names. With no such policy configured only the first is asked.
     /// </summary>
     private async ValueTask Authorize(SchedulerRef identity, CancellationToken cancellationToken)
     {
+        await authorization.EnsureOpen(cancellationToken).ConfigureAwait(false);
         if (!authorization.IsEnabled)
         {
             return;

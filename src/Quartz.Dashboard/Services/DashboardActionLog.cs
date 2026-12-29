@@ -17,6 +17,8 @@
  */
 #endregion
 
+using System.Security.Claims;
+
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Logging;
 
@@ -53,17 +55,23 @@ internal sealed class DashboardActionLog
     private readonly ILogger<DashboardActionLog> logger;
     private readonly AuthenticationStateProvider authenticationStateProvider;
     private readonly SchedulerState schedulerState;
+    private readonly PageAuthorization? opening;
+    private readonly DashboardConnection? connection;
 
     public DashboardActionLog(
         DashboardActionLogService store,
         ILogger<DashboardActionLog> logger,
         AuthenticationStateProvider authenticationStateProvider,
-        SchedulerState schedulerState)
+        SchedulerState schedulerState,
+        PageAuthorization? opening = null,
+        DashboardConnection? connection = null)
     {
         this.store = store;
         this.logger = logger;
         this.authenticationStateProvider = authenticationStateProvider;
         this.schedulerState = schedulerState;
+        this.opening = opening;
+        this.connection = connection;
     }
 
     /// <summary>
@@ -173,17 +181,24 @@ internal sealed class DashboardActionLog
         }
     }
 
-    /// <inheritdoc cref="DashboardActionLogService.GetLatest(int)" />
-    public IReadOnlyList<DashboardActionLogEntry> GetLatest(int maxCount = 25) => store.GetLatest(maxCount);
-
-    /// <inheritdoc cref="DashboardActionLogService.GetLatest(string?, int)" />
-    public IReadOnlyList<DashboardActionLogEntry> GetLatest(string? schedulerName, int maxCount) => store.GetLatest(schedulerName, maxCount);
-
-    /// <inheritdoc cref="DashboardActionLogService.GetLatest(string?, OperatorChannel?, int)" />
-    public IReadOnlyList<DashboardActionLogEntry> GetLatest(string? schedulerName, OperatorChannel? via, int maxCount) => store.GetLatest(schedulerName, via, maxCount);
+    /// <summary>
+    /// The latest entries of <see cref="DashboardActionLogService.GetLatest(string?, OperatorChannel?, int)" />, and none
+    /// for a visitor who may not have the dashboard any more.
+    /// </summary>
+    public async ValueTask<IReadOnlyList<DashboardActionLogEntry>> ReadLatest(
+        string? schedulerName,
+        OperatorChannel? via,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
+        return opening is null || await opening.StillAdmits(cancellationToken).ConfigureAwait(false)
+            ? store.GetLatest(schedulerName, via, maxCount)
+            : [];
+    }
 
     /// <summary>
-    /// Who the circuit belongs to, or a placeholder when nothing has said.
+    /// Who did what is recorded: the visitor the running event came from, who can have left since. Where none runs it is
+    /// who the circuit belongs to, or a placeholder when nothing has said.
     /// </summary>
     /// <remarks>
     /// Read from the already-completed task rather than awaited: every caller here is a synchronous
@@ -194,7 +209,13 @@ internal sealed class DashboardActionLog
     /// </remarks>
     private string UserName()
     {
-        return RequesterName() ?? (authenticationStateProvider.GetAuthenticationStateAsync().IsCompletedSuccessfully ? "(anonymous)" : "(unknown)");
+        if (connection?.ActingFor is { } acting)
+        {
+            return NameOf(acting) ?? "(anonymous)";
+        }
+
+        Task<AuthenticationState> state = LookUpVisitor();
+        return state.IsCompletedSuccessfully ? NameOf(state.Result.User) ?? "(anonymous)" : Unknown;
     }
 
     /// <summary>
@@ -244,13 +265,15 @@ internal sealed class DashboardActionLog
     /// </remarks>
     public string? RequesterName()
     {
-        Task<AuthenticationState> state = authenticationStateProvider.GetAuthenticationStateAsync();
-        if (!state.IsCompletedSuccessfully)
-        {
-            return null;
-        }
+        Task<AuthenticationState> state = LookUpVisitor();
+        return state.IsCompletedSuccessfully ? NameOf(state.Result.User) : null;
+    }
 
-        string? name = state.Result.User.Identity?.Name;
+    private Task<AuthenticationState> LookUpVisitor() => opening?.LookUpVisitor() ?? authenticationStateProvider.GetAuthenticationStateAsync();
+
+    private static string? NameOf(ClaimsPrincipal user)
+    {
+        string? name = user.Identity?.Name;
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 }

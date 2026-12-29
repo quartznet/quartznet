@@ -18,22 +18,58 @@
    window unstyled. The link asks for the page's address with a request, which the application answers with its sign-in or
    its own refusal, as it does for a visitor who types the address: the circuit can do neither. The target is what makes
    it a request, because Blazor follows a link without one in the circuit. Going from one refused address to another of
-   the same page draws nothing new here, so the link follows the address itself. *@
+   the same page draws nothing new here, so the link follows the address itself.
+   It names the browser's tab as a page's header does (PageHeader). *@
 @implements IDisposable
 @inject NavigationManager Navigation
+@inject Microsoft.Extensions.Options.IOptions<QuartzDashboardOptions> Options
 
+<PageTitle>@DashboardTitle.Tab(Title, Options.Value)</PageTitle>
 <div class="qz-page">
     <div class="qz-empty" role="alert" data-testid="page-not-authorized" data-qz-main>
-        <h1 tabindex="-1" class="qz-empty-title">Not authorized</h1>
+        <h1 tabindex="-1" class="qz-empty-title" @ref="_heading">@Title</h1>
         <p class="qz-empty-description">You may not open the Quartz.NET dashboard. Sign in with an account that may, or ask an administrator of this application.</p>
-        <a href="@Navigation.Uri" target="_top" class="qz-button">Sign in</a>
+        <div class="qz-empty-state-actions">
+            <a href="@Navigation.Uri" target="_top" class="qz-button">Sign in</a>
+        </div>
     </div>
 </div>
 
 @code {
+    private const string Title = "Not authorized";
+
+    private ElementReference _heading;
+    private bool _takesFocus;
+
+    /// <summary>
+    /// Whether this takes the place of a page that was open, and with it the focus that was in there. One that a visitor
+    /// went to is focused as a page is, by the router.
+    /// </summary>
+    [Parameter]
+    public bool TakesFocus { get; set; }
+
     protected override void OnInitialized()
     {
+        // As it takes that place: the address can change before this has been drawn.
+        _takesFocus = TakesFocus;
         Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !_takesFocus)
+        {
+            return;
+        }
+
+        try
+        {
+            await _heading.FocusAsync();
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // The visitor went on before it was drawn, or nobody is there to focus it for.
+        }
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)

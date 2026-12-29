@@ -1,9 +1,14 @@
 @using Microsoft.Extensions.Options
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Components.Layout
+@using Quartz.Dashboard.Services
+@using Microsoft.AspNetCore.Components.Authorization
 @implements IDisposable
 @inject NavigationManager Navigation
 @inject IOptions<QuartzDashboardOptions> Options
+@inject PageAuthorization PageAuthorization
+@inject SchedulerState Scheduler
+@inject ToastService Toasts
 
 @* The built-in Blazor Router can only match the compile-time "/quartz" page templates, so the
    standalone dashboard matches routes itself to honor a custom QuartzDashboardOptions.DashboardPath (#3093).
@@ -11,8 +16,12 @@
    RouteView that brought its own layout in place of a LayoutView disposed the first layout in the middle of the
    location change, whose handlers it had already been handed, and ended the circuit. No page names a layout of
    its own (PageAnatomyTest), so the RouteView needs none. *@
+@* Nothing of the dashboard is drawn before the visitor is admitted (PageGate), and all of it goes when they no longer
+   are: the layout names the schedulers. Another visitor who is admitted gets a layout and a page of their own. *@
+@if (_gate?.Current is { Admitted: true } admission)
+{
 @* Cascaded so that a page knows the dashboard opened it, and not an application's router (DashboardPage). *@
-<CascadingValue Value="this" IsFixed="true">
+<CascadingValue Value="this" IsFixed="true" @key="admission.Visitor">
     <LayoutView Layout="typeof(DashboardLayout)">
         @if (_routeData is not null)
         {
@@ -31,24 +40,62 @@
         }
     </LayoutView>
 </CascadingValue>
+}
+else if (_gate?.Current is not null)
+{
+    <div class="qz-dashboard" data-theme="@Scheduler.SelectedTheme">
+        <main class="qz-content">
+            <PageNotAuthorized TakesFocus="_gate.TookPageAway" />
+        </main>
+    </div>
+}
 
 @code
 {
     private RouteData? _routeData;
+    private PageGate? _gate;
+
+    /// <summary>
+    /// The visitor the dashboard's own document was sent to, as <see cref="PageAuthorization.SendDocument" /> names them.
+    /// The endpoint has authorized them, so a circuit that starts for the same visitor is not asked about.
+    /// </summary>
+    [Parameter]
+    public string? SentTo { get; set; }
 
     /// <summary>What was asked for: the path of an address that names no page of the dashboard.</summary>
     private string NoPageAt => "The dashboard has no page at " + Uri.UnescapeDataString(new Uri(Navigation.Uri).AbsolutePath) + ".";
 
-    protected override void OnInitialized()
+    /// <summary>
+    /// Asks before the first render rather than in <c>OnInitializedAsync</c>, which renders while it waits: until there is
+    /// something to draw, the prerendered page stays on screen.
+    /// </summary>
+    public override async Task SetParametersAsync(ParameterView parameters)
     {
+        parameters.SetParameterProperties(this);
+        if (_gate is not null)
+        {
+            return;
+        }
+
         Navigation.LocationChanged += OnLocationChanged;
         UpdateRouteData(Navigation.Uri);
+        PageAuthorization.StartsFor(SentTo);
+        if (SentTo is not null)
+        {
+            Scheduler.BeginFor(SentTo);
+        }
+
+        _gate = new PageGate(PageAuthorization, Scheduler, Toasts, InvokeAsync, StateHasChanged, DispatchExceptionAsync);
+        await _gate.Ask(Page);
     }
+
+    /// <summary>The page to ask about. An address that names none shows the same layout, and is held to what the Overview is.</summary>
+    private Type Page => _routeData?.PageType ?? typeof(Pages.Dashboard);
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         UpdateRouteData(e.Location);
-        InvokeAsync(StateHasChanged);
+        _gate?.AskFromEvent(Page);
     }
 
     private void UpdateRouteData(string uri)
@@ -60,5 +107,6 @@
     public void Dispose()
     {
         Navigation.LocationChanged -= OnLocationChanged;
+        _gate?.Dispose();
     }
 }

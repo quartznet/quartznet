@@ -10,11 +10,12 @@
 @implements IAsyncDisposable
 @inject SchedulerState Scheduler
 @inject IQuartzApiClient Api
+@inject SchedulerAuthorization Authorization
 @inject IServiceProvider Services
 
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 
@@ -232,6 +233,20 @@
             return;
         }
 
+        try
+        {
+            if (!await Authorization.IsAuthorized(schedulerName))
+            {
+                _error = $"Not authorized for scheduler '{schedulerName}'.";
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+            return;
+        }
+
         _watchedScheduler = schedulerName;
         SchedulerDetailDto? detail = await ReadSchedulerAsync(schedulerName, cancellationToken);
         _thisNode = detail?.SchedulerInstanceId;
@@ -258,13 +273,27 @@
     /// reconnects on its own, and the broker in this process only ends a subscription that was cancelled.
     /// A stream that <em>fails</em> is shown — a target that serves no event stream at all says so through
     /// <see cref="NotSupportedException" />, which is a fact about the target rather than a fault here.
+    /// <para>
+    /// Each event is for the visitor who is there as it is shown, so the stream ends when that is one who may not have the
+    /// page. While the browser is gone the stream waits, and the source keeps what it keeps for a slow reader.
+    /// </para>
     /// </remarks>
     private async Task ReadAsync(ISchedulerEventSource source, string schedulerName, CancellationToken cancellationToken)
     {
         try
         {
+            if (!await StillAdmitted(cancellationToken))
+            {
+                return;
+            }
+
             await foreach (SchedulerEvent schedulerEvent in source.Subscribe(schedulerName, cancellationToken))
             {
+                if (!await StillAdmitted(cancellationToken))
+                {
+                    return;
+                }
+
                 await AddAsync(schedulerEvent);
             }
         }

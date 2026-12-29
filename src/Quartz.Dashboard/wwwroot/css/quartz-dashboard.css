@@ -4686,6 +4686,11 @@
     margin-top: var(--qz-space-sm);
 }
 
+/* A refusal has no gap between its parts, so its button gets the room an empty state's has under its text. */
+.qz-empty > .qz-empty-state-actions {
+    margin-top: calc(var(--qz-space-xs) + var(--qz-space-sm));
+}
+
 .qz-empty-state-actions:empty {
     display: none;
 }

@@ -416,3 +416,14 @@ internal sealed class DashboardComponentContext : BunitContext
         public HttpContext? HttpContext { get; set; } = context;
     }
 }
+
+/// <summary>
+/// The entries a component's actions left, read as a test reads them: at once.
+/// </summary>
+internal static class DashboardActionLogReading
+{
+    public static IReadOnlyList<DashboardActionLogEntry> GetLatest(this DashboardActionLog log, int maxCount = 25)
+    {
+        return log.ReadLatest(schedulerName: null, via: null, maxCount).AsTask().GetAwaiter().GetResult();
+    }
+}

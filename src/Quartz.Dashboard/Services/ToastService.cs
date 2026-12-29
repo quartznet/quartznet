@@ -37,6 +37,8 @@ internal sealed record ToastMessage(int Id, string Message, ToastLevel Level);
 /// an error stays <see cref="LongLifetime" />, because it is what the visitor has to read: a refusal and its reason, a
 /// failure, an audit record that could not be written (#4505). The lifetimes run on the container's
 /// <see cref="TimeProvider" />.
+/// They are for the visitor who did what they are about: an action that ends after its visitor has left tells the next
+/// one nothing. The action log has it.
 /// </remarks>
 internal sealed class ToastService
 {
@@ -49,11 +51,14 @@ internal sealed class ToastService
     private readonly Lock gate = new();
     private readonly List<ToastMessage> messages = [];
     private readonly TimeProvider timeProvider;
+    private readonly DashboardConnection? connection;
     private int nextId;
 
     /// <param name="timeProvider">The clock the lifetimes run on; the system's when the container has none.</param>
-    public ToastService(TimeProvider? timeProvider = null)
+    /// <param name="connection">Whose action is running; <see langword="null" /> where there is no circuit.</param>
+    public ToastService(TimeProvider? timeProvider = null, DashboardConnection? connection = null)
     {
+        this.connection = connection;
         this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -108,9 +113,25 @@ internal sealed class ToastService
         }
     }
 
+    /// <summary>Takes every toast away: they are what the visitor before did.</summary>
+    public void Clear()
+    {
+        bool removed;
+        lock (gate)
+        {
+            removed = messages.Count > 0;
+            messages.Clear();
+        }
+
+        if (removed)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     private void Add(string message, ToastLevel level)
     {
-        if (string.IsNullOrWhiteSpace(message))
+        if (string.IsNullOrWhiteSpace(message) || connection is { IsActingForSomebodyWhoLeft: true })
         {
             return;
         }

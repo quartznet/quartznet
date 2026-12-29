@@ -20,28 +20,44 @@ The dashboard is embedded in other people's applications, so what it brings must
 
 ## Who may open a page
 
-**Every page derives from `DashboardPage` and starts its markup with the refusal**, before the page title:
+**Every page derives from `DashboardPage` and starts its markup with the gate**, before the page title:
 
 ```razor
 @inherits DashboardPage
-@if (Refused)
+@if (IsGate)
 {
-    <PageNotAuthorized />
+    @Gate
     return;
 }
 ```
 
-An endpoint's policy is asked on a request. In an application's own Blazor app (`MapQuartzDashboard(blazor)`) the
-application's router opens a page in its circuit without one, so the page asks for itself through `PageAuthorization`.
-`DashboardPage` runs none of the page's code until the answer is yes.
+An endpoint's policy is asked on a request. A circuit outlives its requests, and its visitor can change, so
+`PageAuthorization` asks again whenever the `AuthenticationStateProvider` reports one. In an application's own Blazor
+app (`MapQuartzDashboard(blazor)`) the application's router creates the page as a gate: `DashboardPage` runs none of the
+page's code in it, and draws the page itself as a second instance while the answer is yes. A page that is no longer the
+visitor's ends by being disposed.
 
 - **The policy is the endpoint's, not the option's.** `RequireAuthorization()` and the `FallbackPolicy` protect the
   dashboard as `AuthorizationPolicy` does.
 - **A page lets go of what it holds in `Leave()`.** `Dispose()` is the base class's.
 - **A page that nothing maps opens only where a policy says so.** Without one it is refused: that the application's
   router knows it does not say who may have it.
-- **The dashboard's own `Routes` does not ask again.** A circuit starts it only for a visitor whose request for a page was
-  authorized, and a policy that reads the `HttpContext` works there.
+- **The dashboard's own `Routes` asks about anyone but the visitor its document was sent to.** That request was
+  authorized, by a policy that may have read the `HttpContext`, and the answer holds until the visitor changes.
+- **The services ask as well.** `InProcessQuartzApiClient`, `DashboardActionLog.ReadLatest` and `DashboardScript.CopyText`
+  do not count on the page being gone. A new service that reads, changes or hands something over does the same, through
+  `PageAuthorization.StillAdmits`.
+- **What takes an open page's place gets the focus**, on its heading: a refusal, and the page of the next visitor, whose
+  `PageHeader` takes it in an application's router. One that a visitor went to does not: nothing was taken from them.
+- **What the circuit keeps is one visitor's.** The listing, the selection and the toasts go when another is admitted
+  (`PageGate`). A read that writes them afterwards checks that its component is still there.
+- **What the browser sends is for the visitor its page is drawn for**, to its end (`DashboardConnection`). An action that
+  ends after they have left is entered under their name, and tells the next visitor nothing.
+- **Who the visitor is is asked through `PageAuthorization.LookUpVisitor`**, never of the `AuthenticationStateProvider`
+  itself. A provider may report whomever it finds each time it is asked, and an open page would answer each report with
+  another question.
+- **What a page does on its own waits while the browser is gone.** `AutoRefresh` skips its ticks, and a page with a
+  stream asks `StillAdmitted` before it shows an event.
 
 ## Page anatomy
 
@@ -130,6 +146,8 @@ nothing is designed, measured or reported for them.
 | Guard | Holds |
 |---|---|
 | `HostBlazorNavigationTest` | In an application's own Blazor app, each page opens for whoever its endpoint admits, and reads nothing for others |
+| `VisitorChangeTest`, `DashboardCircuitTest` | An open page goes with its visitor under both routers, and a circuit asks about anyone its document was not sent to |
+| `OpeningPolicyServicesTest` | Every read and change of the client asks the policy that opens the dashboard |
 | `PageAnatomyTest` | Each of the sixteen pages has one `[data-qz-main]` once it has read, one when its reads fail, and none while it reads |
 | `DashboardStylesheetTest.EveryPageDrawsItsTitleWithThePageHeader` | Every page draws its title with `PageHeader` and marks a main content |
 | `DashboardStylesheetTest.ThemeTokensPassAA` | Every colour pair a page draws passes WCAG AA in the four theme blocks |
