@@ -285,7 +285,7 @@
                 @if (Scheduler.HistoryJobsOpen)
                 {
                     <JobRankingPanel @key="Scheduler.ActiveSchedulerName"
-                                     Filters="@(StatisticsQuery(Scheduler.ActiveSchedulerName ?? string.Empty) with { FiredFrom = windowed.From })"
+                                     Filters="@(StatisticsQuery(Scheduler.ActiveSchedulerName ?? string.Empty) with { FiredFrom = windowed.Window.Start ?? windowed.From, FiredBefore = windowed.Window.End })"
                                      Reading="@windowed" />
                 }
             </div>

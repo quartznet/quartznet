@@ -242,6 +242,21 @@ public class RunRangeTest
         page.WaitForAssertion(() => context.CurrentUri.Should().EndWith("/quartz/history?page=2&" + RangeInAddress));
     }
 
+    /// <summary>The ranking counts the runs the figures count: from the range's own start, not its first column's, to its end.</summary>
+    [Test]
+    public void TheRankingOfJobsKeepsToTheRange()
+    {
+        GivenHistory(rows: 1);
+        context.SchedulerState.HistoryJobsOpen = true;
+
+        IRenderedComponent<History> page = Open("history?from=2026-10-05T11%3A00%3A30Z&before=" + Twelve);
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryJobExecutionStatistics(
+                A<JobExecutionStatisticsQuery>.That.Matches(query => query.FiredFrom == ElevenOClock.AddSeconds(30) && query.FiredBefore == Noon),
+                A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly());
+    }
+
     /// <summary>A second range is another question, though a range has no key of its own to tell it by.</summary>
     [Test]
     public void AnotherRangeReadsTheStatisticsAtOnce()
