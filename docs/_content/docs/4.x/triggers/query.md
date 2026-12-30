@@ -44,7 +44,7 @@ public sealed class TriggerList(IScheduler scheduler)
 
 - A filter you leave out matches everything. Several filters must all match.
 - `GroupMatcher` and `NameMatcher` compare the whole text, its start, its end or a part of it. There are no wildcards.
-- `IgnoreCase = true` makes `Group` and `Name` ignore upper and lower case (4.11.1 and later). Without it, case matters in memory, and in a database it depends on the database. SQLite ignores the case of the letters A to Z only.
+- `IgnoreCase = true` makes `Group` and `Name` ignore upper and lower case (4.11.1 and later). Without it, case matters in memory. In a database, that depends on its type and its collation. SQLite ignores the case of the letters A to Z only.
 - Results are sorted by group, then by name.
 
 | Paging | Default | What it does |
