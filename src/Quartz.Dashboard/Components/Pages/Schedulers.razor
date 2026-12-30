@@ -11,6 +11,7 @@
 @inject SchedulerAuthorization Authorization
 @inject IOptions<QuartzDashboardOptions> Options
 @inject NavigationManager Navigation
+@inject DashboardScript Script
 @inject IServiceProvider Services
 
 @if (IsGate)
@@ -132,7 +133,7 @@
                             {
                                 <a class="qz-failing-badge"
                                    href="@DashboardHref"
-                                   aria-label="@(row.Header.SchedulerName + ": " + needs + ". Open its overview")"
+                                   aria-label="@(FullName(row.Header) + ": " + needs + ". Open its overview")"
                                    @onclick="() => SelectAsync(row.Header.Key)"
                                    @onclick:preventDefault>@needs</a>
                             }
@@ -513,18 +514,31 @@
             return null;
         }
 
-        string summary = needing == 0
-            ? "No scheduler needs attention."
-            : string.Create(
+        // "None needs attention" is said only of schedulers that could tell.
+        List<string> sentences = [];
+        if (needing > 0)
+        {
+            sentences.Add(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{needing} of {known} {(known == 1 ? "scheduler" : "schedulers")} {(needing == 1 ? "needs" : "need")} attention.");
+                $"{needing} of {known} {(known == 1 ? "scheduler" : "schedulers")} {(needing == 1 ? "needs" : "need")} attention."));
+        }
+        else if (known > 0)
+        {
+            sentences.Add("No scheduler needs attention.");
+        }
 
         if (silent > 0)
         {
-            summary += string.Create(CultureInfo.InvariantCulture, $" {silent} did not answer.");
+            sentences.Add(string.Create(CultureInfo.InvariantCulture, $"{silent} did not answer."));
         }
 
-        return summary;
+        return sentences.Count == 0 ? null : string.Join(' ', sentences);
+    }
+
+    /// <summary>The scheduler's name, and its target where it has one: two targets may each have a scheduler of one name.</summary>
+    private static string FullName(SchedulerHeaderDto header)
+    {
+        return header.Target is { Length: > 0 } target ? header.SchedulerName + " (" + target + ")" : header.SchedulerName;
     }
 
     /// <summary>
@@ -544,13 +558,13 @@
 
     /// <summary>
     /// Makes <paramref name="schedulerKey" /> the scheduler the rest of the dashboard is about, and
-    /// opens its Dashboard page.
+    /// opens its Dashboard page. It is remembered as the picker's choice is, so that page reloads on it.
     /// </summary>
-    private Task SelectAsync(string schedulerKey)
+    private async Task SelectAsync(string schedulerKey)
     {
         Scheduler.ActiveSchedulerName = schedulerKey;
         DashboardLink.NavigateTo(Navigation, Options.Value, "");
-        return Task.CompletedTask;
+        await Script.SetPreference(SchedulerState.SchedulerCookieName, schedulerKey);
     }
 
     /// <summary>

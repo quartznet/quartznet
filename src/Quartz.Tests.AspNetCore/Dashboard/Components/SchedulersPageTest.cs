@@ -393,6 +393,21 @@ public class SchedulersPageTest
     }
 
     [Test]
+    public void TheLineDoesNotSayThatAllIsWellWhenNoSchedulerCouldTell()
+    {
+        GivenBuilt("a", "b");
+        foreach (string silent in new[] { "a", "b" })
+        {
+            A.CallTo(() => context.Api.QueryTriggers(silent, A<DashboardTriggerQuery>._, A<CancellationToken>._))
+                .Throws(new InvalidOperationException("down"));
+        }
+
+        IRenderedComponent<Schedulers> page = context.Render<Schedulers>();
+
+        Summary(page).Should().Be("2 did not answer.");
+    }
+
+    [Test]
     public void ATargetThatNeverAnswersHoldsUpOnlyItsOwnRow()
     {
         GivenBuilt("core", "reporting", "silent");
@@ -461,6 +476,8 @@ public class SchedulersPageTest
         AttentionCell(page, rowIndex: 1).QuerySelector("a")!.Click();
 
         page.WaitForAssertion(() => context.SchedulerState.ActiveSchedulerName.Should().Be("reporting"));
+        page.WaitForAssertion(() => context.Invoked("quartzDashboardPrefs.set").Should().ContainSingle()
+            .Which.Arguments.Should().Equal(SchedulerState.SchedulerCookieName, "reporting"));
         context.CurrentUri.Should().Be("http://localhost/quartz");
     }
 

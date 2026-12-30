@@ -4,7 +4,7 @@
 @* When a page last read what it shows, in the header's time zone, and beside it, while a refresh is
    failing, a mark that says the page is showing that earlier read rather than the scheduler's state now.
    The reason is in the title: a refresh raises no toast, and the page is still the one the reader was on.
-   A page that does not refresh on a timer passes OnRefresh, and gets a Refresh button here. *@
+   A page that reads only when asked to, or seldom on its own, passes OnRefresh, and gets a Refresh button here. *@
 <span class="qz-last-updated">
     @if (At is { } at)
     {
@@ -41,7 +41,7 @@
     public string? StaleReason { get; set; }
 
     /// <summary>
-    /// The page's read, for a page that reads only when asked to; the Refresh button is offered only with one.
+    /// The page's read, for a page that reads only when asked to, or seldom on its own; the Refresh button is offered only with one.
     /// </summary>
     [Parameter]
     public EventCallback OnRefresh { get; set; }
