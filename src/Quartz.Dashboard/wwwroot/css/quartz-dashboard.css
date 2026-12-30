@@ -5385,6 +5385,16 @@ a.qz-run-chart-bucket:hover {
     min-width: 8rem;
 }
 
+/* The box of a masked value and its button share the cell, and wrap before they widen the table. */
+.qz-job-data-replace {
+    flex-wrap: wrap;
+}
+
+.qz-job-data-edit .qz-job-data-replace .qz-job-data-value {
+    flex: 1 1 8rem;
+    width: auto;
+}
+
 /* Below 600 px each entry stacks inside its own block, the editor's and the read-only table's alike: the key and the
    value a row each at the block's full width, the type beside Remove, each field under its label (#4412). The header
    row is for the wide table and goes, and nothing scrolls sideways. */

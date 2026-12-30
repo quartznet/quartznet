@@ -6,8 +6,9 @@
        id="@Id"
        class="qz-input qz-search-filter"
        placeholder="@Placeholder"
-       value="@_value"
-       @oninput="OnInputAsync" />
+       @bind:get="_value"
+       @bind:set="OnInputAsync"
+       @bind:event="oninput" />
 
 @code {
     private string _value = string.Empty;
@@ -42,9 +43,9 @@
         }
     }
 
-    private async Task OnInputAsync(ChangeEventArgs args)
+    private async Task OnInputAsync(string? text)
     {
-        _value = args.Value?.ToString() ?? string.Empty;
+        _value = text ?? string.Empty;
 
         _debounceCts.Cancel();
         _debounceCts.Dispose();

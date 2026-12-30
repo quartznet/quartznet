@@ -103,8 +103,9 @@
                                                    aria-label="@("Key of entry " + ordinal)"
                                                    aria-invalid="@(reserved ? "true" : null)"
                                                    aria-describedby="@(reserved ? keyErrorId : null)"
-                                                   value="@entry.Key"
-                                                   @oninput="args => UpdateKey(index, args)" />
+                                                   @bind:get="entry.Key"
+                                                   @bind:set="text => UpdateKey(index, text)"
+                                                   @bind:event="oninput" />
                                             <FieldError Id="@keyErrorId" Message="@(reserved ? ReservedKeyText : null)" TestId="job-data-key-error" />
                                         }
                                     </td>
@@ -127,7 +128,7 @@
                                         }
                                     </td>
                                     <td class="qz-job-data-value-cell" data-label="Value" data-testid="@(hidden ? "job-data-masked" : null)">
-                                        <div class="@(entry.Masked ? "qz-flex qz-items-center qz-gap-sm" : null)">
+                                        <div class="@(entry.Masked ? "qz-flex qz-items-center qz-gap-sm qz-job-data-replace" : null)">
                                             @if (hidden)
                                             {
                                                 @MaskedValue
@@ -137,8 +138,10 @@
                                                 <input @ref="entry.ValueInput"
                                                        class="qz-input qz-job-data-value"
                                                        aria-label="@("Value of entry " + ordinal)"
-                                                       value="@entry.ValueText"
-                                                       @oninput="args => UpdateValue(index, args)" />
+                                                       placeholder="@(entry.Masked ? "Unchanged until you type" : null)"
+                                                       @bind:get="entry.ValueText"
+                                                       @bind:set="text => UpdateValue(index, text)"
+                                                       @bind:event="oninput" />
                                             }
                                             @if (entry.Masked)
                                             {
@@ -155,7 +158,8 @@
                                         </div>
                                     </td>
                                     <td class="qz-job-data-remove-cell">
-                                        <button type="button"
+                                        <button @ref="entry.RemoveButton"
+                                                type="button"
                                                 class="qz-button qz-button-danger"
                                                 aria-label="@("Remove entry " + ordinal + (entry.Key is { Length: > 0 } key ? ", " + key : string.Empty))"
                                                 @onclick="() => RemoveEntry(index)">
@@ -172,7 +176,7 @@
 
         @* Offered on an empty map too: a map with nothing in it is exactly the one an editor has to be able
            to add the first entry to. *@
-        <button type="button" class="qz-button qz-job-data-add" @onclick="AddEntry">Add entry</button>
+        <button @ref="_addButton" type="button" class="qz-button qz-job-data-add" @onclick="AddEntry">Add entry</button>
     }
 </div>
 
@@ -194,8 +198,10 @@
     private JobDataMap? _loadedFrom;
     private JobDataMask _mask = JobDataMask.None;
 
-    /// <summary>The entry whose value input, or whose button, takes the focus once it has been drawn.</summary>
-    private JobDataMapEntry? _focus;
+    private ElementReference _addButton;
+
+    /// <summary>What takes the focus once it has been drawn, asked then: before, it may not be on the page.</summary>
+    private Func<ElementReference>? _focus;
 
     [Parameter]
     public JobDataMap? DataMap { get; set; }
@@ -213,7 +219,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focus is not { } entry)
+        if (_focus is not { } focus)
         {
             return;
         }
@@ -221,7 +227,7 @@
         _focus = null;
         try
         {
-            await (entry.Replacing ? entry.ValueInput : entry.ReplaceButton).FocusAsync();
+            await focus().FocusAsync();
         }
         catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
         {
@@ -318,9 +324,9 @@
         return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
-    private void UpdateKey(int index, ChangeEventArgs args)
+    private void UpdateKey(int index, string? text)
     {
-        _entries[index].Key = args.Value?.ToString() ?? string.Empty;
+        _entries[index].Key = text ?? string.Empty;
         ApplyToDataMap();
     }
 
@@ -334,9 +340,9 @@
         ApplyToDataMap();
     }
 
-    private void UpdateValue(int index, ChangeEventArgs args)
+    private void UpdateValue(int index, string? text)
     {
-        _entries[index].ValueText = args.Value?.ToString() ?? string.Empty;
+        _entries[index].ValueText = text ?? string.Empty;
         _entries[index].Edited = true;
         ApplyToDataMap();
     }
@@ -347,7 +353,7 @@
     private void ToggleReplacing(JobDataMapEntry entry)
     {
         entry.Replacing = !entry.Replacing;
-        _focus = entry;
+        _focus = () => entry.Replacing ? entry.ValueInput : entry.ReplaceButton;
         if (entry.Replacing)
         {
             return;
@@ -379,6 +385,10 @@
         }
 
         _entries.RemoveAt(index);
+
+        // The button went with its entry: the next one's takes the focus, or Add entry after the last.
+        JobDataMapEntry? next = _entries.Skip(index).FirstOrDefault(entry => !entry.SetByQuartz);
+        _focus = () => next?.RemoveButton ?? _addButton;
         ApplyToDataMap();
     }
 
@@ -479,6 +489,8 @@
         public ElementReference ValueInput { get; set; }
 
         public ElementReference ReplaceButton { get; set; }
+
+        public ElementReference RemoveButton { get; set; }
 
         /// <summary>
         /// Whether the row's type or value was touched, so its text is what the map should now hold.

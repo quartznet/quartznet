@@ -148,6 +148,20 @@ public class DashboardScriptTest
         A.CallTo(() => runtime.InvokeAsync<IJSVoidResult>("quartzDashboardDialog.close", A<object?[]?>._)).MustHaveHappenedOnceExactly();
     }
 
+    /// <summary>
+    /// A box read on every key is bound. Beside a plain handler the server does not know what the box already holds, and
+    /// an answer to an earlier key writes the older text over the newer: letters go missing from what is typed, and
+    /// behind a mask nobody sees it.
+    /// </summary>
+    [Test]
+    public void ABoxReadOnEveryKeyIsBound()
+    {
+        SourceFiles(Path.Combine(ProjectDirectory(), "Components"))
+            .Where(static file => Regex.IsMatch(File.ReadAllText(file), @"@oninput\s*="))
+            .Select(static file => Path.GetFileName(file))
+            .Should().BeEmpty("@bind with @bind:event=\"oninput\" tells the server what the reader has typed so far");
+    }
+
     private static string ProjectDirectory()
     {
         return new FileInfo(HistoryPageTest.DashboardStylesheet()).Directory!.Parent!.Parent!.FullName;
