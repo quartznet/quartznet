@@ -4,6 +4,7 @@
 @using Microsoft.Extensions.Options
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
+@using Quartz.Util
 @inherits DashboardPage
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
@@ -196,7 +197,7 @@
         @if (_entry.Input is { } input)
         {
             <h2>Input</h2>
-            <pre class="qz-execution-log" data-testid="execution-input">@input</pre>
+            <pre class="qz-execution-log" data-testid="execution-input">@_mask.MaskInput(input)</pre>
         }
 
         <h2>Metrics</h2>
@@ -243,6 +244,9 @@
     private bool _historyUnavailable;
     private DashboardHistoryEntry? _entry;
 
+    /// <summary>What hides the masked properties of the input shown. Run again sends the input as it is.</summary>
+    private JobDataMask _mask = JobDataMask.None;
+
     private const string NotFoundTitle = "Execution not found";
 
     /// <summary>
@@ -281,6 +285,7 @@
 
     protected override void OnInitialized()
     {
+        _mask = JobDataMask.Create(Options.Value.MaskedJobDataKeys);
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
         Scheduler.OnDisplayChanged += OnDisplayChanged;
     }
