@@ -133,6 +133,18 @@ public static class SecuritySamples
         #endregion
     }
 
+    public static void MaskedKeys(WebApplicationBuilder builder)
+    {
+        #region sample_operations_security_masked_keys
+
+        string[] secrets = ["*password*", "*secret*", "*token*", "*connectionstring*"];
+
+        builder.Services.AddQuartzDashboard(options => options.MaskedJobDataKeys.AddRange(secrets));
+        builder.Services.AddQuartzHttpApi(options => options.MaskedJobDataKeys.AddRange(secrets));
+
+        #endregion
+    }
+
     public static void Origins(WebApplicationBuilder builder)
     {
         #region sample_operations_security_origins
