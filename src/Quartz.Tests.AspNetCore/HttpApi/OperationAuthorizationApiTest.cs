@@ -390,7 +390,9 @@ public sealed class OperationAuthorizationApiTest
             .UsingJobData("dbPassword", JobDataMask.MaskedText).Build();
         ITrigger maskedTrigger = TriggerBuilder.Create().WithIdentity("nightly", "reports").ForJob(job)
             .UsingJobData("dbPassword", JobDataMask.MaskedText).Build();
-        Dictionary<IJobDetail, IReadOnlyCollection<ITrigger>> batch = new() { [job] = [maskedTrigger] };
+        ITrigger trigger = TriggerBuilder.Create().WithIdentity("nightly", "reports").ForJob(job).Build();
+        Dictionary<IJobDetail, IReadOnlyCollection<ITrigger>> maskedJobs = new() { [maskedJob] = [trigger] };
+        Dictionary<IJobDetail, IReadOnlyCollection<ITrigger>> maskedTriggers = new() { [job] = [maskedTrigger] };
 
         using HttpClient client = ClientFor(role: null);
         await using HttpScheduler http = new(TestData.SchedulerName, client);
@@ -399,12 +401,14 @@ public sealed class OperationAuthorizationApiTest
             (SchedulerRoutes.AddJob, async () => await http.AddJob(maskedJob)),
             (SchedulerRoutes.TriggerJob, async () => await http.TriggerJob(job.Key, maskedJob.JobDataMap)),
             (SchedulerRoutes.ScheduleJob, async () => await http.ScheduleJob(maskedTrigger)),
-            (SchedulerRoutes.ScheduleJobs, async () => await http.ScheduleJobs(batch)),
+            (SchedulerRoutes.ScheduleJob, async () => await http.ScheduleJob(maskedJob, trigger)),
+            (SchedulerRoutes.ScheduleJobs, async () => await http.ScheduleJobs(maskedJobs)),
+            (SchedulerRoutes.ScheduleJobs, async () => await http.ScheduleJobs(maskedTriggers)),
             (SchedulerRoutes.RescheduleJob, async () => await http.RescheduleJob(maskedTrigger.Key, maskedTrigger)),
             (SchedulerRoutes.UpdateTriggerDetails, async () => await http.UpdateTriggerDetails(maskedTrigger.Key, new TriggerDetailsUpdate().WithJobDataMap(maskedTrigger.JobDataMap))),
         ];
 
-        writes.Select(write => write.Route).Should().Equal(SchedulerRoutes.JobDataWriters, "each route that carries job data needs the guard");
+        writes.Select(write => write.Route).Distinct().Should().Equal(SchedulerRoutes.JobDataWriters, "each route that carries job data needs the guard");
         foreach ((WireRoute route, Func<Task> write) in writes)
         {
             (await write.Should().ThrowAsync<SchedulerException>("{0} carries job data", route.Name)).WithMessage("*'dbPassword'*stands for a value that was hidden*");

@@ -138,6 +138,21 @@ public sealed class JobDataMapEditorTest
     }
 
     [Test]
+    public void ATypeChosenAfterReplaceWithNothingTypedKeepsTheValue()
+    {
+        JobDataMap map = Map();
+        IRenderedComponent<JobDataMapEditor> editor = Render(map, readOnly: false);
+
+        editor.Find("[data-testid=job-data-replace]").Click();
+        editor.WaitForElement("select[aria-label='Type of entry 1']").Change("int");
+        map["DbPassword"].Should().Be(Secret, "the reader has not said what to put in its place");
+
+        editor.Find("input[aria-label='Value of entry 1']").Input("42");
+
+        editor.WaitForAssertion(() => map["DbPassword"].Should().Be(42));
+    }
+
+    [Test]
     public void KeepCurrentPutsTheStoredValueBack()
     {
         JobDataMap map = Map();

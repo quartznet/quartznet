@@ -45,8 +45,8 @@ public static class DashboardAgentConfigurationExtensions
     /// <remarks>
     /// <para>
     /// Reads <c>Quartz:DashboardAgent</c> — <c>Endpoint</c>, <c>Token</c>, <c>Target</c>, <c>ReadOnly</c>,
-    /// <c>MaxAccess</c>, <c>HeartbeatInterval</c>, <c>MaxConcurrentOperations</c> and <c>MaxPageSize</c>
-    /// — from the <c>IConfiguration</c> in the container, or a named scheduler's own
+    /// <c>MaxAccess</c>, <c>MaskedJobDataKeys</c>, <c>HeartbeatInterval</c>, <c>MaxConcurrentOperations</c> and
+    /// <c>MaxPageSize</c> — from the <c>IConfiguration</c> in the container, or a named scheduler's own
     /// <c>Quartz:Schedulers:{name}:DashboardAgent</c> when it has one. An Aspire AppHost's
     /// <c>WithReference(dashboard)</c> writes exactly those keys as environment variables.
     /// </para>

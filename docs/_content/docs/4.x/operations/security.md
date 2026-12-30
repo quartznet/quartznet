@@ -293,6 +293,7 @@ If you move `RescheduleJob`, `UpdateTriggerDetails` or another operation that wr
 These are never hidden:
 
 - Exception messages, log lines and run summaries
+- The entries of a dictionary in the job data, unless the key of the dictionary itself matches
 - The scheduler context
 - Keys that match no pattern, and the keys of Quartz itself, which start with `QRTZ_`
 

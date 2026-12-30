@@ -144,8 +144,10 @@ public sealed class SystemTextJsonJobInputSerializer : IJobInputSerializer
         }
         catch (Exception e) when (e is Quartz.JsonSerializationException or System.Text.Json.JsonException)
         {
-            throw new Quartz.JsonSerializationException(
-                $"Could not read a job input of type {typeof(TInput)} from JSON: {payload}", e);
+            // Where it stopped and not what it read: the message is recorded with the run, for whoever may see the
+            // history, and an input can hold a secret (#4321).
+            string where = e is System.Text.Json.JsonException { Path: { Length: > 0 } path } ? $", at {path}" : string.Empty;
+            throw new Quartz.JsonSerializationException($"Could not read a job input of type {typeof(TInput)} from JSON{where}", e);
         }
     }
 

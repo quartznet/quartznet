@@ -244,9 +244,6 @@ internal sealed class JobDataMask
     /// The first key of <paramref name="map" /> that has the mask for its value, or <see langword="null" />: whoever
     /// was given a map masked and sends it back would have the mask stored in the value's place.
     /// </summary>
-    /// <remarks>
-    /// A typed input counts when the mask is anywhere in it.
-    /// </remarks>
     internal string? FindMaskedText(JobDataMap? map)
     {
         if (IsEmpty || map is null)
@@ -256,14 +253,9 @@ internal sealed class JobDataMask
 
         foreach (KeyValuePair<string, object?> entry in map)
         {
-            if (entry.Value is not string value)
-            {
-                continue;
-            }
-
             bool sentBack = string.Equals(entry.Key, SchedulerConstants.JobInput, StringComparison.Ordinal)
-                ? value.Contains(MaskedText, StringComparison.Ordinal)
-                : string.Equals(value, MaskedText, StringComparison.Ordinal) && IsMasked(entry.Key);
+                ? InputHoldsMask(entry.Value)
+                : entry.Value is MaskedText && IsMasked(entry.Key);
             if (sentBack)
             {
                 return entry.Key;
@@ -271,6 +263,45 @@ internal sealed class JobDataMask
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether a typed input has the mask where <see cref="MaskInput" /> puts it, however its JSON spells the dots.
+    /// </summary>
+    private bool InputHoldsMask(object? input)
+    {
+        switch (input)
+        {
+            // Sent as a JSON object rather than as its text, which is how a map reads one.
+            case Dictionary<string, string> members:
+                return members.Any(member => string.Equals(member.Value, MaskedText, StringComparison.Ordinal) && Matches(member.Key));
+
+            case string text:
+                try
+                {
+                    using JsonDocument document = JsonDocument.Parse(text);
+                    return HoldsMask(document.RootElement);
+                }
+                catch (JsonException)
+                {
+                    return string.Equals(text, MaskedText, StringComparison.Ordinal);
+                }
+
+            default:
+                return false;
+        }
+    }
+
+    private bool HoldsMask(JsonElement element)
+    {
+        return element.ValueKind switch
+        {
+            JsonValueKind.Object => element.EnumerateObject().Any(property => Matches(property.Name)
+                ? property.Value.ValueKind == JsonValueKind.String && property.Value.ValueEquals(MaskedText)
+                : HoldsMask(property.Value)),
+            JsonValueKind.Array => element.EnumerateArray().Any(HoldsMask),
+            _ => false
+        };
     }
 
     private bool Matches(string name)

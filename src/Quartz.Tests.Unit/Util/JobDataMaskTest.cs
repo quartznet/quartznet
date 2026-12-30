@@ -100,13 +100,26 @@ public class JobDataMaskTest
     [TestCase("DbPassword", null, false)]
     [TestCase("user", "••••••", false)]
     [TestCase(SchedulerConstants.JobInput, """{"password":"••••••"}""", true)]
+    [TestCase(SchedulerConstants.JobInput, """{"db":[{"password":"\u2022\u2022\u2022\u2022\u2022\u2022"}]}""", true)]
     [TestCase(SchedulerConstants.JobInput, """{"password":"x"}""", false)]
+    [TestCase(SchedulerConstants.JobInput, """{"note":"••••••"}""", false)]
+    [TestCase(SchedulerConstants.JobInput, "••••••", true)]
+    [TestCase(SchedulerConstants.JobInput, "password=x", false)]
     public void AMaskSentBackIsFoundWhereItWasGiven(string key, string value, bool found)
     {
         JobDataMap map = new() { ["region"] = "eu", [key] = value };
 
         JobDataMask.Create(["*password*"]).FindMaskedText(map).Should().Be(found ? key : null);
         JobDataMask.None.FindMaskedText(map).Should().BeNull("a surface that hides nothing gave no mask");
+    }
+
+    [TestCase("password", true)]
+    [TestCase("note", false)]
+    public void AMaskSentBackInAnInputWrittenAsAnObjectIsFound(string member, bool found)
+    {
+        JobDataMap map = new() { [SchedulerConstants.JobInput] = new Dictionary<string, string> { [member] = JobDataMask.MaskedText } };
+
+        JobDataMask.Create(["*password*"]).FindMaskedText(map).Should().Be(found ? SchedulerConstants.JobInput : null);
     }
 
     [Test]

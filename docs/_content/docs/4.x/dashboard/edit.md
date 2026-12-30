@@ -61,7 +61,7 @@ Only what you change is saved. When the scheduler refuses a value, the form stay
 
 The value of a [masked key](index.md#before-production) is hidden, and its key cannot be renamed (4.11 and later):
 
-- **Replace** opens an empty input for a new value. The stored value stays until you type or change the type.
+- **Replace** opens an empty input for a new value. The stored value and its type stay until you type.
 - **Keep current** drops what you typed and keeps the stored value.
 - **Remove** removes the entry, as for any other.
 

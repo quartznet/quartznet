@@ -326,8 +326,11 @@
 
     private void UpdateType(int index, ChangeEventArgs args)
     {
-        _entries[index].ValueType = args.Value?.ToString() ?? "string";
-        _entries[index].Edited = true;
+        JobDataMapEntry entry = _entries[index];
+        entry.ValueType = args.Value?.ToString() ?? "string";
+
+        // The value under a mask is not in the input, so a type alone would write an empty one over it.
+        entry.Edited |= !entry.Masked;
         ApplyToDataMap();
     }
 
@@ -339,7 +342,7 @@
     }
 
     /// <remarks>
-    /// Opening the input changes nothing: the entry is edited once it is typed into, or its type is changed.
+    /// Opening the input changes nothing: the entry is edited once it is typed into.
     /// </remarks>
     private void ToggleReplacing(JobDataMapEntry entry)
     {

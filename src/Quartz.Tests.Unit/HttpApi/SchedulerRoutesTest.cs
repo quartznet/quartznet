@@ -179,8 +179,8 @@ public class SchedulerRoutesTest
     }
 
     /// <summary>
-    /// Who gets the mask can never write it back: every request that carries job data needs the level that reads the
-    /// real value (#4321).
+    /// Whoever may write job data reads its real values: every request that carries some needs the level that does,
+    /// unless a role is given the operation (#4321).
     /// </summary>
     [Test]
     public void EveryRouteThatWritesJobDataIsAnAdministrators()
