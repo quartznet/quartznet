@@ -219,7 +219,7 @@ public class BrandMarkTest
 
     private static string ThemeBlock(string css, string theme)
     {
-        Match block = Regex.Match(css, @"\.qz-dashboard\[data-theme=""" + theme + @"""\] \{([^{}]*)\}");
+        Match block = Regex.Match(css, @"\.qz-dashboard\[data-theme=""" + theme + @"""\]:where\(:not\(\.qz-dashboard \*\)\) \{([^{}]*)\}");
         block.Success.Should().BeTrue($"the stylesheet has the explicit {theme} theme");
         return block.Groups[1].Value;
     }

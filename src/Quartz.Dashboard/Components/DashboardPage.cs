@@ -42,10 +42,11 @@ namespace Quartz.Dashboard.Components;
 /// whoever is admitted next.
 /// </para>
 /// <para>
-/// The layout there is the application's, which has neither the scheduler picker nor the toasts of the dashboard's own.
-/// So the gate selects the default scheduler before it draws a page that shows one, says so instead of that page where
-/// there is none, and draws what an action did above the page. While the schedulers are listed, a heading and a spinner
-/// stand in the page's place (<see cref="SchedulersLoading" />). A page that needs none is drawn while they are.
+/// The layout there is the application's, which has neither the scheduler picker nor the toasts of the dashboard's own,
+/// nor the element its stylesheet applies in. So the gate draws that element around the page, selects the default
+/// scheduler before it draws a page that shows one, says so instead of that page where there is none, and draws what an
+/// action did above the page. While the schedulers are listed, a heading and a spinner stand in the page's place
+/// (<see cref="SchedulersLoading" />). A page that needs none is drawn while they are.
 /// </para>
 /// <para>
 /// The dashboard's own router (<see cref="Routes" />) asks before it draws anything, so its pages are the page at once.
@@ -56,7 +57,14 @@ namespace Quartz.Dashboard.Components;
 /// </remarks>
 public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDisposable
 {
+    /// <summary>
+    /// The key the display preferences cross from an application's prerender into its circuit under. Not the one of the
+    /// dashboard's own layout, which an application can draw its pages in: a key is written once in a document.
+    /// </summary>
+    internal const string DisplayPreferencesStateKey = "Quartz.Dashboard.Page.DisplayPreferences";
+
     private PageGate? _gate;
+    private PersistingComponentStateSubscription _persistingSubscription;
     private Dictionary<string, object?> _parameters = [];
     private bool _rendered;
     private bool _disposed;
@@ -98,6 +106,9 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
     [Inject]
     private IQuartzApiClient ApiClient { get; set; } = null!;
 
+    [Inject]
+    private PersistentComponentState ApplicationState { get; set; } = null!;
+
     /// <summary>The dashboard's own router, or <see langword="null" /> in an application's.</summary>
     [CascadingParameter]
     private Routes? DashboardRoutes { get; set; }
@@ -118,7 +129,10 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
     /// </summary>
     private protected virtual bool NeedsScheduler => true;
 
-    /// <summary>The page for a visitor who may open it, <see cref="PageNotAuthorized" /> for one who may not.</summary>
+    /// <summary>
+    /// The page for a visitor who may open it, <see cref="PageNotAuthorized" /> for one who may not, in the element that
+    /// gives either the dashboard's look.
+    /// </summary>
     private protected RenderFragment Gate => builder =>
     {
         if (_gate?.Current is not { } admission)
@@ -128,26 +142,32 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
             return;
         }
 
-        if (!admission.Admitted)
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "qz-dashboard qz-embedded");
+        builder.AddAttribute(2, "data-theme", SchedulerState.SelectedTheme);
+        if (admission.Admitted)
+        {
+            // Above the page and no part of it: what an action did is said until it goes by itself.
+            builder.OpenComponent<ToastHost>(3);
+            builder.CloseComponent();
+
+            builder.OpenComponent<CascadingValue<DashboardPage>>(4);
+            builder.SetKey(admission.Visitor);
+            builder.AddComponentParameter(5, nameof(CascadingValue<>.Value), this);
+            builder.AddComponentParameter(6, nameof(CascadingValue<>.IsFixed), true);
+            builder.AddComponentParameter(7, nameof(CascadingValue<>.ChildContent), (RenderFragment) (content => InPlaceOfThePage(content, admission.Visitor)));
+            builder.CloseComponent();
+        }
+        else
         {
             _drawnFor = null;
             _waitingFocus = null;
-            builder.OpenComponent<PageNotAuthorized>(0);
-            builder.AddComponentParameter(1, nameof(PageNotAuthorized.TakesFocus), _gate.TookPageAway);
+            builder.OpenComponent<PageNotAuthorized>(8);
+            builder.AddComponentParameter(9, nameof(PageNotAuthorized.TakesFocus), _gate.TookPageAway);
             builder.CloseComponent();
-            return;
         }
 
-        // Above the page and no part of it: what an action did is said until it goes by itself.
-        builder.OpenComponent<ToastHost>(2);
-        builder.CloseComponent();
-
-        builder.OpenComponent<CascadingValue<DashboardPage>>(3);
-        builder.SetKey(admission.Visitor);
-        builder.AddComponentParameter(4, nameof(CascadingValue<>.Value), this);
-        builder.AddComponentParameter(5, nameof(CascadingValue<>.IsFixed), true);
-        builder.AddComponentParameter(6, nameof(CascadingValue<>.ChildContent), (RenderFragment) (content => InPlaceOfThePage(content, admission.Visitor)));
-        builder.CloseComponent();
+        builder.CloseElement();
     };
 
     /// <summary>
@@ -219,6 +239,14 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
         _parameters = own;
         if (_gate is null)
         {
+            // The prerender had the cookies of its request. A circuit may have no request to read them from, and would
+            // draw the page again in another theme.
+            if (ApplicationState.TryTakeFromJson(DisplayPreferencesStateKey, out DisplayPreferences? prerendered) && prerendered is not null)
+            {
+                SchedulerState.Apply(prerendered);
+            }
+
+            _persistingSubscription = ApplicationState.RegisterOnPersisting(PersistDisplayPreferences);
             _gate = new PageGate(PageAuthorization, SchedulerState, ToastService, InvokeAsync, Draw, DispatchExceptionAsync);
             if (NeedsScheduler)
             {
@@ -230,6 +258,12 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
 
         // A prerender waits for this, and so has the page rather than the spinner.
         await _search;
+    }
+
+    private Task PersistDisplayPreferences()
+    {
+        ApplicationState.PersistAsJson(DisplayPreferencesStateKey, SchedulerState.DisplayPreferences);
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -366,6 +400,7 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
         if (_gate is not null)
         {
             _gate.Dispose();
+            _persistingSubscription.Dispose();
             SchedulerState.OnSchedulerChanged -= OnSchedulerSelected;
         }
 

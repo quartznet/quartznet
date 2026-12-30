@@ -59,9 +59,14 @@ visitor's ends by being disposed.
 - **What a page does on its own waits while the browser is gone.** `AutoRefresh` skips its ticks, and a page with a
   stream asks `StillAdmitted` before it shows an event.
 
-The application's layout has neither the scheduler picker nor the toast host of `DashboardLayout`, so **the gate does
-their work, not the pages**:
+The application's layout has neither the scheduler picker nor the toast host of `DashboardLayout`, nor its
+`.qz-dashboard` element, so **the gate does their work, not the pages**:
 
+- **It draws `.qz-dashboard.qz-embedded` around all it draws**, in the visitor's theme: the stylesheet's tokens are set
+  there and nowhere else. `.qz-embedded` takes back the height of the window. Inside a `.qz-dashboard` that the
+  application draws itself it sets nothing, so a rule for the element itself takes `:where(:not(.qz-dashboard *))`.
+- **It carries the display preferences from the prerender into the circuit**, which may have no request to read the
+  cookies from.
 - **It selects the default scheduler** of those the visitor may see, when nothing is selected. An answer for a visitor who
   has changed, or for a gate that is disposed, is dropped. Until a page is drawn for this visitor, it raises no
   `OnSchedulerChanged`: what listens then is the page of the visitor before.

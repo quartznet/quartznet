@@ -186,6 +186,10 @@ public static class QuartzDashboardEndpointRouteBuilderExtensions
     /// once the circuit starts.
     /// </para>
     /// <para>
+    /// The pages are drawn in the host's own document, so that document has to link their stylesheet,
+    /// <c>_content/Quartz.Dashboard/css/quartz-dashboard.css</c>.
+    /// </para>
+    /// <para>
     /// That router opens a page without a request, so each page asks what its endpoint is held to before it starts:
     /// <see cref="QuartzDashboardOptions.AuthorizationPolicy" />, <c>RequireAuthorization()</c> on what comes back, or the
     /// host's fallback policy. It asks again when the visitor of the circuit changes.
