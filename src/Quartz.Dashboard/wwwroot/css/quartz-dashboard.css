@@ -5051,6 +5051,12 @@ a.qz-run-chart-bucket:hover {
     font-variant-numeric: tabular-nums;
 }
 
+/* What folds under the line stands together at its end. */
+.qz-figures-toggles {
+    display: flex;
+    gap: var(--qz-space-xs);
+}
+
 /* A line's own control is as tall as the line, not as a page's button: the listing starts four pixels sooner. */
 .qz-figures-toggle {
     min-height: 28px;
@@ -5072,6 +5078,11 @@ a.qz-run-chart-bucket:hover {
 
 .qz-history-chart > p {
     margin: 0;
+}
+
+/* A scheduler's name says which row it is: it takes two lines at most, and the table scrolls inside its card sooner. */
+.qz-schedulers-table td.qz-col-scheduler {
+    min-width: 12rem;
 }
 
 /* The ranking of jobs, under the chart or in its place: its title and the choice of order on one line, which wraps

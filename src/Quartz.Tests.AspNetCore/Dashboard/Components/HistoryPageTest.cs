@@ -1454,10 +1454,25 @@ public class HistoryPageTest
         // The statistics count runs by result and know no items, so the chart would count runs the listing leaves out.
         A.CallTo(() => context.Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
             .MustNotHaveHappened();
-        page.Find("[data-testid=history-items-statistics-note]").TextContent.Should().Contain("over the rows on this page");
         page.FindAll("[data-testid=history-window-stats]").Should().BeEmpty();
         page.Find("#history-items-filter").GetAttribute("value").Should().Be("failed");
         page.Markup.Should().Contain("With failed items", "the summary names the filter");
+    }
+
+    [TestCase("items=failed", "items")]
+    [TestCase("origin=manual", "origin")]
+    [TestCase("exceptionType=System.InvalidOperationException", "exception type")]
+    [TestCase("origin=manual&items=failed", "origin or items")]
+    public void AFilterThatRunsCannotBeCountedByIsNamedWhereTheChartWouldBe(string query, string named)
+    {
+        GivenHistory(Run(JobRunResult.Failed));
+        context.Navigate("/quartz/history?" + query);
+
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=history-uncounted-filters-note]").TextContent.Should().Be(
+            $"Runs cannot be counted by {named}, so there is no chart and no ranking of jobs, and the figures are over the rows on this page."));
+        page.FindAll("[data-testid=history-chart-toggle], [data-testid=history-jobs-toggle]").Should().BeEmpty();
     }
 
     [Test]

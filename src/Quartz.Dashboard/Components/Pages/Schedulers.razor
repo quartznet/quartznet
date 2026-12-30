@@ -46,7 +46,7 @@
 
     @* Scrolls inside its own box when its ten columns are wider than the page, never the page sideways. *@
     <div class="qz-table-scroll" data-qz-main="@(!_isLoading)">
-    <table class="qz-table">
+    <table class="qz-table qz-schedulers-table">
         <thead>
             <tr>
                 <th>Target</th>
@@ -85,7 +85,7 @@
 
                             <div class="qz-muted" style="font-size: var(--qz-font-size-xs);">@Reached(row.Header)</div>
                         </td>
-                        <td>
+                        <td class="qz-col-scheduler">
                             @if (row.Header.IsCreated)
                             {
                                 <a href="@DashboardHref" @onclick="() => SelectAsync(row.Header.Key)" @onclick:preventDefault>@row.Header.SchedulerName</a>
@@ -112,7 +112,7 @@
 
                             @if (row.Header.LastSeenUtc is { } lastSeen)
                             {
-                                <div class="qz-muted" style="font-size: var(--qz-font-size-xs);">last seen @Scheduler.FormatInSelectedTimeZone(lastSeen)</div>
+                                <div class="qz-muted" style="font-size: var(--qz-font-size-xs);" title="@Scheduler.FormatInSelectedTimeZone(lastSeen)" data-testid="fleet-last-seen">last seen @DisplayValueHelper.FormatSince(lastSeen, Clock.GetUtcNow())</div>
                             }
 
                             @if (!string.IsNullOrWhiteSpace(row.Error))

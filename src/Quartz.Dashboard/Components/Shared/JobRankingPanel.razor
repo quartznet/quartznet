@@ -65,9 +65,9 @@
                             <td class="qz-col-key"><a href="@HistoryOf(job.Job)">@DisplayValueHelper.FormatKey(job.Job.Group, job.Job.Name)</a></td>
                             <td>@Count(job.RunCount)</td>
                             <td>@Count(job.FailedCount)</td>
-                            <td>@DisplayValueHelper.FormatDuration(job.AverageDuration)</td>
-                            <td>@DisplayValueHelper.FormatDuration(job.MaxDuration)</td>
-                            <td>@DisplayValueHelper.FormatDuration(job.TotalDuration)</td>
+                            <td>@DisplayValueHelper.FormatInTwoUnits(job.AverageDuration)</td>
+                            <td>@DisplayValueHelper.FormatInTwoUnits(job.MaxDuration)</td>
+                            <td>@DisplayValueHelper.FormatInTwoUnits(job.TotalDuration)</td>
                         </tr>
                     }
                 </tbody>

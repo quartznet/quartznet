@@ -250,26 +250,28 @@
                     <span class="qz-figures-scope" data-testid="history-figures-scope">@FiguresScope(WindowScope(_appliedWindow))</span>
                     <span class="qz-figures-scope" data-testid="history-statistics-read-at">read @Scheduler.FormatInSelectedTimeZone(_statisticsAnsweredAt, "HH:mm:ss")</span>
                 </p>
-                <button type="button"
-                        class="qz-button qz-button-ghost qz-figures-toggle"
-                        data-testid="history-chart-toggle"
-                        aria-expanded="@(Scheduler.HistoryChartOpen ? "true" : "false")"
-                        aria-controls="history-chart"
-                        @onclick="ToggleChartAsync">
-                    <DashboardIcon Name="chart-column" />
-                    <span>Chart</span>
-                    <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
-                </button>
-                <button type="button"
-                        class="qz-button qz-button-ghost qz-figures-toggle"
-                        data-testid="history-jobs-toggle"
-                        aria-expanded="@(Scheduler.HistoryJobsOpen ? "true" : "false")"
-                        aria-controls="history-jobs"
-                        @onclick="ToggleJobsAsync">
-                    <DashboardIcon Name="package" />
-                    <span>By job</span>
-                    <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
-                </button>
+                <div class="qz-figures-toggles">
+                    <button type="button"
+                            class="qz-button qz-button-ghost qz-figures-toggle"
+                            data-testid="history-chart-toggle"
+                            aria-expanded="@(Scheduler.HistoryChartOpen ? "true" : "false")"
+                            aria-controls="history-chart"
+                            @onclick="ToggleChartAsync">
+                        <DashboardIcon Name="chart-column" />
+                        <span>Chart</span>
+                        <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
+                    </button>
+                    <button type="button"
+                            class="qz-button qz-button-ghost qz-figures-toggle"
+                            data-testid="history-jobs-toggle"
+                            aria-expanded="@(Scheduler.HistoryJobsOpen ? "true" : "false")"
+                            aria-controls="history-jobs"
+                            @onclick="ToggleJobsAsync">
+                        <DashboardIcon Name="package" />
+                        <span>By job</span>
+                        <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
+                    </button>
+                </div>
             </div>
             @* Kept in the page while closed, so the button always names what it opens, and empty, so nothing is drawn. *@
             <div class="qz-history-chart" id="history-chart" hidden="@(!Scheduler.HistoryChartOpen)">
@@ -301,9 +303,9 @@
                     <span class="qz-figures-scope" data-testid="history-figures-scope">@FiguresScope("the rows on this page")</span>
                 </p>
             </div>
-            @if (HasItemsFilter)
+            @if (UncountedFilters() is { Length: > 0 } uncounted)
             {
-                <p class="qz-muted" data-testid="history-items-statistics-note">The chart counts runs by result, not by their items, so with the Items filter the figures are over the rows on this page.</p>
+                <p class="qz-muted" data-testid="history-uncounted-filters-note">Runs cannot be counted by @uncounted, so there is no chart and no ranking of jobs, and the figures are over the rows on this page.</p>
             }
         }
 
@@ -1111,6 +1113,16 @@
     }
 
     /// <summary>
+    /// The applied filters the run statistics do not know, as a sentence names them; empty when they know every one.
+    /// </summary>
+    private string UncountedFilters() => string.Join(" or ", new[]
+    {
+        HasOriginFilter ? "origin" : null,
+        HasExceptionTypeFilter ? "exception type" : null,
+        HasItemsFilter ? "items" : null
+    }.Where(static name => name is not null));
+
+    /// <summary>
     /// Reads the chart's statistics when the scheduler, a filter or the window changed, or when the last
     /// read is <see cref="StatisticsRefreshInterval" /> old, and keeps the last ones otherwise.
     /// </summary>
@@ -1121,10 +1133,9 @@
     /// </remarks>
     private async Task LoadStatisticsAsync(string schedulerName, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // The run statistics count the listing's filters, and they know no origin, exception type or items:
-        // with one applied the cards fall back to the rows on the page, as they do for a source that
-        // cannot count at all. The key is cleared, so clearing the filter reads them again at once.
-        if (HasOriginFilter || HasExceptionTypeFilter || HasItemsFilter)
+        // With a filter the run statistics do not know, the figures fall back to the rows on the page, as they do
+        // for a source that cannot count at all. The key is cleared, so clearing the filter reads them again at once.
+        if (UncountedFilters().Length > 0)
         {
             _statistics = null;
             _statisticsKey = null;
@@ -1884,7 +1895,7 @@
             return "—";
         }
 
-        return delay < TimeSpan.FromSeconds(1) ? string.Empty : DisplayValueHelper.FormatLateness(delay);
+        return delay < TimeSpan.FromSeconds(1) ? string.Empty : DisplayValueHelper.FormatInTwoUnits(delay);
     }
 
     /// <summary>

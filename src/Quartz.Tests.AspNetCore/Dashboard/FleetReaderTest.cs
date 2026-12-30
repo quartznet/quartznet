@@ -19,6 +19,8 @@
 
 #endregion
 
+using System.Threading.Channels;
+
 using Microsoft.Extensions.Time.Testing;
 
 using Quartz.Dashboard.Services;
@@ -73,29 +75,30 @@ public class FleetReaderTest
     [Test]
     public async Task NoMoreThanEightAreReadAtOnce()
     {
-        List<TaskCompletionSource<int>> asked = [];
+        // A channel, because nothing here is a component's dispatcher: slots freed together are taken on several threads.
+        Channel<TaskCompletionSource<int>> asked = Channel.CreateUnbounded<TaskCompletionSource<int>>();
 
         Task reading = FleetReader.ReadEach(
             Headers(20),
             (_, _) =>
             {
                 TaskCompletionSource<int> one = new();
-                asked.Add(one);
+                asked.Writer.TryWrite(one);
                 return one.Task;
             },
             _ => { },
             clock);
 
-        asked.Should().HaveCount(FleetReader.AtOnce);
+        asked.Reader.Count.Should().Be(FleetReader.AtOnce);
 
         for (int i = 0; i < 20; i++)
         {
-            await Eventually.Until(() => asked.Count > i);
-            asked[i].SetResult(i);
+            TaskCompletionSource<int> one = await asked.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            one.SetResult(i);
         }
 
         await reading.WaitAsync(TimeSpan.FromSeconds(10));
-        asked.Should().HaveCount(20);
+        asked.Reader.Count.Should().Be(0, "each of the twenty was asked once");
     }
 
     [Test]

@@ -325,6 +325,18 @@ public class SchedulersPageTest
     }
 
     [Test]
+    public void AnAgentWasLastSeenSoLongAgoAndTheTitleSaysWhen()
+    {
+        GivenSchedulers(TestData.Dashboard.SchedulerHeader(target: "worker") with { LastSeenUtc = context.Clock.GetUtcNow().AddMinutes(-3) });
+
+        IRenderedComponent<Schedulers> page = context.Render<Schedulers>();
+
+        IElement lastSeen = page.Find("[data-testid=fleet-last-seen]");
+        lastSeen.TextContent.Should().Be("last seen 3m ago");
+        lastSeen.GetAttribute("title").Should().StartWith("2026-10-05 14:20:00");
+    }
+
+    [Test]
     public void TheLineCountsTheSchedulersThatNeedAttention()
     {
         GivenBuilt("a", "b", "c", "d");

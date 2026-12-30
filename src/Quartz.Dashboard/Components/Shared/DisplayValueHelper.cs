@@ -135,8 +135,8 @@ internal static class DisplayValueHelper
     }
 
     /// <summary>
-    /// How late a run started, written as the dashboard's other durations are, a number, a space and its unit:
-    /// seconds under a minute, as <see cref="FormatDuration" /> writes them, then the two largest whole units,
+    /// How late a run started or how long a job ran in all, written as the dashboard's other durations are, a number, a
+    /// space and its unit: seconds under a minute, as <see cref="FormatDuration" /> writes them, then the two largest whole units,
     /// <c>4 min 12 s</c>, <c>2 h 5 min</c>, <c>3 d 4 h</c>.
     /// </summary>
     /// <remarks>
@@ -149,21 +149,21 @@ internal static class DisplayValueHelper
     /// its two parts and never between a number and its unit.
     /// </para>
     /// </remarks>
-    public static string FormatLateness(TimeSpan delay)
+    public static string FormatInTwoUnits(TimeSpan duration)
     {
-        if (delay < TimeSpan.FromMinutes(1))
+        if (duration < TimeSpan.FromMinutes(1))
         {
-            return FormatDuration(delay).Replace(' ', NoBreakSpace);
+            return FormatDuration(duration).Replace(' ', NoBreakSpace);
         }
 
-        if (delay < TimeSpan.FromHours(1))
+        if (duration < TimeSpan.FromHours(1))
         {
-            return Units(delay.Minutes, "min", delay.Seconds, "s");
+            return Units(duration.Minutes, "min", duration.Seconds, "s");
         }
 
-        return delay < TimeSpan.FromDays(1)
-            ? Units(delay.Hours, "h", delay.Minutes, "min")
-            : Units((int) delay.TotalDays, "d", delay.Hours, "h");
+        return duration < TimeSpan.FromDays(1)
+            ? Units(duration.Hours, "h", duration.Minutes, "min")
+            : Units((int) duration.TotalDays, "d", duration.Hours, "h");
 
         static string Units(int first, string firstUnit, int second, string secondUnit) =>
             first.ToString(CultureInfo.InvariantCulture) + NoBreakSpace + firstUnit + " "
@@ -171,13 +171,13 @@ internal static class DisplayValueHelper
     }
 
     /// <summary>
-    /// A window a job must have succeeded within (#4502), in the words <see cref="FormatLateness" /> uses, with a zero
+    /// A window a job must have succeeded within (#4502), in the words <see cref="FormatInTwoUnits" /> uses, with a zero
     /// second part left out: <c>1 min</c>, <c>1 min 30 s</c>, <c>26 h</c>, <c>1 h 30 min</c>, and days from two days up,
     /// <c>3 d 4 h</c>.
     /// </summary>
     /// <remarks>
     /// Hours up to two days, because a window is chosen as a schedule plus slack, and <c>26 h</c> is how one is said
-    /// and configured. Each number is joined to its unit by a no-break space, as <see cref="FormatLateness" /> joins it.
+    /// and configured. Each number is joined to its unit by a no-break space, as <see cref="FormatInTwoUnits" /> joins it.
     /// </remarks>
     public static string FormatWindow(TimeSpan window)
     {
