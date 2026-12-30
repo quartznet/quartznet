@@ -316,11 +316,13 @@ public partial class Timeline : DashboardPage
             panOffset = TimeSpan.Zero;
         }
 
-        // A new address reaches the page as new parameters, which apply it
+        // Applied before the address comes back, because the next change is built from what is applied
+        State.ApplyNavigation(window, groupFilter, page, pageSize, panOffset);
+
+        // A new address reaches the page as new parameters, which read the runs
         string address = BuildTimelineAddress(window, groupFilter, page, pageSize, panOffset);
         if (!_address.Replace(Navigation, Options.Value, address))
         {
-            State.ApplyNavigation(window, groupFilter, page, pageSize, panOffset);
             await LoadTimelineAsync().ConfigureAwait(true);
             StateHasChanged();
         }

@@ -1728,6 +1728,40 @@ public class HistoryPageTest
             .MustNotHaveHappened();
     }
 
+    /// <summary>
+    /// The second choice is made while the address of the first is under way, and adds to it: the address, the boxes and
+    /// the runs have both.
+    /// </summary>
+    [Test]
+    public async Task ASecondChoiceBeforeTheAddressOfTheFirstComesBackKeepsTheFirst()
+    {
+        context.Dispose();
+        context = DashboardComponentContext.OnALateBrowser("/quartz/history", out LateNavigationManager browser);
+        GivenHistory(Run(JobRunResult.Failed));
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find("#history-result-failed").Change(true);
+        page.Find("#history-result-cancelled").Change(true);
+        page.Find("#history-job-filter").Change("nightly");
+        page.Find(".qz-filter-apply").Click();
+        browser.Navigations.Should().HaveCount(3);
+        while (await page.InvokeAsync(browser.Answer))
+        {
+        }
+
+        browser.Uri.Should().Contain("job=nightly").And.Contain("failed").And.Contain("cancelled");
+        page.WaitForAssertion(() =>
+        {
+            page.Find("#history-result-failed").HasAttribute("checked").Should().BeTrue();
+            page.Find("#history-result-cancelled").HasAttribute("checked").Should().BeTrue();
+        });
+        DashboardHistoryQuery last = Fake.GetCalls(context.Api)
+            .Last(call => call.Method.Name == nameof(IQuartzApiClient.QueryExecutions))
+            .GetArgument<DashboardHistoryQuery>(0)!;
+        last.JobFilter.Should().Be("nightly");
+        last.Results.Should().BeEquivalentTo([JobRunResult.Failed, JobRunResult.Cancelled]);
+    }
+
     /// <summary>What the job, the trigger and the exception type fields hold, in that order.</summary>
     private static List<string> TextFilters(IRenderedComponent<History> page)
     {

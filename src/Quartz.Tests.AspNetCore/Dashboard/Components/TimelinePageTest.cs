@@ -11,6 +11,7 @@ using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 using Quartz.Dashboard.Services.Timeline;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
 using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -692,6 +693,34 @@ public class TimelinePageTest
 
         page.WaitForAssertion(() => page.FindAll("[data-testid=timeline-job-actions]").Should().BeEmpty());
         page.WaitForAssertion(() => context.LastFocused().Should().Be(heading));
+    }
+
+    [Test]
+    public async Task ASecondChoiceBeforeTheAddressOfTheFirstComesBackKeepsTheFirst()
+    {
+        context.Dispose();
+        context = DashboardComponentContext.OnALateBrowser("/quartz/timeline?window=1h", out LateNavigationManager browser);
+        GivenHistory(context.Clock.GetUtcNow().AddMinutes(-10));
+        IRenderedComponent<Timeline> page = context.Render<Timeline>();
+        page.WaitForAssertion(() => page.Find("#timeline-page-size"));
+        while (await page.InvokeAsync(browser.Answer))
+        {
+        }
+
+        browser.Navigations.Clear();
+        page.Find("#timeline-window").Change("6h");
+        page.Find("#timeline-page-size").Change("50");
+        page.WaitForAssertion(() => browser.Navigations.Should().HaveCount(2));
+        while (await page.InvokeAsync(browser.Answer))
+        {
+        }
+
+        browser.Uri.Should().Contain("window=6h").And.Contain("pageSize=50");
+        page.WaitForAssertion(() =>
+        {
+            page.Find("#timeline-window").GetAttribute("value").Should().Be("6h");
+            page.Find("#timeline-page-size").GetAttribute("value").Should().Be("50");
+        });
     }
 
     /// <summary>

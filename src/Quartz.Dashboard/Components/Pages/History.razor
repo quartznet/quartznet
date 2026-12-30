@@ -1441,25 +1441,22 @@
             window,
             normalizedItemsFilter);
 
-        // A new address reaches the page as new parameters, which apply it
-        if (!_address.Replace(Navigation, Options.Value, updatedAddress))
-        {
-            _page = normalizedPage;
-            _appliedJobFilter = normalizedJobFilter;
-            _appliedTriggerFilter = normalizedTriggerFilter;
-            _appliedNodeFilter = normalizedNodeFilter;
-            _appliedOutcomeFilter = normalizedOutcomeFilter;
-            _appliedOriginFilter = normalizedOriginFilter;
-            _appliedExceptionTypeFilter = normalizedExceptionTypeFilter;
-            _appliedItemsFilter = normalizedItemsFilter;
-            _appliedExactJob = exactJob;
-            _appliedExactTrigger = exactTrigger;
-            SetResults(normalizedResults);
-            _appliedWindow = window;
-            return LoadDataAsync();
-        }
+        // Applied before the address comes back, because the next change is built from what is applied
+        _page = normalizedPage;
+        _appliedJobFilter = normalizedJobFilter;
+        _appliedTriggerFilter = normalizedTriggerFilter;
+        _appliedNodeFilter = normalizedNodeFilter;
+        _appliedOutcomeFilter = normalizedOutcomeFilter;
+        _appliedOriginFilter = normalizedOriginFilter;
+        _appliedExceptionTypeFilter = normalizedExceptionTypeFilter;
+        _appliedItemsFilter = normalizedItemsFilter;
+        _appliedExactJob = exactJob;
+        _appliedExactTrigger = exactTrigger;
+        SetResults(normalizedResults);
+        _appliedWindow = window;
 
-        return Task.CompletedTask;
+        // A new address reaches the page as new parameters, which read the runs
+        return _address.Replace(Navigation, Options.Value, updatedAddress) ? Task.CompletedTask : LoadDataAsync();
     }
 
     /// <summary>

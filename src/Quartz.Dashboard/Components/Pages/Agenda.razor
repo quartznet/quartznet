@@ -447,7 +447,11 @@
         ShowInInputs(requested);
         _selected.Clear();
         await LoadDataAsync();
-        WriteAddress(requested);
+        if (_view == requested)
+        {
+            // Another window chosen during the read has written its own address
+            WriteAddress(requested);
+        }
     }
 
     /// <summary>The time zone changed: draw the times and the hours again in it, and read nothing.</summary>
