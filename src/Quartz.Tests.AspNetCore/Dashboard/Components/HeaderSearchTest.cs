@@ -233,8 +233,8 @@ public class HeaderSearchTest
     {
         IRenderedComponent<HeaderSearch> search = Render();
 
-        search.Find("input").Input("i");
-        search.Find("input").Input(" i ");
+        search.TypeInto("input", "i");
+        search.TypeInto("input", " i ");
 
         A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
         search.FindAll("[data-testid=header-search-results]").Should().BeEmpty();
@@ -245,10 +245,9 @@ public class HeaderSearchTest
     {
         IRenderedComponent<HeaderSearch> search = Render(TimeSpan.FromMilliseconds(200));
 
-        // Looked up for each key: a bound box is given a new handler as it is drawn again, and bunit knows only that one.
-        search.Find("input").Input("in");
-        search.Find("input").Input("inv");
-        search.Find("input").Input("invo");
+        search.TypeInto("input", "in");
+        search.TypeInto("input", "inv");
+        search.TypeInto("input", "invo");
 
         search.WaitForAssertion(() => search.Find("[data-testid=header-search-none]").TextContent.Should().Contain("'invo'"));
         A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
@@ -271,11 +270,11 @@ public class HeaderSearchTest
             });
 
         IRenderedComponent<HeaderSearch> search = Render();
-        search.Find("input").Input("inv");
+        search.TypeInto("input", "inv");
         asked.Task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("the read for 'inv' is made once typing pauses");
         CancellationToken inFlight = asked.Task.Result;
 
-        search.Find("input").Input("invo");
+        search.TypeInto("input", "invo");
 
         // Checked once the keystroke has been handled: its event may wait behind the first read's continuation.
         search.WaitForAssertion(() => inFlight.IsCancellationRequested.Should().BeTrue("the read for 'inv' answers a word nobody is looking for"));
@@ -532,7 +531,7 @@ public class HeaderSearchTest
         search.WaitForElement("[data-testid=header-search-others]").Click();
         asked.Task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
 
-        search.Find("input").Input("invoices");
+        search.TypeInto("input", "invoices");
 
         search.WaitForAssertion(() => asked.Task.Result.IsCancellationRequested.Should().BeTrue());
         late.SetResult(new PagedResult<JobKeyDto>([new JobKeyDto("finance", "invoice-run")], HasMore: false, TotalCount: 1));
