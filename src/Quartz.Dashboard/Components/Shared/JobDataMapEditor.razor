@@ -83,8 +83,9 @@
                                                aria-label="@("Key of entry " + ordinal)"
                                                aria-invalid="@(reserved ? "true" : null)"
                                                aria-describedby="@(reserved ? keyErrorId : null)"
-                                               value="@_entries[index].Key"
-                                               @oninput="args => UpdateKey(index, args)" />
+                                               @bind:get="_entries[index].Key"
+                                               @bind:set="text => UpdateKey(index, text)"
+                                               @bind:event="oninput" />
                                         <FieldError Id="@keyErrorId" Message="@(reserved ? ReservedKeyText : null)" TestId="job-data-key-error" />
                                     </td>
                                     <td class="qz-job-data-type-cell" data-label="Type">
@@ -101,8 +102,9 @@
                                     <td class="qz-job-data-value-cell" data-label="Value">
                                         <input class="qz-input qz-job-data-value"
                                                aria-label="@("Value of entry " + ordinal)"
-                                               value="@_entries[index].ValueText"
-                                               @oninput="args => UpdateValue(index, args)" />
+                                               @bind:get="_entries[index].ValueText"
+                                               @bind:set="text => UpdateValue(index, text)"
+                                               @bind:event="oninput" />
                                     </td>
                                     <td class="qz-job-data-remove-cell">
                                         <button type="button"
@@ -235,9 +237,9 @@
         return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
-    private void UpdateKey(int index, ChangeEventArgs args)
+    private void UpdateKey(int index, string? text)
     {
-        _entries[index].Key = args.Value?.ToString() ?? string.Empty;
+        _entries[index].Key = text ?? string.Empty;
         ApplyToDataMap();
     }
 
@@ -248,9 +250,9 @@
         ApplyToDataMap();
     }
 
-    private void UpdateValue(int index, ChangeEventArgs args)
+    private void UpdateValue(int index, string? text)
     {
-        _entries[index].ValueText = args.Value?.ToString() ?? string.Empty;
+        _entries[index].ValueText = text ?? string.Empty;
         _entries[index].Edited = true;
         ApplyToDataMap();
     }
