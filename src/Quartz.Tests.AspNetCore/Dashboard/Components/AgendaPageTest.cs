@@ -546,6 +546,61 @@ public sealed class AgendaPageTest
         page.Find("[data-preset=next-7-days]").GetAttribute("aria-pressed").Should().Be("true");
     }
 
+    /// <summary>
+    /// The first window's read answers after the second's, with fires or with a failure: the page keeps the fires of the
+    /// window whose preset is pressed.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AReadThatAnswersAfterANewerOneIsDropped(bool fails)
+    {
+        TaskCompletionSource<UpcomingFiresDto> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        GivenFires([Fire(nightly, now.AddDays(2))]);
+        A.CallTo(() => context.Api.QueryUpcomingFires(A<string>._, A<DashboardUpcomingFiresQuery>.That.Matches(query => query.To == now.AddHours(24)), A<CancellationToken>._))
+            .Returns(new ValueTask<UpcomingFiresDto>(first.Task));
+        IRenderedComponent<Agenda> page = context.Render<Agenda>();
+        page.Find("[data-preset=next-7-days]").Click();
+        page.WaitForAssertion(() => page.FindAll("[data-testid=agenda-fire]").Should().ContainSingle());
+
+        int before = page.RenderCount;
+        await page.InvokeAsync(() =>
+        {
+            if (fails)
+            {
+                first.SetException(new InvalidOperationException("the first read failed"));
+            }
+            else
+            {
+                first.SetResult(new UpcomingFiresDto(now, now.AddHours(24), [Fire(nightly, now.AddMinutes(10)), Fire(nightly, now.AddMinutes(20))]));
+            }
+        });
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(before));
+
+        page.FindAll("[data-testid=agenda-fire]").Should().ContainSingle("the listing is the newer window's");
+        page.Markup.Should().NotContain("the first read failed");
+    }
+
+    /// <summary>
+    /// A refresh keeps its fires on screen until the new ones arrive, and a window chosen meanwhile does not: they are not
+    /// its own.
+    /// </summary>
+    [Test]
+    public void AWindowChosenDuringARefreshDoesNotShowTheFiresOfTheLastOne()
+    {
+        GivenFires([Fire(nightly, now.AddMinutes(10))]);
+        IRenderedComponent<Agenda> page = context.Render<Agenda>();
+        page.WaitForAssertion(() => page.FindAll("[data-testid=agenda-fire]").Should().ContainSingle());
+        TaskCompletionSource<UpcomingFiresDto> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.QueryUpcomingFires(A<string>._, A<DashboardUpcomingFiresQuery>._, A<CancellationToken>._))
+            .Returns(new ValueTask<UpcomingFiresDto>(held.Task));
+
+        page.Find("[data-testid=refresh]").Click();
+        page.FindAll("[data-testid=agenda-fire]").Should().ContainSingle("the refresh reads the same window");
+        page.Find("[data-preset=next-7-days]").Click();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=agenda-fire]").Should().BeEmpty());
+    }
+
     [Test]
     public void ACustomWindowIsReadInTheHeadersZone()
     {
