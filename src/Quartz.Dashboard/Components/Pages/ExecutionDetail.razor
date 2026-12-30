@@ -518,7 +518,7 @@
             return "—";
         }
 
-        return delay < TimeSpan.FromSeconds(1) ? "under a second" : DisplayValueHelper.FormatLateness(delay);
+        return delay < TimeSpan.FromSeconds(1) ? "under a second" : DisplayValueHelper.FormatInTwoUnits(delay);
     }
 
     /// <summary>

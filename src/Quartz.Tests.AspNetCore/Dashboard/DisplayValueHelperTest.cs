@@ -56,11 +56,11 @@ public sealed class DisplayValueHelperTest
     [TestCase(602_000, "10 min 2 s")]
     [TestCase(7_530_000, "2 h 5 min")]
     [TestCase(273_600_000, "3 d 4 h")]
-    public void HowLateARunStartedIsWrittenAsTheDashboardsOtherDurationsAre(double milliseconds, string expected)
+    public void ALatenessOrATotalIsWrittenInItsTwoLargestUnits(double milliseconds, string expected)
     {
         // Written here with plain spaces; a number and its unit are joined by a no-break space, so a narrow column
         // wraps between the parts and never inside one.
-        string formatted = DisplayValueHelper.FormatLateness(TimeSpan.FromMilliseconds(milliseconds));
+        string formatted = DisplayValueHelper.FormatInTwoUnits(TimeSpan.FromMilliseconds(milliseconds));
 
         formatted.Replace(DisplayValueHelper.NoBreakSpace, ' ').Should().Be(expected,
             "a number, a space and its unit, as Duration and every other duration on the dashboard; a minute or more is its two "

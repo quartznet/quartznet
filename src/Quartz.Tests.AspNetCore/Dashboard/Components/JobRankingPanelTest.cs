@@ -55,7 +55,7 @@ public sealed class JobRankingPanelTest
             {
                 Buckets = [new ExecutionStatisticsBucket(Now.AddHours(-1)) { SucceededCount = 3, FailedCount = 1 }]
             });
-        GivenRanking(Job("nightly", 1234, 56, total: 1234));
+        GivenRanking(Job("nightly", 1234, 56, total: 1_330_799));
     }
 
     [TearDown]
@@ -80,8 +80,9 @@ public sealed class JobRankingPanelTest
     {
         IRenderedComponent<History> page = context.Render<History>();
         page.WaitForElement("[data-testid=history-jobs-toggle]").Click();
+        page.FindAll(".qz-figures-toggles > button").Should().HaveCount(2, "what folds under the figures stands together");
 
-        page.WaitForAssertion(() => Cells(page).Should().Equal("DummyGroup.nightly", "1,234", "56", "1 ms", "10 ms", "1.23 s"));
+        page.WaitForAssertion(() => Cells(page).Should().Equal("DummyGroup.nightly", "1,234", "56", "1.08 s", "10 ms", "22 min 10 s"));
         page.Find("[data-testid=history-jobs-toggle]").GetAttribute("aria-expanded").Should().Be("true");
         context.Invoked("quartzDashboardPrefs.set").Should().ContainSingle().Which.Arguments.Should().Equal("qz_history_jobs", "1");
         page.Markup.IndexOf("id=\"history-chart\"", StringComparison.Ordinal).Should().BeLessThan(page.Markup.IndexOf("id=\"history-jobs\"", StringComparison.Ordinal));
@@ -268,7 +269,7 @@ public sealed class JobRankingPanelTest
 
     private static List<string> Cells(IRenderedComponent<History> page)
     {
-        return page.FindAll("[data-testid=job-ranking-table] tbody td").Select(cell => cell.TextContent.Trim()).ToList();
+        return page.FindAll("[data-testid=job-ranking-table] tbody td").Select(cell => cell.TextContent.Trim().Replace(DisplayValueHelper.NoBreakSpace, ' ')).ToList();
     }
 
     private List<JobExecutionStatisticsQuery> Asked()

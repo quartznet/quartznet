@@ -63,7 +63,7 @@ internal sealed class AgentWireTransport : IWireTransport
             // say the target is not reachable rather than that a change may have been made.
             throw new HttpRequestException(
                 HttpRequestError.ConnectionError,
-                $"Agent '{entry.Target}' has been offline since {(entry.OfflineSinceUtc ?? entry.LastSeenUtc).ToString("O", CultureInfo.InvariantCulture)}.");
+                $"Agent '{entry.Target}' has been offline since {(entry.OfflineSinceUtc ?? entry.LastSeenUtc).ToString("u", CultureInfo.InvariantCulture)}.");
         }
 
         if (!entry.Serves(request.Route))
