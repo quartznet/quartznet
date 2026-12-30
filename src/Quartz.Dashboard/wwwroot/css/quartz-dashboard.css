@@ -3695,6 +3695,16 @@
     outline: none;
 }
 
+/* A column that links to its runs looks as one that does not, but for the pointer: the figures in it keep the
+   card's colour, and neither the dashboard's link colour nor an application's underline reaches them. */
+a.qz-run-chart-bucket,
+a.qz-run-chart-bucket:visited,
+a.qz-run-chart-bucket:hover {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
 .qz-run-chart-bucket:hover,
 .qz-run-chart-bucket:focus-visible {
     --qz-run-chart-gap: var(--qz-color-surface-hover);

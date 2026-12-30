@@ -123,7 +123,8 @@
                                 Before="@statistics.Before"
                                 Scope="@statistics.Window.Scope"
                                 Title="Runs, last 24 hours"
-                                HeadingId="needs-attention-runs" />
+                                HeadingId="needs-attention-runs"
+                                BucketHref="@(bucket => ColumnPath(bucket, statistics.Statistics.BucketSize))" />
         </div>
     }
     </div>
@@ -390,6 +391,12 @@
         return DashboardLink.To(
             Options.Value,
             "history?outcome=failed&jobGroup=" + Uri.EscapeDataString(job.Group) + "&jobName=" + Uri.EscapeDataString(job.Name) + "&result=failed");
+    }
+
+    /// <summary>The runs on History of one column of the day's chart.</summary>
+    private string ColumnPath(ExecutionStatisticsBucket bucket, TimeSpan bucketSize)
+    {
+        return DashboardLink.To(Options.Value, "history?" + RunStatisticsWindow.RangeQuery(bucket.StartUtc, bucket.StartUtc + bucketSize));
     }
 
     private static string OverdueSentence(int overdue)

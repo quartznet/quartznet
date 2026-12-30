@@ -230,7 +230,8 @@
                                 From="@_statistics?.From"
                                 Before="@(_statistics?.Before ?? default)"
                                 Scope="@_window.Scope"
-                                HeadingId="job-run-statistics">
+                                HeadingId="job-run-statistics"
+                                BucketHref="@(bucket => GetColumnPath(bucket, _statistics!.Statistics.BucketSize))">
                 <Controls>
                     <span class="qz-run-window">
                         <label class="qz-form-label" for="job-run-window">Window</label>
@@ -754,6 +755,12 @@
     private string GetHistoryPathForJob(string group, string name)
     {
         return DashboardLink.To(Options.Value, "history?jobGroup=" + Uri.EscapeDataString(group) + "&jobName=" + Uri.EscapeDataString(name));
+    }
+
+    /// <summary>This job's runs on History, those of one column of its chart.</summary>
+    private string GetColumnPath(ExecutionStatisticsBucket bucket, TimeSpan bucketSize)
+    {
+        return GetHistoryPathForJob(Group, Name) + "&" + RunStatisticsWindow.RangeQuery(bucket.StartUtc, bucket.StartUtc + bucketSize);
     }
 
     private string GetExecutionPath(string entryId)

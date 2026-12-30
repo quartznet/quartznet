@@ -24,6 +24,8 @@ With a database store, call `UseExecutionHistory()` on it. The dashboard then sh
 
 Execution History lists runs with the newest first. A line above the list counts what the filters match: runs, success rate, failures and the longest run. **Chart** shows them over time.
 
+Choose a column of the chart to see its runs (4.11 and later). The other filters stay, and **Any time** goes back to all the history. The chart on a job's page and on the Overview opens History in the same way.
+
 | Result | Meaning |
 |---|---|
 | Succeeded | The job returned |
@@ -39,6 +41,7 @@ Every filter is part of the address, so you can share what you see:
 | Filter | Parameter |
 |---|---|
 | Time | `window=1h`, `24h`, `7d` or `30d` |
+| A range of fire times, instead of `window` | `from` and `before`, in ISO 8601 with an offset (4.11 and later) |
 | Job or trigger, by a part of the name | `job`, `trigger` |
 | Exactly one job | `jobGroup` and `jobName` |
 | Exactly one trigger, with its backfills | `triggerGroup` and `triggerName` |

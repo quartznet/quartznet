@@ -10,7 +10,7 @@
    its height. The labels, bars and dots are HTML at the page's font size; only the duration lines are an SVG,
    stretched across with strokes that do not scale. A column shows its figures on hover and on keyboard focus, a screen
    reader says them, and they are all in a table too. No script lays any of it out, so a prerendered chart is the
-   finished one. *@
+   finished one. A page that says where a column's runs are listed gets each column as a link to them. *@
 @if (Statistics is not null)
 {
     <section class="qz-run-chart" data-testid="run-statistics" aria-labelledby="@HeadingId">
@@ -47,7 +47,7 @@
                  aria-describedby="@(HeadingId + "-runs-desc")"
                  data-testid="run-statistics-runs">
                 <span class="qz-sr-only" id="@(HeadingId + "-runs-title")">Runs per @BucketWord(), by result</span>
-                <span class="qz-sr-only" id="@(HeadingId + "-runs-desc")">@RunsDescription() The arrow keys, Home and End move from column to column.</span>
+                <span class="qz-sr-only" id="@(HeadingId + "-runs-desc")">@RunsDescription() The arrow keys, Home and End move from column to column.@(BucketHref is null ? null : " Enter opens the runs of a column.")</span>
                 <span class="qz-run-chart-panel-label" data-testid="run-statistics-label" aria-hidden="true">Runs</span>
                 <div class="qz-run-chart-plot" style="height: @Px(RunStatisticsLayout.RunsPlotHeight)" @ref="_runsPlot">
                     @foreach (RunStatisticsLayout.Tick tick in _layout.RunTicks)
@@ -60,35 +60,48 @@
                         int index = i;
                         RunStatisticsLayout.Column column = _layout.Columns[index];
                         ExecutionStatisticsBucket bucket = column.Bucket;
-                        <div class="@BucketClass(column, index)"
-                             data-testid="run-statistics-bucket"
-                             data-start="@bucket.StartUtc.ToString("O", CultureInfo.InvariantCulture)"
-                             data-runs="@bucket.RunCount"
-                             data-succeeded="@bucket.SucceededCount"
-                             data-skipped="@bucket.SkippedCount"
-                             data-cancelled="@bucket.CancelledCount"
-                             data-failed="@bucket.FailedCount"
-                             role="img"
-                             aria-label="@Tooltip(bucket)"
-                             tabindex="@(index == _activeColumn ? "0" : "-1")"
-                             style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)"
-                             @ref="_bucketElements[index]"
-                             @onfocus="() => OnBucketFocused(index)"
-                             @onkeydown="args => OnBucketKeyDownAsync(args, index)">
-                            <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
-                                <div class="qz-run-chart-bar">
-                                    @foreach (RunStatisticsLayout.Segment segment in column.Segments)
-                                    {
-                                        <div class="qz-run-chart-segment @ResultClass(segment.Result)"
-                                             data-testid="run-statistics-segment"
-                                             data-result="@segment.Result"
-                                             data-count="@segment.Count"
-                                             style="top: @Px(segment.Top); height: @Px(segment.Height)"></div>
-                                    }
-                                </div>
-                                @Tip(bucket)
+                        @* A link has its own role and Enter, and the browser's "open in new tab"; without one the column is an image
+                           that its name describes. Everything else the two share. *@
+                        if (BucketHref is { } bucketHref)
+                        {
+                            <a class="@BucketClass(column, index)"
+                               href="@bucketHref(bucket)"
+                               data-testid="run-statistics-bucket"
+                               data-start="@bucket.StartUtc.ToString("O", CultureInfo.InvariantCulture)"
+                               data-runs="@bucket.RunCount"
+                               data-succeeded="@bucket.SucceededCount"
+                               data-skipped="@bucket.SkippedCount"
+                               data-cancelled="@bucket.CancelledCount"
+                               data-failed="@bucket.FailedCount"
+                               aria-label="@Tooltip(bucket)"
+                               tabindex="@(index == _activeColumn ? "0" : "-1")"
+                               style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)"
+                               @ref="_bucketElements[index]"
+                               @onfocus="() => OnBucketFocused(index)"
+                               @onkeydown="args => OnBucketKeyDownAsync(args, index)">
+                                @RunsColumn(column)
+                            </a>
+                        }
+                        else
+                        {
+                            <div class="@BucketClass(column, index)"
+                                 data-testid="run-statistics-bucket"
+                                 data-start="@bucket.StartUtc.ToString("O", CultureInfo.InvariantCulture)"
+                                 data-runs="@bucket.RunCount"
+                                 data-succeeded="@bucket.SucceededCount"
+                                 data-skipped="@bucket.SkippedCount"
+                                 data-cancelled="@bucket.CancelledCount"
+                                 data-failed="@bucket.FailedCount"
+                                 role="img"
+                                 aria-label="@Tooltip(bucket)"
+                                 tabindex="@(index == _activeColumn ? "0" : "-1")"
+                                 style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)"
+                                 @ref="_bucketElements[index]"
+                                 @onfocus="() => OnBucketFocused(index)"
+                                 @onkeydown="args => OnBucketKeyDownAsync(args, index)">
+                                @RunsColumn(column)
                             </div>
-                        </div>
+                        }
                     }
                 </div>
             </div>
@@ -107,16 +120,28 @@
                         <span class="qz-run-chart-tick qz-run-chart-value" data-testid="run-statistics-label" style="top: @Px(tick.Y)">@tick.Label</span>
                     }
                     @* The same columns, for a pointer over the lines: they show the same figures, which the runs above give a
-                       keyboard and a screen reader. *@
+                       keyboard and a screen reader, and as links they go where those go, so these are out of both. *@
                     @foreach (RunStatisticsLayout.Column column in _layout.Columns)
                     {
-                        <div class="@BucketClass(column, -1)"
-                             data-testid="run-statistics-duration-bucket"
-                             style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)">
-                            <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
-                                @Tip(column.Bucket)
+                        if (BucketHref is { } bucketHref)
+                        {
+                            <a class="@BucketClass(column, -1)"
+                               href="@bucketHref(column.Bucket)"
+                               tabindex="-1"
+                               aria-hidden="true"
+                               data-testid="run-statistics-duration-bucket"
+                               style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)">
+                                @DurationsColumn(column)
+                            </a>
+                        }
+                        else
+                        {
+                            <div class="@BucketClass(column, -1)"
+                                 data-testid="run-statistics-duration-bucket"
+                                 style="left: @Percent(column.HitLeft); width: @Percent(column.HitWidth)">
+                                @DurationsColumn(column)
                             </div>
-                        </div>
+                        }
                     }
                     <svg class="qz-run-chart-lines"
                          viewBox="0 0 100 @N(RunStatisticsLayout.DurationsPlotHeight)"
@@ -258,6 +283,12 @@
     [Parameter]
     public RenderFragment? Controls { get; set; }
 
+    /// <summary>
+    /// Where a column's runs are listed. With it each column is a link there; without it, a mark that goes nowhere.
+    /// </summary>
+    [Parameter]
+    public Func<ExecutionStatisticsBucket, string>? BucketHref { get; set; }
+
     protected override void OnParametersSet()
     {
         _layout = RunStatisticsLayout.Create(Statistics ?? new ExecutionStatistics(), From, Before);
@@ -333,6 +364,32 @@
         _quietColumn = -1;
         await target.FocusAsync();
     }
+
+    /// <summary>What a column of the runs panel holds: its bar, stacked by result, and its figures.</summary>
+    private RenderFragment RunsColumn(RunStatisticsLayout.Column column) => __builder =>
+    {
+        <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
+            <div class="qz-run-chart-bar">
+                @foreach (RunStatisticsLayout.Segment segment in column.Segments)
+                {
+                    <div class="qz-run-chart-segment @ResultClass(segment.Result)"
+                         data-testid="run-statistics-segment"
+                         data-result="@segment.Result"
+                         data-count="@segment.Count"
+                         style="top: @Px(segment.Top); height: @Px(segment.Height)"></div>
+                }
+            </div>
+            @Tip(column.Bucket)
+        </div>
+    };
+
+    /// <summary>What a column of the durations panel holds: its figures alone, as the lines are drawn across all.</summary>
+    private RenderFragment DurationsColumn(RunStatisticsLayout.Column column) => __builder =>
+    {
+        <div class="qz-run-chart-slot" style="left: @Percent(column.SlotLeftInHit); width: @Percent(column.SlotWidthInHit)">
+            @Tip(column.Bucket)
+        </div>
+    };
 
     /// <summary>
     /// One column's figures as a hover or a keyboard focus shows them: values first, each result keyed by its colour,
