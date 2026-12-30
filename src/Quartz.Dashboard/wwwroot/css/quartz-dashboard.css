@@ -966,6 +966,8 @@
 
 /* Scroll panel for the viewport-tall layout; Timeline sticky pins to the top of this box. */
 .qz-content {
+    /* It scrolls under no header of the application, whatever that says of its own pages. */
+    --qz-sticky-top: 0px;
     /* A scroller is the containing block of what it scrolls, here and in .qz-sidebar and the listings' scrollers. A
        visually hidden label (.qz-sr-only) is absolutely positioned, and the Agenda's thousand of them had no positioned
        ancestor: they escaped their table, its scroller and this panel to the window, made the document 69,000 px tall,

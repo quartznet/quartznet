@@ -312,6 +312,9 @@ public class DashboardStylesheetTest
             Rules(css, bar).Should().Contain(static body => body.Contains("top: var(--qz-sticky-top, 0px);", StringComparison.Ordinal),
                 $"{bar} scrolls with the application's document, and stops under the header the application says it has");
         }
+
+        Rules(css, ".qz-content").Should().Contain(static body => body.Contains("--qz-sticky-top: 0px;", StringComparison.Ordinal),
+            "the dashboard's own layout scrolls inside itself, under no header of the application");
     }
 
     /// <summary>
