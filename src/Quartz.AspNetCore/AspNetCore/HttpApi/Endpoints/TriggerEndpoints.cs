@@ -134,6 +134,7 @@ internal static class TriggerEndpoints
         string? nameEndsWith = null,
         string? nameStartsWith = null,
         string? nameEquals = null,
+        [Description("Compare the group and name filters ignoring upper and lower case")] bool ignoreCase = false,
         string? jobName = null,
         string? jobGroup = null,
         string? calendarName = null,
@@ -151,7 +152,8 @@ internal static class TriggerEndpoints
             NameContains = nameContains,
             NameEndsWith = nameEndsWith,
             NameStartsWith = nameStartsWith,
-            NameEquals = nameEquals
+            NameEquals = nameEquals,
+            IgnoreCase = ignoreCase
         };
 
         bool hasJobName = !string.IsNullOrWhiteSpace(jobName);

@@ -168,7 +168,7 @@ To change whole groups, use a [filter](conventions.md#filters): `POST …/trigge
 | `from` | now | |
 | `to` | required | 7 days after `from`, 30 days from now |
 | `take` | `1000` | 1 to 1000 |
-| `groupContains` | all groups | |
+| `groupContains` | all groups. Ignores case (4.11.1 and later) | |
 
 `cut` is `true` when there are more fires, and `cutAtUtc` says where the list ends. If more than 10,000 triggers are due, the answer is a `400`: filter by group. Both routes show the schedule only. They do not know about misfires, limits or overlaps.
 

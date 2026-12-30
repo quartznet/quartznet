@@ -608,6 +608,7 @@ public sealed class QuartzApiClientContractTest
 
         (await Names(new DashboardTriggerQuery { CalendarName = "holidays" })).Should().Equal(["soon"]);
         (await Names(new DashboardTriggerQuery { NameContains = "lat" })).Should().Equal(["later"]);
+        (await Names(new DashboardTriggerQuery { NameContains = "LAT" })).Should().Equal(["later"], "a filter ignores case over both carriers");
         (await Names(new DashboardTriggerQuery { Job = new JobKeyDto("panel", "nightly") })).Should().BeEquivalentTo(["soon", "later"]);
         (await Names(new DashboardTriggerQuery { NextFireTimeBefore = soon.AddHours(1) })).Should().Equal(["soon"],
             "the bound travels as an instant with its offset, and the server reads the same moment");

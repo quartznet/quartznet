@@ -798,6 +798,7 @@ internal static class AgentListingExtensions
             NameEndsWith = query.Get("nameEndsWith"),
             NameStartsWith = query.Get("nameStartsWith"),
             NameEquals = query.Get("nameEquals"),
+            IgnoreCase = query.GetBool("ignoreCase", false),
         };
     }
 }

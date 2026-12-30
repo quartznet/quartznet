@@ -1566,6 +1566,10 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
         parameters.AddPaging(query);
         parameters.AddGroupMatcher(query.Group);
         parameters.AddNameMatcher(query.Name);
+        if (query.IgnoreCase)
+        {
+            parameters.Add("ignoreCase", value: true);
+        }
 
         PagedResultDto<JobHeaderDto> result = await wire
             .SendAndRead<PagedResultDto<JobHeaderDto>>(At(SchedulerRoutes.QueryJobs).WithQuery(parameters.ToString()), cancellationToken)
@@ -1609,6 +1613,10 @@ public sealed class HttpScheduler : IScheduler, IProxyScheduler, IBackfillingSch
         parameters.AddPaging(query);
         parameters.AddGroupMatcher(query.Group);
         parameters.AddNameMatcher(query.Name);
+        if (query.IgnoreCase)
+        {
+            parameters.Add("ignoreCase", value: true);
+        }
 
         if (query.Job is not null)
         {

@@ -218,6 +218,7 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         {
             Group = BuildGroupMatcher<JobKey>(query.GroupContains),
             Name = BuildNameMatcher<JobKey>(query.NameContains),
+            IgnoreCase = true,
             Skip = query.Skip,
             Take = query.Take,
             IncludeTotalCount = true
@@ -588,6 +589,7 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
         {
             Group = BuildGroupMatcher<TriggerKey>(query.GroupContains),
             Name = BuildNameMatcher<TriggerKey>(query.NameContains),
+            IgnoreCase = true,
             Job = query.Job is null ? null : AsJobKey(query.Job),
             CalendarName = string.IsNullOrWhiteSpace(query.CalendarName) ? null : query.CalendarName,
             State = query.State,

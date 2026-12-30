@@ -136,6 +136,11 @@ internal sealed record ListingParameters
     public string? NameEquals { get; init; }
 
     /// <summary>
+    /// Whether a listing of jobs or triggers compares its group and name matchers ignoring upper and lower case.
+    /// </summary>
+    public bool IgnoreCase { get; init; }
+
+    /// <summary>
     /// <paramref name="query" /> with this request's page applied.
     /// </summary>
     public TQuery Page<TQuery>(TQuery query) where TQuery : PagedQuery

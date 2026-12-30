@@ -38,4 +38,14 @@ public sealed record JobQuery : PagedQuery
     /// within a group pattern.
     /// </remarks>
     public NameMatcher<JobKey>? Name { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="Group" /> and <see cref="Name" /> are compared ignoring upper and lower case. Off by default:
+    /// the in-memory store then compares exactly, and a database by its collation. Added in 4.11.1.
+    /// </summary>
+    /// <remarks>
+    /// A store that does not know the setting, or a host older than 4.11.1 behind the HTTP API, compares as it does
+    /// without it.
+    /// </remarks>
+    public bool IgnoreCase { get; init; }
 }

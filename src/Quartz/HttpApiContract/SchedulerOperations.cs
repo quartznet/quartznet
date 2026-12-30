@@ -633,7 +633,8 @@ internal static class SchedulerOperations
         JobQuery query = listing.Page(new JobQuery
         {
             Group = listing.GroupFilter<JobKey>(),
-            Name = listing.NameFilter<JobKey>()
+            Name = listing.NameFilter<JobKey>(),
+            IgnoreCase = listing.IgnoreCase
         });
 
         PagedResult<JobHeader> page = await scheduler.QueryJobs(query, cancellationToken).ConfigureAwait(false);
@@ -920,6 +921,7 @@ internal static class SchedulerOperations
         {
             Group = listing.GroupFilter<TriggerKey>(),
             Name = listing.NameFilter<TriggerKey>(),
+            IgnoreCase = listing.IgnoreCase,
             Job = job,
             CalendarName = calendarName,
             State = state,

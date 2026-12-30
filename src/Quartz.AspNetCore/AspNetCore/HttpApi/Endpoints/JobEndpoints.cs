@@ -120,6 +120,7 @@ internal static class JobEndpoints
         string? nameEndsWith = null,
         string? nameStartsWith = null,
         string? nameEquals = null,
+        [Description("Compare the group and name filters ignoring upper and lower case")] bool ignoreCase = false,
         CancellationToken cancellationToken = default)
     {
         ListingParameters listing = endpointHelper.Listing(skip, take, includeTotalCount) with
@@ -131,7 +132,8 @@ internal static class JobEndpoints
             NameContains = nameContains,
             NameEndsWith = nameEndsWith,
             NameStartsWith = nameStartsWith,
-            NameEquals = nameEquals
+            NameEquals = nameEquals,
+            IgnoreCase = ignoreCase
         };
 
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,

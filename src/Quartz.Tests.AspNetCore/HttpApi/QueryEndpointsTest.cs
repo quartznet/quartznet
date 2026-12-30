@@ -135,6 +135,22 @@ public class QueryEndpointsTest : WebApiTest
     }
 
     [Test]
+    public async Task IgnoreCaseShouldTravelWithTheMatchersOfJobsAndTriggers()
+    {
+        JobQuery jobs = new() { Group = GroupMatcher<JobKey>.GroupStartsWith("AL"), Name = NameMatcher<JobKey>.NameEquals("JOB1") };
+        TriggerQuery triggers = new() { Group = GroupMatcher<TriggerKey>.GroupContains("LPH"), Name = NameMatcher<TriggerKey>.NameEquals("T1") };
+
+        using (new AssertionScope())
+        {
+            (await client.QueryJobs(jobs)).Items.Should().BeEmpty("a query compares exactly unless it asks for more");
+            (await client.QueryTriggers(triggers)).Items.Should().BeEmpty();
+
+            (await client.QueryJobs(jobs with { IgnoreCase = true })).Items.Select(x => x.Key).Should().Equal(alphaJobOne);
+            (await client.QueryTriggers(triggers with { IgnoreCase = true })).Items.Select(x => x.Key).Should().Equal(alphaTriggerOne);
+        }
+    }
+
+    [Test]
     public async Task QueryTriggersShouldPageAndReturnHeaders()
     {
         PagedResult<TriggerHeader> all = await client.QueryTriggers(new TriggerQuery { IncludeTotalCount = true });

@@ -195,6 +195,36 @@ public class RAMJobStoreQueryTest
     }
 
     [Test]
+    public async Task QueryJobs_ComparesExactlyUnlessTheQueryIgnoresCase()
+    {
+        await StoreJobs("Reports", "Daily");
+        await StoreJobs("reports", "daily");
+
+        JobQuery equal = new() { Group = GroupMatcher<JobKey>.GroupEquals("REPORTS"), Name = NameMatcher<JobKey>.NameEquals("DAILY") };
+        JobQuery contains = new() { Group = GroupMatcher<JobKey>.GroupContains("Rep"), Name = NameMatcher<JobKey>.NameContains("Dai") };
+
+        (await store.QueryJobs(equal)).Items.Should().BeEmpty();
+        (await store.QueryJobs(contains)).Items.Select(x => x.Key).Should().Equal(new JobKey("Daily", "Reports"));
+        (await store.QueryJobs(equal with { IgnoreCase = true })).Items.Should().HaveCount(2, "an equality matcher ignores case too");
+        (await store.QueryJobs(contains with { IgnoreCase = true })).Items.Should().HaveCount(2);
+    }
+
+    [Test]
+    public async Task QueryTriggers_ComparesExactlyUnlessTheQueryIgnoresCase()
+    {
+        IJobDetail job = await AddJob("job", "g");
+        await AddTrigger("Daily", "Reports", job.Key);
+
+        TriggerQuery equal = new() { Group = GroupMatcher<TriggerKey>.GroupEquals("REPORTS"), Name = NameMatcher<TriggerKey>.NameEquals("DAILY") };
+        TriggerQuery ofTheJob = equal with { Job = job.Key };
+
+        (await store.QueryTriggers(equal)).Items.Should().BeEmpty();
+        (await store.QueryTriggers(ofTheJob)).Items.Should().BeEmpty();
+        (await store.QueryTriggers(equal with { IgnoreCase = true })).Items.Should().ContainSingle();
+        (await store.QueryTriggers(ofTheJob with { IgnoreCase = true })).Items.Should().ContainSingle();
+    }
+
+    [Test]
     public void Headers_DoNotCarryJobData()
     {
         typeof(JobHeader).GetProperties().Select(x => x.PropertyType.Name).Should().NotContain(

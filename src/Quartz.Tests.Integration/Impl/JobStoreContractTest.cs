@@ -2330,6 +2330,50 @@ public abstract class JobStoreContractTest
         pausedOnly.Items.Select(x => x.Key.Group).Should().AllBe("pg-b");
     }
 
+    /// <summary>
+    /// A query that ignores case does so on every store, whatever the collation of its database, and a wildcard of SQL
+    /// is still the character it is. What a query that does not ask for it finds is the collation's to say.
+    /// </summary>
+    [Test]
+    public async Task AQueryThatIgnoresCaseFindsAGroupOrANameHoweverItIsWritten()
+    {
+        IOperableTrigger report = await ScheduleJobWithTrigger("NightlyReport", "Case_Jobs", "Case_Triggers");
+        IOperableTrigger export = await ScheduleJobWithTrigger("nightlyexport", "case-jobs", "case-triggers");
+
+        using AssertionScope scope = new();
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupContains("CASE"), null, report, export);
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupStartsWith("cASE"), null, report, export);
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupEndsWith("JOBS"), null, report, export);
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupEquals("CASE_JOBS"), null, report);
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupContains("E_J"), null, report);
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupContains("CASE%"), null);
+        await JobsShouldBe(null, NameMatcher<JobKey>.NameContains("LYREP"), report);
+        await JobsShouldBe(GroupMatcher<JobKey>.GroupContains("CASE"), NameMatcher<JobKey>.NameEquals("NIGHTLYEXPORT"), export);
+
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupContains("CASE"), null, report, export);
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupStartsWith("cASE"), null, report, export);
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupEndsWith("TRIGGERS"), null, report, export);
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupEquals("CASE_TRIGGERS"), null, report);
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupContains("E_T"), null, report);
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupContains("CASE%"), null);
+        await TriggersShouldBe(null, NameMatcher<TriggerKey>.NameContains("LYREP"), report);
+        await TriggersShouldBe(GroupMatcher<TriggerKey>.GroupContains("CASE"), NameMatcher<TriggerKey>.NameEquals("NIGHTLYEXPORT"), export);
+
+        async Task JobsShouldBe(GroupMatcher<JobKey> group, NameMatcher<JobKey> name, params IOperableTrigger[] expected)
+        {
+            PagedResult<JobHeader> found = await Store.QueryJobs(new JobQuery { Group = group, Name = name, IgnoreCase = true, IncludeTotalCount = true });
+            found.Items.Select(x => x.Key).Should().BeEquivalentTo(expected.Select(x => x.JobKey), $"jobs of {group} named {name}");
+            found.TotalCount.Should().Be(expected.Length);
+        }
+
+        async Task TriggersShouldBe(GroupMatcher<TriggerKey> group, NameMatcher<TriggerKey> name, params IOperableTrigger[] expected)
+        {
+            PagedResult<TriggerHeader> found = await Store.QueryTriggers(new TriggerQuery { Group = group, Name = name, IgnoreCase = true, IncludeTotalCount = true });
+            found.Items.Select(x => x.Key).Should().BeEquivalentTo(expected.Select(x => x.Key), $"triggers of {group} named {name}");
+            found.TotalCount.Should().Be(expected.Length);
+        }
+    }
+
     [Test]
     public async Task JobGroupsArePagedInNameOrder()
     {

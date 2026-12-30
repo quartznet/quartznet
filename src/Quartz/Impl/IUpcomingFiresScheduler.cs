@@ -54,7 +54,7 @@ internal interface IUpcomingFiresScheduler
 /// </summary>
 /// <param name="From">The window's start; the scheduler's now when null or earlier.</param>
 /// <param name="To">The window's end, excluded.</param>
-/// <param name="GroupContains">Only triggers whose group contains this; every trigger when null or empty.</param>
+/// <param name="GroupContains">Only triggers whose group contains this, ignoring case; every trigger when null or empty.</param>
 /// <param name="Take">The most fires to answer, from 1 to <see cref="UpcomingFires.MaxTake" />.</param>
 internal sealed record UpcomingFiresQuery(DateTimeOffset? From, DateTimeOffset To, string? GroupContains, int Take);
 
