@@ -224,33 +224,13 @@ internal static class DashboardLink
         return ToDashboardRelativeAddress(navigation.Uri, navigation.BaseUri, options);
     }
 
-    /// <summary>Opens a dashboard location, given as the sub-path <see cref="To"/> takes.</summary>
-    internal static void NavigateTo(NavigationManager navigation, QuartzDashboardOptions options, string subPath)
-    {
-        navigation.NavigateTo(ToAbsolute(navigation.BaseUri, options, subPath));
-    }
-
     /// <summary>
-    /// Writes a page's state into the address bar: replaces the history entry with <paramref name="address"/>, the
-    /// sub-path <see cref="To"/> takes, unless the browser's address already says it: compared by
-    /// <paramref name="sameAddress"/> when a page has its own comparison, ordinally otherwise. Returns whether it
-    /// navigated.
+    /// Opens a dashboard location, given as the sub-path <see cref="To"/> takes. A page that writes its own state into
+    /// the address uses <see cref="PageAddress"/>.
     /// </summary>
-    internal static bool ReplaceAddress(
-        NavigationManager navigation,
-        QuartzDashboardOptions options,
-        string address,
-        Func<string, string, bool>? sameAddress = null)
+    internal static void NavigateTo(NavigationManager navigation, QuartzDashboardOptions options, string subPath, bool replace = false)
     {
-        string? current = CurrentAddress(navigation, options);
-        if (current is not null
-            && (sameAddress is null ? string.Equals(address, current, StringComparison.Ordinal) : sameAddress(address, current)))
-        {
-            return false;
-        }
-
-        navigation.NavigateTo(ToAbsolute(navigation.BaseUri, options, address), replace: true);
-        return true;
+        navigation.NavigateTo(ToAbsolute(navigation.BaseUri, options, subPath), replace: replace);
     }
 
     /// <summary>

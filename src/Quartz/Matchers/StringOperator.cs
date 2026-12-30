@@ -81,6 +81,15 @@ public abstract class StringOperator : IEquatable<StringOperator>
     /// <param name="compareTo">What the matcher was built with.</param>
     public abstract bool Evaluate(string value, string compareTo);
 
+    /// <summary>
+    /// <see cref="Evaluate" />, ignoring upper and lower case. An operator of an application's own is given both texts
+    /// in lower case.
+    /// </summary>
+    internal virtual bool EvaluateIgnoringCase(string value, string compareTo)
+    {
+        return Evaluate(value.ToLowerInvariant(), compareTo.ToLowerInvariant());
+    }
+
     private sealed class EqualityOperator : StringOperator
     {
         public override string Name => "Equality";
@@ -88,6 +97,11 @@ public abstract class StringOperator : IEquatable<StringOperator>
         public override bool Evaluate(string value, string compareTo)
         {
             return value == compareTo;
+        }
+
+        internal override bool EvaluateIgnoringCase(string value, string compareTo)
+        {
+            return string.Equals(value, compareTo, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -99,6 +113,11 @@ public abstract class StringOperator : IEquatable<StringOperator>
         {
             return value is not null && value.StartsWith(compareTo);
         }
+
+        internal override bool EvaluateIgnoringCase(string value, string compareTo)
+        {
+            return value.StartsWith(compareTo, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private sealed class EndsWithOperator : StringOperator
@@ -109,6 +128,11 @@ public abstract class StringOperator : IEquatable<StringOperator>
         {
             return value is not null && value.EndsWith(compareTo);
         }
+
+        internal override bool EvaluateIgnoringCase(string value, string compareTo)
+        {
+            return value.EndsWith(compareTo, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private sealed class ContainsOperator : StringOperator
@@ -118,6 +142,11 @@ public abstract class StringOperator : IEquatable<StringOperator>
         public override bool Evaluate(string value, string compareTo)
         {
             return value is not null && value.Contains(compareTo);
+        }
+
+        internal override bool EvaluateIgnoringCase(string value, string compareTo)
+        {
+            return value.Contains(compareTo, StringComparison.OrdinalIgnoreCase);
         }
     }
 

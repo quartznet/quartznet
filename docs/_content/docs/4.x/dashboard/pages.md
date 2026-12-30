@@ -61,11 +61,13 @@ Every filter is part of the address, so you can bookmark or share a filtered lis
 
 | Page | Parameter | Matches |
 |---|---|---|
-| Jobs, Triggers | `group`, `name` | Text it contains |
+| Jobs, Triggers | `group`, `name` | Text it contains, in upper or lower case |
 | Triggers | `jobGroup` and `jobName` | One job. Give both |
 | Triggers | `state` | `Normal`, `Paused`, `Blocked`, `Error`, `Complete`, `Executing` or `Awaiting` |
 | Triggers | `calendar` | The name of a calendar |
 | Triggers | `before` | A next run before this time, in ISO 8601 with its offset |
+
+The search box in the header ignores case too. Before 4.11.1, and for a remote scheduler of an older version, case can matter.
 
 The history has [filters of its own](history.md#find-runs). You cannot filter by values in job data.
 

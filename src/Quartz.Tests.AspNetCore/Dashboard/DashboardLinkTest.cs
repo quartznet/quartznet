@@ -200,52 +200,6 @@ public class DashboardLinkTest
         DashboardLink.ToDashboardRelativeAddress(uri, baseUri, Options(dashboardPath)).Should().Be(expected);
     }
 
-    /// <summary>
-    /// A page writes its address only when the browser's says something else, and then replaces the history entry with
-    /// the absolute URI, in either base URI shape.
-    /// </summary>
-    [TestCase(null, "https://host/", "https://host/quartz/agenda", "https://host/quartz/agenda?preset=next-24-hours")]
-    [TestCase("/admin/scheduler", "https://host/", "https://host/admin/scheduler/agenda", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
-    [TestCase("/admin/scheduler", "https://host/app/", "https://host/app/admin/scheduler/agenda", "https://host/app/admin/scheduler/agenda?preset=next-24-hours")]
-    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "https://host/admin/scheduler/agenda", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
-    [TestCase("/jobs", "https://host/", "https://host/jobs/agenda", "https://host/jobs/agenda?preset=next-24-hours")]
-    [TestCase("/jobs", "https://host/jobs/", "https://host/jobs/agenda", "https://host/jobs/agenda?preset=next-24-hours")]
-    public void ReplaceAddressShouldWriteAnAddressThatDiffers(string? dashboardPath, string baseUri, string uri, string expected)
-    {
-        RecordingNavigationManager navigation = new(baseUri, uri);
-
-        DashboardLink.ReplaceAddress(navigation, Options(dashboardPath), "agenda?preset=next-24-hours").Should().BeTrue();
-
-        navigation.Navigations.Should().Equal([(expected, true)]);
-        DashboardLink.ReplaceAddress(navigation, Options(dashboardPath), "agenda?preset=next-24-hours")
-            .Should().BeFalse("the browser is on the address now");
-        navigation.Navigations.Should().ContainSingle();
-    }
-
-    [TestCase(null, "https://host/", "https://host/quartz/agenda?preset=next-24-hours")]
-    [TestCase("/admin/scheduler", "https://host/", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
-    [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "https://host/admin/scheduler/agenda?preset=next-24-hours")]
-    [TestCase("/admin/scheduler", "https://host/", "https://host/Admin/Scheduler/agenda?preset=next-24-hours")]
-    public void ReplaceAddressShouldLeaveAnAddressThatAlreadySaysIt(string? dashboardPath, string baseUri, string uri)
-    {
-        RecordingNavigationManager navigation = new(baseUri, uri);
-
-        DashboardLink.ReplaceAddress(navigation, Options(dashboardPath), "agenda?preset=next-24-hours").Should().BeFalse();
-
-        navigation.Navigations.Should().BeEmpty();
-    }
-
-    [Test]
-    public void ReplaceAddressShouldCompareAsThePageDoes()
-    {
-        RecordingNavigationManager navigation = new("https://host/", "https://host/admin/scheduler/HISTORY?job=a");
-        QuartzDashboardOptions options = Options("/admin/scheduler");
-        static bool PathIgnoringCase(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-
-        DashboardLink.ReplaceAddress(navigation, options, "history?job=a", PathIgnoringCase).Should().BeFalse();
-        DashboardLink.ReplaceAddress(navigation, options, "history?job=a").Should().BeTrue("the comparison is ordinal unless the page says otherwise");
-    }
-
     [TestCase(null, "https://host/", "https://host/quartz/jobs/g/n")]
     [TestCase("/admin/scheduler", "https://host/", "https://host/admin/scheduler/jobs/g/n")]
     [TestCase("/admin/scheduler", "https://host/admin/scheduler/", "https://host/admin/scheduler/jobs/g/n")]
@@ -278,7 +232,7 @@ public class DashboardLinkTest
             .Select(entry => Path.GetRelativePath(components, entry.File) + ":" + entry.Number)
             .ToList();
 
-        offenders.Should().BeEmpty("a page navigates with DashboardLink.NavigateTo or DashboardLink.ReplaceAddress");
+        offenders.Should().BeEmpty("a page navigates with DashboardLink.NavigateTo, and writes its own state with PageAddress");
     }
 
     private static QuartzDashboardOptions Options(string? dashboardPath)

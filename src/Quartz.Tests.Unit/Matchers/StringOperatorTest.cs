@@ -429,6 +429,38 @@ public class StringOperatorTest
             .WithMessage("*SQL*");
     }
 
+    [TestCaseSource(nameof(ComparisonsIgnoringCase))]
+    public void AnOperatorCanIgnoreCase(StringOperator op, string value, string compareTo, bool expected)
+    {
+        op.EvaluateIgnoringCase(value, compareTo).Should().Be(expected);
+    }
+
+    private static IEnumerable<object[]> ComparisonsIgnoringCase()
+    {
+        yield return [StringOperator.Equality, "Quartz", "qUARTZ", true];
+        yield return [StringOperator.Equality, "Quartz", "quart", false];
+        yield return [StringOperator.StartsWith, "Quartz", "QU", true];
+        yield return [StringOperator.StartsWith, "Quartz", "UA", false];
+        yield return [StringOperator.EndsWith, "Quartz", "TZ", true];
+        yield return [StringOperator.EndsWith, "Quartz", "RT", false];
+        yield return [StringOperator.Contains, "Quartz", "ART", true];
+        yield return [StringOperator.Contains, "Quartz", "ATR", false];
+        yield return [StringOperator.Anything, "Quartz", "x", true];
+        yield return [new SecondLetterOperator(), "Quartz", "U", true];
+        yield return [new SecondLetterOperator(), "Quartz", "Q", false];
+    }
+
+    /// <summary>An application's own operator, which knows nothing of ignoring case.</summary>
+    private sealed class SecondLetterOperator : StringOperator
+    {
+        public override string Name => "SecondLetter";
+
+        public override bool Evaluate(string value, string compareTo)
+        {
+            return value[1] == compareTo[0];
+        }
+    }
+
     /// <summary>
     /// Reaches the protected translation the ADO stores use, which is where the refusal lives.
     /// </summary>

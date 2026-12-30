@@ -204,6 +204,7 @@ internal static class UpcomingFires
             PagedResult<TriggerHeader> page = await scheduler.QueryTriggers(new TriggerQuery
             {
                 Group = group,
+                IgnoreCase = true,
                 NextFireTimeBefore = to,
                 Skip = skip,
                 Take = HeaderPage

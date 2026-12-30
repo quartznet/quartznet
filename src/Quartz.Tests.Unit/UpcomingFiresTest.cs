@@ -415,6 +415,17 @@ public sealed class UpcomingFiresTest
         decorator.TriggersRead.Should().Be(3, "the triggers were read through the outermost decorator's own override");
     }
 
+    [Test]
+    public async Task TheGroupFilterIgnoresCase([Values] StoreKind store)
+    {
+        IScheduler scheduler = await Scheduler(store);
+        await ScheduleThree(scheduler, calendarName: null);
+
+        UpcomingFiresResult result = await Served(scheduler, new UpcomingFiresQuery(null, now.AddHours(3), "REPORT", UpcomingFires.MaxTake));
+
+        result.Fires.Should().NotBeEmpty().And.OnlyContain(fire => fire.TriggerKey.Group == "reports");
+    }
+
     private static TriggerKey[] ThreeKeys => [new("hourly", "reports"), new("every-20", "alerts"), new("interval", "alerts")];
 
     /// <summary>

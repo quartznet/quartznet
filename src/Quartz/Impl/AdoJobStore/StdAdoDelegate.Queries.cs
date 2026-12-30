@@ -205,6 +205,15 @@ public partial class StdAdoDelegate
     }
 
     /// <summary>
+    /// <see cref="BuildMatcherPredicate{T}" /> ignoring upper and lower case. It has one form: an equality matcher's
+    /// pattern has no wildcard, so <c>LIKE</c> compares the whole value.
+    /// </summary>
+    private (string Predicate, string? Parameter) BuildIgnoreCasePredicate<T>(StringMatcher<T>? matcher, string predicate) where T : Key<T>
+    {
+        return matcher is null ? ("", null) : (predicate, ToSqlLikeClause(matcher));
+    }
+
+    /// <summary>
     /// The <see cref="NameMatcher" /> form of <see cref="BuildMatcherPredicate{T}" />, for the two
     /// listings whose subject is named rather than keyed — calendars and groups — so their matcher
     /// is not a <see cref="StringMatcher{TKey}" />. The equality-versus-LIKE decision and the
@@ -231,8 +240,12 @@ public partial class StdAdoDelegate
         JobQuery query,
         CancellationToken cancellationToken = default)
     {
-        (string groupPredicate, string? groupParameter) = BuildMatcherPredicate(query.Group, StdAdoConstants.SqlJobGroupEqualsPredicate, StdAdoConstants.SqlJobGroupLikePredicate);
-        (string namePredicate, string? nameParameter) = BuildMatcherPredicate(query.Name, StdAdoConstants.SqlJobNameEqualsPredicate, StdAdoConstants.SqlJobNameLikePredicate);
+        (string groupPredicate, string? groupParameter) = query.IgnoreCase
+            ? BuildIgnoreCasePredicate(query.Group, StdAdoConstants.SqlJobGroupIgnoreCasePredicate)
+            : BuildMatcherPredicate(query.Group, StdAdoConstants.SqlJobGroupEqualsPredicate, StdAdoConstants.SqlJobGroupLikePredicate);
+        (string namePredicate, string? nameParameter) = query.IgnoreCase
+            ? BuildIgnoreCasePredicate(query.Name, StdAdoConstants.SqlJobNameIgnoreCasePredicate)
+            : BuildMatcherPredicate(query.Name, StdAdoConstants.SqlJobNameEqualsPredicate, StdAdoConstants.SqlJobNameLikePredicate);
         string predicate = groupPredicate + namePredicate;
 
         if (IsCountOnly(query))
@@ -307,14 +320,18 @@ public partial class StdAdoDelegate
         StringBuilder predicateBuilder = new();
         List<KeyValuePair<string, object?>> parameters = [];
 
-        (string groupPredicate, string? groupParameter) = BuildMatcherPredicate(query.Group, StdAdoConstants.SqlTriggerGroupEqualsPredicate, StdAdoConstants.SqlTriggerGroupLikePredicate);
+        (string groupPredicate, string? groupParameter) = query.IgnoreCase
+            ? BuildIgnoreCasePredicate(query.Group, StdAdoConstants.SqlTriggerGroupIgnoreCasePredicate)
+            : BuildMatcherPredicate(query.Group, StdAdoConstants.SqlTriggerGroupEqualsPredicate, StdAdoConstants.SqlTriggerGroupLikePredicate);
         predicateBuilder.Append(groupPredicate);
         if (groupParameter is not null)
         {
             parameters.Add(new KeyValuePair<string, object?>("triggerGroup", groupParameter));
         }
 
-        (string namePredicate, string? nameParameter) = BuildMatcherPredicate(query.Name, StdAdoConstants.SqlTriggerNameEqualsPredicate, StdAdoConstants.SqlTriggerNameLikePredicate);
+        (string namePredicate, string? nameParameter) = query.IgnoreCase
+            ? BuildIgnoreCasePredicate(query.Name, StdAdoConstants.SqlTriggerNameIgnoreCasePredicate)
+            : BuildMatcherPredicate(query.Name, StdAdoConstants.SqlTriggerNameEqualsPredicate, StdAdoConstants.SqlTriggerNameLikePredicate);
         predicateBuilder.Append(namePredicate);
         if (nameParameter is not null)
         {

@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Components.Web;
 
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
 using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -510,6 +511,34 @@ public class TriggersPageTest
             "the fields show what the listing is narrowed by, or it looks like the whole truth");
         page.Find("#trigger-filter-before").GetAttribute("value").Should().Be("2026-09-27T12:30",
             "the bound is shown on the clock the dashboard shows, which the context pins to UTC");
+    }
+
+    [Test]
+    public async Task ClearBeforeTheAddressOfTheFilterComesBackStaysCleared()
+    {
+        context.Dispose();
+        context = DashboardComponentContext.OnALateBrowser("/quartz/triggers", out LateNavigationManager browser);
+        GivenTriggers([.. TestData.Dashboard.TriggerHeaders("nightly", 1), .. TestData.Dashboard.TriggerHeaders("hourly", 1)]);
+        IRenderedComponent<Triggers> page = context.Render<Triggers>();
+
+        page.Find("#trigger-filter-group").Change("night");
+        page.Find(".qz-filter-apply").Click();
+        page.WaitForAssertion(() => browser.Navigations.Should().ContainSingle());
+        page.Find(".qz-filter-clear").Click();
+        page.WaitForAssertion(() => browser.Navigations.Should().HaveCount(2));
+
+        await page.InvokeAsync(browser.Answer);
+        ShouldBeCleared();
+
+        await page.InvokeAsync(browser.Answer);
+        ShouldBeCleared();
+        browser.Uri.Should().EndWith("/quartz/triggers");
+
+        void ShouldBeCleared() => page.WaitForAssertion(() =>
+        {
+            page.Find("#trigger-filter-group").GetAttribute("value").Should().BeNullOrEmpty();
+            page.Markup.Should().Contain("hourly").And.Contain("nightly");
+        });
     }
 
     [Test]

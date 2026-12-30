@@ -1392,6 +1392,7 @@ namespace Quartz
     {
         public JobQuery() { }
         public Quartz.GroupMatcher<Quartz.JobKey>? Group { get; init; }
+        public bool IgnoreCase { get; init; }
         public Quartz.NameMatcher<Quartz.JobKey>? Name { get; init; }
     }
     public sealed class JobReportedFailureException : Quartz.SchedulerException
@@ -2623,6 +2624,7 @@ namespace Quartz
         public TriggerQuery() { }
         public string? CalendarName { get; init; }
         public Quartz.GroupMatcher<Quartz.TriggerKey>? Group { get; init; }
+        public bool IgnoreCase { get; init; }
         public Quartz.JobKey? Job { get; init; }
         public Quartz.NameMatcher<Quartz.TriggerKey>? Name { get; init; }
         public System.DateTimeOffset? NextFireTimeBefore { get; init; }

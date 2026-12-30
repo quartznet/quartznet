@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Components;
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
 using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -499,6 +500,49 @@ public sealed class AgendaPageTest
 
         page.WaitForAssertion(() => Queried().Select(query => query.To - query.From!.Value).Should().Equal(
             [TimeSpan.FromHours(24), TimeSpan.FromHours(1), TimeSpan.FromHours(9) + TimeSpan.FromMinutes(37), TimeSpan.FromDays(7)]));
+        page.Find("[data-preset=next-7-days]").GetAttribute("aria-pressed").Should().Be("true");
+    }
+
+    [Test]
+    public async Task ASecondPresetBeforeTheAddressOfTheFirstComesBackStays()
+    {
+        context.Dispose();
+        context = DashboardComponentContext.OnALateBrowser("/quartz/agenda?preset=next-24-hours", out LateNavigationManager browser);
+        GivenFires([]);
+        IRenderedComponent<Agenda> page = context.Render<Agenda>();
+
+        page.Find("[data-preset=next-hour]").Click();
+        page.Find("[data-preset=next-7-days]").Click();
+        browser.Navigations.Should().HaveCount(2);
+
+        await page.InvokeAsync(browser.Answer);
+        page.Find("[data-preset=next-7-days]").GetAttribute("aria-pressed").Should().Be("true");
+
+        await page.InvokeAsync(browser.Answer);
+        page.Find("[data-preset=next-7-days]").GetAttribute("aria-pressed").Should().Be("true");
+        browser.Uri.Should().EndWith("agenda?preset=next-7-days");
+        Queried().Should().HaveCount(3, "each window is read once, and its address coming back reads nothing");
+    }
+
+    /// <summary>
+    /// The page writes its address once its first read has ended, for a visit that names no window. A window chosen
+    /// meanwhile has written its own.
+    /// </summary>
+    [Test]
+    public async Task APresetChosenDuringTheFirstReadKeepsItsAddress()
+    {
+        TaskCompletionSource<UpcomingFiresDto> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        GivenFires([]);
+        A.CallTo(() => context.Api.QueryUpcomingFires(A<string>._, A<DashboardUpcomingFiresQuery>.That.Matches(query => query.To == now.AddHours(24)), A<CancellationToken>._))
+            .Returns(new ValueTask<UpcomingFiresDto>(first.Task));
+        IRenderedComponent<Agenda> page = context.Render<Agenda>();
+
+        page.Find("[data-preset=next-7-days]").Click();
+        int before = page.RenderCount;
+        await page.InvokeAsync(() => first.SetResult(new UpcomingFiresDto(now, now.AddHours(24), [])));
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(before));
+
+        context.CurrentUri.Should().EndWith("agenda?preset=next-7-days");
         page.Find("[data-preset=next-7-days]").GetAttribute("aria-pressed").Should().Be("true");
     }
 

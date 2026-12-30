@@ -36,14 +36,15 @@ public sealed class TriggerList(IScheduler scheduler)
 
 | Call | Lists | Filters |
 |---|---|---|
-| `QueryJobs` | Jobs | `Group`, `Name` |
-| `QueryTriggers` | Triggers | `Group`, `Name`, `Job`, `State`, `CalendarName`, `NextFireTimeBefore` |
+| `QueryJobs` | Jobs | `Group`, `Name`, `IgnoreCase` |
+| `QueryTriggers` | Triggers | `Group`, `Name`, `IgnoreCase`, `Job`, `State`, `CalendarName`, `NextFireTimeBefore` |
 | `QueryFireInstances` | Runs in progress | `Job`, `TriggerGroup`, `TriggerName`, `SchedulerInstanceId`, `State` |
 | `QueryJobGroups`, `QueryTriggerGroups` | Groups | `Name`, `Paused` |
 | `QueryCalendarNames` | Calendars | `Name` |
 
 - A filter you leave out matches everything. Several filters must all match.
 - `GroupMatcher` and `NameMatcher` compare the whole text, its start, its end or a part of it. There are no wildcards.
+- `IgnoreCase = true` makes `Group` and `Name` ignore upper and lower case (4.11.1 and later). Without it, case matters in memory. In a database, that depends on its type and its collation. SQLite ignores the case of the letters A to Z only.
 - Results are sorted by group, then by name.
 
 | Paging | Default | What it does |

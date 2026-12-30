@@ -134,6 +134,7 @@ internal static class TriggerEndpoints
         string? nameEndsWith = null,
         string? nameStartsWith = null,
         string? nameEquals = null,
+        [Description("Compare the group and name filters ignoring upper and lower case")] bool ignoreCase = false,
         string? jobName = null,
         string? jobGroup = null,
         string? calendarName = null,
@@ -151,7 +152,8 @@ internal static class TriggerEndpoints
             NameContains = nameContains,
             NameEndsWith = nameEndsWith,
             NameStartsWith = nameStartsWith,
-            NameEquals = nameEquals
+            NameEquals = nameEquals,
+            IgnoreCase = ignoreCase
         };
 
         bool hasJobName = !string.IsNullOrWhiteSpace(jobName);
@@ -475,7 +477,7 @@ internal static class TriggerEndpoints
         [Description("The window's start; now when absent or earlier")] DateTimeOffset? from = null,
         [Description("The window's end, excluded; at most seven days after the start and thirty days ahead")] DateTimeOffset? to = null,
         [Description(EndpointHelper.TakeDescription)] string? take = null,
-        [Description("Only triggers whose group contains this")] string? groupContains = null,
+        [Description("Only triggers whose group contains this, ignoring upper and lower case")] string? groupContains = null,
         CancellationToken cancellationToken = default)
     {
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,

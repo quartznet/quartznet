@@ -897,6 +897,37 @@ public class InProcessQuartzApiClientTest
         }
     }
 
+    /// <summary>
+    /// A reader types what they remember of a name. History's filters ignore case, and so do the lists and the search,
+    /// on every store.
+    /// </summary>
+    [Test]
+    public async Task TheListsFindAGroupOrANameHoweverItIsWritten()
+    {
+        IScheduler scheduler = await CreateScheduler("ListsIgnoreCaseTest");
+        try
+        {
+            JobKey job = new("ExampleJob", "Imports");
+            await scheduler.AddJob(JobBuilder.Create<NoOpJob>().WithIdentity(job).StoreDurably().Build(), new AddJobOptions { Replace = true });
+            await scheduler.ScheduleJob(TriggerBuilder.Create().WithIdentity("ExampleTrigger", "Nightly").ForJob(job).StartAt(DateTimeOffset.UtcNow.AddHours(1)).Build());
+
+            InProcessQuartzApiClient client = CreateClient(scheduler);
+
+            (await client.QueryJobs(scheduler.SchedulerName, new DashboardJobQuery { NameContains = "examplej", Take = 25 }))
+                .Items.Should().Equal(new JobKeyDto("Imports", "ExampleJob"));
+            (await client.QueryJobs(scheduler.SchedulerName, new DashboardJobQuery { GroupContains = "IMPORT", Take = 25 }))
+                .Items.Should().Equal(new JobKeyDto("Imports", "ExampleJob"));
+            (await client.QueryTriggers(scheduler.SchedulerName, new DashboardTriggerQuery { NameContains = "examplet", Take = 25 }))
+                .Items.Should().ContainSingle();
+            (await client.QueryTriggers(scheduler.SchedulerName, new DashboardTriggerQuery { GroupContains = "NIGHT", Take = 25 }))
+                .Items.Should().ContainSingle();
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
     [Test]
     public async Task GetJobsFiltersByGroup()
     {

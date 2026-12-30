@@ -1911,14 +1911,13 @@ public sealed class RAMJobStore : IJobStore
         lock (lockObject)
         {
             GroupMatcher<JobKey>? matcher = query.Group;
-            NameMatcher<JobKey>? nameMatcher = query.Name;
-            if (matcher is not null && StringOperator.Equality.Equals(matcher.CompareWithOperator))
+            if (matcher is not null && !query.IgnoreCase && StringOperator.Equality.Equals(matcher.CompareWithOperator))
             {
                 if (jobsByGroup.TryGetValue(matcher.CompareToValue, out Dictionary<JobKey, JobWrapper>? groupMap))
                 {
                     foreach (JobWrapper jobWrapper in groupMap.Values)
                     {
-                        if (nameMatcher is null || nameMatcher.IsMatch(jobWrapper.JobDetail.Key))
+                        if (Matches(query.Name, jobWrapper.JobDetail.Key.Name, query.IgnoreCase))
                         {
                             matches.Add(jobWrapper.JobDetail);
                         }
@@ -1929,14 +1928,14 @@ public sealed class RAMJobStore : IJobStore
             {
                 foreach (KeyValuePair<string, Dictionary<JobKey, JobWrapper>> entry in jobsByGroup)
                 {
-                    if (matcher is not null && !matcher.CompareWithOperator.Evaluate(entry.Key, matcher.CompareToValue))
+                    if (!Matches(matcher, entry.Key, query.IgnoreCase))
                     {
                         continue;
                     }
 
                     foreach (JobWrapper jobWrapper in entry.Value.Values)
                     {
-                        if (nameMatcher is null || nameMatcher.IsMatch(jobWrapper.JobDetail.Key))
+                        if (Matches(query.Name, jobWrapper.JobDetail.Key.Name, query.IgnoreCase))
                         {
                             matches.Add(jobWrapper.JobDetail);
                         }
@@ -1980,7 +1979,7 @@ public sealed class RAMJobStore : IJobStore
                     CollectMatchingTriggersNoLock(jobTriggers, query, matches, groupMatcher: matcher);
                 }
             }
-            else if (matcher is not null && StringOperator.Equality.Equals(matcher.CompareWithOperator))
+            else if (matcher is not null && !query.IgnoreCase && StringOperator.Equality.Equals(matcher.CompareWithOperator))
             {
                 if (triggersByGroup.TryGetValue(matcher.CompareToValue, out Dictionary<TriggerKey, TriggerWrapper>? groupMap))
                 {
@@ -1991,7 +1990,7 @@ public sealed class RAMJobStore : IJobStore
             {
                 foreach (KeyValuePair<string, Dictionary<TriggerKey, TriggerWrapper>> entry in triggersByGroup)
                 {
-                    if (matcher is not null && !matcher.CompareWithOperator.Evaluate(entry.Key, matcher.CompareToValue))
+                    if (!Matches(matcher, entry.Key, query.IgnoreCase))
                     {
                         continue;
                     }
@@ -2067,6 +2066,19 @@ public sealed class RAMJobStore : IJobStore
         }
     }
 
+    /// <summary>Whether a group or a name is what a query's filter asks for; no filter asks for every one.</summary>
+    private static bool Matches<TKey>(StringMatcher<TKey>? matcher, string value, bool ignoreCase) where TKey : Key<TKey>
+    {
+        if (matcher is null)
+        {
+            return true;
+        }
+
+        return ignoreCase
+            ? matcher.CompareWithOperator.EvaluateIgnoringCase(value, matcher.CompareToValue)
+            : matcher.CompareWithOperator.Evaluate(value, matcher.CompareToValue);
+    }
+
     /// <param name="triggers">The triggers to match, by key: a group's, or a job's.</param>
     /// <param name="query">The filters.</param>
     /// <param name="matches">Where the matches go.</param>
@@ -2079,12 +2091,8 @@ public sealed class RAMJobStore : IJobStore
     {
         foreach (TriggerWrapper triggerWrapper in triggers.Values)
         {
-            if (groupMatcher is not null && !groupMatcher.IsMatch(triggerWrapper.TriggerKey))
-            {
-                continue;
-            }
-
-            if (query.Name is not null && !query.Name.IsMatch(triggerWrapper.TriggerKey))
+            if (!Matches(groupMatcher, triggerWrapper.TriggerKey.Group, query.IgnoreCase)
+                || !Matches(query.Name, triggerWrapper.TriggerKey.Name, query.IgnoreCase))
             {
                 continue;
             }

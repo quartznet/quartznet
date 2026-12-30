@@ -1170,12 +1170,12 @@ public sealed record DashboardGroupQuery : PagedQuery
 public sealed record DashboardJobQuery : PagedQuery
 {
     /// <summary>
-    /// Lists only the jobs whose group name contains this, or every job when null.
+    /// Lists only the jobs whose group name contains this, ignoring case, or every job when null.
     /// </summary>
     public string? GroupContains { get; init; }
 
     /// <summary>
-    /// Lists only the jobs whose name contains this, or every job when null. Added in 4.3.
+    /// Lists only the jobs whose name contains this, ignoring case, or every job when null. Added in 4.3.
     /// </summary>
     public string? NameContains { get; init; }
 }
@@ -1187,7 +1187,7 @@ public sealed record DashboardJobQuery : PagedQuery
 public sealed record DashboardTriggerQuery : PagedQuery
 {
     /// <summary>
-    /// Lists only the triggers whose group name contains this, or every trigger when null.
+    /// Lists only the triggers whose group name contains this, ignoring case, or every trigger when null.
     /// </summary>
     public string? GroupContains { get; init; }
 
@@ -1197,7 +1197,7 @@ public sealed record DashboardTriggerQuery : PagedQuery
     public TriggerState? State { get; init; }
 
     /// <summary>
-    /// Lists only the triggers whose name contains this, or every trigger when null. Added in 4.3.
+    /// Lists only the triggers whose name contains this, ignoring case, or every trigger when null. Added in 4.3.
     /// </summary>
     public string? NameContains { get; init; }
 

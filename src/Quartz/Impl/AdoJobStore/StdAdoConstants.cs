@@ -1133,6 +1133,17 @@ internal static class StdAdoConstants
 
     public static readonly string SqlJobNameLikePredicate = Invariant($" AND {AdoConstants.ColumnJobName} LIKE @{SqlParameters.JobName}{SqlLikeEscapeClause}");
 
+    // JobQuery.IgnoreCase and TriggerQuery.IgnoreCase. The database folds both sides, so a letter its LOWER leaves alone
+    // (SQLite folds ASCII only) is still found as it was typed.
+
+    public static readonly string SqlJobGroupIgnoreCasePredicate = Invariant($" AND LOWER({AdoConstants.ColumnJobGroup}) LIKE LOWER(@{SqlParameters.JobGroup}){SqlLikeEscapeClause}");
+
+    public static readonly string SqlJobNameIgnoreCasePredicate = Invariant($" AND LOWER({AdoConstants.ColumnJobName}) LIKE LOWER(@{SqlParameters.JobName}){SqlLikeEscapeClause}");
+
+    public static readonly string SqlTriggerGroupIgnoreCasePredicate = Invariant($" AND LOWER({AdoConstants.ColumnTriggerGroup}) LIKE LOWER(@{SqlParameters.TriggerGroup}){SqlLikeEscapeClause}");
+
+    public static readonly string SqlTriggerNameIgnoreCasePredicate = Invariant($" AND LOWER({AdoConstants.ColumnTriggerName}) LIKE LOWER(@{SqlParameters.TriggerName}){SqlLikeEscapeClause}");
+
     public static readonly string SqlOrderByJobGroupAndName = Invariant($" ORDER BY {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName}");
 
     public static readonly string SqlSelectTriggerHeaders =

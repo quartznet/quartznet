@@ -36,6 +36,16 @@ public sealed record TriggerQuery : PagedQuery
     public NameMatcher<TriggerKey>? Name { get; init; }
 
     /// <summary>
+    /// Whether <see cref="Group" /> and <see cref="Name" /> are compared ignoring upper and lower case. Off by default:
+    /// the in-memory store then compares exactly, and a database in its own way. Added in 4.11.1.
+    /// </summary>
+    /// <remarks>
+    /// A store that does not know the setting, or a host older than 4.11.1 behind the HTTP API, compares as it does
+    /// without it.
+    /// </remarks>
+    public bool IgnoreCase { get; init; }
+
+    /// <summary>
     /// Limits the result to the triggers of one job.
     /// </summary>
     public JobKey? Job { get; init; }

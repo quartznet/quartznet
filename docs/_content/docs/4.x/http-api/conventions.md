@@ -73,13 +73,14 @@ A list has the main fields of each item. For the whole objects, post their keys 
 |---|---|
 | `groupEquals`, `groupStartsWith`, `groupEndsWith`, `groupContains` | Jobs, triggers, running jobs |
 | `nameEquals`, `nameStartsWith`, `nameEndsWith`, `nameContains` | The same, and groups and calendars |
+| `ignoreCase=true` | Jobs, triggers. The two filters above then ignore upper and lower case (4.11.1 and later) |
 | `jobGroup` with `jobName` | Triggers, running jobs |
 | `state` | Triggers, running jobs |
 | `calendarName`, `nextFireTimeBefore` | Triggers |
 | `schedulerInstanceId` | Running jobs |
 | `paused` | Groups |
 
-Use at most one `group…` and one `name…` filter in a request. On running jobs, they match the trigger. The text is taken literally, so there are no wildcards.
+Use at most one `group…` and one `name…` filter in a request. On running jobs, they match the trigger. The text is taken literally, so there are no wildcards. Without `ignoreCase`, the [job store](../triggers/query.md#queries) decides whether case matters.
 
 Routes that change whole groups take the same four `group…` filters.
 

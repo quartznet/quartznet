@@ -23,7 +23,7 @@
 
     /// <summary>
     /// The text to show, for a filter a page opened with — one read from its address. The box keeps
-    /// what the reader types; only a change of this value replaces it.
+    /// what the reader types: only another text replaces it, and a page that trims what it is given has the same one.
     /// </summary>
     [Parameter]
     public string? Value { get; set; }
@@ -39,7 +39,10 @@
         if (!string.Equals(Value, _lastValueParameter, StringComparison.Ordinal))
         {
             _lastValueParameter = Value;
-            _value = Value ?? string.Empty;
+            if (!string.Equals(Value ?? string.Empty, _value.Trim(), StringComparison.Ordinal))
+            {
+                _value = Value ?? string.Empty;
+            }
         }
     }
 
