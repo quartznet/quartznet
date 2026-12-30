@@ -81,4 +81,45 @@ public class ActionLogPageTest
 
         page.Find("[data-testid=action-log-audit]").TextContent.Should().Be("Every action is also handed to the application's audit.");
     }
+
+    /// <summary>
+    /// With no scheduler selected the page is the log of the schedulers the visitor may see.
+    /// </summary>
+    [Test]
+    public void WithNoSchedulerSelectedThePageListsTheSchedulersTheVisitorMaySee()
+    {
+        using DashboardComponentContext unselected = new();
+        unselected.WithSchedulerPolicy("acme");
+        unselected.ActionLog.Record("acme", "PauseJob", "reports.nightly", succeeded: true);
+        unselected.ActionLog.Record("globex", "PauseJob", "billing.monthly", succeeded: true);
+
+        IRenderedComponent<ActionLog> page = unselected.Render<ActionLog>();
+
+        page.WaitForAssertion(() => page.Markup.Should().Contain("reports.nightly"));
+        page.Markup.Should().NotContain("billing.monthly").And.NotContain("globex");
+    }
+
+    /// <summary>
+    /// A read that is still out when another scheduler is selected does not replace that scheduler's entries.
+    /// </summary>
+    [Test]
+    public async Task AReadThatEndsAfterTheNextOneIsNotShown()
+    {
+        TaskCompletionSource answer = new();
+        context.WithSchedulerPolicy("acme", "globex");
+        context.AuthorizationService.Waits.Add("globex", answer.Task);
+        context.ActionLog.Record("acme", "PauseJob", "reports.nightly", succeeded: true);
+        context.ActionLog.Record("globex", "PauseJob", "billing.monthly", succeeded: true);
+        context.SchedulerState.AvailableSchedulers = [TestData.Dashboard.SchedulerHeader("acme"), TestData.Dashboard.SchedulerHeader("globex")];
+        context.SchedulerState.ActiveSchedulerName = "globex";
+        IRenderedComponent<ActionLog> page = context.Render<ActionLog>();
+
+        await page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = "acme");
+        page.WaitForAssertion(() => page.Markup.Should().Contain("reports.nightly"));
+        await page.InvokeAsync(answer.SetResult);
+        await page.InvokeAsync(() => Task.Yield());
+
+        page.Render();
+        page.Markup.Should().Contain("reports.nightly").And.NotContain("billing.monthly");
+    }
 }
