@@ -122,7 +122,7 @@ internal sealed class ExecutionStatisticsBuilder
     /// <summary>
     /// A row's effective result, or what its success flag implies for a value this version does not know.
     /// </summary>
-    private static JobRunResult ResultOf(ExecutionHistoryEntry entry) => entry.EffectiveResult switch
+    internal static JobRunResult ResultOf(ExecutionHistoryEntry entry) => entry.EffectiveResult switch
     {
         JobRunResult.Succeeded => JobRunResult.Succeeded,
         JobRunResult.Failed => JobRunResult.Failed,

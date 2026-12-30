@@ -983,6 +983,46 @@ public sealed class HistoryEndpointsTest
         body.RootElement.GetProperty("detail").GetString().Should().Match(detail);
     }
 
+    [Test]
+    public async Task JobsAreRankedOverTheWire()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await history.AddExecution(Run(now.AddMinutes(-5), "release-stale", JobRunResult.Failed) with { Duration = TimeSpan.FromMilliseconds(100) });
+        await history.AddExecution(Run(now.AddMinutes(-4), "release-stale", JobRunResult.Succeeded) with { Duration = TimeSpan.FromMilliseconds(200) });
+        await history.AddExecution(Run(now.AddMinutes(-3), "export", JobRunResult.Succeeded) with { Duration = TimeSpan.FromSeconds(1) });
+
+        JobExecutionStatisticsDto failures = await Read<JobExecutionStatisticsDto>($"{SchedulerUrl}/history/job-statistics");
+        JobExecutionStatisticsEntryDto failed = failures.Jobs.Should().ContainSingle("most failures is the default, which leaves out a job without one").Subject;
+        failed.Job.Name.Should().Be("release-stale");
+        (failed.RunCount, failed.FailedCount).Should().Be((2L, 1L));
+        failed.AverageDuration.Should().Be(TimeSpan.FromMilliseconds(150));
+
+        JobExecutionStatisticsDto longest = await Read<JobExecutionStatisticsDto>($"{SchedulerUrl}/history/job-statistics?order=longesttotalduration&take=1&jobGroup=DummyGroup");
+        longest.Jobs.Should().ContainSingle().Which.Job.Name.Should().Be("export");
+
+        HttpExecutionHistoryStore remote = new(TestData.SchedulerName, client);
+        JobExecutionStatistics ranking = await remote.QueryJobExecutionStatistics(new JobExecutionStatisticsQuery
+        {
+            SchedulerName = TestData.SchedulerName,
+            Order = JobExecutionStatisticsOrder.LongestTotalDuration
+        });
+        ranking.Jobs.Select(job => job.Job.Name).Should().Equal("export", "release-stale");
+    }
+
+    [TestCase("take=0", "take must be from 1 to 100, was 0")]
+    [TestCase("take=101", "take must be from 1 to 100, was 101")]
+    [TestCase("order=Sideways", "Unknown order value 'Sideways'*MostFailures, LongestTotalDuration")]
+    [TestCase("order=7", "Unknown order value '7'*")]
+    [TestCase("jobName=release-stale", "jobName needs jobGroup*")]
+    public async Task ARankingTheHostCannotAnswerIsRefused(string query, string detail)
+    {
+        using HttpResponseMessage response = await client.GetAsync($"{SchedulerUrl}/history/job-statistics?{query}");
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("detail").GetString().Should().Match(detail);
+    }
+
     /// <summary>
     /// The HTTP-backed store reads the host's version, then the statistics, and hands back what the host's
     /// store counted.
@@ -1061,6 +1101,11 @@ public sealed class HistoryEndpointsTest
         HttpExecutionHistoryStore remote = new(TestData.SchedulerName, cannotCountClient);
         Func<Task> read = async () => await remote.QueryExecutionStatistics(new ExecutionStatisticsQuery { SchedulerName = TestData.SchedulerName });
         await read.Should().ThrowAsync<NotSupportedException>().WithMessage("AcmeHistoryStore cannot count.");
+
+        A.CallTo(() => cannotCount.QueryJobExecutionStatistics(A<JobExecutionStatisticsQuery>._, A<CancellationToken>._))
+            .Throws(new NotSupportedException("AcmeHistoryStore cannot rank."));
+        Func<Task> rank = async () => await remote.QueryJobExecutionStatistics(new JobExecutionStatisticsQuery { SchedulerName = TestData.SchedulerName });
+        await rank.Should().ThrowAsync<NotSupportedException>().WithMessage("AcmeHistoryStore cannot rank.");
     }
 
     /// <summary>

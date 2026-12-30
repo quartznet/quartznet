@@ -1232,20 +1232,7 @@ public partial class StdAdoDelegate
 
         List<KeyValuePair<string, object?>> bound = [];
         StringBuilder sql = new(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregate : StdAdoConstants.SqlSelectExecutionStatisticsRanked);
-        if (query.IncludeBackfills && query.Trigger is not null)
-        {
-            HistoryBranch own = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.Exact);
-            HistoryBranch slots = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly);
-            AppendHistoryBranch(sql, bound, rows + own.Predicate, OwnBranchSuffix, StatisticsValues(own, query));
-            sql.Append(StdAdoConstants.SqlExecutionStatisticsBetweenBranches);
-            AppendHistoryBranch(sql, bound, rows + slots.Predicate, SlotBranchSuffix, StatisticsValues(slots, query));
-        }
-        else
-        {
-            // One read, its placeholders named as they are.
-            HistoryBranch matching = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.Exact);
-            AppendHistoryBranch(sql, bound, rows + matching.Predicate, suffix: string.Empty, StatisticsValues(matching, query));
-        }
+        AppendStatisticsRows(sql, bound, rows, query, notBefore);
 
         sql.Append(aggregate ? StdAdoConstants.SqlSelectExecutionStatisticsAggregateTail : StdAdoConstants.SqlSelectExecutionStatisticsRankedTail);
         if (query.Trigger is not null)
@@ -1262,6 +1249,94 @@ public partial class StdAdoDelegate
             : await ReadRankedBuckets(rs, query.BucketSize, cancellationToken).ConfigureAwait(false);
 
         return new ExecutionStatistics { BucketSize = query.BucketSize, Buckets = buckets };
+    }
+
+    /// <summary>Ranks the jobs behind the rows <see cref="SelectExecutionStatistics" /> counts.</summary>
+    /// <param name="conn">The unit of work, which is the history store's own connection.</param>
+    /// <param name="query">Which executions to count, the order, and how many jobs.</param>
+    /// <param name="notBefore">The age bound: rows older than this are not part of the history.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <remarks>
+    /// The same reads of rows under the same filters, a trigger with its backfills as two branches included, with
+    /// the job in place of the bucket. The dialect's paging limits the ranking.
+    /// </remarks>
+    internal virtual async ValueTask<JobExecutionStatistics> SelectJobExecutionStatistics(
+        ConnectionAndTransactionHolder conn,
+        JobExecutionStatisticsQuery query,
+        DateTimeOffset notBefore,
+        CancellationToken cancellationToken = default)
+    {
+        string rows = TriggerReadHint(HistoryTriggerRead.ExecutionStatistics, query.Trigger, query.FireInstanceId)
+                      + StdAdoConstants.SqlSelectJobStatisticsRows;
+
+        List<KeyValuePair<string, object?>> bound = [];
+        StringBuilder sql = new(StdAdoConstants.SqlSelectJobStatistics);
+        AppendStatisticsRows(sql, bound, rows, query.AsStatisticsQuery(), notBefore);
+        sql.Append(query.Order == JobExecutionStatisticsOrder.LongestTotalDuration
+            ? StdAdoConstants.SqlSelectJobStatisticsByDurationTail
+            : StdAdoConstants.SqlSelectJobStatisticsByFailuresTail);
+
+        string ranking = ApplyPaging(sql.ToString(), takeLimited: true);
+        if (query.Trigger is not null)
+        {
+            ranking += HistoryTriggerStatisticsHint;
+        }
+
+        using DbCommand cmd = PrepareCommand(conn, ReplaceTablePrefix(ranking));
+        BindHistoryBranches(cmd, bound);
+        AddPagingParameters(cmd, skip: 0, query.Take, takeLimited: true);
+
+        using DbDataReader rs = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        List<JobExecutionStatisticsEntry> jobs = await ReadRankedJobs(rs, cancellationToken).ConfigureAwait(false);
+
+        // The database broke the ties by its collation; the other stores break them ordinally.
+        JobExecutionStatisticsBuilder.Sort(jobs, query.Order);
+        return new JobExecutionStatistics { Jobs = jobs };
+    }
+
+    /// <summary>One job a row: its key, its runs, its failures, and their total and longest duration.</summary>
+    internal static async ValueTask<List<JobExecutionStatisticsEntry>> ReadRankedJobs(DbDataReader rs, CancellationToken cancellationToken)
+    {
+        List<JobExecutionStatisticsEntry> jobs = [];
+        while (await rs.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            jobs.Add(new JobExecutionStatisticsEntry(new JobKey(rs.GetString(1), rs.GetString(0)))
+            {
+                RunCount = ReadLong(rs, 2),
+                FailedCount = ReadLong(rs, 3),
+                TotalDuration = TimeSpan.FromTicks(ReadLong(rs, 4)),
+                MaxDuration = TimeSpan.FromTicks(ReadLong(rs, 5))
+            });
+        }
+
+        return jobs;
+    }
+
+    /// <summary>
+    /// Appends the reads of rows a statistics statement counts, <paramref name="rows" /> under the query's filters:
+    /// one, or for a trigger with its backfills two, its own and its slots'.
+    /// </summary>
+    private void AppendStatisticsRows(
+        StringBuilder sql,
+        List<KeyValuePair<string, object?>> bound,
+        string rows,
+        ExecutionStatisticsQuery query,
+        DateTimeOffset notBefore)
+    {
+        if (query.IncludeBackfills && query.Trigger is not null)
+        {
+            HistoryBranch own = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.Exact);
+            HistoryBranch slots = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.BackfillsOnly);
+            AppendHistoryBranch(sql, bound, rows + own.Predicate, OwnBranchSuffix, StatisticsValues(own, query));
+            sql.Append(StdAdoConstants.SqlExecutionStatisticsBetweenBranches);
+            AppendHistoryBranch(sql, bound, rows + slots.Predicate, SlotBranchSuffix, StatisticsValues(slots, query));
+        }
+        else
+        {
+            // One read, its placeholders named as they are.
+            HistoryBranch matching = DescribeStatisticsBranch(query, notBefore, HistoryTriggerMatch.Exact);
+            AppendHistoryBranch(sql, bound, rows + matching.Predicate, suffix: string.Empty, StatisticsValues(matching, query));
+        }
     }
 
     /// <summary>One bucket a row, its percentiles already the database's.</summary>

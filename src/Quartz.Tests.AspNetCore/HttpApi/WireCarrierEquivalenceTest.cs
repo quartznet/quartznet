@@ -767,6 +767,7 @@ public sealed class WireCarrierEquivalenceTest
         [SchedulerRoutes.QueryTriggerRunStatuses.Name] = "per-trigger run statuses, read by HttpExecutionHistoryStore",
         [SchedulerRoutes.FetchTriggerRunStatuses.Name] = "per-trigger run statuses, read by HttpExecutionHistoryStore",
         [SchedulerRoutes.QueryExecutionStatistics.Name] = "run statistics, read by HttpExecutionHistoryStore",
+        [SchedulerRoutes.QueryJobExecutionStatistics.Name] = "the ranking of jobs, read by HttpExecutionHistoryStore",
     };
 
     private static Task Read<T>(T value)

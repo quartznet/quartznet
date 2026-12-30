@@ -486,9 +486,80 @@ internal static class SchedulerOperations
                 $"bucket must be at least {ExecutionStatisticsQuery.MinimumBucketSize:c}, was {bucket:c}");
         }
 
+        ExecutionStatisticsQuery query = StatisticsFilters(scheduler, schedulerInstanceId, jobContains, triggerContains, failedFinally, filters) with
+        {
+            BucketSize = bucket ?? TimeSpan.FromHours(1)
+        };
+
+        ExecutionStatistics statistics = await history.QueryExecutionStatistics(query, cancellationToken).ConfigureAwait(false);
+        return ExecutionStatisticsDto.Create(statistics);
+    }
+
+    /// <summary>
+    /// <paramref name="scheduler" />'s jobs ranked by their runs, read from <paramref name="history" /> and narrowed
+    /// as <see cref="QueryExecutionStatistics" /> narrows what it counts.
+    /// </summary>
+    /// <param name="scheduler">The scheduler whose jobs they are.</param>
+    /// <param name="history">The store holding their runs.</param>
+    /// <param name="schedulerInstanceId">The node to narrow to, or <see langword="null" />.</param>
+    /// <param name="jobContains">A job key fragment, or <see langword="null" />.</param>
+    /// <param name="triggerContains">A trigger key fragment, or <see langword="null" />.</param>
+    /// <param name="failedFinally">Whether to count the occurrences that gave up, or the rest.</param>
+    /// <param name="filters">One job or one group, one trigger, one firing, a fire-time window and a set of results.</param>
+    /// <param name="order">A <see cref="JobExecutionStatisticsOrder" /> name; the most failures when absent.</param>
+    /// <param name="take">How many jobs.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <exception cref="InvalidRequestException">
+    /// A job name without its group, half a trigger key, a result or an order that names nothing, or a count of
+    /// jobs out of range.
+    /// </exception>
+    public static async ValueTask<JobExecutionStatisticsDto> QueryJobExecutionStatistics(
+        IScheduler scheduler,
+        IExecutionHistoryStore history,
+        string? schedulerInstanceId,
+        string? jobContains,
+        string? triggerContains,
+        bool? failedFinally,
+        HistoryParameters filters,
+        string? order,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        if (take is < 1 or > JobExecutionStatisticsQuery.MaximumTake)
+        {
+            throw new InvalidRequestException($"take must be from 1 to {JobExecutionStatisticsQuery.MaximumTake}, was {take}");
+        }
+
+        JobExecutionStatisticsOrder ranked = JobExecutionStatisticsOrder.MostFailures;
+        if (!string.IsNullOrWhiteSpace(order) && (!Enum.TryParse(order.Trim(), ignoreCase: true, out ranked) || !Enum.IsDefined(ranked)))
+        {
+            throw new InvalidRequestException(
+                $"Unknown order value '{order}'. Expected one of: {string.Join(", ", Enum.GetNames<JobExecutionStatisticsOrder>())}");
+        }
+
+        ExecutionStatisticsQuery counted = StatisticsFilters(scheduler, schedulerInstanceId, jobContains, triggerContains, failedFinally, filters);
+        JobExecutionStatisticsQuery query = JobExecutionStatisticsQuery.Of(counted) with
+        {
+            Order = ranked,
+            Take = take
+        };
+
+        JobExecutionStatistics statistics = await history.QueryJobExecutionStatistics(query, cancellationToken).ConfigureAwait(false);
+        return JobExecutionStatisticsDto.Create(statistics);
+    }
+
+    /// <summary>The runs a statistics request counts, as its parameters narrow them.</summary>
+    private static ExecutionStatisticsQuery StatisticsFilters(
+        IScheduler scheduler,
+        string? schedulerInstanceId,
+        string? jobContains,
+        string? triggerContains,
+        bool? failedFinally,
+        HistoryParameters filters)
+    {
         (JobKey? job, string? jobGroup) = filters.JobOrGroup();
 
-        ExecutionStatisticsQuery query = new()
+        return new ExecutionStatisticsQuery
         {
             SchedulerName = scheduler.SchedulerName,
             SchedulerInstanceId = schedulerInstanceId,
@@ -502,12 +573,8 @@ internal static class SchedulerOperations
             FireInstanceId = filters.FireInstance(),
             FiredFrom = filters.FiredFrom,
             FiredBefore = filters.FiredBefore,
-            Results = filters.ResultSet(),
-            BucketSize = bucket ?? TimeSpan.FromHours(1)
+            Results = filters.ResultSet()
         };
-
-        ExecutionStatistics statistics = await history.QueryExecutionStatistics(query, cancellationToken).ConfigureAwait(false);
-        return ExecutionStatisticsDto.Create(statistics);
     }
 
     public static async ValueTask<ExecutionLimitsResponse> GetExecutionLimits(IScheduler scheduler, CancellationToken cancellationToken)

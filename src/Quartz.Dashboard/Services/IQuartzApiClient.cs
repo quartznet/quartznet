@@ -846,6 +846,29 @@ public interface IQuartzApiClient
     }
 
     /// <summary>
+    /// The scheduler's jobs ranked by their runs, as
+    /// <see cref="Extensibility.IExecutionHistoryStore.QueryJobExecutionStatistics" /> answers it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// What the History page's <em>By job</em> panel reads, while it is open. A source that cannot rank, a host
+    /// older than 4.11 included, raises <see cref="NotSupportedException" />, and the panel says so in place of the
+    /// table.
+    /// </para>
+    /// <para>
+    /// A default interface member, added in 4.11. The default reports the datum as unavailable with
+    /// <see cref="NotSupportedException" />.
+    /// </para>
+    /// </remarks>
+    /// <param name="query">Which runs to count, what puts a job first, and how many jobs to answer with.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<JobExecutionStatistics> QueryJobExecutionStatistics(JobExecutionStatisticsQuery query, CancellationToken cancellationToken = default)
+    {
+        return ValueTask.FromException<JobExecutionStatistics>(new NotSupportedException(
+            "This dashboard's data source cannot rank jobs by their runs: its IQuartzApiClient does not implement QueryJobExecutionStatistics."));
+    }
+
+    /// <summary>
     /// The trigger's next <paramref name="count" /> fire times, in UTC and earliest first, as
     /// <see cref="SchedulerFireTimesExtensions.GetUpcomingFireTimes" /> answers them: from its next fire time,
     /// in its own time zone, less what its calendar excludes and up to its end time. Empty for a trigger that

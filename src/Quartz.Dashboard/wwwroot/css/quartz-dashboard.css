@@ -5074,6 +5074,36 @@ a.qz-run-chart-bucket:hover {
     margin: 0;
 }
 
+/* The ranking of jobs, under the chart or in its place: its title and the choice of order on one line, which wraps
+   where the two do not fit, over the table. A long key wraps; the figures beside it do not. */
+.qz-job-ranking {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qz-space-sm);
+}
+
+.qz-job-ranking-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--qz-space-sm);
+}
+
+.qz-job-ranking > p {
+    margin: 0;
+}
+
+.qz-job-ranking-table td {
+    white-space: nowrap;
+}
+
+.qz-job-ranking-table td.qz-col-key {
+    min-width: 12rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 /* How many of the filters behind the button narrow the listing, so one applied by a link is never out of sight. */
 .qz-filter-more-count {
     display: inline-flex;

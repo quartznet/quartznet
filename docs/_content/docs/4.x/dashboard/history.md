@@ -52,6 +52,12 @@ Every filter is part of the address, so you can share what you see:
 | Exception | `exceptionType=System.TimeoutException` (4.9 and later) |
 | Some items failed | `items=failed` (4.10 and later) |
 
+**By job** shows the ten jobs behind the runs you filtered (4.11 and later). Choose **Most failures** or **Longest total time**. Select a job to list only its runs. The other filters stay.
+
+- It is read again every 30 seconds and when a filter changes.
+- It is not there with the *Origin*, *Exception* or *Items* filter.
+- A scheduler in another process needs Quartz 4.11 there.
+
 To count failures without counting each attempt, use `outcome=failed`: a job with three retries writes four failed runs for one bad night.
 
 ### Look at one run

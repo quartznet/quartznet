@@ -76,6 +76,7 @@ public class OpeningPolicyServicesTest
         ("QueryExecutionStatistics", async client => await client.QueryExecutionStatistics(new ExecutionStatisticsQuery { SchedulerName = Scheduler })),
         ("QueryExecutions", async client => await client.QueryExecutions(new DashboardHistoryQuery { SchedulerName = Scheduler })),
         ("QueryFireInstances", async client => await client.QueryFireInstances(Scheduler, new DashboardFireInstanceQuery())),
+        ("QueryJobExecutionStatistics", async client => await client.QueryJobExecutionStatistics(new JobExecutionStatisticsQuery { SchedulerName = Scheduler })),
         ("QueryJobGroups", async client => await client.QueryJobGroups(Scheduler, new DashboardGroupQuery())),
         ("QueryJobRunStatuses", async client => await client.QueryJobRunStatuses(new JobRunStatusQuery { SchedulerName = Scheduler })),
         ("QueryJobs", async client => await client.QueryJobs(Scheduler, new DashboardJobQuery())),

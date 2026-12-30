@@ -173,6 +173,54 @@ public sealed class ExecutionStatisticsDefaultImplementationTest
         act.Should().Throw<ArgumentOutOfRangeException>("a minute is the narrowest bucket the stores count in");
     }
 
+    [TestCase(JobExecutionStatisticsOrder.MostFailures)]
+    [TestCase(JobExecutionStatisticsOrder.LongestTotalDuration)]
+    public async Task TheDefaultRanksTheJobsAsAStoreThatCountsItselfDoes(JobExecutionStatisticsOrder order)
+    {
+        List<ExecutionHistoryEntry> rows = Rows(2_500, Noon.AddHours(-3));
+        IExecutionHistoryStore store = StoreOver(rows);
+        InMemoryExecutionHistoryStore inMemory = new(
+            Options.Create(new ExecutionHistoryOptions { MaxEntriesPerScheduler = 10_000 }), new FakeTimeProvider(Noon));
+        foreach (ExecutionHistoryEntry row in rows)
+        {
+            await inMemory.AddExecution(row);
+        }
+
+        JobExecutionStatisticsQuery query = new() { SchedulerName = SchedulerName, Order = order, Take = 2 };
+        JobExecutionStatistics ranked = await store.QueryJobExecutionStatistics(query);
+
+        ranked.Truncated.Should().BeFalse("every row was read");
+        ranked.Jobs.Should().HaveCount(2).And.Equal((await inMemory.QueryJobExecutionStatistics(query)).Jobs);
+        asked.Select(page => (page.Skip, page.Take)).Should().Equal([(0, 1_000), (1_000, 1_000), (2_000, 1_000)]);
+    }
+
+    [Test]
+    public async Task TheDefaultRankingStopsAtTheSameRowLimitAndSaysSo()
+    {
+        IExecutionHistoryStore store = StoreOver(Rows(ExecutionStatistics.DefaultRowLimit + 500, Noon.AddHours(-6)));
+
+        JobExecutionStatistics ranked = await store.QueryJobExecutionStatistics(
+            new JobExecutionStatisticsQuery { SchedulerName = SchedulerName, Order = JobExecutionStatisticsOrder.LongestTotalDuration });
+
+        ranked.Truncated.Should().BeTrue("500 rows were left unread");
+        ranked.Jobs.Sum(job => job.RunCount).Should().Be(ExecutionStatistics.DefaultRowLimit);
+        asked.Should().HaveCount(10);
+    }
+
+    [Test]
+    public void AQueryRefusesATakeOutOfRangeAndAnOrderThatIsNone()
+    {
+        JobExecutionStatisticsQuery query = new() { SchedulerName = SchedulerName };
+        query.Take.Should().Be(10);
+        query.Order.Should().Be(JobExecutionStatisticsOrder.MostFailures);
+        (query with { Take = JobExecutionStatisticsQuery.MaximumTake }).Take.Should().Be(100);
+
+        FluentActions.Invoking(() => query with { Take = 0 }).Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => query with { Take = 101 }).Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => query with { Order = (JobExecutionStatisticsOrder) 7 }).Should().Throw<ArgumentOutOfRangeException>();
+        new JobExecutionStatisticsEntry(new JobKey("a", "b")).AverageDuration.Should().Be(TimeSpan.Zero, "no run has no average");
+    }
+
     /// <summary>A store with nothing but a listing, answered from <paramref name="rows" /> newest first.</summary>
     private IExecutionHistoryStore StoreOver(List<ExecutionHistoryEntry> rows)
     {
@@ -180,6 +228,7 @@ public sealed class ExecutionStatisticsDefaultImplementationTest
 
         IExecutionHistoryStore store = A.Fake<IExecutionHistoryStore>();
         A.CallTo(() => store.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._)).CallsBaseMethod();
+        A.CallTo(() => store.QueryJobExecutionStatistics(A<JobExecutionStatisticsQuery>._, A<CancellationToken>._)).CallsBaseMethod();
         A.CallTo(() => store.QueryExecutions(A<ExecutionHistoryQuery>._, A<CancellationToken>._))
             .ReturnsLazily((ExecutionHistoryQuery query, CancellationToken _) =>
             {

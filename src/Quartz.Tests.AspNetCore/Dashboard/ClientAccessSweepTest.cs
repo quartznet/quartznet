@@ -128,6 +128,7 @@ public class ClientAccessSweepTest
             "QueryExecutionStatistics",
             "QueryExecutions",
             "QueryFireInstances",
+            "QueryJobExecutionStatistics",
             "QueryJobGroups",
             "QueryJobRunStatuses",
             "QueryJobs",

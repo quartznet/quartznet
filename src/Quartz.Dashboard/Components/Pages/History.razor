@@ -260,6 +260,16 @@
                     <span>Chart</span>
                     <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
                 </button>
+                <button type="button"
+                        class="qz-button qz-button-ghost qz-figures-toggle"
+                        data-testid="history-jobs-toggle"
+                        aria-expanded="@(Scheduler.HistoryJobsOpen ? "true" : "false")"
+                        aria-controls="history-jobs"
+                        @onclick="ToggleJobsAsync">
+                    <DashboardIcon Name="package" />
+                    <span>By job</span>
+                    <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
+                </button>
             </div>
             @* Kept in the page while closed, so the button always names what it opens, and empty, so nothing is drawn. *@
             <div class="qz-history-chart" id="history-chart" hidden="@(!Scheduler.HistoryChartOpen)">
@@ -268,6 +278,15 @@
                     <RunStatisticsChart Statistics="@windowed.Statistics" From="@windowed.From" Before="@windowed.Before" Scope="@WindowScope(windowed.Window)" HideSummary="true"
                                         BucketHref="@(bucket => ColumnPath(bucket, windowed.Statistics.BucketSize))" />
                     <p class="qz-muted" data-testid="history-statistics-cadence">The figures and the chart are read again every @StatisticsRefreshInterval.TotalSeconds.ToString(CultureInfo.InvariantCulture) s and when a filter changes.</p>
+                }
+            </div>
+            @* Read with the figures: another reading of them is what has the panel read again. *@
+            <div id="history-jobs" hidden="@(!Scheduler.HistoryJobsOpen)">
+                @if (Scheduler.HistoryJobsOpen)
+                {
+                    <JobRankingPanel @key="Scheduler.ActiveSchedulerName"
+                                     Filters="@(StatisticsQuery(Scheduler.ActiveSchedulerName ?? string.Empty) with { FiredFrom = windowed.From })"
+                                     Reading="@windowed" />
                 }
             </div>
         }
@@ -1767,6 +1786,13 @@
     {
         Scheduler.HistoryChartOpen = !Scheduler.HistoryChartOpen;
         await Script.SetPreference(SchedulerState.HistoryChartOpenPreferenceKey, Scheduler.HistoryChartOpen ? "1" : "0");
+    }
+
+    /// <summary>Opens or closes the ranking of jobs under the chart, and has the browser remember which.</summary>
+    private async Task ToggleJobsAsync()
+    {
+        Scheduler.HistoryJobsOpen = !Scheduler.HistoryJobsOpen;
+        await Script.SetPreference(SchedulerState.HistoryJobsOpenPreferenceKey, Scheduler.HistoryJobsOpen ? "1" : "0");
     }
 
     private static long WindowRunCount(RunStatisticsView view) => view.Statistics.Buckets.Sum(static bucket => bucket.RunCount);

@@ -109,6 +109,12 @@ Send both halves of a key. One without the other is a `400`.
 - `jobGroup` alone counts a whole group. Add `jobName` for one job.
 - A bucket without runs is left out. Draw it as zero.
 
+`GET …/history/job-statistics?firedFrom=2026-10-01T00:00:00Z` answers the jobs that failed most (4.11 and later). Each has `job`, `runCount`, `failedCount`, `averageDuration`, `maxDuration` and `totalDuration`.
+
+- `order` is `MostFailures` by default, or `LongestTotalDuration`.
+- `take` is 10 by default and at most 100.
+- The filters are those of `…/history/statistics`.
+
 ## Misfires
 
 `GET …/history/misfires` lists fire times that were missed, or skipped because the last run was still going. Add `?reasons=Vetoed` to see the runs a listener vetoed.

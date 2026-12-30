@@ -373,7 +373,16 @@ internal static class WireCheck
         Expect(runs >= 1, $"no run of {JobKey} was counted, though the history lists one.");
         Expect(statistics.Buckets.Sum(bucket => bucket.SucceededCount) == runs, "a run of the canary job was counted as anything but a success.");
 
-        return $"{JobKey} is counted as {runs} successful run(s) in buckets of a day";
+        JobExecutionStatistics ranking = await history.QueryJobExecutionStatistics(new JobExecutionStatisticsQuery
+        {
+            SchedulerName = Program.SchedulerName,
+            Job = JobKey,
+            Order = JobExecutionStatisticsOrder.LongestTotalDuration
+        }, cancellationToken).ConfigureAwait(false);
+        Expect(ranking.Jobs.Count == 1 && ranking.Jobs[0].Job.Equals(JobKey), $"the ranking of {JobKey} alone came back with {ranking.Jobs.Count} job(s).");
+        Expect(ranking.Jobs[0].RunCount == runs, $"the ranking counted {ranking.Jobs[0].RunCount} run(s) of {JobKey}, not {runs}.");
+
+        return $"{JobKey} is counted as {runs} successful run(s) in buckets of a day, and ranked by them";
     }
 
     private static async Task<string> Delete(IScheduler scheduler, CancellationToken cancellationToken)

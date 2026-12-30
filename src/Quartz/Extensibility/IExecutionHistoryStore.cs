@@ -47,7 +47,7 @@ namespace Quartz.Extensibility;
 /// Beside the feeds, a store may keep a <see cref="JobRunStatus" /> per job, read with
 /// <see cref="QueryJobRunStatuses" /> and <see cref="GetJobRunStatus" />, and a <see cref="TriggerRunStatus" />
 /// per trigger, read with <see cref="QueryTriggerRunStatuses" />. Every store counts its runs over time with
-/// <see cref="QueryExecutionStatistics" />.
+/// <see cref="QueryExecutionStatistics" />, and ranks its jobs by them with <see cref="QueryJobExecutionStatistics" />.
 /// </para>
 /// </remarks>
 public interface IExecutionHistoryStore
@@ -230,44 +230,36 @@ public interface IExecutionHistoryStore
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        const int PageSize = 1000;
-
         ExecutionStatisticsBuilder builder = new(query.BucketSize);
-        HashSet<string> counted = new(StringComparer.Ordinal);
-        int read = 0;
+        bool truncated = await ExecutionStatisticsReading.CountPages(this, query, builder.Add, cancellationToken).ConfigureAwait(false);
+        return builder.Build(truncated);
+    }
 
-        while (true)
-        {
-            // A group alone is narrowed by the key filter, which finds every row of the group and a few more;
-            // the group is then matched exactly here.
-            ExecutionHistoryQuery page = query.AsHistoryQuery(read, PageSize);
-            if (query.JobGroup is not null && query.JobContains is null)
-            {
-                page = page with { JobContains = query.JobGroup };
-            }
+    /// <summary>
+    /// Ranks a scheduler's jobs by their runs: the ones that failed most, or that ran longest in total.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The runs are those <see cref="QueryExecutionStatistics" /> counts for the same filters, grouped by job
+    /// instead of by time. Jobs that tie are ordered by group and then name.
+    /// </para>
+    /// <para>
+    /// A default interface member, added in 4.11, so a store written against an earlier 4.x keeps compiling. The
+    /// default reads <see cref="QueryExecutions" /> as the default <see cref="QueryExecutionStatistics" /> does, and
+    /// stops after as many rows: it then sets <see cref="JobExecutionStatistics.Truncated" />, and the ranking is
+    /// over the newest runs. A store that can count where it keeps the rows overrides it; the shipped ones do.
+    /// </para>
+    /// </remarks>
+    /// <param name="query">Which runs to count, what puts a job first, and how many jobs to answer with.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    async ValueTask<JobExecutionStatistics> QueryJobExecutionStatistics(JobExecutionStatisticsQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
 
-            PagedResult<ExecutionHistoryEntry> rows = await QueryExecutions(page, cancellationToken).ConfigureAwait(false);
-
-            foreach (ExecutionHistoryEntry row in rows.Items)
-            {
-                // A row recorded while this reads pushes the older ones down a page, and is then read twice.
-                bool seen = row.EntryId is { } entryId && !counted.Add(entryId);
-                if (!seen && (query.JobGroup is null || string.Equals(row.JobGroup, query.JobGroup, StringComparison.Ordinal)))
-                {
-                    builder.Add(row);
-                }
-            }
-
-            read += rows.Items.Count;
-            if (!rows.HasMore || rows.Items.Count == 0)
-            {
-                return builder.Build(truncated: false);
-            }
-
-            if (read >= ExecutionStatistics.DefaultRowLimit)
-            {
-                return builder.Build(truncated: true);
-            }
-        }
+        JobExecutionStatisticsBuilder builder = new();
+        bool truncated = await ExecutionStatisticsReading
+            .CountPages(this, query.AsStatisticsQuery(), builder.Add, cancellationToken)
+            .ConfigureAwait(false);
+        return builder.Build(query, truncated);
     }
 }

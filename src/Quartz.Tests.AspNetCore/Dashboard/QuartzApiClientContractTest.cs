@@ -1128,6 +1128,22 @@ public sealed class QuartzApiClientContractTest
         statistics.BucketSize.Should().Be(TimeSpan.FromDays(1));
     }
 
+    /// <summary>The ranking of jobs reads the same through the client over both carriers.</summary>
+    [Test]
+    public async Task JobsAreRankedThroughTheClient()
+    {
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-10);
+        await history.AddExecution(Execution(start, "healthy") with { Result = JobRunResult.Succeeded, Duration = TimeSpan.FromMilliseconds(400) });
+        await history.AddExecution(Failure(start.AddMinutes(1), "sick") with { Duration = TimeSpan.FromMilliseconds(300) });
+
+        JobExecutionStatisticsQuery query = new() { SchedulerName = key, JobGroup = "contract" };
+
+        (await client.QueryJobExecutionStatistics(query)).Jobs.Should().ContainSingle().Which.Job.Name.Should().Be("sick");
+        (await client.QueryJobExecutionStatistics(query with { Order = JobExecutionStatisticsOrder.LongestTotalDuration }))
+            .Jobs.Select(job => (job.Job.Name, job.RunCount, job.TotalDuration.TotalMilliseconds))
+            .Should().Equal([("healthy", 1L, 400d), ("sick", 1L, 300d)]);
+    }
+
     /// <summary>
     /// What a scheduler does is watchable from this container, from the process the scheduler runs in.
     /// </summary>

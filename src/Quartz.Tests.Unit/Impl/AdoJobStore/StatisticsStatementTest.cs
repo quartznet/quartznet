@@ -89,6 +89,49 @@ public sealed class StatisticsStatementTest
     }
 
     /// <summary>
+    /// The ranking groups the statistics' own rows by two columns, asks for no average, which the dialects round
+    /// differently, and orders by the figure and then the key.
+    /// </summary>
+    [Test]
+    public void TheRankingGroupsTheStatisticsRowsByJob()
+    {
+        const string StatisticsRows = " AS STAT_BUCKET, ";
+        StdAdoConstants.SqlSelectExecutionStatisticsRows.Should().StartWith(StatisticsRows);
+        StdAdoConstants.SqlSelectJobStatisticsRows.Should().Be("JOB_GROUP, JOB_NAME, " + StdAdoConstants.SqlSelectExecutionStatisticsRows[StatisticsRows.Length..],
+            "the ranking reads of a run what the statistics read of it");
+        StdAdoConstants.SqlSelectJobStatistics.Should().Contain("SUM(RUN_TIME) AS STAT_TOTAL").And.NotContain("AVG(");
+        StdAdoConstants.SqlSelectJobStatisticsByFailuresTail.Should().Be(
+            ") h GROUP BY JOB_GROUP, JOB_NAME HAVING SUM(CASE WHEN STAT_RESULT = 1 THEN 1 ELSE 0 END) > 0 ORDER BY STAT_FAILED DESC, JOB_GROUP, JOB_NAME");
+        StdAdoConstants.SqlSelectJobStatisticsByDurationTail.Should().Be(
+            ") h GROUP BY JOB_GROUP, JOB_NAME ORDER BY STAT_TOTAL DESC, JOB_GROUP, JOB_NAME");
+    }
+
+    /// <summary>
+    /// A sum of BIGINTs comes back as a decimal from PostgreSQL, MySQL and Oracle and as an INT128 from Firebird, and
+    /// is read whole: this one, of a century of run time, is past what a double holds exactly.
+    /// </summary>
+    [Test]
+    public async Task TheRankingReadsAWideSumOfTicks()
+    {
+        long century = TimeSpan.FromDays(36_500).Ticks + 1;
+        using DataTable table = new();
+        table.Columns.Add("JOB_GROUP", typeof(string));
+        table.Columns.Add("JOB_NAME", typeof(string));
+        table.Columns.Add("STAT_RUNS", typeof(int));
+        table.Columns.Add("STAT_FAILED", typeof(BigInteger));
+        table.Columns.Add("STAT_TOTAL", typeof(object));
+        table.Columns.Add("STAT_LONGEST", typeof(decimal));
+        table.Rows.Add("reports", "a", 2, BigInteger.One, (decimal) century, 7m);
+        table.Rows.Add("reports", "b", 2, BigInteger.Zero, new BigInteger(century), 7m);
+
+        using DataTableReader reader = table.CreateDataReader();
+        List<JobExecutionStatisticsEntry> jobs = await StdAdoDelegate.ReadRankedJobs(reader, CancellationToken.None);
+
+        jobs.Select(job => (job.Job.ToString(), job.RunCount, job.FailedCount, job.TotalDuration.Ticks, job.MaxDuration.Ticks))
+            .Should().Equal([("reports.a", 2L, 1L, century, 7L), ("reports.b", 2L, 0L, century, 7L)]);
+    }
+
+    /// <summary>
     /// A row of PostgreSQL's or Oracle's: the counts, the longest run and the two percentiles already rounded to
     /// a tick, which Oracle hands back as decimals and PostgreSQL as doubles.
     /// </summary>

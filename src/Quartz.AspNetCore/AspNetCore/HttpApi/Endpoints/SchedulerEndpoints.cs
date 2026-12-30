@@ -100,6 +100,9 @@ internal static class SchedulerEndpoints
         yield return builder.MapGet(options.PatternFor(SchedulerRoutes.QueryExecutionStatistics), QueryExecutionStatistics)
             .WithQuartzDefaults(SchedulerRoutes.QueryExecutionStatistics, "Count and time the scheduler's runs in buckets of fire time");
 
+        yield return builder.MapGet(options.PatternFor(SchedulerRoutes.QueryJobExecutionStatistics), QueryJobExecutionStatistics)
+            .WithQuartzDefaults(SchedulerRoutes.QueryJobExecutionStatistics, "Rank the scheduler's jobs by their failures or their total run time");
+
         yield return builder.MapGet(options.PatternFor(SchedulerRoutes.GetExecutionLimits), GetExecutionLimits)
             .WithQuartzDefaults(SchedulerRoutes.GetExecutionLimits, "Get execution group limits");
 
@@ -967,6 +970,71 @@ internal static class SchedulerEndpoints
             failedFinally,
             filters,
             bucket,
+            cancellationToken)));
+    }
+
+    /// <summary>
+    /// This scheduler's jobs ranked by their runs: the ones that failed most, or that ran longest in total.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// From 4.11. Narrowed as <see cref="QueryExecutionStatistics" /> is. <c>order</c> is <c>MostFailures</c> when
+    /// absent, which leaves out a job without a failed run, or <c>LongestTotalDuration</c>. Jobs that tie are
+    /// ordered by group and then name.
+    /// </para>
+    /// <para>
+    /// A store that cannot count answers <c>501</c>, naming <see cref="NotSupportedException" />. A host older
+    /// than 4.11 has no such route and answers <c>404</c> without problem details.
+    /// </para>
+    /// </remarks>
+    [ProducesResponseType(typeof(JobExecutionStatisticsDto), StatusCodes.Status200OK)]
+    private static Task<IResult> QueryJobExecutionStatistics(
+        EndpointHelper endpointHelper,
+        ISchedulerRepository schedulerRepository,
+        IExecutionHistoryStore historyStore,
+        HttpContext httpContext,
+        string schedulerName,
+        [FromQuery(Name = HttpApiConstants.TargetQueryParameter)] string? target,
+        string? schedulerInstanceId = null,
+        string? jobContains = null,
+        string? triggerContains = null,
+        bool? failedFinally = null,
+        [Description("The job's group; alone, the whole group")] string? jobGroup = null,
+        [Description("The job's name; needs jobGroup")] string? jobName = null,
+        [Description("Only executions fired at or after this instant")] DateTimeOffset? firedFrom = null,
+        [Description("Only executions fired before this instant")] DateTimeOffset? firedBefore = null,
+        [FromQuery, Description(ResultsDescription)] string[]? results = null,
+        [Description("What puts a job first: MostFailures when absent, or LongestTotalDuration")] string? order = null,
+        [Description("How many jobs, at most 100")] int take = JobExecutionStatisticsQuery.DefaultTake,
+        [Description(TriggerGroupDescription)] string? triggerGroup = null,
+        [Description(TriggerNameDescription)] string? triggerName = null,
+        [Description(FireInstanceIdDescription)] string? fireInstanceId = null,
+        [Description(IncludeBackfillsDescription)] bool includeBackfills = false,
+        CancellationToken cancellationToken = default)
+    {
+        HistoryParameters filters = new()
+        {
+            JobGroup = jobGroup,
+            JobName = jobName,
+            TriggerGroup = triggerGroup,
+            TriggerName = triggerName,
+            IncludeBackfills = includeBackfills,
+            FireInstanceId = fireInstanceId,
+            FiredFrom = firedFrom,
+            FiredBefore = firedBefore,
+            Results = results
+        };
+
+        return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, scheduler => Served(() => SchedulerOperations.QueryJobExecutionStatistics(
+            scheduler,
+            HistoryFor(httpContext, historyStore, target, scheduler),
+            schedulerInstanceId,
+            jobContains,
+            triggerContains,
+            failedFinally,
+            filters,
+            order,
+            take,
             cancellationToken)));
     }
 

@@ -1408,6 +1408,79 @@ public class HttpExecutionHistoryStoreTest
         handler.Requests.Should().BeEmpty("an empty set matches nothing, which needs no host to say");
     }
 
+    [Test]
+    public async Task TheRankingOfJobsIsAskedForWithEveryFilterAndReadBack()
+    {
+        handler.Respond(HttpStatusCode.OK, """
+            {
+              "jobs": [
+                {
+                  "job": { "name": "nightly", "group": "reports" },
+                  "runCount": 4,
+                  "failedCount": 1,
+                  "averageDuration": "00:00:15",
+                  "maxDuration": "00:00:30",
+                  "totalDuration": "1.00:01:00"
+                }
+              ],
+              "truncated": true
+            }
+            """);
+
+        JobExecutionStatistics ranking = await Store().QueryJobExecutionStatistics(new JobExecutionStatisticsQuery
+        {
+            SchedulerName = "Remote",
+            SchedulerInstanceId = "node-a",
+            JobContains = "night",
+            TriggerContains = "midnight",
+            FailedFinally = false,
+            JobGroup = "reports",
+            Trigger = new TriggerKey("at-midnight", "nights"),
+            IncludeBackfills = true,
+            FireInstanceId = "node-a-17",
+            FiredFrom = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero),
+            FiredBefore = new DateTimeOffset(2026, 10, 6, 0, 0, 0, TimeSpan.Zero),
+            Results = [JobRunResult.Failed, JobRunResult.Cancelled],
+            Order = JobExecutionStatisticsOrder.LongestTotalDuration,
+            Take = 5
+        });
+
+        handler.Requests.Should().Equal([
+            "GET http://localhost:8080/schedulers/Remote/history/job-statistics?schedulerInstanceId=node-a&triggerContains=midnight"
+            + "&jobContains=night&failedFinally=false&jobGroup=reports&triggerGroup=nights&triggerName=at-midnight&fireInstanceId=node-a-17&includeBackfills=true"
+            + "&firedFrom=2026-10-01T00%3A00%3A00.0000000%2B00%3A00&firedBefore=2026-10-06T00%3A00%3A00.0000000%2B00%3A00"
+            + "&results=Failed&results=Cancelled&order=LongestTotalDuration&take=5"
+        ], "a host that has the route knows every filter, so its version is not asked for");
+
+        ranking.Truncated.Should().BeTrue();
+        ranking.Jobs.Should().Equal(new JobExecutionStatisticsEntry(new JobKey("nightly", "reports"))
+        {
+            RunCount = 4,
+            FailedCount = 1,
+            MaxDuration = TimeSpan.FromSeconds(30),
+            TotalDuration = new TimeSpan(1, 0, 1, 0)
+        });
+    }
+
+    [Test]
+    public async Task AHostBefore411RanksNoJobs()
+    {
+        handler.Respond(HttpStatusCode.NotFound, body: "");
+
+        Func<Task> act = async () => await Store().QueryJobExecutionStatistics(new JobExecutionStatisticsQuery { SchedulerName = "Remote" });
+
+        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Remote'*serves no ranking of jobs*older than 4.11*");
+    }
+
+    [Test]
+    public async Task ARankingOverAnEmptySetOfResultsIsEmptyWithoutAsking()
+    {
+        JobExecutionStatistics ranking = await Store().QueryJobExecutionStatistics(new JobExecutionStatisticsQuery { SchedulerName = "Remote", Results = [] });
+
+        ranking.Jobs.Should().BeEmpty();
+        handler.Requests.Should().BeEmpty();
+    }
+
     private const string DetailsPath = "/schedulers/Remote";
 
     private const string EmptyPage = """{ "items": [], "hasMore": false, "totalCount": 0 }""";

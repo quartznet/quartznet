@@ -167,6 +167,36 @@ foreach (ExecutionStatisticsBucket hour in statistics.Buckets)
 
 For long periods and alerts, [metrics](telemetry.md) are the better source.
 
+## Find the jobs that fail most or run longest
+
+`QueryJobExecutionStatistics` counts the same runs per job (4.11 and later):
+
+<!-- snippet: sample_operations_history_job_ranking -->
+```csharp
+JobExecutionStatistics ranking = await history.QueryJobExecutionStatistics(
+    new JobExecutionStatisticsQuery
+    {
+        SchedulerName = scheduler.SchedulerName,
+        FiredFrom = timeProvider.GetUtcNow().AddDays(-7),
+        Order = JobExecutionStatisticsOrder.MostFailures,
+        Take = 5
+    },
+    cancellationToken);
+
+foreach (JobExecutionStatisticsEntry job in ranking.Jobs)
+{
+    Console.WriteLine(
+        $"{job.Job}: {job.FailedCount} of {job.RunCount} runs failed, "
+        + $"{job.TotalDuration} in total");
+}
+```
+<!-- endSnippet -->
+
+- `MostFailures` is the default order. It counts every failed attempt and leaves out jobs without one. `LongestTotalDuration` ranks by the time all runs of a job took together.
+- `Take` is 10 by default and at most 100. Jobs that tie are ordered by group and name.
+- Each job also has `AverageDuration` and `MaxDuration`.
+- The filters are those of `ExecutionStatisticsQuery`.
+
 ## Run a failed job again
 
 Keep the input of each run to repeat it later (4.4 and later):

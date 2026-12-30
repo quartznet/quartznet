@@ -305,6 +305,7 @@
             string? storedTimeZoneId = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.TimeZonePreferenceKey });
             string? storedSidebarCollapsed = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.SidebarCollapsedPreferenceKey });
             string? storedHistoryChartOpen = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.HistoryChartOpenPreferenceKey });
+            string? storedHistoryJobsOpen = await Script.InvokeAsync<string?>("quartzDashboardPrefs.get", new object?[] { SchedulerState.HistoryJobsOpenPreferenceKey });
 
             if (!string.IsNullOrWhiteSpace(storedTheme))
             {
@@ -326,6 +327,11 @@
                 SchedulerState.HistoryChartOpen = chartOpen;
             }
 
+            if (SchedulerState.ParseFlag(storedHistoryJobsOpen) is bool jobsOpen)
+            {
+                SchedulerState.HistoryJobsOpen = jobsOpen;
+            }
+
             DisplayPreferences stored = SchedulerState.DisplayPreferences;
             if (stored == rendered)
             {
@@ -333,9 +339,10 @@
             }
 
             bool timeZoneChanged = !string.Equals(rendered.TimeZoneId, stored.TimeZoneId, StringComparison.Ordinal);
-            if (timeZoneChanged || rendered.HistoryChartOpen != stored.HistoryChartOpen)
+            if (timeZoneChanged || rendered.HistoryChartOpen != stored.HistoryChartOpen || rendered.HistoryJobsOpen != stored.HistoryJobsOpen)
             {
-                // Only how the page is shown changed, its times or History's chart: it draws again and reads nothing.
+                // Only how the page is shown changed, its times or a panel of History's: it draws again, and only a
+                // ranking of jobs that opens reads.
                 SchedulerState.NotifyDisplayChanged();
             }
 
@@ -360,6 +367,11 @@
             if (rendered.HistoryChartOpen != stored.HistoryChartOpen)
             {
                 await PersistPreferenceAsync(SchedulerState.HistoryChartOpenPreferenceKey, stored.HistoryChartOpen ? "1" : "0");
+            }
+
+            if (rendered.HistoryJobsOpen != stored.HistoryJobsOpen)
+            {
+                await PersistPreferenceAsync(SchedulerState.HistoryJobsOpenPreferenceKey, stored.HistoryJobsOpen ? "1" : "0");
             }
 
             return true;

@@ -1226,6 +1226,21 @@ internal sealed class InProcessQuartzApiClient : IQuartzApiClient, IHistoryScope
             .ConfigureAwait(false);
     }
 
+    /// <remarks>
+    /// Read from the store the run statistics are read from, so a ranking is over the runs the chart beside it counts.
+    /// </remarks>
+    public async ValueTask<JobExecutionStatistics> QueryJobExecutionStatistics(JobExecutionStatisticsQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        await AuthorizeKey(query.SchedulerName, cancellationToken).ConfigureAwait(false);
+
+        (IExecutionHistoryStore store, string schedulerName) = HistoryFor(query.SchedulerName);
+        return await store
+            .QueryJobExecutionStatistics(query with { SchedulerName = schedulerName }, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Whether the store <see cref="HistoryFor" /> reads <paramref name="schedulerKey" />'s history from is the
     /// in-memory one. A store an application registered, through <c>IDashboardHistoryStore</c>, may be a database, so
