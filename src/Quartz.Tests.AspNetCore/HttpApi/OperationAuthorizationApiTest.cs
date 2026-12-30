@@ -357,6 +357,64 @@ public sealed class OperationAuthorizationApiTest
     }
 
     /// <summary>
+    /// An operator who may reschedule is given the trigger masked. Sent back as it was read, it would replace the value
+    /// with the mask, so it is refused.
+    /// </summary>
+    [Test]
+    public async Task AMaskedTriggerSentBackDoesNotReplaceTheValue()
+    {
+        Start(
+            RoleAuthenticationExtensions.OperatorRolesPolicy,
+            configureRoles: roles => roles.Operations["RescheduleJob"] = SchedulerAccess.Operate,
+            maskedKeys: ["*password*"]);
+        (_, ITrigger held) = await HoldASecret();
+        using HttpClient client = ClientFor(RoleAuthenticationExtensions.Operator);
+        await using HttpScheduler http = new(TestData.SchedulerName, client);
+
+        ITrigger read = (await http.GetTrigger(held.Key))!;
+        Func<Task> sendBack = async () => await http.RescheduleJob(held.Key, read);
+
+        (await sendBack.Should().ThrowAsync<SchedulerException>()).WithMessage("*'dbPassword'*stands for a value that was hidden*");
+        A.CallTo(() => scheduler.RescheduleJob(A<TriggerKey>._, A<ITrigger>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// Every write that carries job data refuses the mask, whoever sends it.
+    /// </summary>
+    [Test]
+    public async Task EveryWriteOfJobDataRefusesTheMask()
+    {
+        Start(policy: null, maskedKeys: ["*password*"]);
+        IJobDetail job = JobBuilder.Create<DummyJob>().WithIdentity("nightly", "reports").StoreDurably().Build();
+        IJobDetail maskedJob = JobBuilder.Create<DummyJob>().WithIdentity("nightly", "reports").StoreDurably()
+            .UsingJobData("dbPassword", JobDataMask.MaskedText).Build();
+        ITrigger maskedTrigger = TriggerBuilder.Create().WithIdentity("nightly", "reports").ForJob(job)
+            .UsingJobData("dbPassword", JobDataMask.MaskedText).Build();
+        Dictionary<IJobDetail, IReadOnlyCollection<ITrigger>> batch = new() { [job] = [maskedTrigger] };
+
+        using HttpClient client = ClientFor(role: null);
+        await using HttpScheduler http = new(TestData.SchedulerName, client);
+        (WireRoute Route, Func<Task> Write)[] writes =
+        [
+            (SchedulerRoutes.AddJob, async () => await http.AddJob(maskedJob)),
+            (SchedulerRoutes.TriggerJob, async () => await http.TriggerJob(job.Key, maskedJob.JobDataMap)),
+            (SchedulerRoutes.ScheduleJob, async () => await http.ScheduleJob(maskedTrigger)),
+            (SchedulerRoutes.ScheduleJobs, async () => await http.ScheduleJobs(batch)),
+            (SchedulerRoutes.RescheduleJob, async () => await http.RescheduleJob(maskedTrigger.Key, maskedTrigger)),
+            (SchedulerRoutes.UpdateTriggerDetails, async () => await http.UpdateTriggerDetails(maskedTrigger.Key, new TriggerDetailsUpdate().WithJobDataMap(maskedTrigger.JobDataMap))),
+        ];
+
+        writes.Select(write => write.Route).Should().Equal(SchedulerRoutes.JobDataWriters, "each route that carries job data needs the guard");
+        foreach ((WireRoute route, Func<Task> write) in writes)
+        {
+            (await write.Should().ThrowAsync<SchedulerException>("{0} carries job data", route.Name)).WithMessage("*'dbPassword'*stands for a value that was hidden*");
+        }
+
+        Fake.GetCalls(scheduler).Select(call => call.Method.Name)
+            .Should().NotIntersectWith(SchedulerRoutes.JobDataWriters.Select(route => route.Name), "nothing was written");
+    }
+
+    /// <summary>
     /// A recorded input is one JSON text, in which only the property that matches is hidden.
     /// </summary>
     [Test]

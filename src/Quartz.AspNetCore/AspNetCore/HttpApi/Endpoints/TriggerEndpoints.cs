@@ -509,6 +509,8 @@ internal static class TriggerEndpoints
     {
         EndpointHelper.AssertIsValid(request);
         HttpOperatorAudit.Describe(httpContext, request);
+        endpointHelper.AssertHoldsNoMask(request.Job?.JobDataMap);
+        endpointHelper.AssertHoldsNoMask(request.Trigger.JobDataMap);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ScheduleJob(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), user, cancellationToken));
@@ -527,6 +529,15 @@ internal static class TriggerEndpoints
     {
         EndpointHelper.AssertIsValid(request);
         HttpOperatorAudit.Describe(httpContext, request);
+        foreach ((JobDetailDto job, ITrigger[] triggers) in request.JobsAndTriggers)
+        {
+            endpointHelper.AssertHoldsNoMask(job.JobDataMap);
+            foreach (ITrigger trigger in triggers)
+            {
+                endpointHelper.AssertHoldsNoMask(trigger.JobDataMap);
+            }
+        }
+
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ScheduleJobs(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), user, cancellationToken));
@@ -613,6 +624,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        endpointHelper.AssertHoldsNoMask(request.NewTrigger.JobDataMap);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.RescheduleJob(scheduler, new TriggerKey(triggerName, triggerGroup), request, user, cancellationToken));
@@ -643,6 +655,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        endpointHelper.AssertHoldsNoMask(request.JobDataMap);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.UpdateTriggerDetails(scheduler, new TriggerKey(triggerName, triggerGroup), request, cancellationToken));
     }

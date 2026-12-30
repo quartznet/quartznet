@@ -240,6 +240,39 @@ internal sealed class JobDataMask
         return hidden;
     }
 
+    /// <summary>
+    /// The first key of <paramref name="map" /> that has the mask for its value, or <see langword="null" />: whoever
+    /// was given a map masked and sends it back would have the mask stored in the value's place.
+    /// </summary>
+    /// <remarks>
+    /// A typed input counts when the mask is anywhere in it.
+    /// </remarks>
+    internal string? FindMaskedText(JobDataMap? map)
+    {
+        if (IsEmpty || map is null)
+        {
+            return null;
+        }
+
+        foreach (KeyValuePair<string, object?> entry in map)
+        {
+            if (entry.Value is not string value)
+            {
+                continue;
+            }
+
+            bool sentBack = string.Equals(entry.Key, SchedulerConstants.JobInput, StringComparison.Ordinal)
+                ? value.Contains(MaskedText, StringComparison.Ordinal)
+                : string.Equals(value, MaskedText, StringComparison.Ordinal) && IsMasked(entry.Key);
+            if (sentBack)
+            {
+                return entry.Key;
+            }
+        }
+
+        return null;
+    }
+
     private bool Matches(string name)
     {
         foreach (string pattern in patterns)

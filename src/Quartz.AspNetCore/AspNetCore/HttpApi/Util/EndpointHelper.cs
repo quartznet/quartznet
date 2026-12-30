@@ -66,6 +66,21 @@ internal sealed class EndpointHelper
     }
 
     /// <summary>
+    /// Refuses job data that has the mask for a value, before it is stored in the value's place. A caller given the
+    /// mask can reach a write when <see cref="SchedulerRoles.Operations" /> lets one through below
+    /// <see cref="SchedulerAccess.Administer" />, and anybody can copy a masked answer (#4321).
+    /// </summary>
+    /// <exception cref="BadHttpRequestException">The job data has a masked value.</exception>
+    public void AssertHoldsNoMask(JobDataMap? jobData)
+    {
+        if (mask.FindMaskedText(jobData) is { } key)
+        {
+            throw new BadHttpRequestException(
+                $"Request validation failed: the job data under '{key}' has {JobDataMask.MaskedText}, which stands for a value that was hidden. Send the value itself");
+        }
+    }
+
+    /// <summary>
     /// <see cref="QuartzHttpApiOptions.IsJobTypeAllowed" />, read once and handed to
     /// <see cref="RequestedJobDetail.From" /> by the three endpoints that take a job in their body.
     /// </summary>

@@ -460,6 +460,8 @@ internal static class JobEndpoints
             return refusal;
         }
 
+        endpointHelper.AssertHoldsNoMask(request?.JobData);
+
         if (carriesJobData)
         {
             AuditNote.Add(httpContext, "with job data");
@@ -579,6 +581,7 @@ internal static class JobEndpoints
     {
         EndpointHelper.AssertIsValid(request);
         HttpOperatorAudit.Describe(httpContext, request);
+        endpointHelper.AssertHoldsNoMask(request.Job.JobDataMap);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.AddJob(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), cancellationToken));
     }

@@ -288,7 +288,7 @@ Whoever may change job data can read it. The dashboard is stricter, because its 
 When `OperationAuthorizationPolicy` is not set, every caller counts as an administrator and gets the real values. Only a `ReadOnly` API hides them then.
 :::
 
-If you move `RescheduleJob`, `UpdateTriggerDetails` or another operation that writes job data to `Operate`, operators still get `••••••`. An operator's program that reads a trigger and sends it back then stores `••••••` as the value.
+If you move `RescheduleJob`, `UpdateTriggerDetails` or another operation that writes job data to `Operate`, operators still get `••••••`. The HTTP API answers `400` to a change that has `••••••` as the value of such a key, so a program that reads a trigger and sends it back cannot overwrite the value.
 
 These are never hidden:
 

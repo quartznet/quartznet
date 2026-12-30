@@ -95,6 +95,20 @@ public class JobDataMaskTest
         JobDataMask.None.MaskInput(input).Should().BeSameAs(input);
     }
 
+    [TestCase("DbPassword", "••••••", true)]
+    [TestCase("DbPassword", "hunter2", false)]
+    [TestCase("DbPassword", null, false)]
+    [TestCase("user", "••••••", false)]
+    [TestCase(SchedulerConstants.JobInput, """{"password":"••••••"}""", true)]
+    [TestCase(SchedulerConstants.JobInput, """{"password":"x"}""", false)]
+    public void AMaskSentBackIsFoundWhereItWasGiven(string key, string value, bool found)
+    {
+        JobDataMap map = new() { ["region"] = "eu", [key] = value };
+
+        JobDataMask.Create(["*password*"]).FindMaskedText(map).Should().Be(found ? key : null);
+        JobDataMask.None.FindMaskedText(map).Should().BeNull("a surface that hides nothing gave no mask");
+    }
+
     [Test]
     public void ABlankPatternIsNotValid()
     {
