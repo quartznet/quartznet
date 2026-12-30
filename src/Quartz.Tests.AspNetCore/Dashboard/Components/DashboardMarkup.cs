@@ -13,6 +13,18 @@ namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 internal static class DashboardMarkup
 {
     /// <summary>
+    /// Types into the box a selector finds, for a test that types more than once. A bound box is given a new handler
+    /// each time it is drawn, and bunit drops the old one at once, where a browser's event for it is passed on. An
+    /// earlier key's work that ends between looking the box up and typing would draw it again, so both happen in one
+    /// step of the renderer.
+    /// </summary>
+    public static void TypeInto<TComponent>(this IRenderedComponent<TComponent> component, string selector, string text)
+        where TComponent : IComponent
+    {
+        component.InvokeAsync(() => component.Find(selector).Input(text)).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
     /// The value shown on the <c>StatCard</c> with the given title.
     /// </summary>
     public static string StatCardValue<TComponent>(this IRenderedComponent<TComponent> component, string title)
