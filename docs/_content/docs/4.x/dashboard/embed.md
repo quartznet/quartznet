@@ -84,13 +84,21 @@ Last, link the dashboard's stylesheet in the `<head>` of your app (4.11 and late
 
 Without this, the pages have no styles. It changes nothing on your own pages.
 
+If your app's header stays in view while a page scrolls, set its height in your own stylesheet. The Agenda's selection bar and the Timeline's hours then stop under it, not behind it:
+
+```css title="app.css"
+:root {
+    --qz-sticky-top: 3.5rem;
+}
+```
+
 What is different here:
 
 - **The path is fixed.** Another `DashboardPath` stops the app at startup.
 - **The sidebar, header and link back are not drawn.** Link to the [pages](pages.md) from your own menu.
 - **There is no scheduler picker.** The dashboard selects a scheduler the visitor may see, normally the first one (4.11 and later). Choose another one on the Schedulers page. It holds until the page is reloaded.
 - **The result of an action shows as a short message** (4.11 and later).
-- **The pages are light or dark as the visitor's browser asks**, not as your app's theme is.
+- **The pages are light or dark as your app is** (4.11 and later). They follow the CSS `color-scheme` that your app sets around them, for example with Bootstrap's `data-bs-theme="dark"`. If it sets none, they are light. With `color-scheme: light dark` they follow the visitor's system.
 - **The connection and static files are your app's.** Its authorization applies to them, not that of the dashboard. The pages [check the dashboard's policy](#who-may-open-the-pages) themselves.
 - **There is no *not authorized* page** for a scheduler a visitor may not see. The dashboard still refuses to read or change it. Do not link visitors to such a scheduler.
 
