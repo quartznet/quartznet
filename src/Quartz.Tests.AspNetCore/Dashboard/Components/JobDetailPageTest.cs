@@ -254,6 +254,33 @@ public class JobDetailPageTest
         page.TextOfAll(".qz-detail-actions button").Should().Contain("Pause").And.Contain("Resume");
     }
 
+    /// <summary>
+    /// A masked value of the job's data is in neither the map nor the override form (#4321), and triggering with the
+    /// form untouched still sends it.
+    /// </summary>
+    [Test]
+    public void AMaskedValueIsHiddenAndStillSentWithAnUntouchedOverride()
+    {
+        context.Options.MaskedJobDataKeys.Add("*password*");
+        A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(Job() with { JobDataMap = new JobDataMap { ["DbPassword"] = "hunter2", ["user"] = "alice" } });
+        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+            .Add(x => x.Group, "billing")
+            .Add(x => x.Name, "release-stale"));
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=job-data-masked]").Should().HaveCount(2));
+        page.Markup.Should().NotContain("hunter2").And.Contain("alice");
+
+        Button(page, "Trigger with overrides").Click();
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.TriggerJob(
+                TestData.SchedulerName,
+                A<JobKeyDto>._,
+                A<JobDataMap?>.That.Matches(data => data != null && data.GetString("DbPassword") == "hunter2"),
+                A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly());
+    }
+
     private static JobDetailDto Job() => new(
         "release-stale",
         "billing",

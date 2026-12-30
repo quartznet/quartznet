@@ -59,6 +59,12 @@ You cannot edit the schedule of a trigger type of your own.
 
 Only what you change is saved. When the scheduler refuses a value, the form stays open and says why.
 
+The value of a [masked key](index.md#before-production) is hidden, and its key cannot be renamed (4.11 and later):
+
+- **Replace** opens an empty input for a new value. The stored value and its type stay until you type.
+- **Keep current** drops what you typed and keeps the stored value.
+- **Remove** removes the entry, as for any other.
+
 The Action Log records the old and new values, but not those of job data.
 
 ## Add a trigger

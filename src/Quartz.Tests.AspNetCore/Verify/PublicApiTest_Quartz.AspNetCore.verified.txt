@@ -66,6 +66,7 @@ namespace Quartz
         public System.TimeSpan EventStreamHeartbeatInterval { get; set; }
         public bool IncludeStackTraceInProblemDetails { get; set; }
         public System.Func<string, bool>? IsJobTypeAllowed { get; set; }
+        public System.Collections.Generic.List<string> MaskedJobDataKeys { get; }
         public int MaxPageSize { get; set; }
         public string? OperationAuthorizationPolicy { get; set; }
         public bool ReadOnly { get; set; }

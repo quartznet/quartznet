@@ -97,6 +97,21 @@ builder.AddQuartz(q => q.UseDashboardAgent(agent =>
 | `IsOperationAllowed` | all | The operations you name, as in the [HTTP API](../http-api/routes.md). To hide logs, refuse both `GetExecution` and `GetFireInstanceLog` |
 | `IsJobTypeAllowed` | **none** | New jobs of a type you do not allow |
 
+To keep secrets in the worker, name their job data keys in `MaskedJobDataKeys` (4.11 and later) and limit the agent as well:
+
+```json title="appsettings.json"
+{
+  "Quartz": {
+    "DashboardAgent": {
+      "MaxAccess": "Operate",
+      "MaskedJobDataKeys": ["*password*", "*token*"]
+    }
+  }
+}
+```
+
+The dashboard then receives `••••••` for them. An agent that accepts changes of job data sends the real values, and it does so by default. It stops with `MaxAccess` below `Administer`, with `ReadOnly`, or when `IsOperationAllowed` refuses every operation that writes job data. [Keep secrets out of job data](../operations/security.md#keep-secrets-out-of-job-data) says what is not hidden.
+
 The dashboard hides buttons that `MaxAccess` refuses. The others answer with an error when pressed.
 
 The agent does not pass on who is signed in. Set [roles](../operations/security.md) in the dashboard to tell its visitors apart.
@@ -127,6 +142,7 @@ All of these are in `UseDashboardAgent(agent => …)`. Code wins over configurat
 | `Token` | required, or a provider | The token the dashboard accepts |
 | `AccessTokenProvider` | none | Gets a credential before each connection. Code only |
 | `Target` | machine name | The name on the dashboard. No `/` or `+` |
+| `MaskedJobDataKeys` | none | Job data keys whose values are [kept in the worker](#3-limit-what-the-dashboard-may-do) (4.11 and later) |
 | `MaxConcurrentOperations` | 4 | How many requests run at once |
 | `MaxPageSize` | 1000 | The most items in one list. `0` is no limit |
 | `HeartbeatInterval` | 15 seconds | The dashboard's value replaces it on connection |

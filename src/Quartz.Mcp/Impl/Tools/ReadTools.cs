@@ -27,6 +27,7 @@ using Quartz.Configuration;
 using Quartz.Extensibility;
 using Quartz.HttpApiContract;
 using Quartz.Impl;
+using Quartz.Util;
 
 namespace Quartz.Mcp.Impl.Tools;
 
@@ -212,10 +213,10 @@ internal sealed class GetJobTool()
     protected override async ValueTask<JobAnswer> Run(ToolCall call, JobArguments arguments, CancellationToken cancellationToken)
     {
         JobKey jobKey = arguments.AsJobKey();
-        JobDetailDto job = await SchedulerOperations.GetJobDetails(call.Scheduler, jobKey, cancellationToken).ConfigureAwait(false)
+        JobDetailDto job = await SchedulerOperations.GetJobDetails(call.Scheduler, jobKey, JobDataMask.None, cancellationToken).ConfigureAwait(false)
                            ?? throw new McpToolException(McpErrorCodes.NotFound, $"Unknown job {jobKey}");
 
-        List<ITrigger> triggers = await SchedulerOperations.GetJobTriggers(call.Scheduler, jobKey, cancellationToken).ConfigureAwait(false);
+        List<ITrigger> triggers = await SchedulerOperations.GetJobTriggers(call.Scheduler, jobKey, JobDataMask.None, cancellationToken).ConfigureAwait(false);
         JobTriggerRow[] triggerRows = [.. triggers.Select(static trigger => new JobTriggerRow(
             trigger.Key.Group,
             trigger.Key.Name,
@@ -314,7 +315,7 @@ internal sealed class GetTriggerTool()
     protected override async ValueTask<TriggerAnswer> Run(ToolCall call, TriggerArguments arguments, CancellationToken cancellationToken)
     {
         TriggerKey triggerKey = arguments.AsTriggerKey();
-        ITrigger trigger = await SchedulerOperations.GetTrigger(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false)
+        ITrigger trigger = await SchedulerOperations.GetTrigger(call.Scheduler, triggerKey, JobDataMask.None, cancellationToken).ConfigureAwait(false)
                            ?? throw new McpToolException(McpErrorCodes.NotFound, $"Unknown trigger {triggerKey}");
 
         TriggerStateDto state = await SchedulerOperations.GetTriggerState(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false);

@@ -23,6 +23,7 @@ using System.Globalization;
 
 using Quartz.Extensibility;
 using Quartz.Impl;
+using Quartz.Util;
 
 namespace Quartz.HttpApiContract;
 
@@ -45,6 +46,11 @@ namespace Quartz.HttpApiContract;
 /// <see cref="JobDetailDto.AsIJobDetail" /> is <c>[RequiresUnreferencedCode]</c> and the carrier is where
 /// that statement stops travelling. And the scheduler listing is filtered by a predicate the carrier
 /// passes in, because who may see which scheduler is the carrier's to decide.
+/// </para>
+/// <para>
+/// Every read that answers job data or a recorded input takes the <see cref="JobDataMask" /> of whoever asked, as a
+/// required parameter, so that no carrier can forget it: which values a caller may see is the carrier's to decide, and
+/// a carrier that puts none of them on its wire says so with <see cref="JobDataMask.None" /> (#4321).
 /// </para>
 /// <para>
 /// A request the contract refuses as malformed raises <see cref="InvalidRequestException" />; everything
@@ -225,10 +231,17 @@ internal static class SchedulerOperations
         IScheduler scheduler,
         IExecutionHistoryStore history,
         string entryId,
+        JobDataMask mask,
         CancellationToken cancellationToken)
     {
         ExecutionHistoryEntry? entry = await history.GetExecution(scheduler.SchedulerName, entryId, cancellationToken).ConfigureAwait(false);
-        return entry is null ? null : ExecutionHistoryEntryDto.Create(entry, includeDetails: true);
+        if (entry is null)
+        {
+            return null;
+        }
+
+        ExecutionHistoryEntryDto execution = ExecutionHistoryEntryDto.Create(entry, includeDetails: true);
+        return execution.Input is null ? execution : execution with { Input = mask.MaskInput(execution.Input) };
     }
 
     /// <summary>
@@ -560,20 +573,32 @@ internal static class SchedulerOperations
         return new PagedResultDto<JobHeaderDto>(page.Items.Select(JobHeaderDto.Create).ToArray(), page.HasMore, page.TotalCount);
     }
 
-    public static async ValueTask<JobDetailDto[]> FetchJobs(IScheduler scheduler, KeyDto[] keys, CancellationToken cancellationToken)
+    public static async ValueTask<JobDetailDto[]> FetchJobs(IScheduler scheduler, KeyDto[] keys, JobDataMask mask, CancellationToken cancellationToken)
     {
         JobKey[] jobKeys = keys.Select(x => x.AsJobKey()).ToArray();
         List<IJobDetail> jobDetails = await scheduler.GetJobDetails(jobKeys, cancellationToken).ConfigureAwait(false);
-        return jobDetails.Select(JobDetailDto.Create).ToArray();
+        return jobDetails.Select(jobDetail => Masked(jobDetail, mask)).ToArray();
     }
 
     /// <summary>
     /// The job, or <see langword="null" /> when there is none under <paramref name="jobKey" />.
     /// </summary>
-    public static async ValueTask<JobDetailDto?> GetJobDetails(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken)
+    public static async ValueTask<JobDetailDto?> GetJobDetails(IScheduler scheduler, JobKey jobKey, JobDataMask mask, CancellationToken cancellationToken)
     {
         IJobDetail? jobDetail = await scheduler.GetJobDetail(jobKey, cancellationToken).ConfigureAwait(false);
-        return jobDetail is null ? null : JobDetailDto.Create(jobDetail);
+        return jobDetail is null ? null : Masked(jobDetail, mask);
+    }
+
+    private static JobDetailDto Masked(IJobDetail jobDetail, JobDataMask mask)
+    {
+        JobDetailDto dto = JobDetailDto.Create(jobDetail);
+        return dto with { JobDataMap = mask.Mask(dto.JobDataMap) };
+    }
+
+    private static async ValueTask<List<ITrigger>> Masked(ValueTask<List<ITrigger>> read, JobDataMask mask)
+    {
+        List<ITrigger> triggers = await read.ConfigureAwait(false);
+        return mask.IsEmpty ? triggers : triggers.ConvertAll(trigger => mask.Mask(trigger));
     }
 
     public static async ValueTask<ExistsResponse> CheckJobExists(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken)
@@ -582,9 +607,9 @@ internal static class SchedulerOperations
         return new ExistsResponse(exists);
     }
 
-    public static ValueTask<List<ITrigger>> GetJobTriggers(IScheduler scheduler, JobKey jobKey, CancellationToken cancellationToken)
+    public static ValueTask<List<ITrigger>> GetJobTriggers(IScheduler scheduler, JobKey jobKey, JobDataMask mask, CancellationToken cancellationToken)
     {
-        return scheduler.GetTriggersOfJob(jobKey, cancellationToken);
+        return Masked(scheduler.GetTriggersOfJob(jobKey, cancellationToken), mask);
     }
 
     /// <summary>
@@ -840,18 +865,19 @@ internal static class SchedulerOperations
         return new PagedResultDto<TriggerHeaderDto>(page.Items.Select(TriggerHeaderDto.Create).ToArray(), page.HasMore, page.TotalCount);
     }
 
-    public static ValueTask<List<ITrigger>> FetchTriggers(IScheduler scheduler, KeyDto[] keys, CancellationToken cancellationToken)
+    public static ValueTask<List<ITrigger>> FetchTriggers(IScheduler scheduler, KeyDto[] keys, JobDataMask mask, CancellationToken cancellationToken)
     {
         TriggerKey[] triggerKeys = keys.Select(x => x.AsTriggerKey()).ToArray();
-        return scheduler.GetTriggers(triggerKeys, cancellationToken);
+        return Masked(scheduler.GetTriggers(triggerKeys, cancellationToken), mask);
     }
 
     /// <summary>
     /// The trigger, or <see langword="null" /> when there is none under <paramref name="triggerKey" />.
     /// </summary>
-    public static ValueTask<ITrigger?> GetTrigger(IScheduler scheduler, TriggerKey triggerKey, CancellationToken cancellationToken)
+    public static async ValueTask<ITrigger?> GetTrigger(IScheduler scheduler, TriggerKey triggerKey, JobDataMask mask, CancellationToken cancellationToken)
     {
-        return scheduler.GetTrigger(triggerKey, cancellationToken);
+        ITrigger? trigger = await scheduler.GetTrigger(triggerKey, cancellationToken).ConfigureAwait(false);
+        return trigger is null ? null : mask.Mask(trigger);
     }
 
     public static async ValueTask<ExistsResponse> CheckTriggerExists(IScheduler scheduler, TriggerKey triggerKey, CancellationToken cancellationToken)

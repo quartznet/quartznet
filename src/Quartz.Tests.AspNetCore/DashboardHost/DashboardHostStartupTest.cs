@@ -48,6 +48,7 @@ public sealed class DashboardHostStartupTest
     [TestCase("Quartz:Dashboard:Targets:orders:ExecutionHistory", "true", "needs a ConnectionString or a ConnectionStringName")]
     [TestCase("Quartz:Dashboard:Agents:Tokens:Primary", "   ", "is blank")]
     [TestCase("Quartz:Dashboard:Authentication:UnsecuredAccess", "Operate", "applies to Unsecured mode only")]
+    [TestCase("Quartz:Dashboard:MaskedJobDataKeys:0", " ", "MaskedJobDataKeys has a blank pattern, which hides nothing")]
     [TestCase("Quartz:Dashboard:ReadOnly", "perhaps", "could not be read")]
     [TestCase("Quartz:Dashboard:Targets:orders:Port", "5000", "says nothing")]
     public async Task AMistakeInTheSettingsIsARefusalToStartNamingIt(string key, string value, string problem)

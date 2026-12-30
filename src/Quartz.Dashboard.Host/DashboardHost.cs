@@ -104,6 +104,8 @@ internal static class DashboardHost
             options.HistoryRetention = settings.HistoryRetention ?? options.HistoryRetention;
             options.HistoryMaxEntriesPerScheduler = settings.HistoryMaxEntriesPerScheduler ?? options.HistoryMaxEntriesPerScheduler;
 
+            options.MaskedJobDataKeys.AddRange(settings.MaskedJobDataKeys);
+
             if (settings.ClusterDetectionInterval is { } interval)
             {
                 // Configuration has no null to say "never"; zero says it.
@@ -138,6 +140,7 @@ internal static class DashboardHost
                 options.ApiPath = plan.HttpApiPath;
                 options.ReadOnly = plan.Settings.HttpApi.ReadOnly ?? plan.Settings.ReadOnly ?? false;
                 options.OperationAuthorizationPolicy = HostAuthentication.OperationPolicy;
+                options.MaskedJobDataKeys.AddRange(plan.Settings.MaskedJobDataKeys);
             });
         }
 

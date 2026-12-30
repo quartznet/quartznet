@@ -300,6 +300,27 @@ public sealed class QuartzDashboardOptions
     public Func<string, bool>? IsJobTypeAllowed { get; set; }
 
     /// <summary>
+    /// The job data keys whose values the dashboard never shows, as patterns: <c>*</c> stands for any text,
+    /// <c>?</c> for one character, and case is ignored. Empty by default, which shows every value. Added in 4.11.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>*password*</c> hides <c>DbPassword</c>; <c>password</c> hides that key alone, and <c>*</c> hides them all.
+    /// A value is drawn as <c>••••••</c> with its type, for every visitor whatever their role, and is not sent to
+    /// the browser. A visitor who may change job data can replace or remove it without seeing it, and saving
+    /// anything else keeps it. In a run's recorded input, a JSON property whose name matches is hidden.
+    /// </para>
+    /// <para>
+    /// It hides job data and nothing else: a value a job writes to its log, its summary or an exception message is
+    /// shown. The keys Quartz sets itself, which start with <c>QRTZ_</c>, are always shown.
+    /// </para>
+    /// <para>
+    /// It says nothing about the HTTP API, which has the same setting, <c>QuartzHttpApiOptions.MaskedJobDataKeys</c>.
+    /// </para>
+    /// </remarks>
+    public List<string> MaskedJobDataKeys { get; } = [];
+
+    /// <summary>
     /// How often the dashboard asks the targets that front schedulers of one name whether they are nodes
     /// of one cluster, and merges the ones that are into one row. Defaults to one minute;
     /// <see langword="null" /> never merges.

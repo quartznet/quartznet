@@ -4,6 +4,7 @@ using Quartz.Dashboard.Services;
 using Quartz.Extensibility;
 using Quartz.Impl;
 using Quartz.Tests.AspNetCore.Support;
+using Quartz.Util;
 
 using Routes = Quartz.HttpApiContract.SchedulerRoutes;
 
@@ -122,6 +123,77 @@ public sealed class AgentMaxAccessTest
         authorization.Allows(worker.Key, Routes.TriggerJob, carriesJobData: true).Should().BeFalse();
         authorization.Allows(worker.Key, Routes.DeleteJob).Should().BeFalse();
         authorization.Allows(worker.Key, Routes.Shutdown).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A masked value leaves the worker only while the agent accepts a change of job data: at Administer, not
+    /// read-only, and with an operation that carries job data on the allow-list (#4321).
+    /// </summary>
+    [TestCaseSource(nameof(MaskedAgents))]
+    public async Task AMaskedValueReachesTheHubOnlyFromAnAgentThatTakesJobData(Action<DashboardAgentOptions> narrow, string expected)
+    {
+        await using AgentDashboard dashboard = await AgentDashboard.Start();
+        AgentWorker worker = await dashboard.StartAgent("w1", options =>
+        {
+            options.MaskedJobDataKeys.Add("*password*");
+            narrow(options);
+        });
+        TriggerKey triggerKey = new("nightly", "max-access");
+        await worker.Scheduler.ScheduleJob(
+            JobBuilder.Create<DummyJob>().WithIdentity(Job).UsingJobData("dbPassword", "hunter2").UsingJobData("region", "eu").Build(),
+            TriggerBuilder.Create().WithIdentity(triggerKey).StartAt(TimeProvider.System.GetUtcNow().AddYears(1))
+                .UsingJobData("dbPassword", "hunter2").UsingJobData("region", "eu").Build());
+        await worker.Services.GetRequiredService<IExecutionHistoryStore>().AddExecution(new ExecutionHistoryEntry(
+            worker.Scheduler.SchedulerName, worker.Scheduler.SchedulerInstanceId, Job.Group, Job.Name, triggerKey.Group, triggerKey.Name,
+            TimeProvider.System.GetUtcNow(), TimeSpan.FromMilliseconds(5), Succeeded: true, ExceptionMessage: null)
+        {
+            EntryId = "run-1",
+            Input = """{"dbPassword":"hunter2","region":"eu"}""",
+        });
+        IScheduler agent = dashboard.App.Services.GetRequiredService<ISchedulerRepository>().Lookup(AgentDashboard.SchedulerName, "w1")!;
+
+        List<JobDataMap> read =
+        [
+            (await agent.GetJobDetail(Job))!.JobDataMap,
+            (await agent.GetJobDetails([Job])).Single().JobDataMap,
+            (await agent.GetTrigger(triggerKey))!.JobDataMap,
+            (await agent.GetTriggers([triggerKey])).Single().JobDataMap,
+            (await agent.GetTriggersOfJob(Job)).Single().JobDataMap,
+        ];
+        DashboardHistoryEntry run = (await dashboard.Client.GetExecution(worker.Key, "run-1"))!;
+
+        read.Select(map => map.GetString("dbPassword")).Should().Equal(Enumerable.Repeat(expected, 5));
+        read.Select(map => map.GetString("region")).Should().Equal(Enumerable.Repeat("eu", 5));
+        run.Input.Should().Be($$"""{"dbPassword":"{{expected}}","region":"eu"}""");
+        (await worker.Scheduler.GetJobDetail(Job))!.JobDataMap.GetString("dbPassword").Should().Be("hunter2", "the worker keeps what it holds");
+        (await worker.Scheduler.GetTrigger(triggerKey))!.JobDataMap.GetString("dbPassword").Should().Be("hunter2", "the worker keeps what it holds");
+    }
+
+    private static IEnumerable<TestCaseData> MaskedAgents()
+    {
+        yield return Case("Administer", _ => { }, "hunter2");
+        yield return Case("Operate", options => options.MaxAccess = SchedulerAccess.Operate, JobDataMask.MaskedText);
+        yield return Case("ReadOnly", options => options.ReadOnly = true, JobDataMask.MaskedText);
+        yield return Case("OneWriterAllowed", options => options.IsOperationAllowed = route => !Writes(route) || route == "UpdateTriggerDetails", "hunter2");
+        yield return Case("NoWriterAllowed", options => options.IsOperationAllowed = route => !Writes(route), JobDataMask.MaskedText);
+        yield return Case("OnlyAddJobAndNoJobType", options => options.IsOperationAllowed = route => !Writes(route) || route == "AddJob", JobDataMask.MaskedText);
+
+        static bool Writes(string route) => Routes.JobDataWriters.Any(writer => writer.Name == route);
+
+        static TestCaseData Case(string name, Action<DashboardAgentOptions> narrow, string expected)
+            => new TestCaseData(narrow, expected).SetArgDisplayNames(name);
+    }
+
+    [Test]
+    public void ABlankPatternIsRefused()
+    {
+        DashboardAgentOptions options = new() { Endpoint = new Uri("https://ops.example.com/quartz/agents"), Token = AgentDashboard.Token };
+        options.MaskedJobDataKeys.Add(" ");
+
+        Microsoft.Extensions.Options.ValidateOptionsResult result = new DashboardAgentOptionsValidator().Validate(name: null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Be("MaskedJobDataKeys has a blank pattern, which hides nothing");
     }
 
     [Test]

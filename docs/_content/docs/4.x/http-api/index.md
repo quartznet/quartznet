@@ -138,6 +138,7 @@ builder.Services.AddQuartzHttpApi(options => options.ReadOnly = true);
 | `OperationAuthorizationPolicy` | none | Policy asked for each operation, with the role it needs |
 | `SchedulerAuthorizationPolicy` | none | Policy asked for each scheduler. It also filters the list of schedulers |
 | `IsJobTypeAllowed` | all | Which job types a request may name. Others get `403` |
+| `MaskedJobDataKeys` | none | Job data keys whose values [only administrators get](../operations/security.md#keep-secrets-out-of-job-data) (4.11 and later), as `*password*` |
 | `AllowedOrigins` | not checked | Web pages that may call the API (4.9 and later), as `https://ops.example.com` |
 | `MaxPageSize` | `1000` | Most items in one [page](conventions.md#paging). `0` means no limit |
 | `EventStreamHeartbeatInterval` | 15 seconds | Longest silence on the [event stream](events.md) |

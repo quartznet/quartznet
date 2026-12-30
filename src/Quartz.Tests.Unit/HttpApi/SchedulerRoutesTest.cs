@@ -178,6 +178,17 @@ public class SchedulerRoutesTest
         SchedulerRoutes.Match(method, path).Should().BeNull($"{method} {path} is no route of the table");
     }
 
+    /// <summary>
+    /// Whoever may write job data reads its real values: every request that carries some needs the level that does,
+    /// unless a role is given the operation (#4321).
+    /// </summary>
+    [Test]
+    public void EveryRouteThatWritesJobDataIsAnAdministrators()
+    {
+        SchedulerRoutes.JobDataWriters.Should().OnlyContain(route =>
+            route.Mutates && SchedulerRoutes.RequiredAccess(route, true) == SchedulerAccess.Administer);
+    }
+
     [Test]
     public void ARouteNeedsANameAMethodAndATemplate()
     {

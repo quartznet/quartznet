@@ -137,6 +137,32 @@ public sealed class DashboardAgentOptions
     public SchedulerAccess MaxAccess { get; set; } = SchedulerAccess.Administer;
 
     /// <summary>
+    /// The job data keys whose values stay in the worker unless the dashboard may change job data, as patterns:
+    /// <c>*</c> stands for any text, <c>?</c> for one character, and case is ignored. Empty by default, which sends
+    /// every value. Added in 4.11.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>*password*</c> hides <c>DbPassword</c>; <c>password</c> hides that key alone, and <c>*</c> hides them all.
+    /// The dashboard is sent <c>••••••</c> in the value's place, in a job, a trigger and a run's recorded input, where
+    /// a JSON property whose name matches is hidden.
+    /// </para>
+    /// <para>
+    /// The value is sent when this agent accepts a change of job data: <see cref="MaxAccess" /> is
+    /// <see cref="SchedulerAccess.Administer" />, <see cref="ReadOnly" /> is off, and
+    /// <see cref="IsOperationAllowed" /> accepts at least one operation that carries job data. That is so by default,
+    /// so set one of them with this. The dashboard hides values from its own visitors with
+    /// <c>QuartzDashboardOptions.MaskedJobDataKeys</c>.
+    /// </para>
+    /// <para>
+    /// It hides job data and nothing else: a value a job writes to its log, its summary or an exception message is
+    /// sent, and so is the scheduler context. The keys Quartz sets itself, which start with <c>QRTZ_</c>, are always
+    /// sent.
+    /// </para>
+    /// </remarks>
+    public List<string> MaskedJobDataKeys { get; } = [];
+
+    /// <summary>
     /// How often the agent tells the dashboard it is alive. Fifteen seconds by default; the dashboard may
     /// ask for another interval when it accepts the registration, and the agent adopts it.
     /// </summary>

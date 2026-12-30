@@ -30,6 +30,7 @@ using Quartz.Configuration;
 using Quartz.Extensibility;
 using Quartz.HttpApiContract;
 using Quartz.Serialization.SystemTextJson;
+using Quartz.Util;
 
 namespace Quartz.Impl;
 
@@ -93,6 +94,7 @@ internal sealed class AgentCarrier
     private readonly DashboardAgentOptions options;
     private readonly JsonSerializerOptions wire;
     private readonly ILogger logger;
+    private readonly JobDataMask mask;
 
     private volatile int maxMessageBytes;
 
@@ -106,6 +108,8 @@ internal sealed class AgentCarrier
         this.services = services ?? throw new ArgumentNullException(nameof(services));
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
+        mask = JobDataMask.Create(options.MaskedJobDataKeys);
 
         // The wire format the HTTP API writes, so a body reads back on the dashboard exactly as one from
         // an HTTP target does: the container's registry answers for custom triggers and calendars.
@@ -292,6 +296,39 @@ internal sealed class AgentCarrier
             ?? throw new SchedulerException(refusal!);
     }
 
+    /// <summary>
+    /// What <see cref="DashboardAgentOptions.MaskedJobDataKeys" /> hides from the dashboard: nothing while this agent
+    /// accepts a change of job data from it, by the rule the HTTP API judges a caller by (#4321).
+    /// </summary>
+    private JobDataMask Mask()
+    {
+        return mask.IsEmpty || AcceptsJobData() ? JobDataMask.None : mask;
+    }
+
+    /// <summary>
+    /// Whether some request carrying job data gets past every narrowing. <c>AddJob</c> and <c>ScheduleJobs</c> name a
+    /// job type, so they are refused while <see cref="DashboardAgentOptions.IsJobTypeAllowed" /> is unset.
+    /// </summary>
+    private bool AcceptsJobData()
+    {
+        if (options.MaxAccess < SchedulerAccess.Administer || options.ReadOnly)
+        {
+            return false;
+        }
+
+        foreach (WireRoute route in SchedulerRoutes.JobDataWriters)
+        {
+            bool namesAJobType = ReferenceEquals(route, SchedulerRoutes.AddJob) || ReferenceEquals(route, SchedulerRoutes.ScheduleJobs);
+            if ((!namesAJobType || options.IsJobTypeAllowed is not null)
+                && (options.IsOperationAllowed is null || options.IsOperationAllowed(route.Name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static AgentAnswer Problem(string id, ProblemDetailsDto problem)
     {
         return new AgentAnswer
@@ -344,7 +381,7 @@ internal sealed class AgentCarrier
             call.Scheduler, call.Carrier.History(), call.Listing(), call.Query.Get(SchedulerInstanceIdParameter), call.Query.Get("jobContains"),
             call.Query.Get("triggerContains"), call.Query.GetNullableBool("failedFinally"), call.HistoryFilters(), call.Token)));
         handlers[SchedulerRoutes.GetExecution] = call => call.JsonOrNotFound(
-            Served(() => SchedulerOperations.GetExecution(call.Scheduler, call.Carrier.History(), call.Values["entryId"], call.Token)),
+            Served(() => SchedulerOperations.GetExecution(call.Scheduler, call.Carrier.History(), call.Values["entryId"], call.Carrier.Mask(), call.Token)),
             () => NotFoundException.ForExecution(call.Values["entryId"]));
         handlers[SchedulerRoutes.QueryMisfireHistory] = call => call.Json(Served(() => SchedulerOperations.QueryMisfireHistory(
             call.Scheduler, call.Carrier.History(), call.Listing(), call.Query.Get(SchedulerInstanceIdParameter), call.Query.Get("triggerContains"),
@@ -396,13 +433,13 @@ internal sealed class AgentCarrier
         {
             KeyDto[] keys = call.Body<KeyDto[]>();
             AssertKeysToFetch(keys);
-            return call.Json(SchedulerOperations.FetchJobs(call.Scheduler, keys, call.Token));
+            return call.Json(SchedulerOperations.FetchJobs(call.Scheduler, keys, call.Carrier.Mask(), call.Token));
         };
         handlers[SchedulerRoutes.GetJobDetails] = call => call.JsonOrNotFound(
-            SchedulerOperations.GetJobDetails(call.Scheduler, call.JobKey(), call.Token),
+            SchedulerOperations.GetJobDetails(call.Scheduler, call.JobKey(), call.Carrier.Mask(), call.Token),
             () => NotFoundException.ForJob(call.JobKey()));
         handlers[SchedulerRoutes.CheckJobExists] = call => call.Json(SchedulerOperations.CheckJobExists(call.Scheduler, call.JobKey(), call.Token));
-        handlers[SchedulerRoutes.GetJobTriggers] = call => call.Json(SchedulerOperations.GetJobTriggers(call.Scheduler, call.JobKey(), call.Token));
+        handlers[SchedulerRoutes.GetJobTriggers] = call => call.Json(SchedulerOperations.GetJobTriggers(call.Scheduler, call.JobKey(), call.Carrier.Mask(), call.Token));
         handlers[SchedulerRoutes.QueryFireInstances] = call => call.Json(SchedulerOperations.QueryFireInstances(
             call.Scheduler, call.Listing(call.Query.Get("state")).WithMatchers(call.Query), call.Query.Get(JobNameValue), call.Query.Get(JobGroupValue),
             call.Query.Get(SchedulerInstanceIdParameter), call.Token));
@@ -460,10 +497,10 @@ internal sealed class AgentCarrier
         {
             KeyDto[] keys = call.Body<KeyDto[]>();
             AssertKeysToFetch(keys);
-            return call.Json(SchedulerOperations.FetchTriggers(call.Scheduler, keys, call.Token));
+            return call.Json(SchedulerOperations.FetchTriggers(call.Scheduler, keys, call.Carrier.Mask(), call.Token));
         };
         handlers[SchedulerRoutes.GetTrigger] = call => call.JsonOrNotFound(
-            SchedulerOperations.GetTrigger(call.Scheduler, call.TriggerKey(), call.Token),
+            SchedulerOperations.GetTrigger(call.Scheduler, call.TriggerKey(), call.Carrier.Mask(), call.Token),
             () => NotFoundException.ForTrigger(call.TriggerKey()));
         handlers[SchedulerRoutes.CheckTriggerExists] = call => call.Json(SchedulerOperations.CheckTriggerExists(call.Scheduler, call.TriggerKey(), call.Token));
         handlers[SchedulerRoutes.GetTriggerState] = call => call.Json(SchedulerOperations.GetTriggerState(call.Scheduler, call.TriggerKey(), call.Token));

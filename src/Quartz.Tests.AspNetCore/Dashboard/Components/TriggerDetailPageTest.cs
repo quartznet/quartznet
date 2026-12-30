@@ -43,6 +43,27 @@ public class TriggerDetailPageTest
         context.Dispose();
     }
 
+    /// <summary>
+    /// A masked value of the trigger's data is not drawn (#4321).
+    /// </summary>
+    [Test]
+    public void AMaskedValueIsNotShown()
+    {
+        context.Options.MaskedJobDataKeys.Add("*password*");
+        GivenTrigger(TriggerBuilder.Create()
+            .WithIdentity(TriggerName, TriggerGroup)
+            .ForJob("CronJobKey", "CronJobGroup")
+            .UsingJobData("DbPassword", "hunter2")
+            .UsingJobData("user", "alice")
+            .WithCronSchedule("0 0 7 ? * MON-FRI")
+            .Build());
+
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=job-data-masked]").Should().ContainSingle());
+        page.Markup.Should().NotContain("hunter2").And.Contain("alice");
+    }
+
     [Test]
     public void AVisitFromTheTimelineReturnsToThatTimeline()
     {

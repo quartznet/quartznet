@@ -27,6 +27,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Quartz.AspNetCore;
 using Quartz.HttpApiContract;
+using Quartz.Util;
 
 namespace Quartz.Dashboard.Host;
 
@@ -246,6 +247,11 @@ internal sealed class DashboardHostPlan
         if (!string.IsNullOrWhiteSpace(authentication.ApiAudience) && Mode is not HostAuthenticationMode.OpenIdConnect)
         {
             Problems.Add($"Quartz:Dashboard:Authentication:ApiAudience is set, but Mode is {Mode}: it applies to OpenIdConnect mode only.");
+        }
+
+        if (!JobDataMask.AreValid(Settings.MaskedJobDataKeys))
+        {
+            Problems.Add("Quartz:Dashboard:MaskedJobDataKeys has a blank pattern, which hides nothing");
         }
 
         foreach (string origin in Settings.AllowedOrigins)
