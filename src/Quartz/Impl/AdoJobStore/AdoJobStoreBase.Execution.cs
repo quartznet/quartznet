@@ -553,6 +553,10 @@ internal abstract partial class AdoJobStoreBase
     /// <see cref="OperationCanceledException" /> is not a persistence failure at all: nothing has gone
     /// wrong with the database, the caller asked to stop, and callers match on the type.
     /// </para>
+    /// <para>
+    /// Stored JSON that cannot be read stays in the inner exception: the message reaches the dashboard and the HTTP
+    /// API, whose readers may not be allowed to see job data (<c>MaskedJobDataKeys</c>).
+    /// </para>
     /// </remarks>
     /// <param name="operation">The work to run.</param>
     /// <param name="description">
@@ -574,7 +578,7 @@ internal abstract partial class AdoJobStoreBase
         }
         catch (Exception e) when (e is not JobPersistenceException and not OperationCanceledException)
         {
-            Throw.JobPersistenceException("Couldn't " + description + reason?.Invoke(e) + ": " + e.Message, e);
+            Throw.JobPersistenceException("Couldn't " + description + reason?.Invoke(e) + ": " + JsonSerializationException.MessageForCaller(e), e);
             return default;
         }
     }
@@ -591,7 +595,7 @@ internal abstract partial class AdoJobStoreBase
         }
         catch (Exception e) when (e is not JobPersistenceException and not OperationCanceledException)
         {
-            Throw.JobPersistenceException("Couldn't " + description + reason?.Invoke(e) + ": " + e.Message, e);
+            Throw.JobPersistenceException("Couldn't " + description + reason?.Invoke(e) + ": " + JsonSerializationException.MessageForCaller(e), e);
         }
     }
 
@@ -918,7 +922,7 @@ internal abstract partial class AdoJobStoreBase
             catch (Exception e)
             {
                 await RollbackConnection(conn, e, cancellationToken).ConfigureAwait(false);
-                Throw.JobPersistenceException("Unexpected runtime exception: " + e.Message, e);
+                Throw.JobPersistenceException("Unexpected runtime exception: " + JsonSerializationException.MessageForCaller(e), e);
                 return default;
             }
             finally

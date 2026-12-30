@@ -63,6 +63,12 @@
                                @bind:event="oninput"
                                @bind:after="EditedAsync" />
                         <FieldError Id="@ErrorId(ScheduleField.CronExpression)" Message="@ErrorOf(ScheduleField.CronExpression)" TestId="schedule-cron-error" />
+                        <MenuButton Text="Common schedules" Label="Common schedules" TestId="cron-presets">
+                            @foreach ((string text, string expression) in CronPresets)
+                            {
+                                <MenuItem OnClick="() => ChooseCronExpression(expression)">@text</MenuItem>
+                            }
+                        </MenuButton>
                     </div>
                     break;
 
@@ -287,6 +293,19 @@
         </div>
     };
 
+    /// <summary>The common schedules offered under the cron expression, each in words and as it is written.</summary>
+    internal static readonly List<(string Text, string Expression)> CronPresets =
+    [
+        ("Every 5 minutes", "0 0/5 * * * ?"),
+        ("Every 15 minutes", "0 0/15 * * * ?"),
+        ("Every hour", "0 0 * * * ?"),
+        ("Every day at 06:00", "0 0 6 * * ?"),
+        ("Monday to Friday at 08:00", "0 0 8 ? * MON-FRI"),
+        ("Every Monday at 06:00", "0 0 6 ? * MON"),
+        ("First day of the month at 06:00", "0 0 6 1 * ?"),
+        ("Last day of the month at 18:00", "0 0 18 L * ?"),
+    ];
+
     private static IReadOnlyList<TimeZoneInfo> TimeZones { get; } = TimeZoneInfo.GetSystemTimeZones();
 
     private string Id(string name) => IdPrefix + "-" + name;
@@ -311,6 +330,13 @@
     };
 
     private void EditedAsync() => OnScheduleEdited();
+
+    /// <summary>A common schedule chosen from the list: the expression is written as if it had been typed.</summary>
+    private void ChooseCronExpression(string expression)
+    {
+        Form!.CronExpression = expression;
+        EditedAsync();
+    }
 
     /// <summary>A time input's change, which binds as a string only through its value: Blazor binds type=time to a time.</summary>
     private void SetDailyWindow(string? start = null, string? end = null)

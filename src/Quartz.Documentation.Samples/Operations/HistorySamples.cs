@@ -125,6 +125,34 @@ public static class HistorySamples
         #endregion
     }
 
+    public static async Task RankJobs(
+        IExecutionHistoryStore history,
+        IScheduler scheduler,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        #region sample_operations_history_job_ranking
+
+        JobExecutionStatistics ranking = await history.QueryJobExecutionStatistics(
+            new JobExecutionStatisticsQuery
+            {
+                SchedulerName = scheduler.SchedulerName,
+                FiredFrom = timeProvider.GetUtcNow().AddDays(-7),
+                Order = JobExecutionStatisticsOrder.MostFailures,
+                Take = 5
+            },
+            cancellationToken);
+
+        foreach (JobExecutionStatisticsEntry job in ranking.Jobs)
+        {
+            Console.WriteLine(
+                $"{job.Job}: {job.FailedCount} of {job.RunCount} runs failed, "
+                + $"{job.TotalDuration} in total");
+        }
+
+        #endregion
+    }
+
     public static void RecordInput(IHostApplicationBuilder builder)
     {
         #region sample_operations_history_input

@@ -2462,6 +2462,8 @@ internal static class StdAdoConstants
     private const string StatisticsRank = "STAT_RANK";
     private const string StatisticsRuns = "STAT_RUNS";
     private const string StatisticsRows = "STAT_ROWS";
+    private const string StatisticsFailed = "STAT_FAILED";
+    private const string StatisticsTotal = "STAT_TOTAL";
 
     /// <summary>
     /// The bucket a row falls in as integer division of its tick count by the bucket size's, which
@@ -2486,12 +2488,19 @@ internal static class StdAdoConstants
         Invariant($"FLOOR({AdoConstants.ColumnFiredTime} / @{SqlParameters.HistoryBucketSize})");
 
     /// <summary>
+    /// What every statistics statement reads of a run after the column it groups by: the duration, and the
+    /// effective result as <see cref="SqlSelectExecutionStatisticsRows" /> says it.
+    /// </summary>
+    private static readonly string StatisticsRunColumns =
+        Invariant($"{AdoConstants.ColumnRunTime}, CASE WHEN {AdoConstants.ColumnResult} IN ({(int) JobRunResult.Succeeded}, {(int) JobRunResult.Failed}, {(int) JobRunResult.Cancelled}, {(int) JobRunResult.Skipped}) THEN {AdoConstants.ColumnResult} WHEN {AdoConstants.ColumnSucceeded} = @{SqlParameters.HistoryStatisticsSucceeded} THEN {(int) JobRunResult.Succeeded} ELSE {(int) JobRunResult.Failed} END AS {StatisticsResult} FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
+
+    /// <summary>
     /// The rest of the derived table after the bucket expression: the duration, and the effective result —
     /// <c>RESULT</c>, or on a row a 4.3 node wrote, or one with a value this version does not know, what
     /// <c>SUCCEEDED</c> implies. The caller appends the listing's predicates.
     /// </summary>
     public static readonly string SqlSelectExecutionStatisticsRows =
-        Invariant($" AS {StatisticsBucket}, {AdoConstants.ColumnRunTime}, CASE WHEN {AdoConstants.ColumnResult} IN ({(int) JobRunResult.Succeeded}, {(int) JobRunResult.Failed}, {(int) JobRunResult.Cancelled}, {(int) JobRunResult.Skipped}) THEN {AdoConstants.ColumnResult} WHEN {AdoConstants.ColumnSucceeded} = @{SqlParameters.HistoryStatisticsSucceeded} THEN {(int) JobRunResult.Succeeded} ELSE {(int) JobRunResult.Failed} END AS {StatisticsResult} FROM {TablePrefixSubst}{AdoConstants.TableExecutionHistory} WHERE {AdoConstants.ColumnSchedulerName} = @{SqlParameters.SchedulerName}");
+        Invariant($" AS {StatisticsBucket}, {StatisticsRunColumns}");
 
     /// <summary>
     /// Between the two reads of rows of a trigger with its backfills, its own and its slots', each the dialect's
@@ -2543,6 +2552,31 @@ internal static class StdAdoConstants
     /// <inheritdoc cref="SqlSelectExecutionStatisticsRanked" />
     public static readonly string SqlSelectExecutionStatisticsRankedTail =
         Invariant($") SELECT r.{StatisticsBucket}, r.{AdoConstants.ColumnRunTime}, r.{StatisticsRank}, c.{StatisticsRuns}, c.STAT_SUCCEEDED, c.STAT_FAILED, c.STAT_CANCELLED, c.STAT_SKIPPED FROM (SELECT {StatisticsBucket}, {AdoConstants.ColumnRunTime}, ROW_NUMBER() OVER (PARTITION BY {StatisticsBucket} ORDER BY {AdoConstants.ColumnRunTime}) AS {StatisticsRank} FROM {StatisticsRows}) r JOIN (SELECT {StatisticsBucket}, COUNT(*) AS {StatisticsRuns}, {ResultCount(JobRunResult.Succeeded)} AS STAT_SUCCEEDED, {ResultCount(JobRunResult.Failed)} AS STAT_FAILED, {ResultCount(JobRunResult.Cancelled)} AS STAT_CANCELLED, {ResultCount(JobRunResult.Skipped)} AS STAT_SKIPPED FROM {StatisticsRows} GROUP BY {StatisticsBucket}) c ON c.{StatisticsBucket} = r.{StatisticsBucket} WHERE r.{StatisticsRank} = c.{StatisticsRuns} OR {NearRank(ExecutionStatisticsBuilder.Median)} OR {NearRank(ExecutionStatisticsBuilder.NinetyFifth)} ORDER BY r.{StatisticsBucket}, r.{StatisticsRank}");
+
+    /// <summary>
+    /// The rows of the ranking of jobs: each run's job, and what <see cref="SqlSelectExecutionStatisticsRows" />
+    /// reads of it. The caller appends the same predicates.
+    /// </summary>
+    public static readonly string SqlSelectJobStatisticsRows =
+        Invariant($"{AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName}, {StatisticsRunColumns}");
+
+    /// <summary>
+    /// The head of the ranking of jobs: one row per job. It asks for the total and no average, which the reader
+    /// divides out: the dialects round <c>AVG</c> of a <c>BIGINT</c> differently.
+    /// </summary>
+    public static readonly string SqlSelectJobStatistics =
+        Invariant($"SELECT {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName}, COUNT(*) AS {StatisticsRuns}, {ResultCount(JobRunResult.Failed)} AS {StatisticsFailed}, SUM({AdoConstants.ColumnRunTime}) AS {StatisticsTotal}, MAX({AdoConstants.ColumnRunTime}) AS STAT_LONGEST FROM (SELECT ");
+
+    /// <summary>
+    /// The tail of the ranking by failures, which the dialect's paging clause follows. A job without a failure is
+    /// left out.
+    /// </summary>
+    public static readonly string SqlSelectJobStatisticsByFailuresTail =
+        Invariant($") h GROUP BY {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName} HAVING {ResultCount(JobRunResult.Failed)} > 0 ORDER BY {StatisticsFailed} DESC, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName}");
+
+    /// <summary>The tail of the ranking by total run time, which the dialect's paging clause follows.</summary>
+    public static readonly string SqlSelectJobStatisticsByDurationTail =
+        Invariant($") h GROUP BY {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName} ORDER BY {StatisticsTotal} DESC, {AdoConstants.ColumnJobGroup}, {AdoConstants.ColumnJobName}");
 
     private static string ResultCount(JobRunResult result) =>
         Invariant($"SUM(CASE WHEN {StatisticsResult} = {(int) result} THEN 1 ELSE 0 END)");

@@ -545,6 +545,19 @@ internal sealed class AdoExecutionHistoryStore : IExecutionHistoryStore, IBuffer
             cancellationToken);
     }
 
+    /// <remarks>
+    /// One statement, which groups the rows the run statistics count by job in the database. Which of several tied
+    /// jobs make the last places is the database's collation's to say, as it orders their names.
+    /// </remarks>
+    public ValueTask<JobExecutionStatistics> QueryJobExecutionStatistics(JobExecutionStatisticsQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return Execute(
+            conn => Delegate.SelectJobExecutionStatistics(conn, query, ExecutionFloor(), cancellationToken),
+            cancellationToken);
+    }
+
     /// <summary>
     /// Deletes what has fallen out of any bound, for every scheduler this store has seen.
     /// </summary>

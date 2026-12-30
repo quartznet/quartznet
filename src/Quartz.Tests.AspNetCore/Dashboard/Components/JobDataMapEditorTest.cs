@@ -179,6 +179,23 @@ public sealed class JobDataMapEditorTest
             "what was typed before is gone"));
     }
 
+    /// <summary>A button that goes hands its focus on: to the entry that took its place, or to Add entry after the last.</summary>
+    [Test]
+    public void RemoveHandsTheFocusOn()
+    {
+        IRenderedComponent<JobDataMapEditor> editor = Render(Map(), readOnly: false);
+
+        // Read as they are first drawn: bunit's markup names the references only on that render.
+        string next = editor.Find("button[aria-label='Remove entry 2, user']").ReferenceOf();
+        string add = editor.Find(".qz-job-data-add").ReferenceOf();
+
+        editor.Find("button[aria-label='Remove entry 1, DbPassword']").Click();
+        editor.WaitForAssertion(() => context.LastFocused().Should().Be(next));
+
+        editor.Find("button[aria-label='Remove entry 1, user']").Click();
+        editor.WaitForAssertion(() => context.LastFocused().Should().Be(add));
+    }
+
     [Test]
     public void AMaskedEntryCanBeRemoved()
     {

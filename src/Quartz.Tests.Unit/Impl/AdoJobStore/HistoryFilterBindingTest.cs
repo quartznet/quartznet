@@ -530,6 +530,51 @@ public sealed partial class HistoryFilterBindingTest
     }
 
     /// <summary>
+    /// The ranking of jobs reads its rows as the run statistics do, two branches for a trigger with its backfills, and
+    /// ends with the dialect's paging, whose parameters are bound last. SQL Server's recompile hint follows that.
+    /// </summary>
+    [TestCaseSource(nameof(Dialects))]
+    public async Task TheRankingOfJobsBindsItsFiltersThenItsPage(Func<StdAdoDelegate> dialect)
+    {
+        adoDelegate = Initialized(dialect());
+
+        foreach (bool includeBackfills in (bool[]) [false, true])
+        {
+            command.Parameters.Clear();
+            await adoDelegate.SelectJobExecutionStatistics(conn, new JobExecutionStatisticsQuery
+            {
+                SchedulerName = "TESTSCHED",
+                SchedulerInstanceId = "node-a",
+                Trigger = new TriggerKey("at-midnight", "nightly"),
+                IncludeBackfills = includeBackfills,
+                JobGroup = "reports",
+                Results = [JobRunResult.Failed],
+                Take = 7
+            }, DateTimeOffset.UnixEpoch);
+
+            command.CommandText.Should().StartWith(StdAdoConstants.SqlSelectJobStatistics)
+                .And.Contain(StdAdoConstants.SqlSelectJobStatisticsByFailuresTail)
+                .And.NotContain(OrForm);
+            command.CommandText.Contains(StdAdoConstants.SqlExecutionStatisticsBetweenBranches, StringComparison.Ordinal).Should().Be(includeBackfills);
+            command.CommandText.EndsWith(" OPTION (RECOMPILE)", StringComparison.Ordinal).Should().Be(adoDelegate is SqlServerDelegate);
+            command.CommandText.Contains(ExecutionsTriggerIndexHint, StringComparison.Ordinal).Should().Be(adoDelegate is MySQLDelegate);
+
+            Bound().Should().Contain([(SqlParameters.PageSkip, 0), (SqlParameters.PageTake, 7)])
+                .And.NotContain(parameter => parameter.Name.StartsWith(SqlParameters.HistoryBucketSize, StringComparison.Ordinal), "a ranking has no bucket");
+            AssertBoundInStatementOrder(SqlParameters.PageSkip, SqlParameters.PageTake);
+        }
+
+        command.Parameters.Clear();
+        await adoDelegate.SelectJobExecutionStatistics(conn, new JobExecutionStatisticsQuery
+        {
+            SchedulerName = "TESTSCHED",
+            Order = JobExecutionStatisticsOrder.LongestTotalDuration
+        }, DateTimeOffset.UnixEpoch);
+        command.CommandText.Should().Contain(StdAdoConstants.SqlSelectJobStatisticsByDurationTail)
+            .And.NotContain(" OPTION (", "a whole scheduler's ranking has no trigger to be planned for");
+    }
+
+    /// <summary>
     /// SQL Server compiles a trigger's run statistics for that trigger, with and without its backfills: their
     /// statement ends with <c>OPTION (RECOMPILE)</c>. Every other dialect's ends with the tail, as before. A whole
     /// scheduler's statistics, and a trigger's history page and count, carry no hint on any dialect.

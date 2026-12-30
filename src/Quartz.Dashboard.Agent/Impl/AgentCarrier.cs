@@ -423,6 +423,10 @@ internal sealed class AgentCarrier
             call.Scheduler, call.Carrier.History(), call.Query.Get(SchedulerInstanceIdParameter), call.Query.Get("jobContains"),
             call.Query.Get("triggerContains"), call.Query.GetNullableBool("failedFinally"), call.HistoryFilters(),
             call.Query.GetTimeSpan("bucket"), call.Token)));
+        handlers[SchedulerRoutes.QueryJobExecutionStatistics] = call => call.Json(Served(() => SchedulerOperations.QueryJobExecutionStatistics(
+            call.Scheduler, call.Carrier.History(), call.Query.Get(SchedulerInstanceIdParameter), call.Query.Get("jobContains"),
+            call.Query.Get("triggerContains"), call.Query.GetNullableBool("failedFinally"), call.HistoryFilters(),
+            call.Query.Get("order"), call.Query.GetInt("take", JobExecutionStatisticsQuery.DefaultTake), call.Token)));
         handlers[SchedulerRoutes.GetExecutionLimits] = call => call.Json(SchedulerOperations.GetExecutionLimits(call.Scheduler, call.Token));
         handlers[SchedulerRoutes.SetExecutionLimits] = call => Call.Ok(SchedulerOperations.SetExecutionLimits(call.Scheduler, call.Body<SetExecutionLimitsRequest>(), call.Token));
         handlers[SchedulerRoutes.ClearExecutionLimits] = call => Call.Ok(SchedulerOperations.ClearExecutionLimits(call.Scheduler, call.Token));

@@ -95,6 +95,11 @@ internal static class SchedulerRoutes
     // From 4.4, as the statuses are. A 4.3 host answers 404 without problem details; the HTTP client reads
     // the host's version first and does not ask one.
     public static readonly WireRoute QueryExecutionStatistics = Route(nameof(QueryExecutionStatistics), Get, History + "/statistics");
+
+    // From 4.11. A host older than 4.11 answers 404 without problem details, which tells a reader the host cannot
+    // rank its jobs.
+    public static readonly WireRoute QueryJobExecutionStatistics = Route(nameof(QueryJobExecutionStatistics), Get, History + "/job-statistics");
+
     public static readonly WireRoute GetExecutionLimits = Route(nameof(GetExecutionLimits), Get, Scheduler + "/execution-limits");
     public static readonly WireRoute SetExecutionLimits = Route(nameof(SetExecutionLimits), Post, Scheduler + "/execution-limits", mutates: true, Administer);
     public static readonly WireRoute ClearExecutionLimits = Route(nameof(ClearExecutionLimits), Delete, Scheduler + "/execution-limits", mutates: true, Administer);

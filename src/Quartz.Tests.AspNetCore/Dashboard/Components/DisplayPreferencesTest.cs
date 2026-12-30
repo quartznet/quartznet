@@ -233,7 +233,7 @@ public class DisplayPreferencesTest
         IRenderedComponent<DashboardLayout> layout = RenderLayout(context);
 
         layout.WaitForAssertion(() => context.JSInterop.Invocations
-            .Count(invocation => invocation.Identifier == "quartzDashboardPrefs.get").Should().Be(4, "the theme, the zone, the rail and History's chart"));
+            .Count(invocation => invocation.Identifier == "quartzDashboardPrefs.get").Should().Be(5, "the theme, the zone, the rail, and History's chart and ranking of jobs"));
         Writes(context).Should().BeEmpty("the cookies already say what local storage does");
         layout.Find(".qz-dashboard").ClassList.Should().NotContain("qz-settling");
         context.JSInterop.Invocations.Should().NotContain(invocation => invocation.Identifier == "quartzDashboardDom.releaseTransitions");

@@ -233,8 +233,8 @@ public class HeaderSearchTest
     {
         IRenderedComponent<HeaderSearch> search = Render();
 
-        search.Find("input").Input("i");
-        search.Find("input").Input(" i ");
+        search.TypeInto("input", "i");
+        search.TypeInto("input", " i ");
 
         A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
         search.FindAll("[data-testid=header-search-results]").Should().BeEmpty();
@@ -244,11 +244,10 @@ public class HeaderSearchTest
     public void AWordReadsOnceNotOncePerLetter()
     {
         IRenderedComponent<HeaderSearch> search = Render(TimeSpan.FromMilliseconds(200));
-        IElement input = search.Find("input");
 
-        input.Input("in");
-        input.Input("inv");
-        input.Input("invo");
+        search.TypeInto("input", "in");
+        search.TypeInto("input", "inv");
+        search.TypeInto("input", "invo");
 
         search.WaitForAssertion(() => search.Find("[data-testid=header-search-none]").TextContent.Should().Contain("'invo'"));
         A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
@@ -271,12 +270,11 @@ public class HeaderSearchTest
             });
 
         IRenderedComponent<HeaderSearch> search = Render();
-        IElement input = search.Find("input");
-        input.Input("inv");
+        search.TypeInto("input", "inv");
         asked.Task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("the read for 'inv' is made once typing pauses");
         CancellationToken inFlight = asked.Task.Result;
 
-        input.Input("invo");
+        search.TypeInto("input", "invo");
 
         // Checked once the keystroke has been handled: its event may wait behind the first read's continuation.
         search.WaitForAssertion(() => inFlight.IsCancellationRequested.Should().BeTrue("the read for 'inv' answers a word nobody is looking for"));
@@ -298,12 +296,309 @@ public class HeaderSearchTest
     }
 
     [Test]
+    public void TypingReadsTheSelectedSchedulerAlone()
+    {
+        GivenSchedulers("billing", "reports");
+        GivenOneOfEach();
+        IRenderedComponent<HeaderSearch> search = Render();
+
+        search.Find("input").Input("invoice");
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-others]").TextContent.Should().Be("Search the other 2 schedulers"));
+        A.CallTo(() => context.Api.QueryJobs(A<string>.That.Not.IsEqualTo(TestData.SchedulerName), A<DashboardJobQuery>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
+        A.CallTo(() => context.Api.QueryTriggers(A<string>.That.Not.IsEqualTo(TestData.SchedulerName), A<DashboardTriggerQuery>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
+        search.FindAll("[role=option]")[^1].TextContent.Should().Be("Search the other 2 schedulers", "it is the last option");
+        search.Find("[data-testid=header-search-elsewhere] [role=presentation]").TextContent.Should().Be("Other schedulers");
+    }
+
+    [Test]
+    public void WithOneSchedulerThereIsNoOthersToSearch()
+    {
+        GivenSchedulers();
+        GivenOneOfEach();
+        IRenderedComponent<HeaderSearch> search = Render();
+
+        search.Find("input").Input("invoice");
+
+        search.WaitForAssertion(() => search.FindAll("[role=option]").Should().HaveCount(4));
+        search.FindAll("[data-testid=header-search-others]").Should().BeEmpty();
+    }
+
+    [Test]
+    public void TheOthersAreOfferedWhenTheSelectedSchedulerHasNoMatch()
+    {
+        GivenSchedulers("billing");
+        IRenderedComponent<HeaderSearch> search = Render();
+
+        search.Find("input").Input("invoice");
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-others]").TextContent.Should().Be("Search the other scheduler"));
+        search.Find("[data-testid=header-search-none]").TextContent.Should().Contain("'invoice'");
+    }
+
+    [Test]
+    public async Task ChoosingToSearchTheOthersReadsEachOnceAndGroupsWhatTheyHave()
+    {
+        GivenSchedulers();
+        SchedulerHeaderDto billing = TestData.Dashboard.SchedulerHeader("billing");
+        SchedulerHeaderDto reports = TestData.Dashboard.SchedulerHeader("reports", origin: SchedulerOrigin.Remote, target: "east");
+        context.SchedulerState.AvailableSchedulers = [TestData.Dashboard.SchedulerHeader(), billing, reports];
+        GivenOneOfEach();
+        GivenJobsOf(billing.Key, new JobKeyDto("finance", "invoice-run"));
+        GivenTriggers(billing.Key);
+        GivenJobsOf(reports.Key);
+        GivenTriggers(reports.Key, new TriggerHeaderDto("monthly", "invoice-report", "Cron", null, TriggerState.Normal, null));
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        search.WaitForAssertion(() => search.FindAll("[role=option]").Should().HaveCount(5));
+
+        await Press(search, "ArrowUp");
+        Highlighted(search).Should().Be("Search the other 2 schedulers", "the arrow keys reach it");
+        await Press(search, "Enter");
+
+        search.WaitForAssertion(() => search.FindAll("[data-testid^=header-search-scheduler-]").Should().HaveCount(2));
+        search.FindAll("[data-testid^=header-search-scheduler-] [role=presentation]").Select(heading => heading.TextContent)
+            .Should().Equal("billing", "reports (east)");
+        search.FindAll("[data-testid^=header-search-scheduler-] div[role=option]").Select(option => option.TextContent)
+            .Should().Equal("finance.invoice-run job", "monthly.invoice-report trigger");
+        search.FindAll("[data-testid^=header-search-scheduler-] a").Should().BeEmpty("an address names no scheduler");
+        search.FindAll("[data-testid=header-search-others]").Should().BeEmpty();
+        search.FindAll("[data-testid=header-search-searching]").Should().BeEmpty();
+        search.FindAll("[data-testid=header-search-none-elsewhere]").Should().BeEmpty();
+        search.FindAll("[data-testid=header-search-unanswered]").Should().BeEmpty();
+
+        foreach (string key in new[] { billing.Key, reports.Key })
+        {
+            A.CallTo(() => context.Api.QueryJobs(key, A<DashboardJobQuery>.That.Matches(query => query.NameContains == "invoice" && query.Take == 4), A<CancellationToken>._))
+                .MustHaveHappenedOnceExactly();
+            A.CallTo(() => context.Api.QueryTriggers(key, A<DashboardTriggerQuery>.That.Matches(query => query.NameContains == "invoice" && query.Take == 4), A<CancellationToken>._))
+                .MustHaveHappenedOnceExactly();
+        }
+    }
+
+    [Test]
+    public void OthersWithNothingOfTheWordSaySo()
+    {
+        GivenSchedulers("billing");
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        GivenJobsOf("billing");
+        GivenTriggers("billing");
+        search.WaitForElement("[data-testid=header-search-others]").Click();
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-none-elsewhere]").TextContent.Should().Be("No match in the other schedulers."));
+    }
+
+    [Test]
+    public void ARegistrationThatIsNotCreatedIsNeitherAskedNorCounted()
+    {
+        context.SchedulerState.AvailableSchedulers =
+        [
+            TestData.Dashboard.SchedulerHeader(),
+            TestData.Dashboard.SchedulerHeader("billing"),
+            TestData.Dashboard.RegisteredSchedulerHeader("idle"),
+        ];
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-others]").TextContent.Should().Be("Search the other scheduler"));
+        search.Find("[data-testid=header-search-others]").Click();
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-none-elsewhere]"));
+        A.CallTo(() => context.Api.QueryJobs("idle", A<DashboardJobQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => context.Api.QueryTriggers("idle", A<DashboardTriggerQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// The visitor's listing leaves a scheduler out when they may not see it, and the search asks only the listing's.
+    /// </summary>
+    [Test]
+    public void ASchedulerTheVisitorMayNotSeeIsNotSearched()
+    {
+        A.CallTo(() => context.Api.GetSchedulers(A<CancellationToken>._)).Returns(
+        [
+            TestData.Dashboard.SchedulerHeader(),
+            TestData.Dashboard.SchedulerHeader("billing"),
+            TestData.Dashboard.SchedulerHeader("payroll"),
+        ]);
+        GivenSchedulers("billing");
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        search.WaitForElement("[data-testid=header-search-others]").Click();
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-none-elsewhere]"));
+        search.Markup.Should().NotContain("payroll");
+        A.CallTo(() => context.Api.QueryJobs("payroll", A<DashboardJobQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => context.Api.QueryTriggers("payroll", A<DashboardTriggerQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// On a slow connection the second click of a double click arrives before the browser has heard that the option is
+    /// gone. It searches nothing.
+    /// </summary>
+    [Test]
+    public void ADoubleClickSearchesTheOthersOnce()
+    {
+        GivenSchedulers("billing");
+        GivenTriggers("billing");
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        IElement option = search.WaitForElement("[data-testid=header-search-others]");
+
+        // The second click lands while the first one's search is asked for, so before the option is drawn away.
+        int clicks = 1;
+        A.CallTo(() => context.Api.QueryJobs("billing", A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Invokes(() =>
+            {
+                if (clicks++ == 1)
+                {
+                    option.Click();
+                }
+            })
+            .Returns(TestData.Dashboard.Page<JobKeyDto>([new JobKeyDto("finance", "invoice-run")]));
+
+        option.Click();
+
+        search.WaitForAssertion(() => search.FindAll("[data-testid=header-search-scheduler-0] div[role=option]").Should().ContainSingle());
+        A.CallTo(() => context.Api.QueryJobs("billing", A<DashboardJobQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public void ASchedulerThatDoesNotAnswerIsNamedAndTheOthersAreShown()
+    {
+        GivenSchedulers("billing", "reports");
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        GivenJobsOf("billing", new JobKeyDto("finance", "invoice-run"));
+        A.CallTo(() => context.Api.QueryJobs("reports", A<DashboardJobQuery>._, A<CancellationToken>._))
+            .ReturnsLazily(() =>
+            {
+                asked.TrySetResult();
+                return new ValueTask<PagedResult<JobKeyDto>>(new TaskCompletionSource<PagedResult<JobKeyDto>>().Task);
+            });
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        search.WaitForElement("[data-testid=header-search-others]").Click();
+        asked.Task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-searching]").TextContent.Should().Be("Searching 2 schedulers…"));
+        search.FindAll("[data-testid=header-search-others]").Should().BeEmpty("the line takes the option's place");
+
+        context.Clock.Advance(FleetReader.Deadline);
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-unanswered]").TextContent.Should().Be("No answer from reports."));
+        search.Find("[data-testid=header-search-scheduler-0]").TextContent.Should().Contain("finance.invoice-run");
+        search.FindAll("[data-testid=header-search-searching]").Should().BeEmpty();
+    }
+
+    [Test]
+    public void ChoosingAnotherSchedulersResultSelectsItBeforeTheNavigation()
+    {
+        GivenSchedulers("billing");
+        GivenJobsOf("billing", new JobKeyDto("finance", "invoice-run"));
+        GivenTriggers("billing");
+        List<string?> selectedAtNavigation = [];
+        NavigationManager navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.LocationChanged += (_, _) => selectedAtNavigation.Add(context.SchedulerState.ActiveSchedulerName);
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        search.WaitForElement("[data-testid=header-search-others]").Click();
+
+        search.WaitForElement("[data-testid=header-search-scheduler-0] div[role=option]").Click();
+
+        search.WaitForAssertion(() => context.CurrentUri.Should().EndWith("quartz/jobs/finance/invoice-run"));
+        selectedAtNavigation.Should().Equal("billing");
+        context.SchedulerState.ActiveSchedulerName.Should().Be("billing");
+        search.WaitForAssertion(() => context.Invoked("quartzDashboardPrefs.set").Should().ContainSingle()
+            .Which.Arguments.Should().Equal(SchedulerState.SchedulerCookieName, "billing"),
+            TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void TypingDuringTheSearchOfTheOthersLeavesItsAnswersUnshown()
+    {
+        GivenSchedulers("billing");
+        TaskCompletionSource<PagedResult<JobKeyDto>> late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CancellationToken> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.QueryJobs("billing", A<DashboardJobQuery>._, A<CancellationToken>._))
+            .ReturnsLazily((string _, DashboardJobQuery _, CancellationToken cancellationToken) =>
+            {
+                asked.TrySetResult(cancellationToken);
+                return new ValueTask<PagedResult<JobKeyDto>>(late.Task);
+            });
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        search.WaitForElement("[data-testid=header-search-others]").Click();
+        asked.Task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+
+        search.TypeInto("input", "invoices");
+
+        search.WaitForAssertion(() => asked.Task.Result.IsCancellationRequested.Should().BeTrue());
+        late.SetResult(new PagedResult<JobKeyDto>([new JobKeyDto("finance", "invoice-run")], HasMore: false, TotalCount: 1));
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-none]").TextContent.Should().Contain("'invoices'"));
+        search.FindAll("[data-testid^=header-search-scheduler-]").Should().BeEmpty();
+        search.FindAll("[data-testid=header-search-searching]").Should().BeEmpty();
+        search.Find("[data-testid=header-search-others]").TextContent.Should().Be("Search the other scheduler", "it is offered for the new word");
+    }
+
+    [Test]
+    public void TheBoxSaysItsShortcutAndTheListenerGoesWithIt()
+    {
+        context.JSInterop.Setup<int>("quartzDashboardShortcut.add", _ => true).SetResult(7);
+        IRenderedComponent<HeaderSearch> search = Render();
+
+        search.Find("input").GetAttribute("aria-keyshortcuts").Should().Be("Control+K Meta+K");
+        search.Find("input").GetAttribute("title").Should().Be("Ctrl+K, or ⌘K on a Mac");
+        search.WaitForAssertion(() => context.Invoked("quartzDashboardShortcut.add").Should().ContainSingle());
+
+        context.DisposeComponentsAsync().GetAwaiter().GetResult();
+
+        context.Invoked("quartzDashboardShortcut.remove").Should().ContainSingle().Which.Arguments.Should().Equal(7);
+    }
+
+    /// <summary>
+    /// The circuit can end while the browser is asked to stop listening. That is no error of the dashboard's.
+    /// </summary>
+    [Test]
+    public async Task ACircuitThatEndsWhileTheHeaderIsDisposedIsNoError()
+    {
+        context.JSInterop.Setup<int>("quartzDashboardShortcut.add", _ => true).SetResult(7);
+        context.JSInterop.SetupVoid("quartzDashboardShortcut.remove", _ => true).SetCanceled();
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.WaitForAssertion(() => context.Invoked("quartzDashboardShortcut.add").Should().ContainSingle());
+
+        await context.DisposeComponentsAsync();
+
+        context.Invoked("quartzDashboardShortcut.remove").Should().ContainSingle();
+        context.Renderer.UnhandledException.IsCompleted.Should().BeFalse("the renderer logs what a component's disposal throws");
+    }
+
+    [Test]
     public void TheHeaderCarriesTheSearch()
     {
         IRenderedComponent<DashboardLayout> layout = context.Render<DashboardLayout>(parameters => parameters
             .Add(x => x.Body, builder => builder.AddContent(0, "page")));
 
         layout.FindAll(".qz-header-left [role=search] input#qz-header-search").Should().ContainSingle();
+    }
+
+    /// <summary>The visitor's listing: the selected scheduler and the named ones beside it.</summary>
+    private void GivenSchedulers(params string[] others)
+    {
+        context.SchedulerState.AvailableSchedulers =
+            [TestData.Dashboard.SchedulerHeader(), .. others.Select(name => TestData.Dashboard.SchedulerHeader(name))];
+    }
+
+    private void GivenJobsOf(string schedulerKey, params JobKeyDto[] jobs)
+    {
+        A.CallTo(() => context.Api.QueryJobs(schedulerKey, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Returns(new PagedResult<JobKeyDto>([.. jobs], HasMore: false, TotalCount: jobs.Length));
+    }
+
+    private void GivenTriggers(string schedulerKey, params TriggerHeaderDto[] triggers)
+    {
+        A.CallTo(() => context.Api.QueryTriggers(schedulerKey, A<DashboardTriggerQuery>._, A<CancellationToken>._))
+            .Returns(new PagedResult<TriggerHeaderDto>([.. triggers], HasMore: false, TotalCount: triggers.Length));
     }
 
     private void GivenOneOfEach()

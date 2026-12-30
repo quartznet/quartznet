@@ -35,6 +35,11 @@
                     </li>
                 }
             </ul>
+
+            @if (ClockChange is { } clockChange)
+            {
+                <p class="qz-muted" data-testid="schedule-preview-clock-change">@clockChange</p>
+            }
         }
 
         @if (Trigger is ISimpleTrigger { MeasureIntervalFromCompletion: true } fixedDelay)
@@ -92,6 +97,33 @@
 
     private string FormatFire(DateTimeOffset fire)
         => TimeZoneInfo.ConvertTime(fire, DisplayZone).ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// What is said when two neighbouring fires of the list are at different offsets from UTC, for the first such
+    /// pair, or <see langword="null" />: the same time of day is then another instant, or the hours between them are
+    /// one more or one less.
+    /// </summary>
+    private string? ClockChange
+    {
+        get
+        {
+            TimeZoneInfo zone = DisplayZone;
+            for (int index = 1; index < _fires.Count; index++)
+            {
+                DateTimeOffset before = TimeZoneInfo.ConvertTime(_fires[index - 1], zone);
+                DateTimeOffset after = TimeZoneInfo.ConvertTime(_fires[index], zone);
+                if (before.Offset != after.Offset)
+                {
+                    string day = before.Date == after.Date ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd";
+                    return string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The clock changes between these times: UTC{before:zzz} until {before.ToString(day, CultureInfo.InvariantCulture)}, UTC{after:zzz} from {after.ToString(day, CultureInfo.InvariantCulture)}.");
+                }
+            }
+
+            return null;
+        }
+    }
 
     /// <summary>
     /// Which zone the times are in, said once, and the calendar they skip: the schedule's hours are its own zone's.

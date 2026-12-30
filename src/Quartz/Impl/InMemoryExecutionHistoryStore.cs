@@ -149,15 +149,37 @@ internal sealed class InMemoryExecutionHistoryStore : IExecutionHistoryStore, IT
         ArgumentNullException.ThrowIfNull(query);
 
         ExecutionStatisticsBuilder builder = new(query.BucketSize);
-        foreach (ExecutionHistoryEntry entry in Filter(query.AsHistoryQuery(skip: 0, take: 0)))
+        foreach (ExecutionHistoryEntry entry in Counted(query))
         {
-            if (query.JobGroup is null || string.Equals(entry.JobGroup, query.JobGroup, StringComparison.Ordinal))
-            {
-                builder.Add(entry);
-            }
+            builder.Add(entry);
         }
 
         return new ValueTask<ExecutionStatistics>(builder.Build(truncated: false));
+    }
+
+    /// <remarks>
+    /// Counted over every row the store holds for the scheduler, as the run statistics are.
+    /// </remarks>
+    public ValueTask<JobExecutionStatistics> QueryJobExecutionStatistics(JobExecutionStatisticsQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        JobExecutionStatisticsBuilder builder = new();
+        foreach (ExecutionHistoryEntry entry in Counted(query.AsStatisticsQuery()))
+        {
+            builder.Add(entry);
+        }
+
+        return new ValueTask<JobExecutionStatistics>(builder.Build(query, truncated: false));
+    }
+
+    /// <summary>The rows a statistics query counts, in no particular order.</summary>
+    private IEnumerable<ExecutionHistoryEntry> Counted(ExecutionStatisticsQuery query)
+    {
+        IEnumerable<ExecutionHistoryEntry> filtered = Filter(query.AsHistoryQuery(skip: 0, take: 0));
+        return query.JobGroup is { } jobGroup
+            ? filtered.Where(entry => string.Equals(entry.JobGroup, jobGroup, StringComparison.Ordinal))
+            : filtered;
     }
 
     /// <summary>

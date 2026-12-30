@@ -1,14 +1,17 @@
 @using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Options
 @using Microsoft.JSInterop
 @using Quartz
 @using Quartz.Dashboard.Components.Shared
 @using Quartz.Dashboard.Services
-@implements IDisposable
+@implements IAsyncDisposable
 @inject IQuartzApiClient Api
 @inject SchedulerState Scheduler
 @inject IOptions<QuartzDashboardOptions> Options
 @inject NavigationManager Navigation
+@inject DashboardScript Script
+@inject IServiceProvider Services
 
 @* "Where is invoice-export?" from any page (#4411): two reads of the listings the pages already make, by name,
    eight of each. Debounced, from two characters, and a keystroke cancels the read still in flight, so a slow
@@ -16,7 +19,11 @@
 
    A combobox: focus stays in the box, the arrow keys move a highlight through the results, which the box names
    with aria-activedescendant, Enter opens the highlighted one, and Escape or leaving the box closes the list.
-   The results take no focus of their own, and a press on them keeps it in the box, so a click lands. *@
+   The results take no focus of their own, and a press on them keeps it in the box, so a click lands.
+
+   Typing reads the selected scheduler alone. The others are read when the reader asks, by the list's last option, a
+   few at a time and each under a deadline (FleetReader). What they have is not a link: an address names no scheduler,
+   so a new tab would open the selected one's. Ctrl+K, or ⌘K on a Mac, comes to the box. *@
 <div class="qz-header-search" role="search">
     <label class="qz-header-control-label qz-header-search-label" for="@InputId">Search</label>
     <input @ref="_input"
@@ -28,11 +35,14 @@
            role="combobox"
            aria-autocomplete="list"
            aria-label="Jump to a job or trigger by name"
+           aria-keyshortcuts="Control+K Meta+K"
+           title="Ctrl+K, or ⌘K on a Mac"
            aria-expanded="@(_open ? "true" : "false")"
            aria-controls="@(_open ? ResultsId : null)"
            aria-activedescendant="@(_open && _active >= 0 ? OptionId(_active) : null)"
-           value="@_term"
-           @oninput="OnInputAsync"
+           @bind:get="_term"
+           @bind:set="OnInputAsync"
+           @bind:event="oninput"
            @onkeydown="OnKeyDownAsync"
            @onfocus="OnFocus"
            @onfocusout="OnFocusOut" />
@@ -50,27 +60,45 @@
             {
                 <p class="qz-muted">@_error</p>
             }
-            else if (_options.Count == 0)
-            {
-                <p class="qz-muted" data-testid="header-search-none">No job or trigger has a name containing '@_searched'.</p>
-            }
             else
             {
-                @foreach (string section in new[] { JobsSection, TriggersSection })
+                @if (!_options.Exists(option => option.Section is JobsSection or TriggersSection))
                 {
-                    string sectionId = InputId + "-" + section.ToLowerInvariant();
-                    if (_options.Exists(option => option.Section == section))
-                    {
-                        <div role="group" aria-labelledby="@sectionId" data-testid="@("header-search-" + section.ToLowerInvariant())">
-                            <div id="@sectionId" class="qz-header-search-heading" role="presentation">@section</div>
-                            @for (int index = 0; index < _options.Count; index++)
-                            {
-                                SearchOption option = _options[index];
-                                if (option.Section != section)
-                                {
-                                    continue;
-                                }
+                    <p class="qz-muted" data-testid="header-search-none">No job or trigger has a name containing '@_searched'.</p>
+                }
 
+                @foreach (IGrouping<string, int> section in Enumerable.Range(0, _options.Count).GroupBy(index => _options[index].Section))
+                {
+                    SearchOption first = _options[section.First()];
+                    string sectionId = InputId + "-" + section.Key.ToLowerInvariant();
+                    <div role="group" aria-labelledby="@sectionId" data-testid="@("header-search-" + section.Key.ToLowerInvariant())">
+                        <div id="@sectionId"
+                             class="@(first.SchedulerKey is null ? "qz-header-search-heading" : "qz-header-search-heading qz-header-search-scheduler")"
+                             role="presentation">@first.Heading</div>
+                        @foreach (int index in section)
+                        {
+                            SearchOption option = _options[index];
+                            if (option.SearchesOthers)
+                            {
+                                <div id="@OptionId(index)"
+                                     role="option"
+                                     tabindex="-1"
+                                     aria-selected="@(index == _active ? "true" : "false")"
+                                     class="@OptionClass(option, index)"
+                                     data-testid="header-search-others"
+                                     @onclick="SearchOthersAsync">@option.Text</div>
+                            }
+                            else if (option.SchedulerKey is not null)
+                            {
+                                <div id="@OptionId(index)"
+                                     role="option"
+                                     tabindex="-1"
+                                     aria-selected="@(index == _active ? "true" : "false")"
+                                     class="@OptionClass(option, index)"
+                                     @onclick="() => OpenElsewhereAsync(option)">@option.Text <span class="qz-muted">@option.Kind</span></div>
+                            }
+                            else
+                            {
                                 <a id="@OptionId(index)"
                                    role="option"
                                    tabindex="-1"
@@ -78,8 +106,23 @@
                                    class="@OptionClass(option, index)"
                                    href="@DashboardLink.To(Options.Value, option.Address)">@option.Text</a>
                             }
-                        </div>
-                    }
+                        }
+                    </div>
+                }
+
+                @if (_searching > 0)
+                {
+                    <p class="qz-muted" data-testid="header-search-searching">Searching @_searching @(_searching == 1 ? "scheduler" : "schedulers")…</p>
+                }
+
+                @if (_noneElsewhere)
+                {
+                    <p class="qz-muted" data-testid="header-search-none-elsewhere">No match in the other schedulers.</p>
+                }
+
+                @if (_unanswered is not null)
+                {
+                    <p class="qz-muted" data-testid="header-search-unanswered">No answer from @_unanswered.</p>
                 }
             }
         </div>
@@ -97,6 +140,10 @@
     private const string ResultsId = "qz-header-search-results";
     private const string JobsSection = "Jobs";
     private const string TriggersSection = "Triggers";
+    private const string OffersSection = "Elsewhere";
+
+    /// <summary>How many jobs, and how many triggers, the dropdown lists of each other scheduler.</summary>
+    internal const int ShownElsewhere = 4;
 
     private ElementReference _input;
     private string _term = string.Empty;
@@ -105,7 +152,7 @@
     private string? _error;
 
     /// <summary>What the list offers, in the order the arrow keys walk it: the jobs, then the triggers, each ending
-    /// with its listing.</summary>
+    /// with its listing, then the search of the other schedulers, or what it found in each.</summary>
     private List<SearchOption> _options = [];
 
     /// <summary>The highlighted option, or -1 for none.</summary>
@@ -122,6 +169,25 @@
     /// </summary>
     private CancellationTokenSource _keystroke = new();
 
+    /// <summary>The keystroke whose reads made the list: the other schedulers are searched for its word only.</summary>
+    private CancellationToken _listed;
+
+    /// <summary>How many other schedulers are being read, or 0 for none.</summary>
+    private int _searching;
+
+    /// <summary>Whether the other schedulers that answered have nothing of the word.</summary>
+    private bool _noneElsewhere;
+
+    /// <summary>The other schedulers that did not answer, by name, or <see langword="null" />.</summary>
+    private string? _unanswered;
+
+    /// <summary>The <c>keydown</c> listener of Ctrl+K in the browser, or 0 for none.</summary>
+    private int _shortcut;
+
+    private bool _disposed;
+
+    private TimeProvider Clock => Services.GetService<TimeProvider>() ?? TimeProvider.System;
+
     /// <summary>How long typing has to pause before the reads are made.</summary>
     [Parameter]
     public TimeSpan Debounce { get; set; } = TimeSpan.FromMilliseconds(300);
@@ -132,20 +198,54 @@
         Scheduler.OnSchedulerChanged += OnSchedulerChanged;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            int shortcut = await Script.InvokeAsync<int>("quartzDashboardShortcut.add", _input);
+            if (_disposed)
+            {
+                // The header went while the browser was registering this.
+                await RemoveShortcutAsync(shortcut);
+                return;
+            }
+
+            _shortcut = shortcut;
+        }
+        catch (JSException)
+        {
+            // The script did not load, and the key stays the browser's.
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is going, and the page with it.
+        }
+        catch (InvalidOperationException)
+        {
+            // Rendered where there is no browser.
+        }
+    }
+
     private string OptionClass(SearchOption option, int index)
     {
-        string css = option.IsSeeAll ? "qz-header-search-option qz-header-search-see-all" : "qz-header-search-option";
+        string css = option.IsSeeAll || option.SearchesOthers ? "qz-header-search-option qz-header-search-see-all" : "qz-header-search-option";
         return index == _active ? css + " qz-header-search-option-active" : css;
     }
 
     private static string OptionId(int index) => InputId + "-option-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task OnInputAsync(ChangeEventArgs args)
+    private async Task OnInputAsync(string? text)
     {
-        _term = args.Value?.ToString() ?? string.Empty;
+        _term = text ?? string.Empty;
         _away = false;
 
         CancellationToken cancellationToken = NextKeystroke();
+        ForgetElsewhere();
         string term = _term.Trim();
         string? schedulerName = Scheduler.ActiveSchedulerName;
         if (term.Length < MinimumLength || string.IsNullOrWhiteSpace(schedulerName))
@@ -171,6 +271,7 @@
 
             cancellationToken.ThrowIfCancellationRequested();
             _options = BuildOptions(term, jobs, triggers);
+            _listed = cancellationToken;
             _searched = term;
             _error = null;
             _active = -1;
@@ -229,7 +330,171 @@
                 IsSeeAll: true));
         }
 
+        int others = OtherSchedulers().Count;
+        if (others > 0)
+        {
+            options.Add(new SearchOption(
+                OffersSection,
+                others == 1
+                    ? "Search the other scheduler"
+                    : "Search the other " + others.ToString(System.Globalization.CultureInfo.InvariantCulture) + " schedulers",
+                Address: string.Empty,
+                IsSeeAll: false)
+            {
+                Heading = "Other schedulers",
+            });
+        }
+
         return options;
+    }
+
+    /// <summary>
+    /// The schedulers a search of the others reads: those of the listing the visitor was given that exist, but for the
+    /// selected one.
+    /// </summary>
+    private List<SchedulerHeaderDto> OtherSchedulers()
+    {
+        return Scheduler.AvailableSchedulers
+            .Where(scheduler => scheduler.IsCreated
+                && !string.Equals(scheduler.Key, Scheduler.ActiveSchedulerName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Reads the other schedulers for the word the list is of, and lists what each has. The keystroke's token ends it,
+    /// as it ends the selected scheduler's reads.
+    /// </summary>
+    private async Task SearchOthersAsync()
+    {
+        CancellationToken cancellationToken = _keystroke.Token;
+        if (cancellationToken != _listed)
+        {
+            // Typing went on, and the list still standing is of a word nobody is looking for.
+            return;
+        }
+
+        if (_options.RemoveAll(option => option.SearchesOthers) == 0)
+        {
+            // The second click of a double click, sent before the browser had heard that the option is gone.
+            return;
+        }
+
+        List<SchedulerHeaderDto> others = OtherSchedulers();
+        string term = _searched;
+        _active = -1;
+        _searching = others.Count;
+
+        Dictionary<string, FleetAnswer<(PagedResult<JobKeyDto> Jobs, PagedResult<TriggerHeaderDto> Triggers)>> answers = new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            await FleetReader.ReadEach(
+                others,
+                async (scheduler, deadline) =>
+                {
+                    PagedResult<JobKeyDto> jobs = await Api.QueryJobs(
+                        scheduler.Key,
+                        new DashboardJobQuery { NameContains = term, Take = ShownElsewhere },
+                        deadline);
+                    PagedResult<TriggerHeaderDto> triggers = await Api.QueryTriggers(
+                        scheduler.Key,
+                        new DashboardTriggerQuery { NameContains = term, Take = ShownElsewhere },
+                        deadline);
+                    return (jobs, triggers);
+                },
+                answer => answers[answer.Scheduler.Key] = answer,
+                Clock,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        List<string> unanswered = [];
+        int found = 0;
+        for (int position = 0; position < others.Count; position++)
+        {
+            SchedulerHeaderDto scheduler = others[position];
+            string name = scheduler.Target is { Length: > 0 } target
+                ? scheduler.SchedulerName + " (" + target + ")"
+                : scheduler.SchedulerName;
+
+            FleetAnswer<(PagedResult<JobKeyDto> Jobs, PagedResult<TriggerHeaderDto> Triggers)> answer = answers[scheduler.Key];
+            if (answer.Error is not null)
+            {
+                unanswered.Add(name);
+                continue;
+            }
+
+            string section = "Scheduler-" + position.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (JobKeyDto job in answer.Value.Jobs.Items)
+            {
+                _options.Add(Elsewhere(section, name, scheduler.Key, "job", job.Group, job.Name));
+                found++;
+            }
+
+            foreach (TriggerHeaderDto trigger in answer.Value.Triggers.Items)
+            {
+                _options.Add(Elsewhere(section, name, scheduler.Key, "trigger", trigger.Group, trigger.Name));
+                found++;
+            }
+        }
+
+        _searching = 0;
+        _noneElsewhere = found == 0 && unanswered.Count < others.Count;
+        _unanswered = unanswered.Count > 0 ? string.Join(", ", unanswered) : null;
+    }
+
+    /// <summary>
+    /// Another scheduler's job or trigger. Its results are one group, so each says in <c>Kind</c> which it is.
+    /// </summary>
+    private static SearchOption Elsewhere(string section, string heading, string schedulerKey, string kind, string group, string name)
+    {
+        return new SearchOption(
+            section,
+            DisplayValueHelper.FormatKey(group, name),
+            kind + "s/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name),
+            IsSeeAll: false)
+        {
+            Heading = heading,
+            SchedulerKey = schedulerKey,
+            Kind = kind,
+        };
+    }
+
+    /// <summary>
+    /// Opens another scheduler's job or trigger: that scheduler is selected first, since the address does not name it, and
+    /// remembered as the picker's choice is, so the page reloads on it.
+    /// </summary>
+    private async Task OpenElsewhereAsync(SearchOption option)
+    {
+        Scheduler.ActiveSchedulerName = option.SchedulerKey;
+
+        // A key the listing no longer carries is not taken, and the address would open on the scheduler before.
+        if (string.Equals(Scheduler.ActiveSchedulerName, option.SchedulerKey, StringComparison.OrdinalIgnoreCase))
+        {
+            DashboardLink.NavigateTo(Navigation, Options.Value, option.Address);
+            await Script.SetPreference(SchedulerState.SchedulerCookieName, option.SchedulerKey!);
+        }
+    }
+
+    /// <summary>Takes out of the list what was found, or was being looked for, in the other schedulers.</summary>
+    private void ForgetElsewhere()
+    {
+        _options.RemoveAll(option => option.SchedulerKey is not null);
+        if (_active >= _options.Count)
+        {
+            _active = -1;
+        }
+
+        _searching = 0;
+        _noneElsewhere = false;
+        _unanswered = null;
     }
 
     /// <summary>
@@ -264,7 +529,19 @@
             case "Enter":
                 if (_open && _active >= 0 && _active < _options.Count)
                 {
-                    DashboardLink.NavigateTo(Navigation, Options.Value, _options[_active].Address);
+                    SearchOption chosen = _options[_active];
+                    if (chosen.SearchesOthers)
+                    {
+                        await SearchOthersAsync();
+                    }
+                    else if (chosen.SchedulerKey is not null)
+                    {
+                        await OpenElsewhereAsync(chosen);
+                    }
+                    else
+                    {
+                        DashboardLink.NavigateTo(Navigation, Options.Value, chosen.Address);
+                    }
                 }
 
                 return;
@@ -348,6 +625,7 @@
     private void Reset()
     {
         NextKeystroke();
+        ForgetElsewhere();
         Collapse();
         _term = string.Empty;
         _options = [];
@@ -370,15 +648,61 @@
             : "Open the " + noun + "s listing";
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         Navigation.LocationChanged -= OnLocationChanged;
         Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
         _keystroke.Cancel();
         _keystroke.Dispose();
+
+        int shortcut = _shortcut;
+        _shortcut = 0;
+        await RemoveShortcutAsync(shortcut);
     }
 
-    /// <summary>One result: a job or trigger, or a listing of all of them.</summary>
+    private async Task RemoveShortcutAsync(int shortcut)
+    {
+        if (shortcut == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await Script.InvokeVoidAsync("quartzDashboardShortcut.remove", shortcut);
+        }
+        catch (JSException)
+        {
+            // The listener goes with the document.
+        }
+        catch (JSDisconnectedException)
+        {
+            // The listener goes with the document.
+        }
+        catch (TaskCanceledException)
+        {
+            // The circuit ended during the call, and the document with it.
+        }
+        catch (InvalidOperationException)
+        {
+            // No browser to tell.
+        }
+    }
+
+    /// <summary>One option: a job or trigger, a listing of all of them, or the search of the other schedulers.</summary>
     // Address is the result's dashboard location, as the sub-path DashboardLink.To takes
-    private sealed record SearchOption(string Section, string Text, string Address, bool IsSeeAll);
+    private sealed record SearchOption(string Section, string Text, string Address, bool IsSeeAll)
+    {
+        /// <summary>What heads the option's group: the section's own name unless it says otherwise.</summary>
+        public string Heading { get; init; } = Section;
+
+        /// <summary>The other scheduler that has this, or <see langword="null" /> for the selected one's.</summary>
+        public string? SchedulerKey { get; init; }
+
+        /// <summary><c>job</c> or <c>trigger</c>, for another scheduler's result.</summary>
+        public string? Kind { get; init; }
+
+        public bool SearchesOthers => Section == OffersSection;
+    }
 }

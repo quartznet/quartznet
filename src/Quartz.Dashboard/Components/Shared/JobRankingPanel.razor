@@ -1,0 +1,209 @@
+@using System.Globalization
+@using Microsoft.Extensions.Options
+@using Quartz
+@using Quartz.Dashboard.Services
+@implements IDisposable
+@inject IQuartzApiClient Api
+@inject NavigationManager Navigation
+@inject IOptions<QuartzDashboardOptions> Options
+
+@* The jobs behind History's figures, ranked: the ones that failed most, or that ran longest in total. The page draws it
+   only while it is open, so a closed panel reads nothing. *@
+<section class="qz-job-ranking" data-testid="job-ranking" aria-labelledby="job-ranking-title">
+    <div class="qz-job-ranking-header">
+        <h2 class="qz-run-chart-title" id="job-ranking-title">Runs by job</h2>
+        @if (_unsupported is null)
+        {
+            <div class="qz-segmented" role="group" aria-label="Rank jobs by">
+                @foreach ((JobExecutionStatisticsOrder offered, string label) in Orders)
+                {
+                    JobExecutionStatisticsOrder order = offered;
+                    <button type="button"
+                            class="qz-segment"
+                            data-testid="@("job-ranking-" + order)"
+                            aria-pressed="@(order == _order ? "true" : "false")"
+                            @onclick="() => RankByAsync(order)">@label</button>
+                }
+            </div>
+        }
+    </div>
+
+    @if (_unsupported is not null)
+    {
+        <p class="qz-muted" data-testid="job-ranking-unsupported">@_unsupported</p>
+    }
+    else if (_failed is not null)
+    {
+        <p class="qz-muted" data-testid="job-ranking-failed">The jobs could not be ranked: @_failed</p>
+    }
+    else if (_ranking is not { } ranking)
+    {
+        <p class="qz-muted" data-testid="job-ranking-loading">Reading the jobs…</p>
+    }
+    else if (ranking.Jobs.Count == 0)
+    {
+        <p class="qz-muted" data-testid="job-ranking-empty">@(_rankedBy == JobExecutionStatisticsOrder.MostFailures ? "No failed run here." : "No runs here.")</p>
+    }
+    else
+    {
+        <div class="qz-table-scroll">
+            <table class="qz-table qz-job-ranking-table" data-testid="job-ranking-table">
+                <thead>
+                    <tr>
+                        <th class="qz-col-key">Job</th>
+                        <th>Runs</th>
+                        <th>Failed</th>
+                        <th>Average</th>
+                        <th>Longest</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (JobExecutionStatisticsEntry job in ranking.Jobs)
+                    {
+                        <tr @key="job.Job">
+                            <td class="qz-col-key"><a href="@HistoryOf(job.Job)">@DisplayValueHelper.FormatKey(job.Job.Group, job.Job.Name)</a></td>
+                            <td>@Count(job.RunCount)</td>
+                            <td>@Count(job.FailedCount)</td>
+                            <td>@DisplayValueHelper.FormatDuration(job.AverageDuration)</td>
+                            <td>@DisplayValueHelper.FormatDuration(job.MaxDuration)</td>
+                            <td>@DisplayValueHelper.FormatDuration(job.TotalDuration)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (_unsupported is null && _failed is null && _ranking is { Truncated: true })
+    {
+        <p class="qz-muted" data-testid="job-ranking-truncated">
+            The history's store counted its newest @Count(ExecutionStatistics.DefaultRowLimit) runs only.
+        </p>
+    }
+</section>
+
+@code {
+    private static readonly (JobExecutionStatisticsOrder Order, string Label)[] Orders =
+    [
+        (JobExecutionStatisticsOrder.MostFailures, "Most failures"),
+        (JobExecutionStatisticsOrder.LongestTotalDuration, "Longest total time")
+    ];
+
+    private JobExecutionStatisticsOrder _order = JobExecutionStatisticsOrder.MostFailures;
+
+    /// <summary>The last ranking read, which stays on screen until the next one arrives.</summary>
+    private JobExecutionStatistics? _ranking;
+
+    /// <summary>The order <see cref="_ranking" /> was read in.</summary>
+    private JobExecutionStatisticsOrder _rankedBy;
+
+    /// <summary>Why the data source cannot rank jobs, in its own words.</summary>
+    private string? _unsupported;
+
+    /// <summary>What went wrong with the last read, until one answers.</summary>
+    private string? _failed;
+
+    /// <summary>The <see cref="Reading" /> the last read was made for.</summary>
+    private object? _readFor;
+
+    /// <summary>The read on its way, which a later one or leaving takes back.</summary>
+    private CancellationTokenSource? _read;
+
+    /// <summary>
+    /// The runs to rank the jobs of: everything the page's figures count, the window included.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public ExecutionStatisticsQuery Filters { get; set; } = null!;
+
+    /// <summary>
+    /// The reading of the page's figures this belongs to. The panel reads when it is another instance, and not when
+    /// the page only draws again: that is once per filter change and once per interval of the figures.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public object Reading { get; set; } = null!;
+
+    protected override Task OnParametersSetAsync()
+    {
+        return ReferenceEquals(Reading, _readFor) ? Task.CompletedTask : ReadAsync();
+    }
+
+    private Task RankByAsync(JobExecutionStatisticsOrder order)
+    {
+        if (order == _order)
+        {
+            return Task.CompletedTask;
+        }
+
+        _order = order;
+        return ReadAsync();
+    }
+
+    private async Task ReadAsync()
+    {
+        _readFor = Reading;
+        Abandon();
+
+        CancellationTokenSource read = new();
+        _read = read;
+        JobExecutionStatisticsOrder order = _order;
+
+        try
+        {
+            JobExecutionStatistics ranking = await Api.QueryJobExecutionStatistics(
+                JobExecutionStatisticsQuery.Of(Filters) with { Order = order },
+                read.Token);
+
+            if (ReferenceEquals(read, _read))
+            {
+                _ranking = ranking;
+                _rankedBy = order;
+                _unsupported = null;
+                _failed = null;
+            }
+        }
+        catch (Exception) when (!ReferenceEquals(read, _read))
+        {
+            // Another read took its place, or the panel closed: nobody waits for this one.
+        }
+        catch (NotSupportedException exception)
+        {
+            _unsupported = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            _unsupported = null;
+            _failed = exception.Message;
+        }
+    }
+
+    /// <summary>
+    /// History narrowed to exactly <paramref name="job" />: the page's own address with the job in it, so every other
+    /// filter stays, and without the listing's page number.
+    /// </summary>
+    private string HistoryOf(JobKey job)
+    {
+        string address = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["jobGroup"] = job.Group,
+            ["jobName"] = job.Name,
+            ["page"] = null
+        });
+
+        int query = address.IndexOf('?', StringComparison.Ordinal);
+        int fragment = address.IndexOf('#', StringComparison.Ordinal);
+        return DashboardLink.To(Options.Value, "history" + (fragment < 0 ? address[query..] : address[query..fragment]));
+    }
+
+    private static string Count(long count) => count.ToString("N0", CultureInfo.InvariantCulture);
+
+    private void Abandon()
+    {
+        CancellationTokenSource? abandoned = _read;
+        _read = null;
+        abandoned?.Cancel();
+        abandoned?.Dispose();
+    }
+
+    public void Dispose() => Abandon();
+}

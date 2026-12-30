@@ -77,6 +77,23 @@ public class JsonDeserializationFailureTest
         thrown.InnerException.Should().NotBeNull("the underlying parse failure is what says where the payload broke");
     }
 
+    /// <summary>
+    /// The payload is for the log. Whoever passes the failure on to a caller has a message without it, the same one
+    /// whichever serializer read it, and without the cause's, which can quote a single value.
+    /// </summary>
+    [Test]
+    public void AFailureHasAMessageForACallerThatDoesNotQuoteThePayload()
+    {
+        const string Truncated = """{"password": "hunter2", "region": """;
+
+        Action act = () => serializer.Deserialize<JobDataMap>(Encoding.UTF8.GetBytes(Truncated));
+
+        Quartz.JsonSerializationException thrown = act.Should().Throw<Quartz.JsonSerializationException>().Which;
+
+        Quartz.JsonSerializationException.MessageForCaller(thrown).Should()
+            .Be("the stored JSON could not be deserialized, and the inner exception quotes it");
+    }
+
     [Test]
     public void PayloadThatIsNotJsonAtAllFailsAsQuartzJsonSerializationException()
     {

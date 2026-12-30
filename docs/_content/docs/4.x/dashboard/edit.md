@@ -32,6 +32,9 @@ Change the declaration instead, or tell Quartz to [keep what is stored](../confi
 
 The editor shows the schedule in words and its next five runs before you save.
 
+- **Common schedules**, under the cron expression, writes a usual one for you, such as every 15 minutes or Monday to Friday at 08:00 (4.11 and later).
+- If the clock changes between two of the listed runs, as for daylight saving, a line under them gives both offsets and dates (4.11 and later).
+
 - Only the schedule changes. Priority, calendar, job data and other settings stay.
 - The trigger's previous run, its number of runs and a waiting retry are reset.
 - A paused trigger stays paused.

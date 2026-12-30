@@ -86,6 +86,7 @@ namespace Quartz.HttpApiContract;
 [JsonSerializable(typeof(GroupPausedResponse))]
 [JsonSerializable(typeof(JobDetailDto))]
 [JsonSerializable(typeof(JobDetailDto[]))]
+[JsonSerializable(typeof(JobExecutionStatisticsDto))]
 [JsonSerializable(typeof(JobRunStatusDto))]
 [JsonSerializable(typeof(JobRunStatusDto[]))]
 [JsonSerializable(typeof(JobHealthDto[]))]

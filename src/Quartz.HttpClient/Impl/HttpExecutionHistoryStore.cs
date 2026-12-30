@@ -122,6 +122,15 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         "4.4",
         "count its runs over time");
 
+    /// <summary>
+    /// What a ranking of jobs says a host does not serve.
+    /// </summary>
+    private static readonly Unserved JobRanking = new(
+        "cannot rank its jobs by their runs",
+        "serves no ranking of jobs",
+        "4.11",
+        "rank its jobs by their runs");
+
     private readonly string schedulerName;
     private readonly WireClient wire;
 
@@ -583,6 +592,49 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
             cancellationToken).ConfigureAwait(false);
 
         QueryStringBuilder parameters = new();
+        AddStatisticsFilters(parameters, query);
+        parameters.Add("bucket", query.BucketSize.ToString("c", CultureInfo.InvariantCulture));
+
+        ExecutionStatisticsDto statistics = await ReadServed<ExecutionStatisticsDto, JobKeySetRequest>(
+                At(SchedulerRoutes.QueryExecutionStatistics).WithQuery(parameters.ToString()), body: null, RunStatistics, cancellationToken)
+            .ConfigureAwait(false) ?? throw new HttpClientException("Could not deserialize response");
+
+        return statistics.AsExecutionStatistics();
+    }
+
+    /// <summary>
+    /// The target's jobs ranked by their runs: <c>GET …/history/job-statistics</c>.
+    /// </summary>
+    /// <remarks>
+    /// A host before 4.11 has no such route, and its <c>404</c> without problem details says so. No version is
+    /// asked for first: a host that has the route knows every filter. An empty
+    /// <see cref="JobExecutionStatisticsQuery.Results" /> counts nothing, and is answered without asking.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The host is older than 4.11, or its history store cannot count.</exception>
+    public async ValueTask<JobExecutionStatistics> QueryJobExecutionStatistics(JobExecutionStatisticsQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (query.Results is { Count: 0 })
+        {
+            return new JobExecutionStatistics();
+        }
+
+        QueryStringBuilder parameters = new();
+        AddStatisticsFilters(parameters, query.AsStatisticsQuery());
+        parameters.Add("order", query.Order.ToString());
+        parameters.Add("take", query.Take);
+
+        JobExecutionStatisticsDto statistics = await ReadServed<JobExecutionStatisticsDto, JobKeySetRequest>(
+                At(SchedulerRoutes.QueryJobExecutionStatistics).WithQuery(parameters.ToString()), body: null, JobRanking, cancellationToken)
+            .ConfigureAwait(false) ?? throw new HttpClientException("Could not deserialize response");
+
+        return statistics.AsJobExecutionStatistics();
+    }
+
+    /// <summary>Adds the filters both statistics routes read, which are named alike on both.</summary>
+    private static void AddStatisticsFilters(QueryStringBuilder parameters, ExecutionStatisticsQuery query)
+    {
         AddFilters(parameters, query.SchedulerInstanceId, query.TriggerContains);
 
         if (!string.IsNullOrWhiteSpace(query.JobContains))
@@ -621,14 +673,6 @@ internal sealed class HttpExecutionHistoryStore : IExecutionHistoryStore
         {
             parameters.Add("results", wanted.ToString());
         }
-
-        parameters.Add("bucket", query.BucketSize.ToString("c", CultureInfo.InvariantCulture));
-
-        ExecutionStatisticsDto statistics = await ReadServed<ExecutionStatisticsDto, JobKeySetRequest>(
-                At(SchedulerRoutes.QueryExecutionStatistics).WithQuery(parameters.ToString()), body: null, RunStatistics, cancellationToken)
-            .ConfigureAwait(false) ?? throw new HttpClientException("Could not deserialize response");
-
-        return statistics.AsExecutionStatistics();
     }
 
     /// <summary>

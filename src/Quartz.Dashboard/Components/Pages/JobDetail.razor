@@ -225,12 +225,15 @@
                 </div>
             }
 
-            @* The job's runs over time, read with the window chosen here; left out where the source cannot count. *@
-            <RunStatisticsChart Statistics="@_statistics?.Statistics"
-                                From="@_statistics?.From"
-                                Before="@(_statistics?.Before ?? default)"
+            @* The job's runs over time, read with the window chosen here; left out where the source cannot count. The chart
+               draws itself again while the page has already let its figures go, so it links by the ones it was given. *@
+            @{ RunStatisticsView? charted = _statistics; }
+            <RunStatisticsChart Statistics="@charted?.Statistics"
+                                From="@charted?.From"
+                                Before="@(charted?.Before ?? default)"
                                 Scope="@_window.Scope"
-                                HeadingId="job-run-statistics">
+                                HeadingId="job-run-statistics"
+                                BucketHref="@(bucket => GetColumnPath(bucket, charted!.Statistics.BucketSize))">
                 <Controls>
                     <span class="qz-run-window">
                         <label class="qz-form-label" for="job-run-window">Window</label>
@@ -754,6 +757,12 @@
     private string GetHistoryPathForJob(string group, string name)
     {
         return DashboardLink.To(Options.Value, "history?jobGroup=" + Uri.EscapeDataString(group) + "&jobName=" + Uri.EscapeDataString(name));
+    }
+
+    /// <summary>This job's runs on History, those of one column of its chart.</summary>
+    private string GetColumnPath(ExecutionStatisticsBucket bucket, TimeSpan bucketSize)
+    {
+        return GetHistoryPathForJob(Group, Name) + "&" + RunStatisticsWindow.RangeQuery(bucket.StartUtc, bucket.StartUtc + bucketSize);
     }
 
     private string GetExecutionPath(string entryId)

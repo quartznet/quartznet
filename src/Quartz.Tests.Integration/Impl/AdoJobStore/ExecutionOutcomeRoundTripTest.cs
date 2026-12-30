@@ -808,6 +808,70 @@ public abstract class ExecutionOutcomeRoundTripTest
     }
 
     /// <summary>
+    /// The ranking of jobs on this dialect: its sums of ticks, its <c>HAVING</c>, its order by an alias and its paging,
+    /// with and without a trigger and its backfills, against the arithmetic of the in-memory store.
+    /// </summary>
+    [Test]
+    public async Task JobsAreRankedByTheirRuns()
+    {
+        using AdoExecutionHistoryStore store = await CreateStore(_ => { });
+        TimeSpan decade = TimeSpan.FromDays(3650);
+
+        ExecutionHistoryEntry[] runs =
+        [
+            Timed("hourly", "h1", Now.AddMinutes(-9), 100, JobRunResult.Failed),
+            Timed("hourly", "h2", Now.AddMinutes(-8), 250, JobRunResult.Failed) with { RetryScheduled = true },
+            Timed("hourly", "h3", Now.AddMinutes(-7), 1, JobRunResult.Succeeded) with { SchedulerInstanceId = "node-b" },
+            Timed("tied-b", "b1", Now.AddMinutes(-6), 70, JobRunResult.Failed),
+            Timed("tied-a", "a1", Now.AddMinutes(-5), 70, JobRunResult.Failed),
+            Timed("legacy", "l1", Now.AddMinutes(-4), 20, JobRunResult.Failed) with { Result = null },
+            Timed("slot", "k1", Now.AddMinutes(-3), 30, JobRunResult.Skipped) with
+            {
+                TriggerGroup = SchedulerConstants.BackfillGroupPrefix + "outcome", TriggerName = "hourly@2026-09-19T11:00:00Z"
+            },
+            Timed("wide", "w1", Now.AddMinutes(-2), 0, JobRunResult.Cancelled) with { Duration = decade, JobGroup = "other" },
+            Timed("wide", "w2", Now.AddMinutes(-1), 0, JobRunResult.Succeeded) with { Duration = decade, JobGroup = "other" }
+        ];
+
+        foreach (ExecutionHistoryEntry run in runs)
+        {
+            await store.AddExecution(run);
+        }
+
+        JobExecutionStatisticsQuery ranking = new() { SchedulerName = schedulerName };
+        TriggerKey trigger = new("hourly", "outcome");
+
+        foreach (JobExecutionStatisticsOrder order in Enum.GetValues<JobExecutionStatisticsOrder>())
+        {
+            await AssertRanked(store, ranking with { Order = order }, runs);
+            await AssertRanked(store, ranking with { Order = order, Take = 2 }, runs);
+            await AssertRanked(store, ranking with { Order = order, JobGroup = "outcome", FiredFrom = Now.AddMinutes(-8), FiredBefore = Now.AddMinutes(-4) },
+                runs.Where(run => run.FiredAtUtc >= Now.AddMinutes(-8) && run.FiredAtUtc < Now.AddMinutes(-4)));
+            await AssertRanked(store, ranking with { Order = order, Trigger = trigger }, runs.Where(run => run.JobName == "hourly"));
+            await AssertRanked(store, ranking with { Order = order, Trigger = trigger, IncludeBackfills = true },
+                runs.Where(run => run.JobName is "hourly" or "slot"));
+            (await store.QueryJobExecutionStatistics(ranking with { Order = order, Results = [] })).Jobs.Should().BeEmpty();
+        }
+
+        (await store.QueryJobExecutionStatistics(ranking)).Jobs.Select(job => job.Job.Name)
+            .Should().Equal(["hourly", "legacy", "tied-a", "tied-b"], "a tie is broken by name, and a job without a failure is left out");
+        (await store.QueryJobExecutionStatistics(ranking with { Order = JobExecutionStatisticsOrder.LongestTotalDuration, Take = 1 }))
+            .Jobs.Should().ContainSingle().Which.TotalDuration.Should().Be(decade + decade, "a sum of ticks this wide comes back whole");
+    }
+
+    /// <summary>The ranking is the one the in-memory store's arithmetic gives <paramref name="expected" />.</summary>
+    private static async Task AssertRanked(AdoExecutionHistoryStore store, JobExecutionStatisticsQuery query, IEnumerable<ExecutionHistoryEntry> expected)
+    {
+        JobExecutionStatisticsBuilder oracle = new();
+        foreach (ExecutionHistoryEntry run in expected)
+        {
+            oracle.Add(run);
+        }
+
+        (await store.QueryJobExecutionStatistics(query)).Jobs.Should().Equal(oracle.Build(query, truncated: false).Jobs, "of {0}", query);
+    }
+
+    /// <summary>
     /// With write-behind on, the rows and the status a flush writes on this dialect are the ones the
     /// statements per run write for the same runs: the batched inserts, the status read by key, the guarded
     /// update and the insert of a first status.

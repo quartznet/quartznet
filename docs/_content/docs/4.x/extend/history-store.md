@@ -99,6 +99,7 @@ Do not call `UseExecutionHistory()` as well. A scheduler with a name would then 
 | `QueryJobRunStatuses` | Throws `NotSupportedException`. [Job health](../operations/job-health.md) needs it | 4.4 |
 | `QueryTriggerRunStatuses` | Throws `NotSupportedException` | 4.9 |
 | `QueryExecutionStatistics` | Reads at most 10,000 rows, then sets `Truncated` | 4.4 |
+| `QueryJobExecutionStatistics` | The same, for the ranking of jobs | 4.11 |
 
 ## Next
 

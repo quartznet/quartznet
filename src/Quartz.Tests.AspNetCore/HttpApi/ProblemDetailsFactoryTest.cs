@@ -121,6 +121,23 @@ public sealed class ProblemDetailsFactoryTest
         different.Should().BeEmpty("one failure is one body whichever carrier writes it, and the agent's carrier writes from the table alone");
     }
 
+    /// <summary>
+    /// Stored JSON that cannot be read is not the caller's own, and it can hold a value that is masked for them
+    /// (<c>MaskedJobDataKeys</c>): neither the failure's quote of it nor its cause's is in the answer.
+    /// </summary>
+    [Test]
+    public void StoredJsonThatCannotBeReadIsNotQuotedToTheCaller()
+    {
+        JsonSerializationException failure = JsonSerializationException.Unreadable(
+            """{"password":"hunter2","region":"""u8.ToArray(), new JsonException("'hunter2' is not valid"));
+
+        ProblemClassification answer = ProblemDetailsFactory.Classify(failure, includeStackTrace: false);
+
+        answer.Status.Should().Be(HttpStatusCode.BadRequest);
+        answer.ExceptionType.Should().Be(nameof(JsonSerializationException));
+        answer.Detail.Should().NotContain("hunter2").And.Contain("could not be deserialized");
+    }
+
     [Test]
     public void AStackTraceIsCarriedAsTheApiCarriesIt()
     {

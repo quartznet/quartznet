@@ -123,7 +123,8 @@
                                 Before="@statistics.Before"
                                 Scope="@statistics.Window.Scope"
                                 Title="Runs, last 24 hours"
-                                HeadingId="needs-attention-runs" />
+                                HeadingId="needs-attention-runs"
+                                BucketHref="@(bucket => ColumnPath(bucket, statistics.Statistics.BucketSize))" />
         </div>
     }
     </div>
@@ -235,7 +236,7 @@
         StateHasChanged();
     }
 
-    /// <summary>The overdue count and the jobs needing attention: one read each, and one more for a source that cannot say.</summary>
+    /// <summary>Reads <see cref="SchedulerAttention" /> and ranks what it answers.</summary>
     private async Task LoadDataAsync()
     {
         string? schedulerName = SchedulerName;
@@ -247,57 +248,12 @@
         _loading = true;
         try
         {
-            CancellationToken cancellationToken = _cancellation.Token;
-            DateTimeOffset cutoff = Clock.GetUtcNow() - TriggerDiagnosis.OverdueAfter;
+            SchedulerAttention read = await SchedulerAttention.Read(Api, schedulerName, Clock.GetUtcNow(), _cancellation.Token);
+            List<JobHealth>? health = read.Health;
+            PagedResult<JobRunStatus>? failing = read.Failing;
 
-            int? overdue;
-            try
-            {
-                // "Due" is a waiting trigger past its fire time, as the due-backlog gauges of #4401 count it, here
-                // by more than the cutoff. Take = 0 counts without listing.
-                PagedResult<TriggerHeaderDto> late = await Api.QueryTriggers(
-                    schedulerName,
-                    new DashboardTriggerQuery { State = TriggerState.Normal, NextFireTimeBefore = cutoff, Take = 0 },
-                    cancellationToken);
-                overdue = late.TotalCount ?? late.Items.Count;
-            }
-            catch (NotSupportedException)
-            {
-                // A host older than 4.3 cannot filter on the next fire time.
-                overdue = null;
-            }
-
-            List<JobHealth>? health;
-            try
-            {
-                health = await Api.GetJobHealth(schedulerName, new JobHealthQuery(), cancellationToken);
-            }
-            catch (NotSupportedException)
-            {
-                // A host older than 4.10, a client of your own, or a history that keeps no per-job status: the failing
-                // jobs are read the 4.9 way, which says whether the history can answer at all.
-                health = null;
-            }
-
-            bool failingAvailable = false;
-            PagedResult<JobRunStatus>? failing = null;
-            if (health is null)
-            {
-                try
-                {
-                    failing = await Api.QueryJobRunStatuses(
-                        new JobRunStatusQuery { SchedulerName = schedulerName, Failing = true, IncludeTotalCount = true },
-                        cancellationToken);
-                    failingAvailable = true;
-                }
-                catch (NotSupportedException)
-                {
-                    // A history that keeps no per-job status: the part is left out.
-                }
-            }
-
-            _overdue = overdue;
-            _overdueCutoff = cutoff;
+            _overdue = read.Overdue;
+            _overdueCutoff = read.OverdueCutoff;
             if (health is not null)
             {
                 // The answer orders by status and key; the panel ranks the unhealthy first, then by how many
@@ -314,7 +270,7 @@
                 _health = null;
             }
 
-            _failingAvailable = failingAvailable;
+            _failingAvailable = failing is not null;
             _failing.Clear();
             if (failing is not null)
             {
@@ -390,6 +346,12 @@
         return DashboardLink.To(
             Options.Value,
             "history?outcome=failed&jobGroup=" + Uri.EscapeDataString(job.Group) + "&jobName=" + Uri.EscapeDataString(job.Name) + "&result=failed");
+    }
+
+    /// <summary>The runs on History of one column of the day's chart.</summary>
+    private string ColumnPath(ExecutionStatisticsBucket bucket, TimeSpan bucketSize)
+    {
+        return DashboardLink.To(Options.Value, "history?" + RunStatisticsWindow.RangeQuery(bucket.StartUtc, bucket.StartUtc + bucketSize));
     }
 
     private static string OverdueSentence(int overdue)

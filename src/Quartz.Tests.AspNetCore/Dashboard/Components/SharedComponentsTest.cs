@@ -701,10 +701,9 @@ public class SharedComponentsTest
             .Add(x => x.Debounce, TimeSpan.FromMilliseconds(50))
             .Add(x => x.OnFilterChanged, EventCallback.Factory.Create<string>(this, filters.Add)));
 
-        IElement input = filter.Find("input");
-        input.Input("r");
-        input.Input("re");
-        input.Input("rep");
+        filter.TypeInto("input", "r");
+        filter.TypeInto("input", "re");
+        filter.TypeInto("input", "rep");
 
         filter.WaitForAssertion(() => filters.Should().Equal(["rep"],
             "one query per word typed, not one per keystroke"));

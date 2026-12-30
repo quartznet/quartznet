@@ -56,11 +56,16 @@
                 <select id="history-window-filter"
                         class="qz-select"
                         data-testid="history-window-filter"
-                        value="@_appliedWindow.Key"
+                        value="@(_appliedWindow.IsRange ? RangeChoice : _appliedWindow.Key)"
                         @onchange="OnWindowChangedAsync">
                     @foreach (RunStatisticsWindow window in RunStatisticsWindow.Offered)
                     {
                         <option value="@window.Key">@window.Label</option>
+                    }
+                    @* A range a column of the chart chose, named while it is applied: any other choice leaves it. *@
+                    @if (_appliedWindow.IsRange)
+                    {
+                        <option value="@RangeChoice">Chosen range</option>
                     }
                 </select>
             </div>
@@ -148,7 +153,7 @@
         </MoreFields>
         <Footer>
             @* A job's or a trigger's own page links here narrowed to exactly it: said under the fields, with the way out. *@
-            @if (_appliedExactJob is not null || _appliedExactTrigger is not null)
+            @if (_appliedExactJob is not null || _appliedExactTrigger is not null || _appliedWindow.IsRange)
             {
                 <div class="qz-filter-card-applied">
                     @if (_appliedExactJob is { } exactJob)
@@ -172,6 +177,14 @@
                             {
                                 <span class="qz-muted" data-testid="history-backfills-refused" title="@_backfillsRefused">Without its backfills: its host is older than 4.9, which cannot list them.</span>
                             }
+                        </div>
+                    }
+                    @if (_appliedWindow.IsRange)
+                    {
+                        <div class="qz-filter-applied" data-testid="history-range">
+                            <span class="qz-form-label">Fired between</span>
+                            <span>@WindowScope(_appliedWindow)</span>
+                            <button type="button" class="qz-button qz-button-ghost" data-testid="history-range-clear" @onclick="ClearRangeAsync">Any time</button>
                         </div>
                     }
                 </div>
@@ -234,8 +247,8 @@
                     @Figure("succeeded", WindowSuccessRate(windowed))
                     @Figure("failed", WindowFailed(windowed))
                     @Figure("longest", WindowLongestRun(windowed), labelFirst: true)
-                    <span class="qz-figures-scope" data-testid="history-figures-scope">@FiguresScope(_appliedWindow.Scope)</span>
-                    <span class="qz-figures-scope" data-testid="history-statistics-read-at">read @Scheduler.FormatInSelectedTimeZone(windowed.Before, "HH:mm:ss")</span>
+                    <span class="qz-figures-scope" data-testid="history-figures-scope">@FiguresScope(WindowScope(_appliedWindow))</span>
+                    <span class="qz-figures-scope" data-testid="history-statistics-read-at">read @Scheduler.FormatInSelectedTimeZone(_statisticsAnsweredAt, "HH:mm:ss")</span>
                 </p>
                 <button type="button"
                         class="qz-button qz-button-ghost qz-figures-toggle"
@@ -247,13 +260,33 @@
                     <span>Chart</span>
                     <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
                 </button>
+                <button type="button"
+                        class="qz-button qz-button-ghost qz-figures-toggle"
+                        data-testid="history-jobs-toggle"
+                        aria-expanded="@(Scheduler.HistoryJobsOpen ? "true" : "false")"
+                        aria-controls="history-jobs"
+                        @onclick="ToggleJobsAsync">
+                    <DashboardIcon Name="package" />
+                    <span>By job</span>
+                    <DashboardIcon Name="chevron-down" Class="qz-figures-toggle-chevron" />
+                </button>
             </div>
             @* Kept in the page while closed, so the button always names what it opens, and empty, so nothing is drawn. *@
             <div class="qz-history-chart" id="history-chart" hidden="@(!Scheduler.HistoryChartOpen)">
                 @if (Scheduler.HistoryChartOpen)
                 {
-                    <RunStatisticsChart Statistics="@windowed.Statistics" From="@windowed.From" Before="@windowed.Before" Scope="@windowed.Window.Scope" HideSummary="true" />
+                    <RunStatisticsChart Statistics="@windowed.Statistics" From="@windowed.From" Before="@windowed.Before" Scope="@WindowScope(windowed.Window)" HideSummary="true"
+                                        BucketHref="@(bucket => ColumnPath(bucket, windowed.Statistics.BucketSize))" />
                     <p class="qz-muted" data-testid="history-statistics-cadence">The figures and the chart are read again every @StatisticsRefreshInterval.TotalSeconds.ToString(CultureInfo.InvariantCulture) s and when a filter changes.</p>
+                }
+            </div>
+            @* Read with the figures: another reading of them is what has the panel read again. *@
+            <div id="history-jobs" hidden="@(!Scheduler.HistoryJobsOpen)">
+                @if (Scheduler.HistoryJobsOpen)
+                {
+                    <JobRankingPanel @key="Scheduler.ActiveSchedulerName"
+                                     Filters="@(StatisticsQuery(Scheduler.ActiveSchedulerName ?? string.Empty) with { FiredFrom = windowed.Window.Start ?? windowed.From, FiredBefore = windowed.Window.End })"
+                                     Reading="@windowed" />
                 }
             </div>
         }
@@ -506,7 +539,7 @@
 
     /// <summary>
     /// The window the chart, the stat cards and the listing are narrowed to; <see cref="RunStatisticsWindow.All" />
-    /// for the whole history.
+    /// for the whole history, or a range between two instants.
     /// </summary>
     private RunStatisticsWindow _appliedWindow = RunStatisticsWindow.All;
 
@@ -523,6 +556,9 @@
     private string? _statisticsKey;
 
     private DateTimeOffset _statisticsReadAt;
+
+    /// <summary>When <see cref="_statistics" /> was read, which the line of figures says.</summary>
+    private DateTimeOffset _statisticsAnsweredAt;
 
     /// <summary>
     /// How long the statistics are kept before the refresh reads them again. The listing refreshes every
@@ -743,6 +779,22 @@
     [SupplyParameterFromQuery(Name = "window")]
     public string? WindowQuery { get; set; }
 
+    /// <summary>
+    /// Where a range of fire times starts, in ISO 8601 with its offset; with <see cref="BeforeQuery" /> it takes the
+    /// window's place.
+    /// </summary>
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? FromQuery { get; set; }
+
+    /// <summary>Where the range ends, exclusive.</summary>
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "before")]
+    public string? BeforeQuery { get; set; }
+
+    /// <summary>The window dropdown's value while a range is applied, which no offered window's key is.</summary>
+    private const string RangeChoice = "range";
+
     /// <summary>How many of the filters behind More filters narrow the listing: the exception type, the outcome, the origin and the items.</summary>
     private int MoreFiltersApplied =>
         (string.IsNullOrWhiteSpace(_appliedExceptionTypeFilter) ? 0 : 1)
@@ -862,7 +914,7 @@
         _appliedExactJob = NormalizeExactJob(JobGroupQuery, JobNameQuery);
         _appliedExactTrigger = NormalizeExactTrigger(TriggerGroupQuery, TriggerNameQuery);
         SetResults(NormalizeResults(ResultQuery));
-        _appliedWindow = RunStatisticsWindow.Parse(WindowQuery);
+        _appliedWindow = RunStatisticsWindow.Parse(WindowQuery, FromQuery, BeforeQuery);
         _page = requestedPage;
 
         await LoadDataAsync();
@@ -1092,7 +1144,9 @@
             _appliedExactTrigger?.Name,
             IncludesBackfills ? "backfills" : string.Empty,
             string.Join(",", _appliedResults),
-            _appliedWindow.Key);
+            _appliedWindow.Key,
+            _appliedWindow.Start?.UtcTicks,
+            _appliedWindow.End?.UtcTicks);
 
         if (string.Equals(key, _statisticsKey, StringComparison.Ordinal) && now - _statisticsReadAt < StatisticsRefreshInterval)
         {
@@ -1105,6 +1159,7 @@
         try
         {
             _statistics = await _appliedWindow.Read(Api, StatisticsQuery(schedulerName), now, cancellationToken);
+            _statisticsAnsweredAt = now;
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -1173,6 +1228,7 @@
         // Only ever true or absent, as the outcome is: "the runs with no failed item" is not a page an operator opens.
         HasFailedItems = HasItemsFilter ? true : null,
         FiredFrom = _windowFrom,
+        FiredBefore = _appliedWindow.End,
         Skip = Math.Max(0, page - 1) * _pageSize,
         Take = _pageSize,
         IncludeTotalCount = true
@@ -1261,6 +1317,58 @@
     private Task ClearExactTriggerAsync()
     {
         return UpdateQueryStateAsync(1, _appliedJobFilter, _appliedTriggerFilter, _appliedNodeFilter, _appliedOutcomeFilter, _appliedOriginFilter, _appliedExceptionTypeFilter, _appliedExactJob, exactTrigger: null, _appliedResults, _appliedWindow);
+    }
+
+    private Task ClearRangeAsync()
+    {
+        return UpdateQueryStateAsync(1, _appliedJobFilter, _appliedTriggerFilter, _appliedNodeFilter, _appliedOutcomeFilter, _appliedOriginFilter, _appliedExceptionTypeFilter, _appliedExactJob, _appliedExactTrigger, _appliedResults, RunStatisticsWindow.All);
+    }
+
+    /// <summary>
+    /// A column of the chart's own runs: this page with every filter applied, its first page, and the column's stretch
+    /// of fire time.
+    /// </summary>
+    private string ColumnPath(ExecutionStatisticsBucket bucket, TimeSpan bucketSize)
+    {
+        return DashboardLink.To(Options.Value, BuildHistoryAddress(
+            1,
+            _appliedJobFilter,
+            _appliedTriggerFilter,
+            _appliedNodeFilter,
+            _appliedOutcomeFilter,
+            _appliedOriginFilter,
+            _appliedExceptionTypeFilter,
+            _appliedExactJob,
+            _appliedExactTrigger,
+            _appliedResults,
+            RunStatisticsWindow.Between(bucket.StartUtc, bucket.StartUtc + bucketSize),
+            _appliedItemsFilter));
+    }
+
+    /// <summary>
+    /// What a figure over the window is said to cover: an offered window's words, or a range's two ends in the
+    /// selected time zone, the second without its date when it is on the first's, with seconds only when an end has
+    /// them, and with the offsets when the clock changes in between.
+    /// </summary>
+    private string WindowScope(RunStatisticsWindow window)
+    {
+        if (window.Start is not { } start || window.End is not { } end)
+        {
+            return window.Scope;
+        }
+
+        DateTimeOffset from = Scheduler.ConvertToSelectedTimeZone(start);
+        DateTimeOffset before = Scheduler.ConvertToSelectedTimeZone(end);
+        string time = from.Second != 0 || before.Second != 0 ? "HH:mm:ss" : "HH:mm";
+        if (from.Offset != before.Offset)
+        {
+            time += " zzz";
+        }
+
+        string dated = "yyyy-MM-dd " + time;
+
+        return from.ToString(dated, CultureInfo.InvariantCulture) + " – "
+               + before.ToString(from.Date == before.Date ? time : dated, CultureInfo.InvariantCulture);
     }
 
     private Task ClearFiltersAsync()
@@ -1513,7 +1621,11 @@
             queryParts.Add("result=" + string.Join(",", results.Select(result => (Enum.GetName(result) ?? string.Empty).ToLowerInvariant())));
         }
 
-        if (window.Key.Length > 0)
+        if (window is { Start: { } from, End: { } before })
+        {
+            queryParts.Add(RunStatisticsWindow.RangeQuery(from, before));
+        }
+        else if (window.Key.Length > 0)
         {
             queryParts.Add("window=" + Uri.EscapeDataString(window.Key));
         }
@@ -1554,7 +1666,7 @@
             : "Results: " + string.Join(", ", _appliedResults.Select(RunResultDisplay.Label));
         return jobPart + " · " + triggerPart + " · Node: " + NodeScopeLabel() + " · " + outcomePart + " · " + originPart + " · " + exceptionPart + " · " + resultPart
                + (HasItemsFilter ? " · With failed items" : string.Empty)
-               + " · Window: " + _appliedWindow.Scope;
+               + " · Window: " + WindowScope(_appliedWindow);
     }
 
     /// <summary>
@@ -1674,6 +1786,13 @@
     {
         Scheduler.HistoryChartOpen = !Scheduler.HistoryChartOpen;
         await Script.SetPreference(SchedulerState.HistoryChartOpenPreferenceKey, Scheduler.HistoryChartOpen ? "1" : "0");
+    }
+
+    /// <summary>Opens or closes the ranking of jobs under the chart, and has the browser remember which.</summary>
+    private async Task ToggleJobsAsync()
+    {
+        Scheduler.HistoryJobsOpen = !Scheduler.HistoryJobsOpen;
+        await Script.SetPreference(SchedulerState.HistoryJobsOpenPreferenceKey, Scheduler.HistoryJobsOpen ? "1" : "0");
     }
 
     private static long WindowRunCount(RunStatisticsView view) => view.Statistics.Buckets.Sum(static bucket => bucket.RunCount);

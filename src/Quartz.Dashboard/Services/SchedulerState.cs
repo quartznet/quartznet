@@ -45,6 +45,9 @@ internal sealed class SchedulerState
     /// <summary>Whether the History page's chart is open under its figures: <c>1</c> or <c>0</c>.</summary>
     internal const string HistoryChartOpenPreferenceKey = "qz_history_chart";
 
+    /// <summary>Whether the History page's ranking of jobs is open under its chart: <c>1</c> or <c>0</c>.</summary>
+    internal const string HistoryJobsOpenPreferenceKey = "qz_history_jobs";
+
     /// <summary>
     /// The cookie the picker writes the selected scheduler's key into, so the next visit opens on it.
     /// </summary>
@@ -85,6 +88,11 @@ internal sealed class SchedulerState
         if (ParseFlag(httpContext.Request.Cookies[HistoryChartOpenPreferenceKey]) is bool chartOpen)
         {
             HistoryChartOpen = chartOpen;
+        }
+
+        if (ParseFlag(httpContext.Request.Cookies[HistoryJobsOpenPreferenceKey]) is bool jobsOpen)
+        {
+            HistoryJobsOpen = jobsOpen;
         }
 
         string? schedulerCookie = httpContext.Request.Cookies[SchedulerCookieName];
@@ -312,12 +320,18 @@ internal sealed class SchedulerState
     /// </summary>
     public bool HistoryChartOpen { get; set; }
 
-    /// <summary>The theme, the time zone, the sidebar and the History chart's fold as they stand.</summary>
-    public DisplayPreferences DisplayPreferences => new(SelectedTheme, SelectedTimeZoneId, SidebarCollapsed, HistoryChartOpen);
+    /// <summary>
+    /// Whether the History page's ranking of jobs is open under its chart. Closed until the visitor opens it, as the
+    /// chart is.
+    /// </summary>
+    public bool HistoryJobsOpen { get; set; }
+
+    /// <summary>The theme, the time zone, the sidebar and the folds of History's chart and ranking as they stand.</summary>
+    public DisplayPreferences DisplayPreferences => new(SelectedTheme, SelectedTimeZoneId, SidebarCollapsed, HistoryChartOpen, HistoryJobsOpen);
 
     /// <summary>
-    /// Takes the theme, the time zone, the sidebar and the History chart's fold from <paramref name="preferences" />,
-    /// each checked as a cookie's would be.
+    /// Takes the theme, the time zone, the sidebar and the folds of History's chart and ranking from
+    /// <paramref name="preferences" />, each checked as a cookie's would be.
     /// </summary>
     public void Apply(DisplayPreferences preferences)
     {
@@ -325,10 +339,11 @@ internal sealed class SchedulerState
         SelectedTimeZoneId = preferences.TimeZoneId;
         SidebarCollapsed = preferences.SidebarCollapsed;
         HistoryChartOpen = preferences.HistoryChartOpen;
+        HistoryJobsOpen = preferences.HistoryJobsOpen;
     }
 
     /// <summary>
-    /// What a stored flag says, the sidebar's or the History chart's, or <see langword="null" /> when it says nothing
+    /// What a stored flag says, the sidebar's or one of History's, or <see langword="null" /> when it says nothing
     /// this dashboard wrote.
     /// </summary>
     public static bool? ParseFlag(string? value)

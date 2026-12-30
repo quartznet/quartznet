@@ -115,6 +115,7 @@ description: Every endpoint of the HTTP API, with its method, its path and what 
 | `GET` | `…/history/trigger-status` | `QueryTriggerRunStatuses` | List the status of each trigger (4.9 and later) |
 | `POST` | `…/history/trigger-status/fetch` | `FetchTriggerRunStatuses` | Read the status of up to 1000 triggers |
 | `GET` | `…/history/statistics` | `QueryExecutionStatistics` | Count and time runs per hour or day (4.4 and later) |
+| `GET` | `…/history/job-statistics` | `QueryJobExecutionStatistics` | Rank jobs by failures or total run time (4.11 and later) |
 
 ## Details of some answers
 

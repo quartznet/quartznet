@@ -64,6 +64,36 @@ public class MenuButtonTest
         list.GetAttribute("style").Should().Contain("position-anchor: " + anchor, "the stylesheet places the list by its own button");
     }
 
+    /// <summary>A button without words of its own is the three dots, named by its label.</summary>
+    [Test]
+    public void AButtonWithoutTextIsTheEllipsisNamedByItsLabel()
+    {
+        IRenderedComponent<MenuButton> menu = RenderMenu(() => { });
+
+        IElement button = menu.Find("button.qz-menu-button");
+        button.GetAttribute("class").Should().Be("qz-button qz-button-ghost qz-menu-button");
+        button.GetAttribute("title").Should().Be("More actions for reports.nightly");
+        button.Children.Should().ContainSingle().Which.GetAttribute("data-icon").Should().Be("ellipsis");
+        menu.Find(".qz-menu-popover").GetAttribute("class").Should().Be("qz-menu-popover");
+    }
+
+    /// <summary>Words name the button, so it has no label and no tooltip of its own, and a chevron says it opens.</summary>
+    [Test]
+    public void AButtonWithTextShowsItAndAChevronAndIsNamedByIt()
+    {
+        IRenderedComponent<MenuButton> menu = context.Render<MenuButton>(parameters => parameters
+            .Add(x => x.Label, "Common schedules")
+            .Add(x => x.Text, "Common schedules"));
+
+        IElement button = menu.Find("button.qz-button");
+        button.TextContent.Trim().Should().Be("Common schedules");
+        button.HasAttribute("aria-label").Should().BeFalse();
+        button.HasAttribute("title").Should().BeFalse();
+        button.ClassList.Should().NotContain("qz-menu-button", "that one is as wide as it is tall");
+        button.QuerySelector("svg")!.GetAttribute("data-icon").Should().Be("chevron-down");
+        button.GetAttribute("popovertarget").Should().Be(menu.Find(".qz-menu-popover").Id);
+    }
+
     [Test]
     public void ChoosingAnItemRunsItAndClosesTheList()
     {

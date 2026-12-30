@@ -4,7 +4,7 @@ description: Use the dashboard to find failing jobs, explain why a trigger does 
 liquid: true
 ---
 
-Start on the Overview. **Needs attention** lists what is wrong right now, and each entry leads to its cause (4.9 and later).
+Start on the Overview. **Needs attention** lists what is wrong right now, and each entry leads to its cause (4.9 and later). When several applications share the dashboard, start on [Schedulers](pages.md#schedulers), which says which of them need attention (4.11 and later).
 
 {% screenshot "attention", alt: "Needs attention lists an overdue trigger and a job that failed several times in a row.", height: 858 %}
 
@@ -71,7 +71,7 @@ When the run ends, its log is on the page of the run, if the scheduler keeps a h
 
 ## Health of one job
 
-A job's page starts with its health: whether it is healthy, why not, its last run, and its last success and failure. A chart of its runs is below.
+A job's page starts with its health: whether it is healthy, why not, its last run, and its last success and failure. A chart of its runs is below. Choose a column to see its runs in History, where **Any time** goes back to all of them (4.11 and later).
 
 The Jobs list shows *failing ×N* and the last run of every job, so you can scan all of them.
 

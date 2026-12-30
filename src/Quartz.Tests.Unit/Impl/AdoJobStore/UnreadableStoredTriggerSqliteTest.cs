@@ -21,6 +21,8 @@
 
 #nullable enable
 
+using System.Text;
+
 using AwesomeAssertions.Execution;
 
 using FakeItEasy;
@@ -85,6 +87,34 @@ public sealed class UnreadableStoredTriggerSqliteTest : UnreadableStoredTriggerS
         await Store.ReleaseAcquiredTrigger(acquired[0]);
         (await Store.AcquireNextTriggers(Request())).Select(x => x.Key.Name).Should().Equal(["healthy"],
             "the next round meets no unreadable row at all");
+    }
+
+    /// <summary>
+    /// The failure's message goes to the dashboard and the HTTP API, whose readers may not be allowed to see job data
+    /// (<c>MaskedJobDataKeys</c>). A read under the store's guard and one that is not keep the stored JSON out of it alike.
+    /// </summary>
+    [Test]
+    public async Task AFailureToReadStoredJobDataQuotesItInTheInnerExceptionOnly()
+    {
+        await ScheduleOneOff("damaged", Epoch.AddSeconds(1));
+        await SpoilJobData("damaged", """{"password":"hunter2","region":""");
+
+        Func<Task>[] reads =
+        [
+            () => Store.GetJob(new JobKey("damaged", Group)).AsTask(),
+            () => Store.GetTrigger(new TriggerKey("damaged", Group)).AsTask(),
+            () => Store.GetTriggersForJob(new JobKey("damaged", Group)).AsTask(),
+        ];
+
+        using AssertionScope scope = new();
+        foreach (Func<Task> read in reads)
+        {
+            JobPersistenceException failure = (await read.Should().ThrowAsync<JobPersistenceException>()).Which;
+
+            failure.Message.Should().EndWith("the stored JSON could not be deserialized, and the inner exception quotes it")
+                .And.NotContain("hunter2");
+            failure.ToString().Should().Contain("hunter2", "the log has the whole diagnostic of a corrupt value");
+        }
     }
 
     /// <summary>
@@ -402,6 +432,19 @@ public abstract class UnreadableStoredTriggerSqliteTestBase
         command.CommandText = $"DELETE FROM {typeTable} WHERE TRIGGER_NAME = @name";
         command.Parameters.AddWithValue("@name", name);
         (await command.ExecuteNonQueryAsync()).Should().Be(1, "the premise: the trigger had its type row");
+    }
+
+    /// <summary>Leaves the job's and the trigger's stored data as a write that was cut off would have.</summary>
+    protected async Task SpoilJobData(string name, string json)
+    {
+        await using SqliteConnection connection = new(database.ConnectionString);
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "UPDATE QRTZ_JOB_DETAILS SET JOB_DATA = @data WHERE JOB_NAME = @name; "
+                              + "UPDATE QRTZ_TRIGGERS SET JOB_DATA = @data WHERE TRIGGER_NAME = @name";
+        command.Parameters.AddWithValue("@data", Encoding.UTF8.GetBytes(json));
+        command.Parameters.AddWithValue("@name", name);
+        (await command.ExecuteNonQueryAsync()).Should().Be(2, "the premise: the job and its trigger are both rewritten");
     }
 
     protected async Task<string?> StateOf(string name)

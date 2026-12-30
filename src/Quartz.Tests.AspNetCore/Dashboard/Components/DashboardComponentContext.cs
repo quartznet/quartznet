@@ -218,6 +218,10 @@ internal sealed class DashboardComponentContext : BunitContext
         A.CallTo(() => Api.QueryExecutionStatistics(A<ExecutionStatisticsQuery>._, A<CancellationToken>._))
             .CallsBaseMethod();
 
+        // Nor ranks jobs by their runs, as a source written before 4.11 cannot.
+        A.CallTo(() => Api.QueryJobExecutionStatistics(A<JobExecutionStatisticsQuery>._, A<CancellationToken>._))
+            .CallsBaseMethod();
+
         // And no pause recorded anything, rather than the dummy record a fake would invent.
         A.CallTo(() => Api.GetTriggerPause(A<string>._, A<TriggerKeyDto>._, A<CancellationToken>._))
             .Returns(new ValueTask<PauseInfo?>((PauseInfo?) null));

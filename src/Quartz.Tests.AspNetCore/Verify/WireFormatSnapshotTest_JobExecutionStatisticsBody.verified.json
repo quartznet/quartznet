@@ -1,0 +1,16 @@
+﻿{
+  "jobs": [
+    {
+      "job": {
+        "name": "release-stale",
+        "group": "billing"
+      },
+      "runCount": 3,
+      "failedCount": 1,
+      "averageDuration": "00:00:00.1500000",
+      "maxDuration": "00:00:00.3000000",
+      "totalDuration": "00:00:00.4500000"
+    }
+  ],
+  "truncated": false
+}

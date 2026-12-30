@@ -117,6 +117,10 @@ internal static class ProblemDetailsFactory
             InvalidRequestException => new ProblemClassification(
                 HttpStatusCode.BadRequest, WithInnerMessage(exception), HttpApiConstants.RequestRefusedExceptionType, ProblemKind.RequestRefused),
 
+            // Stored JSON, not the caller's: its message quotes the value and its cause can quote a part of it.
+            JsonSerializationException { QuotesStoredJson: true } => new ProblemClassification(
+                HttpStatusCode.BadRequest, JsonSerializationException.MessageForCaller(exception), exception.GetType().Name, ProblemKind.Deserialization),
+
             JsonSerializationException => new ProblemClassification(
                 HttpStatusCode.BadRequest, WithInnerMessage(exception), exception.GetType().Name, ProblemKind.Deserialization),
 

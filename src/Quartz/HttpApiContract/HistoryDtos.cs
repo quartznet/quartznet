@@ -607,6 +607,72 @@ internal sealed record ExecutionStatisticsBucketDto(
 }
 
 /// <summary>
+/// A scheduler's jobs ranked by their runs on the wire: <see cref="JobExecutionStatistics" />.
+/// </summary>
+/// <remarks>
+/// Positional, as <see cref="ExecutionStatisticsDto" /> is and for its reason.
+/// </remarks>
+internal sealed record JobExecutionStatisticsDto(
+    JobExecutionStatisticsEntryDto[] Jobs,
+    bool Truncated)
+{
+    public static JobExecutionStatisticsDto Create(JobExecutionStatistics statistics)
+    {
+        ArgumentNullException.ThrowIfNull(statistics);
+
+        return new JobExecutionStatisticsDto(
+            statistics.Jobs.Select(JobExecutionStatisticsEntryDto.Create).ToArray(),
+            statistics.Truncated);
+    }
+
+    public JobExecutionStatistics AsJobExecutionStatistics()
+    {
+        return new JobExecutionStatistics
+        {
+            Jobs = (Jobs ?? []).Select(static job => job.AsJobExecutionStatisticsEntry()).ToList(),
+            Truncated = Truncated
+        };
+    }
+}
+
+/// <summary>
+/// One job of <see cref="JobExecutionStatisticsDto" />: <see cref="JobExecutionStatisticsEntry" />, with
+/// <c>averageDuration</c> written out for a reader that does not divide.
+/// </summary>
+internal sealed record JobExecutionStatisticsEntryDto(
+    KeyDto Job,
+    long RunCount,
+    long FailedCount,
+    TimeSpan AverageDuration,
+    TimeSpan MaxDuration,
+    TimeSpan TotalDuration)
+{
+    public static JobExecutionStatisticsEntryDto Create(JobExecutionStatisticsEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        return new JobExecutionStatisticsEntryDto(
+            KeyDto.Create(entry.Job),
+            entry.RunCount,
+            entry.FailedCount,
+            entry.AverageDuration,
+            entry.MaxDuration,
+            entry.TotalDuration);
+    }
+
+    public JobExecutionStatisticsEntry AsJobExecutionStatisticsEntry()
+    {
+        return new JobExecutionStatisticsEntry(Job.AsJobKey())
+        {
+            RunCount = RunCount,
+            FailedCount = FailedCount,
+            MaxDuration = MaxDuration,
+            TotalDuration = TotalDuration
+        };
+    }
+}
+
+/// <summary>
 /// How many misfires a scheduler has recorded since an instant.
 /// </summary>
 /// <remarks>

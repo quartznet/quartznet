@@ -1250,6 +1250,48 @@ namespace Quartz
     {
         public Quartz.IJobExecutionContext JobExecutionContext { get; }
     }
+    public sealed record JobExecutionStatistics : System.IEquatable<Quartz.JobExecutionStatistics>
+    {
+        public JobExecutionStatistics() { }
+        public System.Collections.Generic.List<Quartz.JobExecutionStatisticsEntry> Jobs { get; init; }
+        public bool Truncated { get; init; }
+    }
+    public sealed record JobExecutionStatisticsEntry : System.IEquatable<Quartz.JobExecutionStatisticsEntry>
+    {
+        public JobExecutionStatisticsEntry(Quartz.JobKey Job) { }
+        public System.TimeSpan AverageDuration { get; }
+        public long FailedCount { get; init; }
+        public Quartz.JobKey Job { get; init; }
+        public System.TimeSpan MaxDuration { get; init; }
+        public long RunCount { get; init; }
+        public System.TimeSpan TotalDuration { get; init; }
+    }
+    public enum JobExecutionStatisticsOrder
+    {
+        MostFailures = 0,
+        LongestTotalDuration = 1,
+    }
+    public sealed record JobExecutionStatisticsQuery : System.IEquatable<Quartz.JobExecutionStatisticsQuery>
+    {
+        public const int DefaultTake = 10;
+        public const int MaximumTake = 100;
+        public JobExecutionStatisticsQuery() { }
+        public bool? FailedFinally { get; init; }
+        public string? FireInstanceId { get; init; }
+        public System.DateTimeOffset? FiredBefore { get; init; }
+        public System.DateTimeOffset? FiredFrom { get; init; }
+        public bool IncludeBackfills { get; init; }
+        public Quartz.JobKey? Job { get; init; }
+        public string? JobContains { get; init; }
+        public string? JobGroup { get; init; }
+        public Quartz.JobExecutionStatisticsOrder Order { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<Quartz.JobRunResult>? Results { get; init; }
+        public string? SchedulerInstanceId { get; init; }
+        public required string SchedulerName { get; init; }
+        public int Take { get; init; }
+        public Quartz.TriggerKey? Trigger { get; init; }
+        public string? TriggerContains { get; init; }
+    }
     public sealed class JobFactoryOptions
     {
         public JobFactoryOptions() { }
@@ -2751,6 +2793,7 @@ namespace Quartz.Extensibility
         System.Threading.Tasks.ValueTask<Quartz.JobRunStatus?> GetJobRunStatus(string schedulerName, Quartz.JobKey jobKey, System.Threading.CancellationToken cancellationToken = default); // default implementation
         System.Threading.Tasks.ValueTask<Quartz.ExecutionStatistics> QueryExecutionStatistics(Quartz.ExecutionStatisticsQuery query, System.Threading.CancellationToken cancellationToken = default); // default implementation
         System.Threading.Tasks.ValueTask<Quartz.PagedResult<Quartz.ExecutionHistoryEntry>> QueryExecutions(Quartz.ExecutionHistoryQuery query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.ValueTask<Quartz.JobExecutionStatistics> QueryJobExecutionStatistics(Quartz.JobExecutionStatisticsQuery query, System.Threading.CancellationToken cancellationToken = default); // default implementation
         System.Threading.Tasks.ValueTask<Quartz.PagedResult<Quartz.JobRunStatus>> QueryJobRunStatuses(Quartz.JobRunStatusQuery query, System.Threading.CancellationToken cancellationToken = default); // default implementation
         System.Threading.Tasks.ValueTask<Quartz.PagedResult<Quartz.MisfireHistoryEntry>> QueryMisfires(Quartz.MisfireHistoryQuery query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.ValueTask<Quartz.PagedResult<Quartz.TriggerRunStatus>> QueryTriggerRunStatuses(Quartz.TriggerRunStatusQuery query, System.Threading.CancellationToken cancellationToken = default); // default implementation

@@ -18,19 +18,28 @@
    it over everything, so a table that scrolls inside its card cannot clip it, closes it on Escape and on a click
    beside it, and gives focus back to the button. The stylesheet places it by the button, its anchor; a browser
    without anchor positioning draws it centred, which still works. The items are buttons in the order they are
-   written, reached with Tab: it is a list of actions, not an ARIA menu, so it owes no arrow keys. *@
+   written, reached with Tab: it is a list of actions, not an ARIA menu, so it owes no arrow keys. A button with
+   words of its own shows them and a chevron, and they name it; its list starts where it does. *@
 <span class="qz-menu">
     <button type="button"
-            class="qz-button qz-button-ghost qz-menu-button"
+            class="@(Text is null ? "qz-button qz-button-ghost qz-menu-button" : "qz-button qz-button-ghost")"
             popovertarget="@_id"
             style="anchor-name: @_anchor"
-            aria-label="@Label"
-            title="@Label"
+            aria-label="@(Text is null ? Label : null)"
+            title="@(Text is null ? Label : null)"
             data-testid="@TestId"
             @ref="Button">
-        <DashboardIcon Name="ellipsis" />
+        @if (Text is null)
+        {
+            <DashboardIcon Name="ellipsis" />
+        }
+        else
+        {
+            <span>@Text</span>
+            <DashboardIcon Name="chevron-down" />
+        }
     </button>
-    <div class="qz-menu-popover" id="@_id" popover="auto" style="position-anchor: @_anchor" data-testid="menu-items">
+    <div class="@(Text is null ? "qz-menu-popover" : "qz-menu-popover qz-menu-popover-start")" id="@_id" popover="auto" style="position-anchor: @_anchor" data-testid="menu-items">
         <CascadingValue Value="@_id" Name="@MenuItem.MenuIdName" IsFixed="true">@ChildContent</CascadingValue>
     </div>
 </span>
@@ -49,9 +58,13 @@
         _anchor = "--" + _id;
     }
 
-    /// <summary>What the button does, for a screen reader and as its tooltip: it shows no words. Names what it acts on, <c>More actions for reports.nightly</c>.</summary>
+    /// <summary>What the button does, for a screen reader and as its tooltip, where it shows no <see cref="Text" />. Names what it acts on, <c>More actions for reports.nightly</c>.</summary>
     [Parameter, EditorRequired]
     public string Label { get; set; } = string.Empty;
+
+    /// <summary>The words the button shows instead of the ellipsis, which then name it, or <see langword="null" />.</summary>
+    [Parameter]
+    public string? Text { get; set; }
 
     /// <summary>The <see cref="MenuItem" />s, in the order they are listed.</summary>
     [Parameter]

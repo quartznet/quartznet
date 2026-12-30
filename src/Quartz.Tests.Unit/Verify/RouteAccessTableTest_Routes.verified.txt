@@ -19,6 +19,7 @@ View       FetchJobRunStatuses             POST   schedulers/{schedulerName}/his
 View       QueryTriggerRunStatuses         GET    schedulers/{schedulerName}/history/trigger-status
 View       FetchTriggerRunStatuses         POST   schedulers/{schedulerName}/history/trigger-status/fetch
 View       QueryExecutionStatistics        GET    schedulers/{schedulerName}/history/statistics
+View       QueryJobExecutionStatistics     GET    schedulers/{schedulerName}/history/job-statistics
 View       GetExecutionLimits              GET    schedulers/{schedulerName}/execution-limits
 Administer SetExecutionLimits              POST   schedulers/{schedulerName}/execution-limits
 Administer ClearExecutionLimits            DELETE schedulers/{schedulerName}/execution-limits

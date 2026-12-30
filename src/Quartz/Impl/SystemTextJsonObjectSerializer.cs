@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -122,8 +121,7 @@ public class SystemTextJsonObjectSerializer : IObjectSerializer
         // reached. Both are the same failure to a caller, and both have to arrive as Quartz's type.
         catch (Exception e) when (e is Quartz.JsonSerializationException or System.Text.Json.JsonException)
         {
-            string json = Encoding.UTF8.GetString(data);
-            throw new Quartz.JsonSerializationException($"Could not deserialize JSON: {json}", e);
+            throw Quartz.JsonSerializationException.Unreadable(data, e);
         }
     }
 }

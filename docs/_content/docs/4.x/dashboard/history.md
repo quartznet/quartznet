@@ -24,6 +24,8 @@ With a database store, call `UseExecutionHistory()` on it. The dashboard then sh
 
 Execution History lists runs with the newest first. A line above the list counts what the filters match: runs, success rate, failures and the longest run. **Chart** shows them over time.
 
+Choose a column of the chart to see its runs (4.11 and later). The other filters stay, and **Any time** goes back to all the history. The chart on a job's page and on the Overview opens History in the same way.
+
 | Result | Meaning |
 |---|---|
 | Succeeded | The job returned |
@@ -39,6 +41,7 @@ Every filter is part of the address, so you can share what you see:
 | Filter | Parameter |
 |---|---|
 | Time | `window=1h`, `24h`, `7d` or `30d` |
+| A range of fire times, instead of `window` | `from=2026-12-30T10:00:00Z` and `before=2026-12-30T11:00:00Z` (4.11 and later) |
 | Job or trigger, by a part of the name | `job`, `trigger` |
 | Exactly one job | `jobGroup` and `jobName` |
 | Exactly one trigger, with its backfills | `triggerGroup` and `triggerName` |
@@ -48,6 +51,12 @@ Every filter is part of the address, so you can share what you see:
 | Why it ran | `origin=schedule`, `manual` or `backfill` (4.9 and later) |
 | Exception | `exceptionType=System.TimeoutException` (4.9 and later) |
 | Some items failed | `items=failed` (4.10 and later) |
+
+**By job** shows the ten jobs behind the runs you filtered (4.11 and later). Choose **Most failures** or **Longest total time**. Select a job to list only its runs. The other filters stay.
+
+- It is read again every 30 seconds and when a filter changes.
+- It is not there with the *Origin*, *Exception* or *Items* filter.
+- A scheduler in another process needs Quartz 4.11 there.
 
 To count failures without counting each attempt, use `outcome=failed`: a job with three retries writes four failed runs for one bad night.
 
