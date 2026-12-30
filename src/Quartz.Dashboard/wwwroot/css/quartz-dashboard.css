@@ -2705,6 +2705,11 @@
         position-area: block-end span-inline-start;
         position-try-fallbacks: flip-block;
     }
+
+    /* A button with words stands at the start of its line, so its list starts where it does. */
+    .qz-menu-popover-start {
+        position-area: block-end span-inline-end;
+    }
 }
 
 /* An item: its words, and under them, for one that cannot be taken now, why. A button draws in the system's font and
@@ -4084,6 +4089,13 @@ a.qz-run-chart-bucket:hover {
     font-size: var(--qz-font-size-sm);
     text-decoration: none;
     overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+/* A scheduler's name heads its results as it is written. */
+.qz-header-search-heading.qz-header-search-scheduler {
+    text-transform: none;
+    letter-spacing: normal;
 }
 
 /* The shared link colour once the dashboard has one (#4427 adds --qz-color-link at AA in both themes); the

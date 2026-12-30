@@ -3,6 +3,7 @@ using Bunit;
 using FakeItEasy;
 
 using Quartz.Dashboard.Components.Pages;
+using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 using Quartz.Impl.Calendar;
 using Quartz.Tests.AspNetCore.Support;
@@ -265,6 +266,89 @@ public sealed class TriggerSchedulePreviewTest
 
         page.WaitForAssertion(() => page.Find("[data-testid=schedule-editor-refused]"));
         page.FindAll("[data-testid=schedule-preview]").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// What each common schedule's words say, from the start of Friday 1 January 2027 in UTC.
+    /// </summary>
+    [TestCase("Every 5 minutes", "0 0/5 * * * ?", "2027-01-01T00:05:00Z", "2027-01-01T00:10:00Z")]
+    [TestCase("Every 15 minutes", "0 0/15 * * * ?", "2027-01-01T00:15:00Z", "2027-01-01T00:30:00Z")]
+    [TestCase("Every hour", "0 0 * * * ?", "2027-01-01T01:00:00Z", "2027-01-01T02:00:00Z")]
+    [TestCase("Every day at 06:00", "0 0 6 * * ?", "2027-01-01T06:00:00Z", "2027-01-02T06:00:00Z")]
+    [TestCase("Monday to Friday at 08:00", "0 0 8 ? * MON-FRI", "2027-01-01T08:00:00Z", "2027-01-04T08:00:00Z")]
+    [TestCase("Every Monday at 06:00", "0 0 6 ? * MON", "2027-01-04T06:00:00Z", "2027-01-11T06:00:00Z")]
+    [TestCase("First day of the month at 06:00", "0 0 6 1 * ?", "2027-01-01T06:00:00Z", "2027-02-01T06:00:00Z")]
+    [TestCase("Last day of the month at 18:00", "0 0 18 L * ?", "2027-01-31T18:00:00Z", "2027-02-28T18:00:00Z")]
+    public void ACommonScheduleFiresAsItsWordsSay(string text, string expression, string first, string second)
+    {
+        ScheduleFormComponent.CronPresets.Should().Contain((text, expression));
+        CronExpression cron = new(expression, TimeZoneInfo.Utc);
+
+        DateTimeOffset? firstFire = cron.GetNextValidTimeAfter(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+        firstFire.Should().Be(DateTimeOffset.Parse(first, System.Globalization.CultureInfo.InvariantCulture));
+        cron.GetNextValidTimeAfter(firstFire!.Value).Should().Be(DateTimeOffset.Parse(second, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public void EveryCommonScheduleIsOfferedUnderTheCronFieldAndParses()
+    {
+        ScheduleFormComponent.CronPresets.Should().HaveCount(8, "each has a case above");
+        foreach ((string _, string expression) in ScheduleFormComponent.CronPresets)
+        {
+            Action parse = () => _ = new CronExpression(expression);
+            parse.Should().NotThrow(expression);
+        }
+
+        GivenTrigger(Cron(Saved, TimeZoneInfo.Utc));
+        IRenderedComponent<TriggerDetail> page = Render();
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid=cron-presets]").Should().ContainSingle());
+        page.Find("[data-testid=cron-presets]").TextContent.Trim().Should().Be("Common schedules");
+        page.FindAll(".qz-menu-popover .qz-menu-item-text").Select(item => item.TextContent)
+            .Should().ContainInOrder(ScheduleFormComponent.CronPresets.Select(preset => preset.Text));
+    }
+
+    [Test]
+    public void ChoosingACommonScheduleWritesItAndPreviewsIt()
+    {
+        GivenTrigger(Cron(Saved, TimeZoneInfo.Utc));
+        IRenderedComponent<TriggerDetail> page = Render();
+        page.WaitForElement("[data-testid=cron-presets]");
+
+        page.FindAll("button.qz-menu-item").Single(item => item.TextContent.Trim() == "Every day at 06:00").Click();
+
+        page.WaitForAssertion(() => page.Find("#trigger-cron-expression").GetAttribute("value").Should().Be("0 0 6 * * ?"));
+        page.WaitForAssertion(() => FireTimes(page).Should().StartWith("2026-10-06 06:00:00 +00:00"));
+        page.Find("[data-testid=schedule-preview-description]").TextContent.Should().Be("Every day at 06:00 (UTC)");
+        page.FindAll("[data-testid=schedule-preview-unsaved]").Should().ContainSingle("choosing is an edit, as typing is");
+    }
+
+    /// <summary>Helsinki moves from UTC+02:00 to UTC+03:00 on Sunday 28 March 2027.</summary>
+    [Test]
+    public void AClockChangeBetweenTwoFiresIsSaidUnderTheList()
+    {
+        TimeZoneInfo helsinki = TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki");
+        GivenTrigger(Cron(Saved, helsinki, startAt: new DateTimeOffset(2027, 3, 26, 0, 0, 0, TimeSpan.Zero)));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+        Edit(page, "0 0 6 * * ?");
+
+        page.WaitForAssertion(() => FireTimes(page).Should().StartWith("2027-03-26 06:00:00 +02:00"));
+        page.Find("[data-testid=schedule-preview-clock-change]").TextContent.Should().Be(
+            "The clock changes between these times: UTC+02:00 until 2027-03-27, UTC+03:00 from 2027-03-28.");
+    }
+
+    [Test]
+    public void FiresAtOneOffsetSayNothingAboutTheClock()
+    {
+        GivenTrigger(Cron(Saved, TimeZoneInfo.Utc, startAt: new DateTimeOffset(2027, 3, 26, 0, 0, 0, TimeSpan.Zero)));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+        Edit(page, "0 0 6 * * ?");
+
+        page.WaitForAssertion(() => FireTimes(page).Should().StartWith("2027-03-26 06:00:00 +00:00"));
+        page.FindAll("[data-testid=schedule-preview-clock-change]").Should().BeEmpty();
     }
 
     private static ITrigger Cron(

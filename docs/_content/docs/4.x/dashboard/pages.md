@@ -25,6 +25,10 @@ Every page shows one scheduler. Choose it in the header, and the page you are on
 
 To find a job or trigger from any page, type at least two characters in the search box in the header (4.9 and later).
 
+- Typing searches the selected scheduler. To search the rest, choose **Search the other schedulers**, the last entry of the list (4.11 and later). It names any that do not answer within 2 seconds.
+- Choosing another scheduler's job or trigger selects that scheduler and opens it.
+- **Ctrl+K**, or **⌘K** on a Mac, takes you to the search box (4.11 and later). It does this in the dashboard's own layout; on a page in [your application's layout](embed.md#inside-your-blazor-layout), the key stays yours.
+
 {% screenshot "jobs", alt: "The Jobs page: jobs by group, with the last run, the last success and the actions of each.", height: 1080 %}
 
 ## Actions

@@ -186,6 +186,47 @@
         }
     };
 
+    window.quartzDashboardShortcut = window.quartzDashboardShortcut || (function () {
+        const listeners = new Map();
+        let lastId = 0;
+
+        return {
+            /**
+             * HeaderSearch's first render: Ctrl+K, or ⌘K on a Mac, goes to the search box from anywhere on the page,
+             * instead of to whatever the browser does with it. A Mac's Ctrl+K stays the text field's.
+             */
+            add: function (input) {
+                if (!input) {
+                    return 0;
+                }
+
+                const mac = navigator.platform.startsWith("Mac");
+                const listener = function (event) {
+                    const command = mac ? event.metaKey : event.ctrlKey;
+                    if (!command || event.altKey || event.shiftKey || (event.key !== "k" && event.key !== "K") || !input.isConnected) {
+                        return;
+                    }
+
+                    event.preventDefault();
+                    input.focus();
+                    input.select();
+                };
+
+                document.addEventListener("keydown", listener);
+                listeners.set(++lastId, listener);
+                return lastId;
+            },
+
+            remove: function (id) {
+                const listener = listeners.get(id);
+                if (listener) {
+                    document.removeEventListener("keydown", listener);
+                    listeners.delete(id);
+                }
+            }
+        };
+    })();
+
     window.quartzDashboardPlace = window.quartzDashboardPlace || (function () {
         // The rows in view when a listing was last held, each with where it stood, and the element that scrolls them.
         let held = null;
