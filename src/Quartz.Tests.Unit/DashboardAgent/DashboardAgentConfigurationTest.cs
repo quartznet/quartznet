@@ -28,6 +28,8 @@ public class DashboardAgentConfigurationTest
                 ["Quartz:DashboardAgent:HeartbeatInterval"] = "00:00:05",
                 ["Quartz:DashboardAgent:MaxConcurrentOperations"] = "2",
                 ["Quartz:DashboardAgent:MaxPageSize"] = "50",
+                ["Quartz:DashboardAgent:MaskedJobDataKeys:0"] = "*password*",
+                ["Quartz:DashboardAgent:MaskedJobDataKeys:1"] = "*token*",
             },
             quartz => quartz.UseDashboardAgent());
 
@@ -41,6 +43,7 @@ public class DashboardAgentConfigurationTest
         options.HeartbeatInterval.Should().Be(TimeSpan.FromSeconds(5));
         options.MaxConcurrentOperations.Should().Be(2);
         options.MaxPageSize.Should().Be(50);
+        options.MaskedJobDataKeys.Should().Equal("*password*", "*token*");
     }
 
     [Test]
@@ -80,6 +83,7 @@ public class DashboardAgentConfigurationTest
         options.MaxConcurrentOperations.Should().Be(4);
         options.MaxPageSize.Should().Be(1000);
         options.ReadOnly.Should().BeFalse();
+        options.MaskedJobDataKeys.Should().BeEmpty();
         options.Target.Should().BeNull("unset, the agent registers under the machine's name");
     }
 

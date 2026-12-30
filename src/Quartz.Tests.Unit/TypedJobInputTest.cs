@@ -309,8 +309,9 @@ public sealed class TypedJobInputTest
         Action act = () => context.TryGetInput(out SendEmail _);
 
         act.Should().Throw<SchedulerException>()
-            .WithMessage("*not json at all*",
-                "corruption is not compatibility: only an absent input is an answer, and a present one that will not read is still a failure");
+            .WithMessage($"Could not read a job input of type {typeof(SendEmail)} from JSON*",
+                "corruption is not compatibility: only an absent input is an answer, and a present one that will not read is still a failure")
+            .Which.Message.Should().NotContain("not json at all", "the history records the message, and an input can hold a secret");
     }
 
     [Test]

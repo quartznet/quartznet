@@ -93,6 +93,11 @@ internal sealed class DashboardAgentOptionsValidator : IValidateOptions<Dashboar
                 $"{nameof(DashboardAgentOptions.MaxAccess)} must be View, Operate or Administer, was {(int) options.MaxAccess}.");
         }
 
+        if (!JobDataMask.AreValid(options.MaskedJobDataKeys))
+        {
+            return ValidateOptionsResult.Fail($"{nameof(DashboardAgentOptions.MaskedJobDataKeys)} has a blank pattern, which hides nothing");
+        }
+
         return ValidateOptionsResult.Success;
     }
 }

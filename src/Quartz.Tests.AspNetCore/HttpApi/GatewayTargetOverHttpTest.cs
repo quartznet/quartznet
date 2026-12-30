@@ -18,6 +18,7 @@ using Quartz.HttpApiContract;
 using Quartz.Impl;
 using Quartz.Serialization.SystemTextJson;
 using Quartz.Tests.AspNetCore.Support;
+using Quartz.Util;
 
 namespace Quartz.Tests.AspNetCore.HttpApi;
 
@@ -437,6 +438,38 @@ public sealed class GatewayTargetOverHttpTest
             Operation = SchedulerRoutes.Standby.Name,
             Access = SchedulerAccess.Operate
         });
+    }
+
+    /// <summary>
+    /// Whether a caller is given a masked value is asked about the target's scheduler, so an administrator of one
+    /// target is no administrator of another (#4321).
+    /// </summary>
+    [TestCase(Target, JobDataMask.MaskedText)]
+    [TestCase("elsewhere", "hunter2")]
+    public async Task AMaskedValueIsDecidedForTheTargetTheRequestNames(string notAdministeredTarget, string expected)
+    {
+        IJobDetail job = JobBuilder.Create<DummyJob>().WithIdentity("nightly", "reports").UsingJobData("dbPassword", "hunter2").Build();
+        A.CallTo(() => workerScheduler.GetJobDetail(job.Key, A<CancellationToken>._)).Returns(job);
+
+        HttpClient gateway = await Gateway(
+            services =>
+            {
+                services.AddAuthorizationBuilder().AddPolicy("PerTarget", policy => policy.RequireAssertion(context =>
+                {
+                    SchedulerResource resource = (SchedulerResource) context.Resource!;
+                    return resource.Access != SchedulerAccess.Administer || resource.Target != notAdministeredTarget;
+                }));
+                services.AddQuartzHttpApi(options =>
+                {
+                    options.OperationAuthorizationPolicy = "PerTarget";
+                    options.MaskedJobDataKeys.Add("*password*");
+                });
+            },
+            app => app.MapQuartzHttpApi("/quartz-api").AllowAnonymous());
+
+        using JsonDocument body = JsonDocument.Parse(await gateway.GetStringAsync($"{SchedulerUrl}/jobs/reports/nightly?target={Target}"));
+
+        body.RootElement.GetProperty("jobDataMap").GetProperty("dbPassword").GetString().Should().Be(expected);
     }
 
     private HttpClient Client(HttpClient gateway, string role)

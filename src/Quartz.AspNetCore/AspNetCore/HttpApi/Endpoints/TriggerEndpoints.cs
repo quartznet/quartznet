@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Quartz.AspNetCore.HttpApi.Util;
 using Quartz.HttpApiContract;
 using Quartz.Extensibility;
+using Quartz.Util;
 
 namespace Quartz.AspNetCore.HttpApi.Endpoints;
 
@@ -182,7 +183,11 @@ internal static class TriggerEndpoints
     {
         EndpointHelper.AssertKeysToFetch(request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.FetchTriggers(scheduler, request, cancellationToken));
+            async scheduler =>
+            {
+                JobDataMask mask = await endpointHelper.MaskFor(httpContext, schedulerName, SchedulerRoutes.FetchTriggers, cancellationToken).ConfigureAwait(false);
+                return await SchedulerOperations.FetchTriggers(scheduler, request, mask, cancellationToken).ConfigureAwait(false);
+            });
     }
 
     [ProducesResponseType(typeof(OpenApi.Trigger), StatusCodes.Status200OK)]
@@ -199,7 +204,8 @@ internal static class TriggerEndpoints
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, async scheduler =>
         {
             TriggerKey triggerKey = new(triggerName, triggerGroup);
-            return await SchedulerOperations.GetTrigger(scheduler, triggerKey, cancellationToken).ConfigureAwait(false)
+            JobDataMask mask = await endpointHelper.MaskFor(httpContext, schedulerName, SchedulerRoutes.GetTrigger, cancellationToken).ConfigureAwait(false);
+            return await SchedulerOperations.GetTrigger(scheduler, triggerKey, mask, cancellationToken).ConfigureAwait(false)
                    ?? throw NotFoundException.ForTrigger(triggerKey);
         });
     }
@@ -503,6 +509,8 @@ internal static class TriggerEndpoints
     {
         EndpointHelper.AssertIsValid(request);
         HttpOperatorAudit.Describe(httpContext, request);
+        endpointHelper.AssertHoldsNoMask(request.Job?.JobDataMap);
+        endpointHelper.AssertHoldsNoMask(request.Trigger.JobDataMap);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ScheduleJob(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), user, cancellationToken));
@@ -521,6 +529,15 @@ internal static class TriggerEndpoints
     {
         EndpointHelper.AssertIsValid(request);
         HttpOperatorAudit.Describe(httpContext, request);
+        foreach ((JobDetailDto job, ITrigger[] triggers) in request.JobsAndTriggers)
+        {
+            endpointHelper.AssertHoldsNoMask(job.JobDataMap);
+            foreach (ITrigger trigger in triggers)
+            {
+                endpointHelper.AssertHoldsNoMask(trigger.JobDataMap);
+            }
+        }
+
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return EndpointHelper.ExecuteWithOkResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.ScheduleJobs(scheduler, request, dto => RequestedJobDetail.From(dto, endpointHelper.IsJobTypeAllowed), user, cancellationToken));
@@ -607,6 +624,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        endpointHelper.AssertHoldsNoMask(request.NewTrigger.JobDataMap);
         string? user = EndpointHelper.AuthenticatedUser(httpContext);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.RescheduleJob(scheduler, new TriggerKey(triggerName, triggerGroup), request, user, cancellationToken));
@@ -637,6 +655,7 @@ internal static class TriggerEndpoints
         CancellationToken cancellationToken = default)
     {
         EndpointHelper.AssertIsValid(request);
+        endpointHelper.AssertHoldsNoMask(request.JobDataMap);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
             scheduler => SchedulerOperations.UpdateTriggerDetails(scheduler, new TriggerKey(triggerName, triggerGroup), request, cancellationToken));
     }

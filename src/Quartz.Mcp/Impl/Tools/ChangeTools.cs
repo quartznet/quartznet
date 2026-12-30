@@ -21,6 +21,7 @@
 
 using Quartz.AspNetCore.HttpApi.Util;
 using Quartz.HttpApiContract;
+using Quartz.Util;
 
 namespace Quartz.Mcp.Impl.Tools;
 
@@ -79,7 +80,7 @@ internal sealed class ResumeTriggerTool()
     protected override async ValueTask<ChangeAnswer> Run(ToolCall call, TriggerArguments arguments, CancellationToken cancellationToken)
     {
         TriggerKey triggerKey = arguments.AsTriggerKey();
-        ITrigger? trigger = await SchedulerOperations.GetTrigger(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false);
+        ITrigger? trigger = await SchedulerOperations.GetTrigger(call.Scheduler, triggerKey, JobDataMask.None, cancellationToken).ConfigureAwait(false);
         OperationAppliedResponse applied = await SchedulerOperations.ResumeTrigger(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false);
 
         string? note = trigger is null

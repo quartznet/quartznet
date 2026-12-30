@@ -92,7 +92,7 @@ app.MapQuartzDashboard().AllowAnonymous();
 
 ### Before production
 
-- **Do not put secrets in job data.** The pages show it as plain text.
+- **Do not put secrets in job data.** The pages show it as plain text, unless its key matches `MaskedJobDataKeys`, such as `*password*` (4.11 and later). `*` stands for any text, case is ignored and the list is empty by default. Nobody sees a masked value and no button reveals it, but exception messages and log lines are not masked. See [Secure the dashboard, HTTP API and MCP](../operations/security.md).
 - **Forbid framing.** Quartz sends no security headers. Add `Content-Security-Policy: frame-ancestors 'none'`, so that another site cannot trick an operator into clicking.
 - **Forward WebSockets** through your reverse proxy. Use sticky sessions when the app runs on several servers.
 - **Allow static files for everyone** when you use a `FallbackPolicy` and have a public sign-in page: `app.MapStaticAssets().AllowAnonymous()`.
@@ -126,6 +126,7 @@ Set these in `AddQuartzDashboard(options => …)`:
 | `AuthorizationPolicy`, `OperationAuthorizationPolicy`, `SchedulerAuthorizationPolicy` | none | See [above](#3-decide-who-may-do-what) |
 | `ReadOnly` | `false` | Hides and refuses every change made in the dashboard. The HTTP API has its own setting |
 | `IsJobTypeAllowed` | every type | Which job types a call through the dashboard's client may name |
+| `MaskedJobDataKeys` | empty | Job data keys whose values the pages hide. See [Before production](#before-production) (4.11 and later) |
 | `HistoryRetention` | 24 hours | How long the in-memory history keeps a run. For a database, see [Attach to a database](database.md#how-far-back-the-history-goes) |
 | `HistoryMaxEntriesPerScheduler` | 2000 | How many runs it keeps |
 | `ClusterDetectionInterval` | 1 minute | How often it looks for [targets of the same cluster](remote.md#nodes-of-a-cluster). `null` turns it off |

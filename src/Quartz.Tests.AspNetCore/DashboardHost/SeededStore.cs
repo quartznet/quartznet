@@ -50,7 +50,8 @@ internal sealed class SeededStore : IDisposable
         // Creating the scheduler provisions the schema; scheduling puts its name where a window is found.
         IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
         await scheduler.ScheduleJob(
-            JobBuilder.Create<DummyJob>().WithIdentity(Job).StoreDurably().Build(),
+            JobBuilder.Create<DummyJob>().WithIdentity(Job).StoreDurably()
+                .UsingJobData("dbPassword", "hunter2").UsingJobData("region", "eu").Build(),
             TriggerBuilder.Create().WithIdentity("at-midnight", "nightly").ForJob(Job).StartAt(DateTimeOffset.UtcNow.AddYears(1)).Build());
         await scheduler.Shutdown();
 

@@ -14,6 +14,7 @@ using Quartz.Configuration;
 using Quartz.HttpApiContract;
 using Quartz.Extensibility;
 using Quartz.Impl;
+using Quartz.Util;
 
 namespace Quartz.AspNetCore.HttpApi.Endpoints;
 
@@ -591,8 +592,11 @@ internal static class SchedulerEndpoints
         CancellationToken cancellationToken = default)
     {
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, async scheduler =>
-            await Served(() => SchedulerOperations.GetExecution(scheduler, HistoryFor(httpContext, historyStore, target, scheduler), entryId, cancellationToken)).ConfigureAwait(false)
-            ?? throw NotFoundException.ForExecution(entryId));
+        {
+            JobDataMask mask = await endpointHelper.MaskFor(httpContext, schedulerName, SchedulerRoutes.GetExecution, cancellationToken).ConfigureAwait(false);
+            return await Served(() => SchedulerOperations.GetExecution(scheduler, HistoryFor(httpContext, historyStore, target, scheduler), entryId, mask, cancellationToken)).ConfigureAwait(false)
+                   ?? throw NotFoundException.ForExecution(entryId);
+        });
     }
 
     /// <summary>

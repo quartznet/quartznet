@@ -537,6 +537,33 @@ public sealed class TriggerDetailsEditorTest
             .MustHaveHappenedOnceExactly());
     }
 
+    /// <summary>
+    /// A masked value of the trigger's data is not in the editor (#4321), and a save of another entry keeps it.
+    /// </summary>
+    [Test]
+    public void AMaskedValueIsNotInTheEditorAndASaveKeepsIt()
+    {
+        context.Options.MaskedJobDataKeys.Add("*password*");
+        GivenTrigger(CronTrigger(map => map["DbPassword"] = "hunter2"));
+        IRenderedComponent<TriggerDetail> page = OpenEditor();
+
+        page.Find("[data-testid=trigger-editor] [data-testid=job-data-masked]").Should().NotBeNull();
+        page.Markup.Should().NotContain("hunter2");
+
+        page.Find("[data-testid=trigger-editor] .qz-job-data-value").Input("us");
+        page.Find(".qz-trigger-editor-save").Click();
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.UpdateTriggerDetails(
+                TestData.SchedulerName,
+                TriggerKey,
+                A<TriggerDetailsUpdate>.That.Matches(update =>
+                    update.HasJobDataMap
+                    && (string?) update.JobDataMap!["region"] == "us"
+                    && (string?) update.JobDataMap["DbPassword"] == "hunter2"),
+                A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly());
+    }
+
     [Test]
     public void SaveSaysItIsSavingAndSendsOnce()
     {

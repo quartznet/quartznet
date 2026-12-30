@@ -388,6 +388,34 @@ public sealed class AddTriggerFormTest
         context.Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/quartz/triggers/billing/nightly-copy");
     }
 
+    /// <summary>
+    /// A copy of a trigger shows none of its masked values (#4321) and, saved untouched, holds them.
+    /// </summary>
+    [Test]
+    public void DuplicateHidesAMaskedValueAndCopiesIt()
+    {
+        context.Options.MaskedJobDataKeys.Add("*password*");
+        ITrigger original = TriggerBuilder.Create()
+            .WithIdentity("nightly", JobGroup)
+            .ForJob(JobName, JobGroup)
+            .UsingJobData("DbPassword", "hunter2")
+            .WithCronSchedule("0 0 2 * * ?")
+            .Build();
+        A.CallTo(() => context.Api.GetTrigger(TestData.SchedulerName, A<TriggerKeyDto>._, A<CancellationToken>._)).Returns(original);
+        IRenderedComponent<TriggerDetail> page = context.Render<TriggerDetail>(parameters => parameters
+            .Add(x => x.Group, JobGroup)
+            .Add(x => x.Name, "nightly"));
+
+        page.WaitForElement("button.qz-trigger-duplicate").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=add-trigger] [data-testid=job-data-masked]").Should().NotBeNull());
+        page.Markup.Should().NotContain("hunter2");
+        page.Find("button.qz-add-trigger-save").Click();
+
+        page.WaitForAssertion(() => sent.Should().NotBeNull());
+        sent!.Trigger.JobDataMap["DbPassword"].Should().Be("hunter2");
+    }
+
     private IRenderedComponent<JobDetail> RenderJob()
     {
         return context.Render<JobDetail>(parameters => parameters

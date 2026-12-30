@@ -262,6 +262,41 @@ builder.Services.AddScoped<IOperatorActionAuditor, ChangeAuditor>();
 
 Every role can read job data, exception messages and [recorded inputs](history.md#run-a-failed-job-again) on the dashboard and over the HTTP API. Keep passwords in your configuration or a key vault, and put only their name in the job data. MCP never returns job data.
 
+For values that are in the job data all the same, name their keys (4.11 and later). They are then shown as `••••••`:
+
+<!-- snippet: sample_operations_security_masked_keys -->
+```csharp
+string[] secrets = ["*password*", "*secret*", "*token*", "*connectionstring*"];
+
+builder.Services.AddQuartzDashboard(options => options.MaskedJobDataKeys.AddRange(secrets));
+builder.Services.AddQuartzHttpApi(options => options.MaskedJobDataKeys.AddRange(secrets));
+```
+<!-- endSnippet -->
+
+`*` stands for any text and `?` for one character. Case is ignored. The list is empty by default, and the app does not start with a blank pattern in it. In a recorded input, the JSON properties whose names match are hidden.
+
+Whoever may change job data can read it. The dashboard is stricter, because its pages end up on shared screens:
+
+| Surface | Who gets the real value |
+|---|---|
+| Dashboard | Nobody. There is no button that reveals it |
+| HTTP API | Callers with `Administer`, unless the API is `ReadOnly` |
+| [Agent](../dashboard/agent.md) | The dashboard it connects to, if the agent accepts changes of job data from it |
+| MCP | Nobody. It returns the keys only |
+
+:::caution[Without operator roles, the HTTP API hides nothing]
+When `OperationAuthorizationPolicy` is not set, every caller counts as an administrator and gets the real values. Only a `ReadOnly` API hides them then.
+:::
+
+If you move `RescheduleJob`, `UpdateTriggerDetails` or another operation that writes job data to `Operate`, operators still get `••••••`. The HTTP API answers `400` to a change that has `••••••` as the value of such a key, so a program that reads a trigger and sends it back cannot overwrite the value.
+
+These are never hidden:
+
+- Exception messages, log lines and run summaries
+- The entries of a dictionary in the job data, unless the key of the dictionary itself matches
+- The scheduler context
+- Keys that match no pattern, and the keys of Quartz itself, which start with `QRTZ_`
+
 Leave `IncludeStackTraceInProblemDetails` off in production. It adds stack traces to the errors of the HTTP API.
 
 ## Next

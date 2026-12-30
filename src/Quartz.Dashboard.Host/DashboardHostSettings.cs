@@ -47,6 +47,12 @@ internal sealed class DashboardHostSettings
 
     public int? HistoryMaxEntriesPerScheduler { get; set; }
 
+    /// <summary>
+    /// The job data keys whose values are hidden, as patterns: from every visitor of the dashboard, and from every
+    /// caller of the host's HTTP API who may not change job data.
+    /// </summary>
+    public List<string> MaskedJobDataKeys { get; set; } = [];
+
     public Dictionary<string, TargetSettings> Targets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public AgentSettings Agents { get; set; } = new();

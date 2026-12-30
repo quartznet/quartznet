@@ -488,6 +488,31 @@ public class ExecutionDetailPageTest
     }
 
     /// <summary>
+    /// The input is shown with its masked properties hidden (#4321); Run again sends it as it was recorded.
+    /// </summary>
+    [Test]
+    public void AMaskedPropertyOfTheInputIsHiddenAndRunAgainSendsIt()
+    {
+        context.Options.MaskedJobDataKeys.Add("password");
+        const string input = "{\"user\":\"a\",\"password\":\"hunter2\"}";
+        GivenExecution(Entry() with { Succeeded = false, ExceptionMessage = "the mail server refused", Input = input });
+
+        IRenderedComponent<ExecutionDetail> page = Render("entry-1");
+
+        page.WaitForAssertion(() => page.Find("[data-testid=execution-input]").TextContent.Should().Be("{\"user\":\"a\",\"password\":\"••••••\"}"));
+        page.Markup.Should().NotContain("hunter2");
+
+        page.Find("[data-testid=execution-run-again]").Click();
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.TriggerJob(
+                TestData.SchedulerName,
+                A<JobKeyDto>._,
+                A<JobDataMap?>.That.Matches(data => data != null && data.GetString(SchedulerConstants.JobInput) == input),
+                A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly());
+    }
+
+    /// <summary>
     /// A failure with no recorded input says how to record one, and Run again says it carries none.
     /// </summary>
     [Test]

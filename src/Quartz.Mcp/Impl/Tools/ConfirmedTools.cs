@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Quartz.Extensibility;
 using Quartz.HttpApiContract;
+using Quartz.Util;
 
 namespace Quartz.Mcp.Impl.Tools;
 
@@ -194,7 +195,7 @@ internal static class Confirmations
     /// </summary>
     public static async ValueTask<(ITrigger Trigger, string State)> Read(ToolCall call, TriggerKey triggerKey, CancellationToken cancellationToken)
     {
-        ITrigger trigger = await SchedulerOperations.GetTrigger(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false)
+        ITrigger trigger = await SchedulerOperations.GetTrigger(call.Scheduler, triggerKey, JobDataMask.None, cancellationToken).ConfigureAwait(false)
                            ?? throw new McpToolException(McpErrorCodes.NotFound, $"Unknown trigger {triggerKey}");
         TriggerStateDto state = await SchedulerOperations.GetTriggerState(call.Scheduler, triggerKey, cancellationToken).ConfigureAwait(false);
         return (trigger, McpText.StateDigest(trigger, state.State));

@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Protocols;
@@ -13,6 +15,7 @@ using Microsoft.IdentityModel.Tokens;
 using Quartz.Dashboard.Host;
 using Quartz.HttpApiContract;
 using Quartz.Tests.AspNetCore.Support;
+using Quartz.Util;
 
 namespace Quartz.Tests.AspNetCore.DashboardHost;
 
@@ -69,6 +72,29 @@ public sealed class HostHttpApiTest
         (await jobs.Content.ReadAsStringAsync()).Should().Contain("nightly", "the window reads the attached store");
         paused.StatusCode.Should().Be(pause, "a viewer reads, an operator pauses: the dashboard's own roles");
         deleted.StatusCode.Should().Be(delete, "and only an administrator deletes");
+    }
+
+    /// <summary>
+    /// <c>MaskedJobDataKeys</c> is one list for the dashboard and the API, and the API gives a masked value to the
+    /// administrator's token alone (#4321).
+    /// </summary>
+    [TestCase(HostUnderTest.OperatorToken, JobDataMask.MaskedText)]
+    [TestCase(HostUnderTest.AdministratorToken, "hunter2")]
+    public async Task AMaskedValueIsGivenToTheAdministratorsTokenAlone(string token, string expected)
+    {
+        await using HostUnderTest host = HostUnderTest.WithTokens(Settings(new()
+        {
+            ["Quartz:Dashboard:MaskedJobDataKeys:0"] = "*password*",
+            ["Quartz:Dashboard:MaskedJobDataKeys:1"] = "*secret*",
+        }));
+        using HttpClient script = Script(host, token);
+
+        using JsonDocument job = JsonDocument.Parse(await script.GetStringAsync(Job + Target));
+
+        JsonElement data = job.RootElement.GetProperty("jobDataMap");
+        data.GetProperty("dbPassword").GetString().Should().Be(expected);
+        data.GetProperty("region").GetString().Should().Be("eu");
+        host.Services.GetRequiredService<IOptions<QuartzDashboardOptions>>().Value.MaskedJobDataKeys.Should().Equal("*password*", "*secret*");
     }
 
     [Test]

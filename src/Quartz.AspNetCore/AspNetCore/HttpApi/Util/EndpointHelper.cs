@@ -10,6 +10,7 @@ using Quartz.Configuration;
 using Quartz.HttpApiContract;
 using Quartz.Extensibility;
 using Quartz.Impl;
+using Quartz.Util;
 
 namespace Quartz.AspNetCore.HttpApi.Util;
 
@@ -17,6 +18,8 @@ internal sealed class EndpointHelper
 {
     private readonly IOptions<JsonOptions> jsonOptions;
     private readonly int maxPageSize;
+    private readonly QuartzHttpApiOptions options;
+    private readonly JobDataMask mask;
 
     /// <summary>
     /// Takes the application's HTTP JSON options, which <see cref="QuartzJsonOptionsSetup" /> has taught
@@ -28,8 +31,53 @@ internal sealed class EndpointHelper
     public EndpointHelper(IOptions<JsonOptions> jsonOptions, IOptions<QuartzHttpApiOptions> apiOptions)
     {
         this.jsonOptions = jsonOptions;
-        maxPageSize = apiOptions.Value.MaxPageSize;
-        IsJobTypeAllowed = apiOptions.Value.IsJobTypeAllowed;
+        options = apiOptions.Value;
+        maxPageSize = options.MaxPageSize;
+        IsJobTypeAllowed = options.IsJobTypeAllowed;
+        mask = JobDataMask.Create(options.MaskedJobDataKeys);
+    }
+
+    /// <summary>
+    /// What <see cref="QuartzHttpApiOptions.MaskedJobDataKeys" /> hides from the caller of a read that answers job
+    /// data: nothing from one who may change job data on that scheduler, which needs
+    /// <see cref="SchedulerAccess.Administer" /> and an API that is not read-only (#4321).
+    /// </summary>
+    /// <remarks>
+    /// The policy is asked only when there is something to hide. It is asked with the read's own route, whose level no
+    /// <see cref="SchedulerRoles.Operations" /> entry can move, and a no is no refusal: the read is served, so nothing
+    /// is audited or logged.
+    /// </remarks>
+    public async ValueTask<JobDataMask> MaskFor(HttpContext context, string schedulerName, WireRoute route, CancellationToken cancellationToken)
+    {
+        if (mask.IsEmpty || options.ReadOnly)
+        {
+            return mask;
+        }
+
+        bool administers = await OperationAuthorization.IsAllowed(
+            context,
+            options.OperationAuthorizationPolicy,
+            TargetedRequest.Key(context, schedulerName),
+            route,
+            SchedulerAccess.Administer,
+            cancellationToken).ConfigureAwait(false);
+
+        return administers ? JobDataMask.None : mask;
+    }
+
+    /// <summary>
+    /// Refuses job data that has the mask for a value, before it is stored in the value's place. A caller given the
+    /// mask can reach a write when <see cref="SchedulerRoles.Operations" /> lets one through below
+    /// <see cref="SchedulerAccess.Administer" />, and anybody can copy a masked answer (#4321).
+    /// </summary>
+    /// <exception cref="BadHttpRequestException">The job data has a masked value.</exception>
+    public void AssertHoldsNoMask(JobDataMap? jobData)
+    {
+        if (mask.FindMaskedText(jobData) is { } key)
+        {
+            throw new BadHttpRequestException(
+                $"Request validation failed: the job data under '{key}' has {JobDataMask.MaskedText}, which stands for a value that was hidden. Send the value itself");
+        }
     }
 
     /// <summary>

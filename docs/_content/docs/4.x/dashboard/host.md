@@ -142,6 +142,7 @@ Set the top-level setting `AllowedHosts` to the names the dashboard is reached b
 |---|---|---|
 | `DashboardPath` | `/quartz` | The address |
 | `ReadOnly` | `false` | Nobody can change anything |
+| `MaskedJobDataKeys:<n>` | none | Job data keys whose values are hidden, as `*password*` (4.11 and later). The dashboard shows them to nobody. The HTTP API gives them to administrators, unless it is read-only. See [Keep secrets out of job data](../operations/security.md#keep-secrets-out-of-job-data) |
 | `DataProtection:KeysPath` | none | A folder for keys. Mount a volume there, so that sign-ins and MCP confirmations survive a restart |
 | `ClusterDetectionInterval` | 1 minute | How often to [merge targets of one cluster](remote.md#nodes-of-a-cluster). Zero turns it off |
 | `HistoryRetention`, `HistoryMaxEntriesPerScheduler` | 24 hours, 2000 | Bounds of the history in memory. For databases, see [How far back the history goes](database.md#how-far-back-the-history-goes) |
