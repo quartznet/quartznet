@@ -59,9 +59,16 @@ visitor's ends by being disposed.
 - **What a page does on its own waits while the browser is gone.** `AutoRefresh` skips its ticks, and a page with a
   stream asks `StillAdmitted` before it shows an event.
 
-The application's layout has neither the scheduler picker nor the toast host of `DashboardLayout`, so **the gate does
-their work, not the pages**:
+The application's layout has neither the scheduler picker nor the toast host of `DashboardLayout`, nor its
+`.qz-dashboard` element, so **the gate does their work, not the pages**:
 
+- **It draws `.qz-dashboard.qz-embedded` around all it draws**, in the visitor's theme: the stylesheet's tokens are set
+  there and nowhere else. `.qz-embedded` takes back the height of the window. Inside a `.qz-dashboard` that the
+  application draws itself it sets only the one column that keeps a wide listing in its card, so any other rule for the
+  element itself takes `:where(:not(.qz-dashboard *))`.
+- **It carries the display preferences from the prerender into the circuit**, which may have no request to read the
+  cookies from. A circuit that starts on a page of the application has no such prerender: without a WebSocket its
+  dashboard pages take the system's theme and the server's time zone.
 - **It selects the default scheduler** of those the visitor may see, when nothing is selected. An answer for a visitor who
   has changed, or for a gate that is disposed, is dropped. Until a page is drawn for this visitor, it raises no
   `OnSchedulerChanged`: what listens then is the page of the visitor before.
@@ -153,6 +160,9 @@ control or cut:
 The dashboard is an operator's desktop tool. A change is checked at 1440, 1280, 1024 and 768 px wide, in
 both themes. **Phone widths are not a target**: the stylesheet's phone rules keep a page usable there, and
 nothing is designed, measured or reported for them.
+
+**A listing's steps follow its own width**, with a container query, not the window's: an application's sidebar leaves a
+page about 410 px of a 768 px window. Check there that names can be read, not only that nothing overflows.
 
 ## What holds it
 

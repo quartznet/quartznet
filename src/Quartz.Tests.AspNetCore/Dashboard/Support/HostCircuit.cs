@@ -86,7 +86,7 @@ internal sealed class HostCircuit : IAsyncDisposable
     private readonly AsyncServiceScope circuit;
     private readonly BunitContext browser = new();
 
-    private HostCircuit(WebApplication app, IQuartzApiClient api, FakeSchedulerEventSource events, string? shown)
+    private HostCircuit(WebApplication app, IQuartzApiClient api, FakeSchedulerEventSource events, string? shown, DisplayPreferences? painted)
     {
         this.app = app;
         Api = api;
@@ -94,7 +94,7 @@ internal sealed class HostCircuit : IAsyncDisposable
         circuit = app.Services.CreateAsyncScope();
 
         browser.JSInterop.Mode = JSRuntimeMode.Loose;
-        BunitPersistentComponentState persisted = browser.AddBunitPersistentComponentState();
+        Persisted = browser.AddBunitPersistentComponentState();
         browser.Services.AddFallbackServiceProvider(circuit.ServiceProvider);
         browser.Services.AddSingleton(circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>());
 
@@ -110,7 +110,12 @@ internal sealed class HostCircuit : IAsyncDisposable
 
         if (shown is not null)
         {
-            persisted.Persist(DashboardLayout.SchedulerStateKey, shown);
+            Persisted.Persist(DashboardLayout.SchedulerStateKey, shown);
+        }
+
+        if (painted is not null)
+        {
+            Persisted.Persist(DashboardPage.DisplayPreferencesStateKey, painted);
         }
     }
 
@@ -132,6 +137,9 @@ internal sealed class HostCircuit : IAsyncDisposable
 
     /// <summary>What the pages ask of the browser.</summary>
     public BunitJSInterop Script => browser.JSInterop;
+
+    /// <summary>What a prerender hands on to its circuit.</summary>
+    public BunitPersistentComponentState Persisted { get; }
 
     /// <summary>What the router shows.</summary>
     public IRenderedComponent<ContainerFragment> Page { get; private set; } = null!;
@@ -176,6 +184,7 @@ internal sealed class HostCircuit : IAsyncDisposable
     /// </param>
     /// <param name="listing">The schedulers each read lists: <see cref="Scheduler" />, unless this says otherwise.</param>
     /// <param name="shown">The scheduler the dashboard's own document was about.</param>
+    /// <param name="painted">The display preferences the application's prerender drew a page of the dashboard with.</param>
     /// <param name="configure">Configures the dashboard further.</param>
     /// <param name="services">Registers what the application has besides.</param>
     public static async Task<HostCircuit> Open(
@@ -189,6 +198,7 @@ internal sealed class HostCircuit : IAsyncDisposable
         ClaimsPrincipal? sentTo = null,
         Func<Task<string[]>>? listing = null,
         string? shown = null,
+        DisplayPreferences? painted = null,
         Action<QuartzDashboardOptions>? configure = null,
         Action<IServiceCollection>? services = null)
     {
@@ -254,7 +264,7 @@ internal sealed class HostCircuit : IAsyncDisposable
 
         await app.StartAsync();
 
-        HostCircuit circuit = new(app, api, events, shown);
+        HostCircuit circuit = new(app, api, events, shown, painted);
         circuit.SetVisitor(visitor);
         circuit.Navigate(startsAt);
 

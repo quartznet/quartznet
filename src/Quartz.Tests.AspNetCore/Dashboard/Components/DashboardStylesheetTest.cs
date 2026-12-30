@@ -27,6 +27,12 @@ namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 /// </summary>
 public class DashboardStylesheetTest
 {
+    /// <summary>A dashboard that is in no other one: the only one that sets anything.</summary>
+    private const string OutermostDashboard = ".qz-dashboard:where(:not(.qz-dashboard *))";
+
+    /// <summary>A page in an application's own layout, unless the application draws a dashboard's element around it.</summary>
+    private const string OutermostEmbedded = ".qz-embedded:where(:not(.qz-dashboard *))";
+
     /// <summary>Every colour a page sets text in, which each background it sits on has to carry at 4.5:1.</summary>
     private static readonly string[] TextTokens =
     [
@@ -151,8 +157,8 @@ public class DashboardStylesheetTest
 
     /// <summary>
     /// The stylesheet styles nothing outside the dashboard but one rule: the host's body loses the browser's 8 px margin
-    /// while a dashboard page is its child, else the window scrolls 16 px past the dashboard that fills it. At no
-    /// specificity, so a host's own rule for its body wins.
+    /// while a dashboard that fills the window is its child, else the window scrolls 16 px past it. A page in the host's
+    /// own layout fills no window. At no specificity, so a host's own rule for its body wins.
     /// </summary>
     [Test]
     public void TheOnlyRuleOutsideTheDashboardZeroesTheBodyMarginUnderIt()
@@ -165,7 +171,7 @@ public class DashboardStylesheetTest
             .Select(static rule => rule.Selector + " {" + Regex.Replace(rule.Body.Trim(), @"\s+", " ") + "}")
             .ToList();
 
-        outside.Should().Equal([":where(body:has(> .qz-dashboard)) {margin: 0;}"],
+        outside.Should().Equal([":where(body:has(> .qz-dashboard:not(.qz-embedded))) {margin: 0;}"],
             "the host's document is the host's, but for the margin around a dashboard that fills the window");
     }
 
@@ -180,12 +186,87 @@ public class DashboardStylesheetTest
     [TestCase(".qz-table-scroll", "overflow-x: auto;")]
     [TestCase(".qz-triggers-listing", "overflow-x: auto;")]
     [TestCase(".qz-calendar-year-scroll", "overflow-x: auto;")]
-    [TestCase(".qz-dashboard", "overflow: hidden;")]
+    [TestCase(OutermostDashboard, "overflow: hidden;")]
     public void TheDashboardContainsWhatItPositions(string selector, string overflow)
     {
         Rules(Stylesheet(), selector).Should().Contain(body => body.Contains(overflow, StringComparison.Ordinal)
                 && body.Contains("position: relative;", StringComparison.Ordinal),
             $"{selector} clips or scrolls what is inside it, so it is the containing block of what it holds too");
+    }
+
+    /// <summary>
+    /// In an application's layout every page brings a <c>.qz-dashboard</c> of its own. One the application draws around the
+    /// pages has set the theme, the tokens and the size already, so the page's sets nothing of that inside it. It is told apart at
+    /// no specificity: an application's rule for <c>.qz-dashboard</c> wins as before.
+    /// </summary>
+    [Test]
+    public void ADashboardInsideAnotherSetsNothing()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        List<string> own = Regex.Matches(css, @"([^{}]+)\{[^{}]*\}")
+            .SelectMany(static rule => rule.Groups[1].Value.Split(',').Select(static selector => selector.Trim()))
+            .Where(static selector => Regex.IsMatch(selector, @"^\.qz-(dashboard|embedded)(\[[^\]]*\]|:has\(.*?\))?(:where\(.*\))?$"))
+            .ToList();
+
+        own.Should().Equal(
+        [
+            OutermostDashboard,
+            OutermostDashboard,
+            ".qz-dashboard[data-theme=\"light\"]:where(:not(.qz-dashboard *))",
+            ".qz-dashboard[data-theme=\"dark\"]:where(:not(.qz-dashboard *))",
+            OutermostDashboard,
+            OutermostEmbedded,
+            ".qz-embedded",
+            ".qz-embedded:has(.qz-page-timeline):where(:not(.qz-dashboard *))"
+        ], "the four theme blocks, the root and what an application's layout changes of it; the bare one is the column");
+    }
+
+    /// <summary>
+    /// A page in an application's layout is as tall as it is, and the application scrolls it. Its one column has no minimum
+    /// width, so a wide listing scrolls in its card and takes nothing from the application's sidebar.
+    /// </summary>
+    [Test]
+    public void APageInAnApplicationsLayoutTakesTheRoomItIsGiven()
+    {
+        string css = Stylesheet();
+
+        Rules(css, OutermostEmbedded).Should().ContainSingle().Which.Should()
+            .Contain("height: auto;").And.Contain("overflow: visible;");
+        Rules(css, ".qz-embedded").Should().ContainSingle("an application that draws a dashboard's element itself has a sidebar too").Which.Should()
+            .Contain("display: grid;").And.Contain("grid-template-columns: minmax(0, 1fr);");
+        css.IndexOf("\n" + OutermostEmbedded, StringComparison.Ordinal).Should().BeGreaterThan(css.LastIndexOf("\n" + OutermostDashboard, StringComparison.Ordinal),
+            "the two are as specific, so the later one decides the height");
+    }
+
+    /// <summary>
+    /// Beside an application's sidebar a page is as narrow as a phone's. A name is what a row is read by, so it is not what
+    /// gives way: Agenda's title and the Timeline's triggers had one letter a line.
+    /// </summary>
+    [Test]
+    public void ANarrowPageKeepsItsTitleAndItsNamesWhole()
+    {
+        string css = Stylesheet();
+
+        Rules(css, ".qz-page-header-title").Should().ContainSingle().Which.Should().Contain("flex-wrap: wrap;",
+            "what stands beside the title goes under it first");
+        css.Should().MatchRegex(@"@container timeline \(max-width: 36rem\) \{\s*\.qz-timeline-columns \{\s*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);[^@]*\.qz-timeline-field-name \{\s*grid-column: 1 / -1;",
+            "a trigger's name has a line of its own over its five fields");
+    }
+
+    /// <summary>
+    /// The sticky bars and headers stand above what scrolls under them, and in an application's layout stood above its own
+    /// sticky header as well.
+    /// </summary>
+    [Test]
+    public void WhatStacksItsOwnPartsKeepsThemToItself()
+    {
+        string css = Regex.Replace(Stylesheet(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+
+        css.Should().MatchRegex(@"\.qz-agenda,\s*\.qz-timeline,\s*\.qz-items-scroll \{\s*isolation: isolate;\s*\}");
+        Regex.Matches(css, @"([^{}]+)\{[^{}]*position: sticky;[^{}]*\}").Select(static rule => rule.Groups[1].Value.Trim())
+            .Should().Equal([".qz-items-scroll > .qz-items-table thead th", ".qz-agenda-selection-bar", ".qz-timeline-sticky"],
+                "each of them is in one of the three above; a new one needs one too");
     }
 
     /// <summary>

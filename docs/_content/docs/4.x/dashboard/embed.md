@@ -10,7 +10,7 @@ There are two ways to make the dashboard part of an app that already has pages:
 | Choose it | Almost always | When it must have your app's menu and header |
 | Works with | Any ASP.NET Core app | Blazor Server apps |
 | Address | Any path | `/quartz` only |
-| Look | The dashboard's own | Your layout, without the dashboard's styles |
+| Look | The dashboard's own | The dashboard's pages in your layout |
 
 ## Beside your pages
 
@@ -76,12 +76,21 @@ Then tell your router about the pages:
 
 Without this, a page appears for a moment and is then replaced by *not found*.
 
+Last, link the dashboard's stylesheet in the `<head>` of your app (4.11 and later):
+
+```razor title="App.razor"
+<link rel="stylesheet" href="_content/Quartz.Dashboard/css/quartz-dashboard.css" />
+```
+
+Without this, the pages have no styles. It changes nothing on your own pages.
+
 What is different here:
 
 - **The path is fixed.** Another `DashboardPath` stops the app at startup.
 - **The sidebar, header and link back are not drawn.** Link to the [pages](pages.md) from your own menu.
 - **There is no scheduler picker.** The dashboard selects a scheduler the visitor may see, normally the first one (4.11 and later). Choose another one on the Schedulers page. It holds until the page is reloaded.
 - **The result of an action shows as a short message** (4.11 and later).
+- **The pages are light or dark as the visitor's browser asks**, not as your app's theme is.
 - **The connection and static files are your app's.** Its authorization applies to them, not that of the dashboard. The pages [check the dashboard's policy](#who-may-open-the-pages) themselves.
 - **There is no *not authorized* page** for a scheduler a visitor may not see. The dashboard still refuses to read or change it. Do not link visitors to such a scheduler.
 

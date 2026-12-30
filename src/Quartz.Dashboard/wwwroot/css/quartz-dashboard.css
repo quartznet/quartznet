@@ -11,9 +11,14 @@
 
 /* The tokens live on .qz-dashboard, not :root, so a host that embeds the dashboard in a Blazor app of its own
    keeps its document untouched. Four blocks carry the theme colours: light by default, dark by preference, and
-   the two explicit choices of the header's Theme select, which win over the preference either way. */
+   the two explicit choices of the header's Theme select, which win over the preference either way.
 
-.qz-dashboard {
+   Only the outermost .qz-dashboard sets a theme and a size. In an application's own layout each page brings one
+   (.qz-embedded), and an application that draws one around the pages itself keeps the theme, the tokens and the size it
+   gave that one.
+   :where() adds no specificity, so an application's own rule for .qz-dashboard still wins. */
+
+.qz-dashboard:where(:not(.qz-dashboard *)) {
     /* --- Spacing (4 px steps) --- */
     --qz-space-2xs: 2px;
     --qz-space-xs: 4px;
@@ -143,7 +148,7 @@
 
 /* --- Dark mode --- */
 @media (prefers-color-scheme: dark) {
-    .qz-dashboard {
+    .qz-dashboard:where(:not(.qz-dashboard *)) {
         color-scheme: dark;
 
         /* --- A graphite dark theme of its own, not the light one inverted: surfaces lighter as they rise (page, card,
@@ -215,7 +220,7 @@
 }
 
 /* Explicit theme override */
-.qz-dashboard[data-theme="light"] {
+.qz-dashboard[data-theme="light"]:where(:not(.qz-dashboard *)) {
     color-scheme: light;
 
     /* --- Colours: a cool neutral grey, one blue for action and focus, and status colours kept for state. Every
@@ -292,7 +297,7 @@
     --qz-backdrop: rgba(16, 24, 40, 0.45);
 }
 
-.qz-dashboard[data-theme="dark"] {
+.qz-dashboard[data-theme="dark"]:where(:not(.qz-dashboard *)) {
     color-scheme: dark;
 
     /* --- A graphite dark theme of its own, not the light one inverted: surfaces lighter as they rise (page, card,
@@ -366,7 +371,7 @@
    2. ROOT & LAYOUT
    ========================================================================== */
 
-.qz-dashboard {
+.qz-dashboard:where(:not(.qz-dashboard *)) {
     /* The containing block of whatever is positioned outside the scrollers below, so nothing the dashboard positions
        reaches the document of a host that embeds it. Not the only one: see .qz-content. */
     position: relative;
@@ -383,6 +388,32 @@
     overflow: hidden;
 }
 
+/* A page in an application's own layout: a panel as tall as the page, which scrolls with the application's document or
+   panel. It keeps the dashboard's background, which every text colour is measured on, and .qz-content's inset. */
+.qz-embedded:where(:not(.qz-dashboard *)) {
+    height: auto;
+    overflow: visible;
+    padding: var(--qz-space-lg);
+    border-radius: var(--qz-radius-lg);
+}
+
+/* The one column of minmax(0, 1fr) keeps a wide listing's width out of the panel's own minimum, as .qz-main's min-width
+   does: the listing scrolls in its card, where it took width from the application's sidebar and scrolled the window.
+   That holds inside an application's own .qz-dashboard too. */
+.qz-embedded {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* What has a sticky bar or header of its own keeps the order of its parts to itself: in an application's layout those
+   bars were drawn over the application's sticky header. Not the whole page: some hold a dialog, which covers that
+   header. */
+.qz-agenda,
+.qz-timeline,
+.qz-items-scroll {
+    isolation: isolate;
+}
+
 .qz-dashboard *,
 .qz-dashboard *::before,
 .qz-dashboard *::after {
@@ -390,10 +421,10 @@
 }
 
 /* The one rule outside .qz-dashboard. The dashboard fills the window and scrolls inside itself, so a browser's own 8 px
-   body margin framed it and made the window scroll 16 px: in the dashboard's own document, and in a host that maps the
-   dashboard into a Blazor app of its own (MapQuartzDashboard with a host app) without a CSS reset. It applies only while
-   a dashboard page is the body's child, and :where() keeps it at no specificity, so any rule of the host's wins. */
-:where(body:has(> .qz-dashboard)) {
+   body margin framed it and made the window scroll 16 px. It applies only while such a dashboard is the body's child: a
+   page in an application's own layout fills no window, and its margins are the application's. :where() keeps it at no
+   specificity, so any rule of the host's wins. */
+:where(body:has(> .qz-dashboard:not(.qz-embedded))) {
     margin: 0;
 }
 
@@ -1051,12 +1082,14 @@
     grid-column: 1;
     grid-row: 1;
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--qz-space-sm);
+    gap: var(--qz-space-2xs) var(--qz-space-sm);
     min-width: 0;
 }
 
-/* A heading inside the row kept the browser's own margins, 21 px above and below. */
+/* What stands beside the title goes under it where the two do not fit on a line, before the title breaks.
+   A heading inside the row kept the browser's own margins, 21 px above and below. */
 .qz-page-header-title > h1 {
     margin: 0;
     overflow-wrap: anywhere;
@@ -1210,7 +1243,8 @@
 }
 
 /* Sticky axis uses top: 0; the former 8px inset is on .qz-page-timeline. */
-.qz-content:has(.qz-page-timeline) {
+.qz-content:has(.qz-page-timeline),
+.qz-embedded:has(.qz-page-timeline):where(:not(.qz-dashboard *)) {
     padding-top: 0;
 }
 
@@ -2821,8 +2855,14 @@
     white-space: nowrap;
 }
 
-/* Below 1280px the two times give the key their width back and take a third line. */
-@media (max-width: 1279px) {
+/* The steps follow the listing's own width, not the window's: beside an open sidebar, the dashboard's or an
+   application's, the listing is far narrower than its window, and the key was left with a few pixels or none. */
+.qz-jobs-listing {
+    container: qz-jobs-listing / inline-size;
+}
+
+/* The two times give the key their width back and take a third line. */
+@container qz-jobs-listing (max-width: 982px) {
     .qz-jobs-table th.qz-col-run,
     .qz-jobs-table td.qz-col-run {
         width: 168px;
@@ -2834,21 +2874,12 @@
     }
 }
 
-/* With the sidebar a rail, the fixed columns take 660px, and the key would get what is left, which on a phone is
-   nothing. The key keeps 212px and the table scrolls inside its card, in .qz-table-scroll, rather than take the
-   content panel sideways with it. */
-@media (max-width: 1024px) {
+/* The fixed columns take 660px, which leaves the key less than 212px here. Last success and Succeeds within give way,
+   which the job's own page shows: the fixed columns then take 456px. The key keeps 180px, and where even that does
+   not fit, the table scrolls inside its card, in .qz-table-scroll, rather than take the content panel sideways. */
+@container qz-jobs-listing (max-width: 871px) {
     .qz-jobs-table {
-        min-width: 872px;
-    }
-}
-
-/* From a 768px window until the 872px table fits its card, Last success and Succeeds within give way, which the
-   job's own page shows: the fixed columns then take 456px, the key about 200px, and the table fits its card with
-   nothing to scroll. Below 768px it scrolls in its card. The upper bound leaves room for a classic scrollbar. */
-@media (min-width: 768px) and (max-width: 939px) {
-    .qz-jobs-table {
-        min-width: 0;
+        min-width: 636px;
     }
 
     .qz-jobs-table th.qz-col-last-success,
@@ -6598,7 +6629,27 @@ a.qz-timeline-chip:hover {
  */
 @container timeline (max-width: 36rem) {
     .qz-timeline-columns {
-        grid-template-columns: minmax(3.5rem, 0.95fr) repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    /* The trigger's name takes a line of its own over its five fields: a sixth column left it one letter wide. */
+    .qz-timeline-columns > .qz-timeline-field-name {
+        grid-column: 1 / -1;
+        justify-content: flex-start;
+        margin-left: 0;
+        padding-left: var(--qz-space-lg);
+    }
+
+    .qz-timeline-columns > .qz-timeline-field-name + * {
+        margin-left: 0;
+    }
+
+    .qz-timeline-column-head > :first-child {
+        display: none;
+    }
+
+    .qz-timeline-column-head > :nth-child(2) {
+        margin-left: 0;
     }
 
     .qz-timeline-columns > * {
