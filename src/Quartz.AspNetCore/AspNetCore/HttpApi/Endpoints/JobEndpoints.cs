@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Quartz.AspNetCore.HttpApi.Util;
 using Quartz.HttpApiContract;
 using Quartz.Extensibility;
+using Quartz.Util;
 
 namespace Quartz.AspNetCore.HttpApi.Endpoints;
 
@@ -149,7 +150,11 @@ internal static class JobEndpoints
     {
         EndpointHelper.AssertKeysToFetch(request);
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.FetchJobs(scheduler, request, cancellationToken));
+            async scheduler =>
+            {
+                JobDataMask mask = await endpointHelper.MaskFor(httpContext, schedulerName, SchedulerRoutes.FetchJobs, cancellationToken).ConfigureAwait(false);
+                return await SchedulerOperations.FetchJobs(scheduler, request, mask, cancellationToken).ConfigureAwait(false);
+            });
     }
 
     [ProducesResponseType(typeof(JobDetailDto), StatusCodes.Status200OK)]
@@ -166,7 +171,8 @@ internal static class JobEndpoints
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository, async scheduler =>
         {
             JobKey jobKey = new(jobName, jobGroup);
-            return await SchedulerOperations.GetJobDetails(scheduler, jobKey, cancellationToken).ConfigureAwait(false)
+            JobDataMask mask = await endpointHelper.MaskFor(httpContext, schedulerName, SchedulerRoutes.GetJobDetails, cancellationToken).ConfigureAwait(false);
+            return await SchedulerOperations.GetJobDetails(scheduler, jobKey, mask, cancellationToken).ConfigureAwait(false)
                    ?? throw NotFoundException.ForJob(jobKey);
         });
     }
@@ -198,7 +204,11 @@ internal static class JobEndpoints
         CancellationToken cancellationToken = default)
     {
         return endpointHelper.ExecuteWithJsonResponse(schedulerName, target, httpContext, schedulerRepository,
-            scheduler => SchedulerOperations.GetJobTriggers(scheduler, new JobKey(jobName, jobGroup), cancellationToken));
+            async scheduler =>
+            {
+                JobDataMask mask = await endpointHelper.MaskFor(httpContext, schedulerName, SchedulerRoutes.GetJobTriggers, cancellationToken).ConfigureAwait(false);
+                return await SchedulerOperations.GetJobTriggers(scheduler, new JobKey(jobName, jobGroup), mask, cancellationToken).ConfigureAwait(false);
+            });
     }
 
     [ProducesResponseType(typeof(PagedResultDto<FireInstanceDto>), StatusCodes.Status200OK)]

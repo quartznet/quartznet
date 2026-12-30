@@ -178,6 +178,17 @@ public class SchedulerRoutesTest
         SchedulerRoutes.Match(method, path).Should().BeNull($"{method} {path} is no route of the table");
     }
 
+    /// <summary>
+    /// Who gets the mask can never write it back: every request that carries job data needs the level that reads the
+    /// real value (#4321).
+    /// </summary>
+    [Test]
+    public void EveryRouteThatWritesJobDataIsAnAdministrators()
+    {
+        SchedulerRoutes.JobDataWriters.Should().OnlyContain(route =>
+            route.Mutates && SchedulerRoutes.RequiredAccess(route, true) == SchedulerAccess.Administer);
+    }
+
     [Test]
     public void ARouteNeedsANameAMethodAndATemplate()
     {

@@ -185,6 +185,14 @@ internal static class SchedulerRoutes
     /// </summary>
     public static readonly ReadOnlyCollection<WireRoute> All = routes.AsReadOnly();
 
+    /// <summary>
+    /// The routes whose request can carry job data. Each needs <see cref="SchedulerAccess.Administer" />,
+    /// <see cref="TriggerJob" /> when it does carry some, which is why whoever may administer reads the values a
+    /// <c>MaskedJobDataKeys</c> hides from the rest (#4321).
+    /// </summary>
+    public static readonly ReadOnlyCollection<WireRoute> JobDataWriters =
+        new([AddJob, TriggerJob, ScheduleJob, ScheduleJobs, RescheduleJob, UpdateTriggerDetails]);
+
     private static readonly Dictionary<string, WireRoute> byName = routes.ToDictionary(route => route.Name, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

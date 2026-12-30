@@ -209,6 +209,36 @@ public sealed class QuartzHttpApiOptions
     public Func<string, bool>? IsJobTypeAllowed { get; set; }
 
     /// <summary>
+    /// The job data keys whose values only a caller who may change job data is given, as patterns: <c>*</c> stands
+    /// for any text, <c>?</c> for one character, and case is ignored. Empty by default, which gives every caller
+    /// every value. Added in 4.11.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>*password*</c> hides <c>DbPassword</c>; <c>password</c> hides that key alone, and <c>*</c> hides them all.
+    /// The answer has <c>••••••</c> in the value's place, in a job, a trigger and a run's recorded input, where a
+    /// JSON property whose name matches is hidden.
+    /// </para>
+    /// <para>
+    /// A caller gets the value when <see cref="OperationAuthorizationPolicy" /> allows them
+    /// <see cref="SchedulerAccess.Administer" /> on the scheduler and <see cref="ReadOnly" /> is off. Without that
+    /// policy every caller counts as an administrator, so the setting then hides values only from a read-only API.
+    /// The policy is asked with the read's own <see cref="SchedulerResource.Operation" />, and a no is not a refusal:
+    /// the answer is served masked and nothing is logged.
+    /// </para>
+    /// <para>
+    /// It hides job data and nothing else: a value a job writes to its log, its summary or an exception message is
+    /// answered, and so is the scheduler context. The keys Quartz sets itself, which start with <c>QRTZ_</c>, are
+    /// always answered.
+    /// </para>
+    /// <para>
+    /// It says nothing about the dashboard, which has the same setting,
+    /// <c>QuartzDashboardOptions.MaskedJobDataKeys</c>.
+    /// </para>
+    /// </remarks>
+    public List<string> MaskedJobDataKeys { get; } = [];
+
+    /// <summary>
     /// How long <c>GET {ApiPath}/schedulers/{name}/events</c> may say nothing before it emits a
     /// <c>Heartbeat</c> frame. Fifteen seconds by default.
     /// </summary>
@@ -322,6 +352,11 @@ internal sealed class QuartzHttpApiOptionsValidator : IValidateOptions<QuartzHtt
             {
                 return ValidateOptionsResult.Fail($"{nameof(QuartzHttpApiOptions.AllowedOrigins)}: {problem}");
             }
+        }
+
+        if (!JobDataMask.AreValid(options.MaskedJobDataKeys))
+        {
+            return ValidateOptionsResult.Fail($"{nameof(QuartzHttpApiOptions.MaskedJobDataKeys)} has a blank pattern, which hides nothing");
         }
 
         // A policy name with no IAuthorizationService behind it is a security setting that silently does

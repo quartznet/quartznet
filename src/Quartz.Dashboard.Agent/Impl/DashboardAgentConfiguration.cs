@@ -107,6 +107,8 @@ internal sealed class DashboardAgentSettings
 
     public SchedulerAccess? MaxAccess { get; set; }
 
+    public List<string>? MaskedJobDataKeys { get; set; }
+
     public TimeSpan? HeartbeatInterval { get; set; }
 
     public int? MaxConcurrentOperations { get; set; }
@@ -123,5 +125,11 @@ internal sealed class DashboardAgentSettings
         options.HeartbeatInterval = HeartbeatInterval ?? options.HeartbeatInterval;
         options.MaxConcurrentOperations = MaxConcurrentOperations ?? options.MaxConcurrentOperations;
         options.MaxPageSize = MaxPageSize ?? options.MaxPageSize;
+
+        if (MaskedJobDataKeys is { } keys)
+        {
+            options.MaskedJobDataKeys.Clear();
+            options.MaskedJobDataKeys.AddRange(keys);
+        }
     }
 }

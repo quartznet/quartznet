@@ -6,15 +6,18 @@ using AwesomeAssertions.Execution;
 
 using FakeItEasy;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using Quartz.Extensibility;
 using Quartz.HttpApiContract;
 using Quartz.Serialization.SystemTextJson;
 using Quartz.Tests.AspNetCore.Support;
+using Quartz.Util;
 
 namespace Quartz.Tests.AspNetCore.HttpApi;
 
@@ -266,6 +269,215 @@ public sealed class OperationAuthorizationApiTest
         (await response.Content.ReadAsStringAsync()).Should().Contain(ForbiddenException.ReadOnlyDetail);
     }
 
+    private const string Secret = "hunter2";
+
+    private static readonly WireRoute[] JobDataReads =
+    [
+        SchedulerRoutes.GetJobDetails,
+        SchedulerRoutes.FetchJobs,
+        SchedulerRoutes.GetTrigger,
+        SchedulerRoutes.FetchTriggers,
+        SchedulerRoutes.GetJobTriggers,
+        SchedulerRoutes.GetExecution,
+    ];
+
+    /// <summary>
+    /// Who may write job data reads it, and nobody else does: each of the six reads that answer job data gives the
+    /// real value to an administrator of an API that is not read-only, and to every caller where no policy tells them
+    /// apart (#4321).
+    /// </summary>
+    [TestCase(RoleAuthenticationExtensions.OperatorRolesPolicy, RoleAuthenticationExtensions.Viewer, false, true)]
+    [TestCase(RoleAuthenticationExtensions.OperatorRolesPolicy, RoleAuthenticationExtensions.Operator, false, true)]
+    [TestCase(RoleAuthenticationExtensions.OperatorRolesPolicy, RoleAuthenticationExtensions.Administrator, false, false)]
+    [TestCase(RoleAuthenticationExtensions.OperatorRolesPolicy, RoleAuthenticationExtensions.Administrator, true, true)]
+    [TestCase(null, null, false, false)]
+    [TestCase(null, null, true, true)]
+    public async Task AMaskedValueIsGivenOnlyToWhoMayWriteIt(string? policy, string? role, bool readOnly, bool masked)
+    {
+        Start(policy, readOnly, maskedKeys: ["*password*"]);
+        (IJobDetail job, ITrigger trigger) = await HoldASecret();
+
+        using (new AssertionScope())
+        {
+            foreach (WireRoute route in JobDataReads)
+            {
+                Dictionary<string, string?> data = await ReadData(route, role);
+                data["dbPassword"].Should().Be(masked ? JobDataMask.MaskedText : Secret, "{0} answers it", route.Name);
+                data["region"].Should().Be("eu", "{0} answers a key that matches no pattern as it is", route.Name);
+            }
+        }
+
+        job.JobDataMap.GetString("dbPassword").Should().Be(Secret, "what the scheduler holds is copied, never masked");
+        trigger.JobDataMap.GetString("dbPassword").Should().Be(Secret, "what the scheduler holds is copied, never masked");
+        logs.WithEventId(RefusedEventId).Should().BeEmpty("a masked answer is an answer, not a refused operation");
+    }
+
+    /// <summary>
+    /// With nothing to mask the answer is what it was, and the policy is asked once per read, as before.
+    /// </summary>
+    [Test]
+    public async Task WithNoMaskedKeysThePolicyIsAskedNothingExtra()
+    {
+        RecordingAuthorizationHandler asked = new();
+        Start(RoleAuthenticationExtensions.OperatorRolesPolicy, recorder: asked);
+        await HoldASecret();
+
+        foreach (WireRoute route in JobDataReads)
+        {
+            asked.Resources.Clear();
+
+            (await ReadData(route, RoleAuthenticationExtensions.Viewer))["dbPassword"].Should().Be(Secret);
+
+            asked.Resources.Should().ContainSingle("{0} is asked about once, at its own level", route.Name)
+                .Which.Access.Should().Be(SchedulerAccess.View);
+        }
+    }
+
+    /// <summary>
+    /// The question for the mask is the read's own operation at Administer, which no override of an operation moves.
+    /// </summary>
+    [Test]
+    public async Task AnOverriddenOperationDoesNotUnmask()
+    {
+        RecordingAuthorizationHandler asked = new();
+        Start(
+            RoleAuthenticationExtensions.OperatorRolesPolicy,
+            configureRoles: roles => roles.Operations["RescheduleJob"] = SchedulerAccess.Operate,
+            maskedKeys: ["*password*"],
+            recorder: asked);
+        await HoldASecret();
+
+        (await ReadData(SchedulerRoutes.GetTrigger, RoleAuthenticationExtensions.Operator))["dbPassword"].Should().Be(JobDataMask.MaskedText);
+
+        asked.Resources.Should().BeEquivalentTo(
+        [
+            new SchedulerResource(TestData.SchedulerName) { Operation = "GetTrigger", Access = SchedulerAccess.View },
+            new SchedulerResource(TestData.SchedulerName) { Operation = "GetTrigger", Access = SchedulerAccess.Administer },
+        ]);
+    }
+
+    /// <summary>
+    /// A recorded input is one JSON text, in which only the property that matches is hidden.
+    /// </summary>
+    [Test]
+    public async Task ARecordedInputHidesOnlyThePropertyThatMatches()
+    {
+        Start(RoleAuthenticationExtensions.OperatorRolesPolicy, maskedKeys: ["password"]);
+        await HoldASecret(input: "{\"user\":\"a\",\"db\":{\"password\":\"x\"}}");
+
+        using JsonDocument body = JsonDocument.Parse(await ReadBody(SchedulerRoutes.GetExecution, RoleAuthenticationExtensions.Viewer));
+
+        body.RootElement.GetProperty("input").GetString().Should().Be("{\"user\":\"a\",\"db\":{\"password\":\"••••••\"}}");
+    }
+
+    /// <summary>
+    /// A blank pattern matches no key, so whoever wrote it believes a value is hidden that is not.
+    /// </summary>
+    [TestCase("")]
+    [TestCase("  ")]
+    public void ABlankPatternIsRefusedAtStartup(string pattern)
+    {
+        Action start = () => Start(policy: null, maskedKeys: ["*password*", pattern]);
+
+        start.Should().Throw<OptionsValidationException>().WithMessage("MaskedJobDataKeys has a blank pattern, which hides nothing");
+    }
+
+    /// <summary>
+    /// Has the scheduler answer a job and a trigger with a secret in their data, and its history a run with the same
+    /// in its input.
+    /// </summary>
+    private async Task<(IJobDetail Job, ITrigger Trigger)> HoldASecret(string? input = null)
+    {
+        IJobDetail job = JobBuilder.Create<DummyJob>().WithIdentity("nightly", "reports")
+            .UsingJobData("dbPassword", Secret).UsingJobData("region", "eu").Build();
+        ITrigger trigger = TriggerBuilder.Create().WithIdentity("nightly", "reports").ForJob(job)
+            .UsingJobData("dbPassword", Secret).UsingJobData("region", "eu").Build();
+
+        A.CallTo(() => scheduler.GetJobDetail(A<JobKey>._, A<CancellationToken>._)).Returns(job);
+        A.CallTo(() => scheduler.GetJobDetails(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._)).Returns([job]);
+        A.CallTo(() => scheduler.GetTrigger(A<TriggerKey>._, A<CancellationToken>._)).Returns(trigger);
+        A.CallTo(() => scheduler.GetTriggers(A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._)).Returns([trigger]);
+        A.CallTo(() => scheduler.QueryTriggers(A<TriggerQuery>._, A<CancellationToken>._)).Returns(new PagedResult<TriggerHeader>(
+            [
+                new TriggerHeader(trigger.Key, job.Key, Description: null, "SIMPLE", TriggerState.Normal,
+                    DateTimeOffset.UnixEpoch, EndTimeUtc: null, NextFireTimeUtc: null, PreviousFireTimeUtc: null, CalendarName: null,
+                    Priority: 5, ExecutionGroup: null, RetryPolicy: null, RetryAttempt: 0)
+            ],
+            HasMore: false,
+            TotalCount: null));
+
+        await application.Services.GetRequiredService<IExecutionHistoryStore>().AddExecution(new ExecutionHistoryEntry(
+            SchedulerName: TestData.SchedulerName,
+            SchedulerInstanceId: "node-a",
+            JobGroup: "reports",
+            JobName: "nightly",
+            TriggerGroup: "reports",
+            TriggerName: "nightly",
+            FiredAtUtc: TimeProvider.System.GetUtcNow(),
+            Duration: TimeSpan.FromMilliseconds(5),
+            Succeeded: true,
+            ExceptionMessage: null)
+        {
+            EntryId = "run-1",
+            Input = input ?? $$"""{"dbPassword":"{{Secret}}","region":"eu"}""",
+        });
+
+        return (job, trigger);
+    }
+
+    /// <summary>The job data <paramref name="route" /> answers: a map's entries, or a recorded input's properties.</summary>
+    private async Task<Dictionary<string, string?>> ReadData(WireRoute route, string? role)
+    {
+        using JsonDocument body = JsonDocument.Parse(await ReadBody(route, role));
+        JsonElement item = body.RootElement.ValueKind == JsonValueKind.Array ? body.RootElement.EnumerateArray().Single() : body.RootElement;
+
+        return route == SchedulerRoutes.GetExecution
+            ? JsonSerializer.Deserialize<Dictionary<string, string?>>(item.GetProperty("input").GetString()!)!
+            : item.GetProperty("jobDataMap").Deserialize<Dictionary<string, string?>>()!;
+    }
+
+    private async Task<string> ReadBody(WireRoute route, string? role)
+    {
+        string[] values = route.Parameters.Select(parameter => parameter switch
+        {
+            "schedulerName" => TestData.SchedulerName,
+            "entryId" => "run-1",
+            "jobGroup" or "triggerGroup" => "reports",
+            _ => "nightly",
+        }).ToArray();
+
+        using HttpRequestMessage request = new(new HttpMethod(route.Method), route.For(values).Path);
+        if (route.Method == "POST")
+        {
+            request.Content = new StringContent("""[{"name":"nightly","group":"reports"}]""", Encoding.UTF8, "application/json");
+        }
+
+        using HttpClient client = ClientFor(role);
+        using HttpResponseMessage response = await client.SendAsync(request);
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return body;
+    }
+
+    /// <summary>Records what every policy is asked, and decides nothing.</summary>
+    private sealed class RecordingAuthorizationHandler : IAuthorizationHandler
+    {
+        public List<SchedulerResource> Resources { get; } = [];
+
+        public Task HandleAsync(AuthorizationHandlerContext context)
+        {
+            if (context.Resource is SchedulerResource resource)
+            {
+                lock (Resources)
+                {
+                    Resources.Add(resource);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>
     /// The routes swept: every route of the table but the event stream, which answers a caller it lets
     /// through with a stream that does not end.
@@ -323,7 +535,12 @@ public sealed class OperationAuthorizationApiTest
         return client;
     }
 
-    private void Start(string? policy, bool readOnly = false, Action<SchedulerRoles>? configureRoles = null)
+    private void Start(
+        string? policy,
+        bool readOnly = false,
+        Action<SchedulerRoles>? configureRoles = null,
+        string[]? maskedKeys = null,
+        IAuthorizationHandler? recorder = null)
     {
         TestContentRoot.Apply();
 
@@ -336,10 +553,16 @@ public sealed class OperationAuthorizationApiTest
             builder.ConfigureServices(services =>
             {
                 services.AddRoleAuthorization(configureRoles);
+                if (recorder is not null)
+                {
+                    services.AddSingleton(recorder);
+                }
+
                 services.AddQuartzHttpApi(options =>
                 {
                     options.OperationAuthorizationPolicy = policy;
                     options.ReadOnly = readOnly;
+                    options.MaskedJobDataKeys.AddRange(maskedKeys ?? []);
                 });
             });
         });

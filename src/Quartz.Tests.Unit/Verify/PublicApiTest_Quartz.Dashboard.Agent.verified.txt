@@ -15,6 +15,7 @@ namespace Quartz
         public System.TimeSpan HeartbeatInterval { get; set; }
         public System.Func<string, bool>? IsJobTypeAllowed { get; set; }
         public System.Func<string, bool>? IsOperationAllowed { get; set; }
+        public System.Collections.Generic.List<string> MaskedJobDataKeys { get; }
         public Quartz.SchedulerAccess MaxAccess { get; set; }
         public int MaxConcurrentOperations { get; set; }
         public int MaxPageSize { get; set; }
