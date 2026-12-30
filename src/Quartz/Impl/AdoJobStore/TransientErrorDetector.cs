@@ -178,6 +178,15 @@ internal static class TransientErrorDetector
     }
 
     /// <summary>
+    /// Whether <paramref name="exception" /> is SQL Server's error 10794, "not supported with memory optimized tables":
+    /// what a statement with an <c>UPDLOCK</c> or <c>ROWLOCK</c> hint on such a table ends with, however often it is run.
+    /// </summary>
+    internal static bool IsRefusedByMemoryOptimizedTable(Exception exception)
+    {
+        return HasErrorNumber(exception, static number => number == 10794);
+    }
+
+    /// <summary>
     /// Whether the exception carries an error whose number <paramref name="match" /> accepts, on an <c>Errors</c>
     /// collection whose items have a <c>Number</c>: SQL Server's <c>SqlException</c>, and Firebird's
     /// <c>FbException</c>, which spells its error codes the same way.

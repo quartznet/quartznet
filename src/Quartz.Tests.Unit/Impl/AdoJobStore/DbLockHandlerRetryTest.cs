@@ -94,6 +94,29 @@ public class DbLockHandlerRetryTest
     }
 
     /// <summary>
+    /// A memory-optimized <c>QRTZ_LOCKS</c> refuses the hints of the store's own SQL Server handler at every attempt, so
+    /// the first one ends it, and the error names the handler such tables need.
+    /// </summary>
+    [Test]
+    public async Task ASelectForUpdateLockHandlerNamesTheHandlerAMemoryOptimizedTableNeeds()
+    {
+        MemoryOptimizedTableException refusal = new();
+        FailingDbProvider provider = new(refusal);
+        SelectForUpdateLockHandler lockHandler = new(provider);
+        lockHandler.Initialize(Context(new FakeTimeProvider()));
+
+        using FakeConnection connection = new();
+        using ConnectionAndTransactionHolder holder = new(connection, transaction: null);
+
+        Func<Task> act = async () => await lockHandler.AcquireLock(Guid.NewGuid(), holder, SchedulerLock.TriggerAccess);
+
+        (await act.Should().ThrowAsync<LockException>())
+            .WithMessage("*'rowlock' is not supported*UseLockHandler<SqlServerMemoryOptimizedUpdateRowLockHandler>()*")
+            .Which.InnerException.Should().BeSameAs(refusal);
+        provider.CommandsExecuted.Should().Be(1, "the table refuses the statement however often it is run");
+    }
+
+    /// <summary>
     /// A backoff no timer will sit out is refused where it is configured. A lock handler has no options
     /// type and so no startup validator, and the flat <c>quartz.jobStore.lockHandler.retryPeriod</c> key
     /// writes this property by reflection — which the property binder turns into a
@@ -210,11 +233,31 @@ public class DbLockHandlerRetryTest
     }
 
     /// <summary>
+    /// Stands in for <c>Microsoft.Data.SqlClient.SqlException</c>, whose number is on the items of <c>Errors</c>.
+    /// </summary>
+    private sealed class MemoryOptimizedTableException : DbException
+    {
+        public MemoryOptimizedTableException() : base("The table option 'rowlock' is not supported with memory optimized tables.")
+        {
+        }
+
+        public List<SqlServerError> Errors { get; } = [new(10794)];
+    }
+
+    private sealed record SqlServerError(int Number);
+
+    /// <summary>
     /// A provider whose every statement fails, which is the case both retry loops exist for.
     /// </summary>
     private sealed class FailingDbProvider : IDbProvider
     {
+        private readonly Exception failure;
         private int commandsExecuted;
+
+        public FailingDbProvider(Exception? failure = null)
+        {
+            this.failure = failure ?? new InvalidOperationException("deadlock detected");
+        }
 
         public int CommandsExecuted => Volatile.Read(ref commandsExecuted);
 
@@ -222,7 +265,7 @@ public class DbLockHandlerRetryTest
 
         public DbMetadata Metadata { get; } = FakeDriver;
 
-        public DbCommand CreateCommand() => new FailingCommand(() => Interlocked.Increment(ref commandsExecuted));
+        public DbCommand CreateCommand() => new FailingCommand(() => Interlocked.Increment(ref commandsExecuted), failure);
 
         public DbConnection CreateConnection() => new FakeConnection();
 
@@ -234,8 +277,13 @@ public class DbLockHandlerRetryTest
     private sealed class FailingCommand : DbCommand
     {
         private readonly Action onExecute;
+        private readonly Exception failure;
 
-        public FailingCommand(Action onExecute) => this.onExecute = onExecute;
+        public FailingCommand(Action onExecute, Exception failure)
+        {
+            this.onExecute = onExecute;
+            this.failure = failure;
+        }
 
         [System.Diagnostics.CodeAnalysis.AllowNull]
         public override string CommandText { get; set; } = "";
@@ -261,13 +309,13 @@ public class DbLockHandlerRetryTest
         public override int ExecuteNonQuery()
         {
             onExecute();
-            throw new InvalidOperationException("deadlock detected");
+            throw failure;
         }
 
         public override object? ExecuteScalar()
         {
             onExecute();
-            throw new InvalidOperationException("deadlock detected");
+            throw failure;
         }
 
         public override void Prepare()
@@ -279,7 +327,7 @@ public class DbLockHandlerRetryTest
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
             onExecute();
-            throw new InvalidOperationException("deadlock detected");
+            throw failure;
         }
     }
 
