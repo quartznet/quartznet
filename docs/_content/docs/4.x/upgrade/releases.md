@@ -22,7 +22,7 @@ Code written for one 4.x release compiles on the next. The exceptions are a logg
 | [4.8](4.8.md) | None | History stores that cannot be built, dashboard agents that refuse operations |
 | [4.9](4.9.md) | **Required** | Status codes of the HTTP API behind a dashboard host |
 | [4.10](4.10.md) | With history only | Month names in cron expressions, jobs that report `Failed` |
-| [4.11](4.11.md) (not released yet) | None | Alerts on job timeouts, stores that are not clustered |
+| [4.11](4.11.md) | None | Alerts on job timeouts, stores that are not clustered |
 
 "With history only" means that your store calls `UseExecutionHistory()`.
 
