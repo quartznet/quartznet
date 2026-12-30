@@ -40,81 +40,43 @@ public sealed record JobExecutionStatisticsQuery
     /// </summary>
     public const int MaximumTake = 100;
 
-    /// <summary>
-    /// The scheduler whose runs to count. Required: a store keeps every scheduler's rows together.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.SchedulerName" />
     public required string SchedulerName { get; init; }
 
-    /// <summary>
-    /// The node whose runs to count, or <see langword="null" /> for every node's.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.SchedulerInstanceId" />
     public string? SchedulerInstanceId { get; init; }
 
-    /// <summary>
-    /// Counts only the runs whose job key matches this, or every job's when null.
-    /// </summary>
-    /// <remarks>
-    /// <inheritdoc cref="ExecutionHistoryQuery" path="/remarks" />
-    /// </remarks>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.JobContains" />
     public string? JobContains { get; init; }
 
-    /// <summary>
-    /// Counts only the runs whose trigger key matches this, or every trigger's when null.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.TriggerContains" />
     public string? TriggerContains { get; init; }
 
-    /// <summary>
-    /// Counts only the runs that failed for the last time (<see langword="true" />), or only the rest
-    /// (<see langword="false" />). <see langword="null" />, the default, counts them all.
-    /// </summary>
-    /// <remarks>
-    /// As <see cref="ExecutionHistoryQuery.FailedFinally" />.
-    /// </remarks>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.FailedFinally" />
     public bool? FailedFinally { get; init; }
 
-    /// <summary>
-    /// Counts only the runs of this job, matched exactly, or every job's when null.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.Job" />
     public JobKey? Job { get; init; }
 
-    /// <summary>
-    /// Counts only the runs this trigger fired, matched exactly, or every trigger's when null.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.Trigger" />
     public TriggerKey? Trigger { get; init; }
 
-    /// <summary>
-    /// Whether <see cref="Trigger" /> also counts the runs of the slots backfilled for it. Ignored when
-    /// <see cref="Trigger" /> is null.
-    /// </summary>
-    /// <remarks>
-    /// As <see cref="ExecutionHistoryQuery.IncludeBackfills" />.
-    /// </remarks>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.IncludeBackfills" />
     public bool IncludeBackfills { get; init; }
 
-    /// <summary>
-    /// Counts only the runs of this firing, matched exactly, or every firing's when null.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.FireInstanceId" />
     public string? FireInstanceId { get; init; }
 
-    /// <summary>
-    /// Counts only the runs of the jobs in this group, matched exactly, or every group's when null.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.JobGroup" />
     public string? JobGroup { get; init; }
 
-    /// <summary>
-    /// Counts only the runs that fired at or after this instant, or from the start of the history when null.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.FiredFrom" />
     public DateTimeOffset? FiredFrom { get; init; }
 
-    /// <summary>
-    /// Counts only the runs that fired before this instant, or up to now when null. Exclusive.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.FiredBefore" />
     public DateTimeOffset? FiredBefore { get; init; }
 
-    /// <summary>
-    /// Counts only the runs whose <see cref="ExecutionHistoryEntry.EffectiveResult" /> is one of these, or
-    /// every result when null. An empty set counts nothing.
-    /// </summary>
+    /// <inheritdoc cref="ExecutionStatisticsQuery.Results" />
     public IReadOnlyCollection<JobRunResult>? Results { get; init; }
 
     /// <summary>
