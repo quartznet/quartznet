@@ -483,8 +483,8 @@
     }
 
     /// <param name="keepListing">
-    /// Whether the fires on screen stay there until the new ones arrive: on a refresh and after an action, which read
-    /// the same window again, rather than after a change of window.
+    /// Whether the fires on screen, if there are any, stay there until the new ones arrive: on a refresh and after an
+    /// action, which read the same window again, rather than after a change of window.
     /// </param>
     private async Task LoadDataAsync(bool keepListing = false)
     {
@@ -498,7 +498,10 @@
         }
 
         int read = ++_reads;
-        _isLoading = _result is null || !keepListing;
+
+        // While a window just chosen is read, what is held are the fires of the one before
+        bool kept = keepListing && !_isLoading && _result is not null;
+        _isLoading = !kept;
         _error = null;
         _refusal = null;
         _unavailable = null;
@@ -553,7 +556,7 @@
             _result = null;
             _refusal = RefusalText(ex);
         }
-        catch (Exception ex) when (_result is not null && keepListing)
+        catch (Exception ex) when (kept)
         {
             _staleReason = ex.Message;
         }
