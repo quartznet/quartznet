@@ -75,6 +75,28 @@ partial class Build : FalloutBuild, ICompile, IPack
     /// </remarks>
     static readonly TimeSpan UnitTestHangTimeout = TimeSpan.FromMinutes(3);
 
+    /// <summary>
+    /// <see cref="UnitTestHangTimeout" /> for the integration tests.
+    /// </summary>
+    /// <remarks>
+    /// Longer, because the first test of a database waits for its container. The slowest leg takes about fourteen of its
+    /// twenty-five minutes, so eight more still leave time to upload the dump: the SQL Server legs that hung in December
+    /// 2026 were cancelled at the limit and named no test. On GitHub Actions only: a first run elsewhere can pull the
+    /// images of every database before a test ends.
+    /// </remarks>
+    static readonly TimeSpan IntegrationTestHangTimeout = TimeSpan.FromMinutes(8);
+
+    /// <summary>
+    /// The options that make a test that hangs name itself: HangDump kills a host in which no test has finished for
+    /// <paramref name="timeout" />, fails the run, and writes &lt;host&gt;_&lt;pid&gt;_hang.log listing the tests that
+    /// were in flight beside a mini dump of the host. Without them the run sits until the job's timeout cancels it, and a
+    /// cancelled job keeps no output at all. <see cref="ConfigureSteps" /> uploads the directory when a job fails.
+    /// </summary>
+    static string[] HangDump(TimeSpan timeout)
+    {
+        return ["--hangdump", "--hangdump-timeout", $"{(int) timeout.TotalMinutes}m", "--hangdump-type", "Mini"];
+    }
+
     // On GitHub Actions the ref itself is the authority: the host's RefName carries the tag name
     // for both lightweight and annotated tags, where GitRepository.Tags only ever sees lightweight
     // ones (it matches the ref's stored object id against the commit, and an annotated tag's ref
@@ -513,14 +535,9 @@ partial class Build : FalloutBuild, ICompile, IPack
 
             IReadOnlyList<Output> output = RunTests(testRuns, resultsDirectory, timeZone: UnitTestTimeZone, rollForward: UnitTestRuntime is not null, applicationArguments: run =>
             [
-                // A test that hangs has to name itself: HangDump kills a host in which no test has
-                // finished for UnitTestHangTimeout, fails the run, and writes <host>_<pid>_hang.log
-                // listing the tests that were in flight beside a mini dump of the host. Without it the
-                // run sits until the job's timeout cancels it, and a cancelled job keeps no output at
-                // all. A host that crashes leaves <host>_<pid>_crash.dmp instead, beside a
-                // *_crash.sequence.log whose last STARTED line is the test that was running.
-                // ConfigureSteps uploads the directory when a job fails.
-                "--hangdump", "--hangdump-timeout", $"{(int) UnitTestHangTimeout.TotalMinutes}m", "--hangdump-type", "Mini",
+                .. HangDump(UnitTestHangTimeout),
+                // A host that crashes leaves <host>_<pid>_crash.dmp, beside a *_crash.sequence.log whose
+                // last STARTED line is the test that was running.
                 "--crashdump", "--crashdump-type", "Mini",
                 // Opt-in, because instrumenting every assembly costs test time that only the Sonar
                 // analysis has a use for — the other workflows run the same target without it.
@@ -1288,7 +1305,11 @@ partial class Build : FalloutBuild, ICompile, IPack
             // The unit tests' results directory, and not cleaned: the build job runs UnitTest first and
             // uploads the directory when either fails. The filter is NUnit's, which reads the same
             // TestCategory expressions under Microsoft.Testing.Platform as it did under VSTest.
-            RunTests(testRuns, TestResultsDirectory, _ => ["--filter", filter]);
+            RunTests(testRuns, TestResultsDirectory, _ =>
+            [
+                "--filter", filter,
+                .. GitHubActions.Instance is not null ? HangDump(IntegrationTestHangTimeout) : [],
+            ]);
         });
 
     /// <summary>

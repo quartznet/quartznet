@@ -282,6 +282,12 @@
 
     private bool _isLoading = true;
     private bool _refreshing;
+
+    /// <summary>
+    /// How many reads have started. One that answers after a newer one started, for another window, group or scheduler,
+    /// is dropped, as the newer read writes the listing.
+    /// </summary>
+    private int _reads;
     private bool _loaded;
     private string? _error;
     private string? _refusal;
@@ -477,8 +483,8 @@
     }
 
     /// <param name="keepListing">
-    /// Whether the fires on screen stay there until the new ones arrive, as on a refresh: after an action, which
-    /// reads the same window again, rather than after a change of window.
+    /// Whether the fires on screen, if there are any, stay there until the new ones arrive: on a refresh and after an
+    /// action, which read the same window again, rather than after a change of window.
     /// </param>
     private async Task LoadDataAsync(bool keepListing = false)
     {
@@ -491,7 +497,11 @@
             return;
         }
 
-        _isLoading = _result is null || !(_refreshing || keepListing);
+        int read = ++_reads;
+
+        // While a window just chosen is read, what is held are the fires of the one before
+        bool kept = keepListing && !_isLoading && _result is not null;
+        _isLoading = !kept;
         _error = null;
         _refusal = null;
         _unavailable = null;
@@ -508,12 +518,18 @@
             CancellationToken cancellationToken = _cancellation.Token;
             await Authorization.LoadOperations(schedulerName, cancellationToken);
 
-            _result = await Api.QueryUpcomingFires(schedulerName, new DashboardUpcomingFiresQuery
+            UpcomingFiresDto result = await Api.QueryUpcomingFires(schedulerName, new DashboardUpcomingFiresQuery
             {
                 From = view.From,
                 To = view.To,
                 GroupContains = view.Group.Length == 0 ? null : view.Group
             }, cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
+
+            _result = result;
 
             // Fires gone from the window cannot stay selected.
             HashSet<FireRef> listed = [.. _result.Fires.Select(static fire => new FireRef(fire.Trigger, fire.FireTimeUtc))];
@@ -521,6 +537,10 @@
 
             _lastUpdatedAt = Clock.GetUtcNow();
             _staleReason = null;
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the listing, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -536,7 +556,7 @@
             _result = null;
             _refusal = RefusalText(ex);
         }
-        catch (Exception ex) when (_result is not null && (_refreshing || keepListing))
+        catch (Exception ex) when (kept)
         {
             _staleReason = ex.Message;
         }
@@ -547,7 +567,10 @@
         }
         finally
         {
-            _isLoading = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 
@@ -574,7 +597,7 @@
         _refreshing = true;
         try
         {
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         finally
         {

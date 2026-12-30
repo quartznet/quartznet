@@ -168,8 +168,9 @@ public class AdoJobStoreSmokeTest
             }
             else
             {
-                (await write.Should().ThrowAsync<SchedulerException>()).Which.ToString().Should().Contain("rowlock",
-                    "the handler an observer builds for itself locks with UPDLOCK,ROWLOCK, which a memory-optimized table refuses");
+                (await write.Should().ThrowAsync<SchedulerException>()).Which.ToString().Should().ContainAll(
+                    ["rowlock", "UseLockHandler<SqlServerMemoryOptimizedUpdateRowLockHandler>()"],
+                    "the handler an observer builds for itself locks with UPDLOCK,ROWLOCK, which a memory-optimized table refuses, and the error names the one to use");
             }
         }
         finally

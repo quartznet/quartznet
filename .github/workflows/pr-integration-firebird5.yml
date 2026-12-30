@@ -60,3 +60,11 @@ jobs:
         env:
           Database: firebird
           FirebirdImage: firebirdsql/firebird:5
+      - name: 'Publish: test results'
+        uses: actions/upload-artifact@v7
+        with:
+          if-no-files-found: ignore
+          name: test-results-${{ runner.os }}
+          path: artifacts/test-results
+          retention-days: 5
+        if: ${{ failure() }}

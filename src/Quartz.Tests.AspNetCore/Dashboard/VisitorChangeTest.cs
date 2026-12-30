@@ -164,7 +164,9 @@ public class VisitorChangeTest
         await circuit.SignInAs(Anonymous);
 
         circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Refusal).Should().ContainSingle());
-        circuit.Page.WaitForAssertion(() => circuit.Events.Open.Should().Be(0));
+
+        // The stream can end after the last render, and bUnit's waits look again only at a render, so this one waits by itself.
+        await Eventually.Until(() => circuit.Events.Open == 0);
     }
 
     /// <summary>What a page has read for one visitor is not carried over to another, whom the policy admits as well.</summary>

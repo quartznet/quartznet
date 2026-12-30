@@ -180,7 +180,7 @@ public partial class Build : IConfigureGitHubActions
 {
     /// <summary>
     /// Every job installs the .NET 10 runtime beside the SDK <c>global.json</c> names. Every job that runs
-    /// <see cref="UnitTest"/> keeps what the run left in <c>artifacts/test-results</c>
+    /// <see cref="UnitTest"/> or <see cref="IntegrationTest"/> keeps what the run left in <c>artifacts/test-results</c>
     /// when it fails: a TRX per test project, and from a hung host HangDump's <c>*_hang.log</c> naming
     /// the tests that were in flight beside a mini dump of it (<c>*_crash.dmp</c> and
     /// <c>*_crash.sequence.log</c> from one that crashed). Nothing is uploaded from a green job, and a
@@ -207,11 +207,11 @@ public partial class Build : IConfigureGitHubActions
         // The .NET 11 leg runs its unit tests from a step of its own, added below.
         bool runtimeLeg = pipeline.WorkflowName == "pr-tests-unit-net11";
 
-        bool runsUnitTests = runtimeLeg || pipeline.BuiltInSteps
+        bool keepsTestResults = runtimeLeg || pipeline.BuiltInSteps
             .OfType<GitHubActionsRunStep>()
-            .Any(step => step.InvokedTargets.Contains(nameof(UnitTest)));
+            .Any(step => step.InvokedTargets.Contains(nameof(UnitTest)) || step.InvokedTargets.Contains(nameof(IntegrationTest)));
 
-        if (!runsUnitTests)
+        if (!keepsTestResults)
         {
             return;
         }

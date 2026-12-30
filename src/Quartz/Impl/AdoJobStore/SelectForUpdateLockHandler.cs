@@ -211,6 +211,15 @@ public class SelectForUpdateLockHandler : DbLockHandler
                     initCause = sqle;
                 }
 
+                // Not contention either: the table refuses the hints of the statement, and always will
+                if (TransientErrorDetector.IsRefusedByMemoryOptimizedTable(sqle))
+                {
+                    Throw.LockException(
+                        "Failure obtaining db row lock: " + sqle.Message + " Tables that are memory-optimized need their own lock handler, on every node and every cluster observer: "
+                        + "UseLockHandler<" + nameof(SqlServerMemoryOptimizedUpdateRowLockHandler) + ">().",
+                        sqle);
+                }
+
                 // Nothing to retry inside a transaction the database has ended, as it does to a deadlock
                 // victim: SQL Server would run the retried statement outside any transaction. The store
                 // retries the whole operation on a fresh one; see UpdateRowLockHandler for the long form.
