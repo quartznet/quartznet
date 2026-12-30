@@ -46,8 +46,9 @@
                     <tr>
                         <td>
                             <input class="qz-input"
-                                   value="@_entries[index].Key"
-                                   @oninput="args => UpdateKey(index, args)" />
+                                   @bind:get="_entries[index].Key"
+                                   @bind:set="text => UpdateKey(index, text)"
+                                   @bind:event="oninput" />
                         </td>
                         <td>
                             <select class="qz-select"
@@ -61,8 +62,9 @@
                         </td>
                         <td>
                             <input class="qz-input"
-                                   value="@_entries[index].ValueText"
-                                   @oninput="args => UpdateValue(index, args)" />
+                                   @bind:get="_entries[index].ValueText"
+                                   @bind:set="text => UpdateValue(index, text)"
+                                   @bind:event="oninput" />
                         </td>
                         <td>
                             <button type="button"
@@ -164,9 +166,9 @@
         return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
-    private void UpdateKey(int index, ChangeEventArgs args)
+    private void UpdateKey(int index, string? text)
     {
-        _entries[index].Key = args.Value?.ToString() ?? string.Empty;
+        _entries[index].Key = text ?? string.Empty;
         ApplyToDataMap();
     }
 
@@ -176,9 +178,9 @@
         ApplyToDataMap();
     }
 
-    private void UpdateValue(int index, ChangeEventArgs args)
+    private void UpdateValue(int index, string? text)
     {
-        _entries[index].ValueText = args.Value?.ToString() ?? string.Empty;
+        _entries[index].ValueText = text ?? string.Empty;
         ApplyToDataMap();
     }
 
