@@ -470,12 +470,7 @@ public class SharedComponentsTest
             "a listing's group heading shares a row with the group's state and actions, and breaks the same way");
 
         // With the column no wider than the viewport, a fixed-layout table's key columns get what its fixed
-        // columns leave, which on a phone is nothing: below 1280px Jobs fixes 660px (last run 168, last success 108,
-        // Failing 112, Succeeds within 96, actions 176), and below 1440px History 604px.
-        NarrowMinWidth(css, 1024, ".qz-jobs-table").Should().BeGreaterThanOrEqualTo(660 + 212,
-            "the job's key and its Copy button keep their width and the table scrolls instead");
-        css.Should().MatchRegex(@"@media \(min-width: 768px\) and \(max-width: 939px\) \{\s*\.qz-jobs-table \{\s*min-width: 0;",
-            "from a 768px window the table fits its card rather than scrolling in it: Last success and Succeeds within give way there");
+        // columns leave, which on a phone is nothing: below 1440px History fixes 604px. JobsPageTest holds Jobs.
         NarrowMinWidth(css, 1439, ".qz-history-table").Should().BeGreaterThanOrEqualTo(604 + 2 * 184,
             "the job's and the trigger's keys keep 11.5rem each and the table scrolls instead; HistoryPageTest holds every step");
 

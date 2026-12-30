@@ -790,6 +790,30 @@ public class JobsPageTest
             .Contain("white-space: normal;", "the heading wraps between its words rather than running into the next column");
     }
 
+    /// <summary>
+    /// The table is laid out fixed, so the key gets what the other columns leave. The columns give way by the width of the
+    /// listing: by the window's, a listing beside an open sidebar, the dashboard's or an application's, had no names.
+    /// </summary>
+    [Test]
+    public void TheKeyKeepsItsWidthHoweverNarrowTheListingIs()
+    {
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 2));
+        string css = File.ReadAllText(HistoryPageTest.DashboardStylesheet());
+
+        context.Render<Jobs>().Find("table.qz-jobs-table").ParentElement!.ClassList.Should().Contain("qz-jobs-listing");
+        css.Should().MatchRegex(@"(?m)^\.qz-jobs-listing \{\s*container: qz-jobs-listing / inline-size;");
+        css.Should().NotMatchRegex(@"@media [^{]*\{\s*\.qz-jobs-table", "no step follows the window's width");
+
+        Match narrow = Regex.Match(css, @"@container qz-jobs-listing \(max-width: (\d+)px\) \{\s*\.qz-jobs-table \{\s*min-width: (\d+)px;");
+        narrow.Success.Should().BeTrue();
+        const int Fixed = 168 + 112 + 176; // last run, Failing and actions
+        int givesWay = int.Parse(narrow.Groups[1].Value, CultureInfo.InvariantCulture);
+        int minimum = int.Parse(narrow.Groups[2].Value, CultureInfo.InvariantCulture);
+        (givesWay + 1 - Fixed - 108 - 96).Should().BeGreaterThanOrEqualTo(212, "Last success and Succeeds within give way before the key does");
+        (minimum - Fixed).Should().BeGreaterThanOrEqualTo(180, "below that the table scrolls in its card instead");
+        minimum.Should().BeLessThanOrEqualTo(654 - 17, "in a 768px window of the dashboard it fits its card, beside a classic scrollbar");
+    }
+
     [Test]
     public void ASourceThatCannotSayLeavesTheWindowColumnOut()
     {

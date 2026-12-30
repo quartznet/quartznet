@@ -196,7 +196,7 @@ public class DashboardStylesheetTest
 
     /// <summary>
     /// In an application's layout every page brings a <c>.qz-dashboard</c> of its own. One the application draws around the
-    /// pages has set the theme, the tokens and the size already, so the page's sets nothing inside it. It is told apart at
+    /// pages has set the theme, the tokens and the size already, so the page's sets nothing of that inside it. It is told apart at
     /// no specificity: an application's rule for <c>.qz-dashboard</c> wins as before.
     /// </summary>
     [Test]
@@ -206,7 +206,7 @@ public class DashboardStylesheetTest
 
         List<string> own = Regex.Matches(css, @"([^{}]+)\{[^{}]*\}")
             .SelectMany(static rule => rule.Groups[1].Value.Split(',').Select(static selector => selector.Trim()))
-            .Where(static selector => Regex.IsMatch(selector, @"^\.qz-(dashboard|embedded)(\[[^\]]*\])?(:where\(.*\))?$"))
+            .Where(static selector => Regex.IsMatch(selector, @"^\.qz-(dashboard|embedded)(\[[^\]]*\]|:has\(.*?\))?(:where\(.*\))?$"))
             .ToList();
 
         own.Should().Equal(
@@ -216,8 +216,10 @@ public class DashboardStylesheetTest
             ".qz-dashboard[data-theme=\"light\"]:where(:not(.qz-dashboard *))",
             ".qz-dashboard[data-theme=\"dark\"]:where(:not(.qz-dashboard *))",
             OutermostDashboard,
-            OutermostEmbedded
-        ], "the four theme blocks, the root and what an application's layout changes of it");
+            OutermostEmbedded,
+            ".qz-embedded",
+            ".qz-embedded:has(.qz-page-timeline):where(:not(.qz-dashboard *))"
+        ], "the four theme blocks, the root and what an application's layout changes of it; the bare one is the column");
     }
 
     /// <summary>
@@ -230,10 +232,26 @@ public class DashboardStylesheetTest
         string css = Stylesheet();
 
         Rules(css, OutermostEmbedded).Should().ContainSingle().Which.Should()
-            .Contain("height: auto;").And.Contain("overflow: visible;")
-            .And.Contain("display: grid;").And.Contain("grid-template-columns: minmax(0, 1fr);");
+            .Contain("height: auto;").And.Contain("overflow: visible;");
+        Rules(css, ".qz-embedded").Should().ContainSingle("an application that draws a dashboard's element itself has a sidebar too").Which.Should()
+            .Contain("display: grid;").And.Contain("grid-template-columns: minmax(0, 1fr);");
         css.IndexOf("\n" + OutermostEmbedded, StringComparison.Ordinal).Should().BeGreaterThan(css.LastIndexOf("\n" + OutermostDashboard, StringComparison.Ordinal),
             "the two are as specific, so the later one decides the height");
+    }
+
+    /// <summary>
+    /// Beside an application's sidebar a page is as narrow as a phone's. A name is what a row is read by, so it is not what
+    /// gives way: Agenda's title and the Timeline's triggers had one letter a line.
+    /// </summary>
+    [Test]
+    public void ANarrowPageKeepsItsTitleAndItsNamesWhole()
+    {
+        string css = Stylesheet();
+
+        Rules(css, ".qz-page-header-title").Should().ContainSingle().Which.Should().Contain("flex-wrap: wrap;",
+            "what stands beside the title goes under it first");
+        css.Should().MatchRegex(@"@container timeline \(max-width: 36rem\) \{\s*\.qz-timeline-columns \{\s*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);[^@]*\.qz-timeline-field-name \{\s*grid-column: 1 / -1;",
+            "a trigger's name has a line of its own over its five fields");
     }
 
     /// <summary>

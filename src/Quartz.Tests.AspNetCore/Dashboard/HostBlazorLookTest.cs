@@ -140,6 +140,10 @@ public class HostBlazorLookTest
         circuit.Page.WaitForAssertion(() => circuit.Page.FindAll(Embedded).Should().ContainSingle());
         await circuit.Run(() => circuit.Schedulers.SelectedTheme = "dark");
 
+        // Two gates that both hand it on would be refused: the first one's went with its page.
+        circuit.Navigate("/quartz/jobs");
+        circuit.Page.WaitForAssertion(() => circuit.Page.Find("h1").TextContent.Should().Be("Jobs"));
+
         circuit.Persisted.TriggerOnPersisting();
 
         circuit.Persisted.TryTake(DashboardPage.DisplayPreferencesStateKey, out DisplayPreferences? handedOn).Should().BeTrue();
