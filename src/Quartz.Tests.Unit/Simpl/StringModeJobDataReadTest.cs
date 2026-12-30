@@ -194,9 +194,11 @@ public sealed class StringModeJobDataReadTest
         Action read = () => Read(json);
 
         Exception failure = read.Should().Throw<Exception>().Which;
-        failure.Should().BeOfType(failureType, "the serializer wraps its converters' failures with the payload");
-        failure.InnerException.Should().BeOfType(failureType);
-        string message = failure.InnerException.Message;
+        failure.Should().BeOfType(failureType, "the serializer wraps its converters' failures");
+        failure.Message.Should().NotContain("nested", "a store passes this message on, and job data can hold secrets");
+        failure.InnerException.Should().BeOfType(failureType, "and quotes the payload one level further in");
+        failure.InnerException.InnerException.Should().BeOfType(failureType);
+        string message = failure.InnerException.InnerException.Message;
 
         message.Should()
             .Contain("'nested'", "the entry the application has to change")
@@ -289,7 +291,7 @@ public sealed class StringModeJobDataReadTest
 
         Exception failure = read.Should().Throw<Exception>().Which;
         failure.Should().BeOfType(failureType);
-        failure.InnerException.Message.Should().Contain("StartArray");
+        failure.InnerException.InnerException.Message.Should().Contain("StartArray");
     }
 
     [Test]

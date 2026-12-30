@@ -62,8 +62,12 @@ public class SystemTextJsonObjectSerializer : IObjectSerializer
         // reached. Both are the same failure to a caller, and both have to arrive as Quartz's type.
         catch (Exception e) when (e is JsonSerializationException or JsonException)
         {
+            // The job store puts the message into its own, and the dashboard shows that one to its readers. Job data
+            // can hold secrets, so only the inner exception quotes it, for the log.
             string json = Encoding.UTF8.GetString(data);
-            throw new JsonSerializationException($"Could not deserialize JSON: {json}", e);
+            throw new JsonSerializationException(
+                "The stored JSON could not be deserialized, and the inner exception quotes it",
+                new JsonSerializationException($"Could not deserialize JSON: {json}", e));
         }
     }
 

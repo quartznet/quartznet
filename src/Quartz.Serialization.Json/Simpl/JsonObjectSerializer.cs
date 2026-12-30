@@ -93,8 +93,12 @@ public class JsonObjectSerializer : IObjectSerializer
         }
         catch (JsonSerializationException e)
         {
+            // The job store puts the message into its own, and the dashboard shows that one to its readers. Job data
+            // can hold secrets, so only the inner exception quotes it, for the log.
             var json = Encoding.UTF8.GetString(obj);
-            throw new JsonSerializationException("could not deserialize JSON: " + json, e);
+            throw new JsonSerializationException(
+                "The stored JSON could not be deserialized, and the inner exception quotes it",
+                new JsonSerializationException("could not deserialize JSON: " + json, e));
         }
     }
 
