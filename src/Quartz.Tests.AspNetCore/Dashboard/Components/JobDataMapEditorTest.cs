@@ -185,12 +185,15 @@ public sealed class JobDataMapEditorTest
     {
         IRenderedComponent<JobDataMapEditor> editor = Render(Map(), readOnly: false);
 
+        // Read as they are first drawn: bunit's markup names the references only on that render.
+        string next = editor.Find("button[aria-label='Remove entry 2, user']").ReferenceOf();
+        string add = editor.Find(".qz-job-data-add").ReferenceOf();
+
         editor.Find("button[aria-label='Remove entry 1, DbPassword']").Click();
-        editor.WaitForAssertion(() => context.LastFocused().Should().Be(
-            editor.Find("button[aria-label='Remove entry 1, user']").ReferenceOf()));
+        editor.WaitForAssertion(() => context.LastFocused().Should().Be(next));
 
         editor.Find("button[aria-label='Remove entry 1, user']").Click();
-        editor.WaitForAssertion(() => context.LastFocused().Should().Be(editor.Find(".qz-job-data-add").ReferenceOf()));
+        editor.WaitForAssertion(() => context.LastFocused().Should().Be(add));
     }
 
     [Test]

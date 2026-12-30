@@ -701,10 +701,10 @@ public class SharedComponentsTest
             .Add(x => x.Debounce, TimeSpan.FromMilliseconds(50))
             .Add(x => x.OnFilterChanged, EventCallback.Factory.Create<string>(this, filters.Add)));
 
-        IElement input = filter.Find("input");
-        input.Input("r");
-        input.Input("re");
-        input.Input("rep");
+        // Looked up for each key: a bound box is given a new handler as it is drawn again, and bunit knows only that one.
+        filter.Find("input").Input("r");
+        filter.Find("input").Input("re");
+        filter.Find("input").Input("rep");
 
         filter.WaitForAssertion(() => filters.Should().Equal(["rep"],
             "one query per word typed, not one per keystroke"));

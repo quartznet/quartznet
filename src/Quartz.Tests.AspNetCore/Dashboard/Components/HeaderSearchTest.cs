@@ -244,11 +244,11 @@ public class HeaderSearchTest
     public void AWordReadsOnceNotOncePerLetter()
     {
         IRenderedComponent<HeaderSearch> search = Render(TimeSpan.FromMilliseconds(200));
-        IElement input = search.Find("input");
 
-        input.Input("in");
-        input.Input("inv");
-        input.Input("invo");
+        // Looked up for each key: a bound box is given a new handler as it is drawn again, and bunit knows only that one.
+        search.Find("input").Input("in");
+        search.Find("input").Input("inv");
+        search.Find("input").Input("invo");
 
         search.WaitForAssertion(() => search.Find("[data-testid=header-search-none]").TextContent.Should().Contain("'invo'"));
         A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
@@ -271,12 +271,11 @@ public class HeaderSearchTest
             });
 
         IRenderedComponent<HeaderSearch> search = Render();
-        IElement input = search.Find("input");
-        input.Input("inv");
+        search.Find("input").Input("inv");
         asked.Task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("the read for 'inv' is made once typing pauses");
         CancellationToken inFlight = asked.Task.Result;
 
-        input.Input("invo");
+        search.Find("input").Input("invo");
 
         // Checked once the keystroke has been handled: its event may wait behind the first read's continuation.
         search.WaitForAssertion(() => inFlight.IsCancellationRequested.Should().BeTrue("the read for 'inv' answers a word nobody is looking for"));
