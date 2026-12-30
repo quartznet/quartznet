@@ -119,6 +119,7 @@
     private string? _error;
     private int _page = 1;
     private readonly int _pageSize = 25;
+    private readonly PageAddress _address = new();
     private int _currentPageSize = 25;
     private int _totalCount;
     private int _pageSuccessCount;
@@ -131,7 +132,12 @@
     private string _appliedTriggerFilter = string.Empty;
     private PeriodicTimer? _refreshTimer;
     private CancellationTokenSource? _refreshLoopCancellation;
-    private bool _loadingInProgress;
+
+    /// <summary>
+    /// How many reads have started. One that answers after a newer one started, for another page, filter or scheduler,
+    /// is dropped, as the newer read writes the rows.
+    /// </summary>
+    private int _reads;
 
     /// <summary>
     /// When the rows on screen were read, or <see langword="null" /> while the page holds nothing read.
@@ -176,6 +182,11 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        if (_address.IsOvertaken(Navigation))
+        {
+            return;
+        }
+
         int requestedPage = Math.Max(1, PageQuery ?? 1);
 
         ApplyTextFilter(JobFilterQuery, ref _appliedJobFilter, ref _jobFilter);
@@ -229,6 +240,11 @@
                 {
                     await InvokeAsync(async () =>
                     {
+                        if (_isLoading)
+                        {
+                            return;
+                        }
+
                         await LoadDataAsync();
                         StateHasChanged();
                     });
@@ -261,12 +277,7 @@
     /// </remarks>
     private async Task LoadDataAsync()
     {
-        if (_loadingInProgress)
-        {
-            return;
-        }
-
-        _loadingInProgress = true;
+        int read = ++_reads;
         _isLoading = true;
         _historyUnavailable = false;
         _error = null;
@@ -282,6 +293,11 @@
 
             JobHistoryQueryDto query = new(schedulerName, _page, _pageSize, _appliedJobFilter, _appliedTriggerFilter);
             JobHistoryPageDto? page = await Api.GetHistory(query);
+            if (read != _reads)
+            {
+                return;
+            }
+
             if (page is null)
             {
                 ClearRows();
@@ -313,6 +329,10 @@
 
             ComputeAnalytics();
         }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the rows, and says what went wrong with it.
+        }
         catch (Exception ex) when (_lastUpdatedAt is not null)
         {
             _staleReason = ex.Message;
@@ -324,8 +344,10 @@
         }
         finally
         {
-            _isLoading = false;
-            _loadingInProgress = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+            }
         }
     }
 
@@ -367,38 +389,14 @@
         string normalizedJobFilter = jobFilter.Trim();
         string normalizedTriggerFilter = triggerFilter.Trim();
 
+        // Applied before the address comes back, because the next change is built from what is applied
+        _page = normalizedPage;
+        _appliedJobFilter = normalizedJobFilter;
+        _appliedTriggerFilter = normalizedTriggerFilter;
+
+        // A new address reaches the page as new parameters, which read the runs
         string updatedPath = BuildHistoryRelativeUri(normalizedPage, normalizedJobFilter, normalizedTriggerFilter);
-
-        // Not Navigation.ToBaseRelativePath: it compares ordinally and throws when the browser URL
-        // casing differs from the base URI casing (server-side route matching is case-insensitive,
-        // so such URLs render fine); an unmatched base just falls through to NavigateTo below
-        string currentPath = (DashboardLink.ToBaseRelative(Navigation.Uri, Navigation.BaseUri) ?? string.Empty).TrimStart('/');
-        if (PathsEqual(updatedPath, currentPath))
-        {
-            _page = normalizedPage;
-            _appliedJobFilter = normalizedJobFilter;
-            _appliedTriggerFilter = normalizedTriggerFilter;
-            return LoadDataAsync();
-        }
-
-        Navigation.NavigateTo(updatedPath, replace: true);
-        return Task.CompletedTask;
-    }
-
-    private static bool PathsEqual(string left, string right)
-    {
-        // The path segment compares case-insensitively (route matching is case-insensitive,
-        // so the browser URL casing may differ from the configured DashboardPath casing),
-        // while the query string compares ordinally because filter values are case-sensitive
-        int leftQueryIndex = left.IndexOf('?');
-        int rightQueryIndex = right.IndexOf('?');
-        ReadOnlySpan<char> leftPath = leftQueryIndex >= 0 ? left.AsSpan(0, leftQueryIndex) : left.AsSpan();
-        ReadOnlySpan<char> rightPath = rightQueryIndex >= 0 ? right.AsSpan(0, rightQueryIndex) : right.AsSpan();
-        ReadOnlySpan<char> leftQuery = leftQueryIndex >= 0 ? left.AsSpan(leftQueryIndex) : default;
-        ReadOnlySpan<char> rightQuery = rightQueryIndex >= 0 ? right.AsSpan(rightQueryIndex) : default;
-
-        return leftPath.Equals(rightPath, StringComparison.OrdinalIgnoreCase)
-            && leftQuery.SequenceEqual(rightQuery);
+        return _address.Replace(Navigation, updatedPath) ? Task.CompletedTask : LoadDataAsync();
     }
 
     private string BuildHistoryRelativeUri(int page, string jobFilter, string triggerFilter)

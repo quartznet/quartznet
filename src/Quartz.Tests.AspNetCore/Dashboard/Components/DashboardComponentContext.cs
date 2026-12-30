@@ -56,7 +56,8 @@ internal sealed class DashboardComponentContext : BunitContext
     /// The request's <c>Cookie</c> header, as the browser sends it, for a case about the display preferences a page is
     /// painted with. A context given some leaves the time zone to them rather than pinning it to UTC.
     /// </param>
-    public DashboardComponentContext(string? requestCookies = null)
+    /// <param name="navigation">The browser, for a case that decides when it answers; bUnit's own answers at once.</param>
+    public DashboardComponentContext(string? requestCookies = null, NavigationManager? navigation = null)
     {
         IQuartzApiClient api = DispatchProxy.Create<IQuartzApiClient, EmptySchedulerApiClient>();
         Executing = ((EmptySchedulerApiClient) (object) api).Executing;
@@ -67,6 +68,10 @@ internal sealed class DashboardComponentContext : BunitContext
         Services.AddSingleton(Api);
         Services.AddSingleton<TimeProvider>(Clock);
         Services.AddSingleton(Options.Create(new QuartzDashboardOptions()));
+        if (navigation is not null)
+        {
+            Services.AddSingleton(navigation);
+        }
 
         // The request the page was rendered for, which is where the cookies come from. A case about the display
         // preferences supplies one carrying them; every other case renders with no request.
