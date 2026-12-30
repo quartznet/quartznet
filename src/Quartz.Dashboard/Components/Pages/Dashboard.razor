@@ -245,6 +245,11 @@
     /// <summary>Whether a read of the whole page is out, so a tick that comes round while it is reads nothing.</summary>
     private bool _reading;
 
+    /// <summary>
+    /// How many reads of the whole page have started: a read writes its figures only while it is the newest.
+    /// </summary>
+    private int _reads;
+
     /// <summary>Whether the once-a-second read of the executing count is out.</summary>
     private bool _readingExecuting;
 
@@ -471,7 +476,8 @@
         }
         finally
         {
-            _isLoading = false;
+            // While a newer read is out, the spinner is that one's
+            _isLoading = _isLoading && _reading;
         }
     }
 
@@ -489,6 +495,7 @@
         }
 
         _readingExecuting = true;
+        int reads = _reads;
         try
         {
             CancellationToken cancellationToken = _cancellation.Token;
@@ -496,8 +503,17 @@
                 schedulerName,
                 new DashboardFireInstanceQuery { Take = 0 },
                 cancellationToken);
+            if (reads != _reads)
+            {
+                return;
+            }
+
             _currentlyExecuting = executing.TotalCount ?? 0;
             _executingStaleReason = null;
+        }
+        catch (Exception) when (reads != _reads)
+        {
+            // The whole page was read meanwhile, this count with it, or another scheduler's is.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -540,6 +556,7 @@
     private async Task ReadAsync()
     {
         _reading = true;
+        int read = ++_reads;
 
         // The status the page shows now, for the header to be told when the read changes it; none before a read.
         SchedulerStatus? statusShown = _lastUpdatedAt is null ? null : _schedulerStatus;
@@ -551,6 +568,10 @@
             // an answer rather than offering what would be refused.
             CancellationToken cancellationToken = _cancellation.Token;
             await Authorization.LoadOperations(schedulerName, cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
 
             SchedulerHeaderDto? header = Scheduler.Find(schedulerName);
             _isWindow = header?.IsWindow == true;
@@ -632,6 +653,11 @@
             }
 
             List<ClusterNodeDto> nodes = await Api.QueryClusterNodes(schedulerName, cancellationToken);
+            IReadOnlyList<DashboardActionLogEntry> actions = await ActionLog.ReadLatest(schedulerName, via: null, 10, cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
 
             _schedulerStatus = scheduler.Status;
             _storeIsPersistent = scheduler.Persistent;
@@ -667,10 +693,15 @@
             _unhealthyNodes = nodes.Count(node => node.State != ClusterNodeState.Alive);
             _mixedVersions = NodeVersions.Mixed(nodes, NodeVersions.Reports(nodes, _isWindow)) is not null;
 
-            await RefreshRecentActionsAsync(schedulerName);
+            _recentActions.Clear();
+            _recentActions.AddRange(actions);
             _error = null;
             MarkRead();
             TellTheHeaderIfTheStatusChanged(statusShown);
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -688,7 +719,10 @@
         }
         finally
         {
-            _reading = false;
+            if (read == _reads)
+            {
+                _reading = false;
+            }
         }
     }
 
@@ -854,13 +888,6 @@
         }
 
         Scheduler.ActiveSchedulerName = nextActive;
-    }
-
-    private async Task RefreshRecentActionsAsync(string schedulerName)
-    {
-        IReadOnlyList<DashboardActionLogEntry> actions = await ActionLog.ReadLatest(schedulerName, via: null, 10);
-        _recentActions.Clear();
-        _recentActions.AddRange(actions);
     }
 
     protected override void Leave()

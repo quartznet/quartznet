@@ -233,6 +233,12 @@
     private readonly List<FireInstanceDto> _executing = [];
     private bool _isLoading = true;
     private bool _loadingInProgress;
+
+    /// <summary>
+    /// How many reads have started: a read writes what it read only while it is the newest.
+    /// </summary>
+    private int _reads;
+
     private bool _firingCountsArePartial;
     private int _firingsCounted;
     private string? _error;
@@ -371,17 +377,18 @@
     /// </summary>
     private async Task RefreshAsync()
     {
+        if (_loadingInProgress)
+        {
+            return;
+        }
+
         await LoadDataAsync();
         StateHasChanged();
     }
 
     private async Task LoadDataAsync()
     {
-        if (_loadingInProgress)
-        {
-            return;
-        }
-
+        int read = ++_reads;
         _loadingInProgress = true;
         _error = null;
 
@@ -406,20 +413,28 @@
             if (!string.IsNullOrWhiteSpace(schedulerName))
             {
                 CancellationToken cancellationToken = _cancellation.Token;
-                await ReadAsync(schedulerName, cancellationToken);
+                await ReadAsync(schedulerName, read, cancellationToken);
+                if (read != _reads)
+                {
+                    return;
+                }
 
                 if (header is { IsCluster: true })
                 {
-                    await ResolveMembersAsync(header, cancellationToken);
+                    await ResolveMembersAsync(header, read, cancellationToken);
 
                     // What the visitor's role allows on each member, which is what a node's buttons act
                     // through: asked once per member, so the buttons render from an answer.
-                    foreach (string member in _memberByNode.Values.Distinct(StringComparer.OrdinalIgnoreCase))
+                    foreach (string member in _memberByNode.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                     {
                         await Authorization.LoadOperations(member, cancellationToken);
                     }
                 }
             }
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -431,9 +446,12 @@
         }
         finally
         {
-            _lastUpdatedAt = DateTimeOffset.UtcNow;
-            _isLoading = false;
-            _loadingInProgress = false;
+            if (read == _reads)
+            {
+                _lastUpdatedAt = DateTimeOffset.UtcNow;
+                _isLoading = false;
+                _loadingInProgress = false;
+            }
         }
     }
 
@@ -451,11 +469,17 @@
     }
 
     /// <summary>
-    /// The scheduler's nodes and the firings they hold and run.
+    /// The scheduler's nodes and the firings they hold and run, which <paramref name="read" /> writes only while it is
+    /// the newest.
     /// </summary>
-    private async Task ReadAsync(string schedulerName, CancellationToken cancellationToken)
+    private async Task ReadAsync(string schedulerName, int read, CancellationToken cancellationToken)
     {
         SchedulerDetailDto scheduler = await Api.GetScheduler(schedulerName, cancellationToken);
+        if (read != _reads)
+        {
+            return;
+        }
+
         _isClustered = scheduler.Clustered;
 
         // The answering node's own routing, unless the answer is a cluster's, whose members each say
@@ -465,7 +489,13 @@
             _detailsByNode[scheduler.SchedulerInstanceId] = scheduler;
         }
 
-        _nodes.AddRange(await Api.QueryClusterNodes(schedulerName, cancellationToken));
+        List<ClusterNodeDto> nodes = await Api.QueryClusterNodes(schedulerName, cancellationToken);
+        if (read != _reads)
+        {
+            return;
+        }
+
+        _nodes.AddRange(nodes);
         _answeringVersion = _isWindow ? null : scheduler.Version;
         _versionsReported = NodeVersions.Reports(_nodes, _isWindow);
         _mixedVersions = NodeVersions.Mixed(_nodes, _versionsReported);
@@ -477,6 +507,10 @@
             schedulerName,
             new DashboardFireInstanceQuery { State = null },
             cancellationToken);
+        if (read != _reads)
+        {
+            return;
+        }
 
         foreach (FireInstanceDto firing in firings.Items)
         {
@@ -513,7 +547,7 @@
     /// so is one whose node is no longer listed, because a node that restarted under a new instance id is
     /// the same member fronting a different row.
     /// </remarks>
-    private async Task ResolveMembersAsync(SchedulerHeaderDto cluster, CancellationToken cancellationToken)
+    private async Task ResolveMembersAsync(SchedulerHeaderDto cluster, int read, CancellationToken cancellationToken)
     {
         foreach (string member in cluster.Members)
         {
@@ -528,11 +562,20 @@
             try
             {
                 SchedulerDetailDto detail = await Api.GetScheduler(memberKey, deadline.Token);
+                if (read != _reads)
+                {
+                    return;
+                }
+
                 Map(member, memberKey, detail);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // Unreachable this time; the node it fronts shows a dash until it answers.
+                if (read != _reads)
+                {
+                    return;
+                }
             }
         }
     }

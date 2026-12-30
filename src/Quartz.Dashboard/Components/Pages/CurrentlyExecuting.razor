@@ -173,6 +173,12 @@
     private readonly List<FireInstanceDto> _fireInstances = [];
     private bool _isLoading = true;
     private bool _loadingInProgress;
+
+    /// <summary>
+    /// How many reads have started: a read writes what it read only while it is the newest.
+    /// </summary>
+    private int _reads;
+
     private bool _hasMore;
     private int _totalCount;
     private string? _error;
@@ -226,17 +232,18 @@
     /// </summary>
     private async Task RefreshAsync()
     {
+        if (_loadingInProgress)
+        {
+            return;
+        }
+
         await LoadDataAsync();
         StateHasChanged();
     }
 
     private async Task LoadDataAsync()
     {
-        if (_loadingInProgress)
-        {
-            return;
-        }
-
+        int read = ++_reads;
         _loadingInProgress = true;
         _error = null;
 
@@ -255,10 +262,19 @@
                 await Authorization.LoadOperations(schedulerName, cancellationToken);
 
                 PagedResult<FireInstanceDto> page = await Api.QueryFireInstances(schedulerName, new DashboardFireInstanceQuery(), cancellationToken);
+                if (read != _reads)
+                {
+                    return;
+                }
+
                 _fireInstances.AddRange(page.Items);
                 _hasMore = page.HasMore;
                 _totalCount = page.TotalCount ?? page.Items.Count;
             }
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -270,10 +286,13 @@
         }
         finally
         {
-            ForgetShowLogButtonsOfFiringsGone();
-            _lastUpdatedAt = DateTimeOffset.UtcNow;
-            _isLoading = false;
-            _loadingInProgress = false;
+            if (read == _reads)
+            {
+                ForgetShowLogButtonsOfFiringsGone();
+                _lastUpdatedAt = DateTimeOffset.UtcNow;
+                _isLoading = false;
+                _loadingInProgress = false;
+            }
         }
     }
 

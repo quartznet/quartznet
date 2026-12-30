@@ -702,8 +702,9 @@
     private async Task<bool> LoadDataAsync(bool keepListing = false)
     {
         // The spinner is for a page with nothing read to show, or one asked for another listing: the control the
-        // reader pressed stays where it was while the same listing is read again.
-        _isLoading = _lastUpdatedAt is null || !(_refreshing || keepListing);
+        // reader pressed stays where it was while the same listing is read again. While another listing is still being
+        // read, the one held is not the one asked for, and is not kept.
+        _isLoading = _isLoading || _lastUpdatedAt is null || !keepListing;
         _error = null;
         int read = ++_reads;
 
@@ -819,7 +820,7 @@
         _refreshing = true;
         try
         {
-            await LoadDataAsync();
+            await LoadDataAsync(keepListing: true);
         }
         finally
         {
