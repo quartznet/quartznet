@@ -1,5 +1,3 @@
-using System.Text;
-
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 
@@ -153,12 +151,10 @@ public class NewtonsoftJsonObjectSerializer : IObjectSerializer
                                       or Newtonsoft.Json.JsonReaderException
                                       or Quartz.JsonSerializationException)
         {
-            string json = Encoding.UTF8.GetString(data);
-
             // Quartz's type, not Newtonsoft's: this is the exception callers catch, the HTTP API's
             // exception handler maps and the dashboard special-cases, and it must not differ between
             // the two serializers.
-            throw new Quartz.JsonSerializationException($"Could not deserialize JSON: {json}", e);
+            throw Quartz.JsonSerializationException.Unreadable(data, e);
         }
     }
 }

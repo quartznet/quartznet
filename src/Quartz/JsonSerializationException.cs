@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Quartz;
 
 /// <summary>
@@ -25,5 +27,36 @@ public sealed class JsonSerializationException : SchedulerException
     /// <param name="innerException">The cause.</param>
     public JsonSerializationException(string message, Exception? innerException) : base(message, innerException)
     {
+    }
+
+    /// <summary>
+    /// Whether <see cref="Exception.Message" /> quotes stored JSON, which can hold secrets.
+    /// </summary>
+    internal bool QuotesStoredJson { get; private init; }
+
+    /// <summary>
+    /// Stored JSON that could not be read. The message quotes it whole, because it is the diagnostic of a corrupt
+    /// value: whoever passes the message on uses <see cref="MessageForCaller" />.
+    /// </summary>
+    /// <param name="stored">The JSON as the store holds it, in UTF-8.</param>
+    /// <param name="cause">What the serializer objected to.</param>
+    internal static JsonSerializationException Unreadable(byte[] stored, Exception cause)
+    {
+        return new JsonSerializationException($"Could not deserialize JSON: {Encoding.UTF8.GetString(stored)}", cause)
+        {
+            QuotesStoredJson = true
+        };
+    }
+
+    /// <summary>
+    /// The message of <paramref name="failure" /> without any stored JSON it quotes: what a failed operation tells
+    /// its caller, who may see that a value is unreadable without being allowed to see the value.
+    /// </summary>
+    /// <param name="failure">What went wrong.</param>
+    internal static string MessageForCaller(Exception failure)
+    {
+        return failure is JsonSerializationException { QuotesStoredJson: true }
+            ? "the stored JSON could not be deserialized, and the inner exception quotes it"
+            : failure.Message;
     }
 }

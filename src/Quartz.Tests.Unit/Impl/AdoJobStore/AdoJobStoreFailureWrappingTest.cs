@@ -121,6 +121,23 @@ public class AdoJobStoreFailureWrappingTest
     }
 
     /// <summary>
+    /// A write fails with the same exception type as a read, and its message names the entry to fix rather than
+    /// quoting what is stored: it stays.
+    /// </summary>
+    [Test]
+    public async Task AJobWhoseDataCannotBeWrittenSaysWhichEntryIsToBlame()
+    {
+        IJobDetail job = JobBuilder.Create<NoOpJob>().WithIdentity(TestJob).Build();
+        A.CallTo(() => driverDelegate.InsertJobDetail(conn, job, A<CancellationToken>.Ignored))
+            .ThrowsAsync(new JsonSerializationException("The entry 'started' has no string form"));
+
+        Func<Task> act = async () => await jobStore.CallAddJob(conn, job, replace: false);
+
+        await act.Should().ThrowAsync<JobPersistenceException>()
+            .WithMessage("*: The entry 'started' has no string form");
+    }
+
+    /// <summary>
     /// The one failure the store raises on purpose, and the one a caller catches by type to tell
     /// "already there" from "the store broke". Wrapping it would leave the answer inside
     /// <see cref="Exception.InnerException" />, where nobody looks.
@@ -190,6 +207,24 @@ public class AdoJobStoreFailureWrappingTest
 
         await act.Should().ThrowAsync<JobPersistenceException>()
             .WithMessage("Couldn't recover jobs: connection reset by peer");
+    }
+
+    /// <summary>
+    /// The recovery of a failed node reads trigger data too, and its failure is reported to the scheduler listeners
+    /// and shown on the dashboard: the stored JSON stays in the inner exception.
+    /// </summary>
+    [Test]
+    public async Task RecoveryOfAFailedNodeDoesNotQuoteStoredJsonItCannotRead()
+    {
+        A.CallTo(() => driverDelegate.SelectFiredTriggerRecords(conn, A<FiredTriggerQuery>.Ignored, A<CancellationToken>.Ignored))
+            .ThrowsAsync(JsonSerializationException.Unreadable("""{"password":"hunter2","region":"""u8.ToArray(), new FormatException("cut off")));
+        SchedulerStateRecord failed = new("node-b", DateTimeOffset.UnixEpoch, TimeSpan.FromSeconds(15));
+
+        Func<Task> act = async () => await jobStore.CallClusterRecover(conn, [failed]);
+
+        (await act.Should().ThrowAsync<JobPersistenceException>()
+                .WithMessage("Failure recovering jobs: the stored JSON could not be deserialized, and the inner exception quotes it"))
+            .Which.InnerException.Message.Should().Contain("hunter2");
     }
 
     /// <summary>

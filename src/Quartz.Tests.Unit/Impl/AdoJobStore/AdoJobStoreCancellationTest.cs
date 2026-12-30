@@ -127,6 +127,25 @@ public class AdoJobStoreCancellationTest
     }
 
     /// <summary>
+    /// Some reads of stored data run under the transaction only, so their failure is described here. Its message goes
+    /// to callers who may not be allowed to see job data, and leaves the stored JSON to the inner exception.
+    /// </summary>
+    [Test]
+    public async Task StoredJsonThatCannotBeReadIsQuotedInTheInnerExceptionOnly()
+    {
+        CancellationTestStore store = CancellationTestStore.Create();
+
+        Func<Task> act = async () => await store.Run<object?>(
+            SchedulerLock.TriggerAccess,
+            _ => throw JsonSerializationException.Unreadable("""{"password":"hunter2","region":"""u8.ToArray(), new FormatException("cut off")),
+            CancellationToken.None);
+
+        (await act.Should().ThrowAsync<JobPersistenceException>()
+                .WithMessage("Unexpected runtime exception: the stored JSON could not be deserialized, and the inner exception quotes it"))
+            .Which.InnerException!.Message.Should().Contain("hunter2");
+    }
+
+    /// <summary>
     /// The retry loop keeps trying until the store shuts down, which is right for a database that is
     /// temporarily gone and wrong for a caller who has asked to stop.
     /// </summary>

@@ -646,7 +646,7 @@ internal abstract partial class AdoJobStoreBase
         }
         catch (Exception e)
         {
-            Throw.JobPersistenceException("Failure recovering jobs: " + e.Message, e);
+            Throw.JobPersistenceException("Failure recovering jobs: " + JsonSerializationException.MessageForCaller(e), e);
         }
     }
 
