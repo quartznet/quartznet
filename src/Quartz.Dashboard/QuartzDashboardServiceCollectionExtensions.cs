@@ -105,6 +105,9 @@ public static class QuartzDashboardServiceCollectionExtensions
                 options => options.ClusterDetectionInterval is null || options.ClusterDetectionInterval > TimeSpan.Zero,
                 "ClusterDetectionInterval must be positive, or null to never merge targets into a cluster")
             .Validate(
+                options => JobDataMask.AreValid(options.MaskedJobDataKeys),
+                "MaskedJobDataKeys has a blank pattern, which hides nothing")
+            .Validate(
                 options => options.Agents is not { } agents || agents.HeartbeatInterval > TimeSpan.Zero,
                 "AcceptAgents: HeartbeatInterval must be positive")
             .Validate(
