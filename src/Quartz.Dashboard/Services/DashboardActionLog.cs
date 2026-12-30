@@ -57,6 +57,7 @@ internal sealed class DashboardActionLog
     private readonly SchedulerState schedulerState;
     private readonly PageAuthorization? opening;
     private readonly DashboardConnection? connection;
+    private readonly SchedulerAuthorization? authorization;
 
     public DashboardActionLog(
         DashboardActionLogService store,
@@ -64,7 +65,8 @@ internal sealed class DashboardActionLog
         AuthenticationStateProvider authenticationStateProvider,
         SchedulerState schedulerState,
         PageAuthorization? opening = null,
-        DashboardConnection? connection = null)
+        DashboardConnection? connection = null,
+        SchedulerAuthorization? authorization = null)
     {
         this.store = store;
         this.logger = logger;
@@ -72,6 +74,7 @@ internal sealed class DashboardActionLog
         this.schedulerState = schedulerState;
         this.opening = opening;
         this.connection = connection;
+        this.authorization = authorization;
     }
 
     /// <summary>
@@ -182,18 +185,39 @@ internal sealed class DashboardActionLog
     }
 
     /// <summary>
-    /// The latest entries of <see cref="DashboardActionLogService.GetLatest(string?, OperatorChannel?, int)" />, and none
-    /// for a visitor who may not have the dashboard any more.
+    /// The latest entries of <see cref="DashboardActionLogService.GetLatest(string?, OperatorChannel?, int)" /> about the
+    /// schedulers the visitor may see, and none for a visitor who may not have the dashboard any more.
     /// </summary>
+    /// <remarks>
+    /// The schedulers are asked about before the count is taken, as the store does with its own filters.
+    /// </remarks>
     public async ValueTask<IReadOnlyList<DashboardActionLogEntry>> ReadLatest(
         string? schedulerName,
         OperatorChannel? via,
         int maxCount,
         CancellationToken cancellationToken = default)
     {
-        return opening is null || await opening.StillAdmits(cancellationToken).ConfigureAwait(false)
-            ? store.GetLatest(schedulerName, via, maxCount)
-            : [];
+        if (opening is not null && !await opening.StillAdmits(cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        if (authorization is not { IsEnabled: true })
+        {
+            return store.GetLatest(schedulerName, via, maxCount);
+        }
+
+        IReadOnlyList<DashboardActionLogEntry> entries = store.GetLatest(schedulerName, via, int.MaxValue);
+        HashSet<string> visible = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string scheduler in entries.Select(static entry => entry.SchedulerName).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (await authorization.IsAuthorized(scheduler, cancellationToken).ConfigureAwait(false))
+            {
+                visible.Add(scheduler);
+            }
+        }
+
+        return entries.Where(entry => visible.Contains(entry.SchedulerName)).Take(maxCount).ToList();
     }
 
     /// <summary>

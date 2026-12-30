@@ -4,7 +4,10 @@ using FakeItEasy;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
+using Quartz.Configuration;
+using Quartz.Dashboard;
 using Quartz.Dashboard.Services;
 using Quartz.Tests.AspNetCore.Dashboard.Support;
 using Quartz.Tests.AspNetCore.Support;
@@ -199,6 +202,90 @@ public class DashboardActionLogTest
         logged.EventId.Id.Should().Be(9119);
         logged.Level.Should().Be(LogLevel.Warning);
         logged.Message.Should().Contain("ops@example.com").And.Contain("by the application's audit: change freeze until 18:00");
+    }
+
+    /// <summary>
+    /// With no scheduler named the log is read for the schedulers the visitor may see, and the count is of their
+    /// entries, however busy another scheduler was since.
+    /// </summary>
+    [Test]
+    public async Task EverySchedulersLatestAreThoseOfTheSchedulersTheVisitorMaySee([Values] bool policyYields)
+    {
+        DashboardActionLogService store = StoreOf(("acme", 3), ("initech", 1), ("globex", 20));
+        TestSchedulerAuthorizationService policy = new() { Yields = policyYields };
+        policy.Allowed.Add("acme");
+        policy.Allowed.Add("initech");
+        DashboardActionLog log = CreateWithPolicy(store, policy);
+
+        IReadOnlyList<DashboardActionLogEntry> entries = await log.ReadLatest(schedulerName: null, via: null, maxCount: 10);
+
+        entries.Select(entry => entry.Target).Should().Equal(
+            ["initech.job-0", "acme.job-2", "acme.job-1", "acme.job-0"], "newest first, as without a policy");
+        (await log.ReadLatest(schedulerName: null, via: null, maxCount: 2)).Select(entry => entry.Target).Should().Equal(
+            ["initech.job-0", "acme.job-2"]);
+        (await log.ReadLatest("acme", via: null, maxCount: 10)).Should().HaveCount(3);
+        (await log.ReadLatest("globex", via: null, maxCount: 10)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Each scheduler is asked about once, by the name it is listed under, and the surface filter still applies.
+    /// </summary>
+    [Test]
+    public async Task EachSchedulerInTheLogIsAskedAboutOnce()
+    {
+        DashboardActionLogService store = StoreOf(("acme", 3), ("globex", 3));
+        store.Record(new DashboardActionLogEntry(DateTimeOffset.UnixEpoch, "ACME", "PauseJob", "script", true, null) { Via = OperatorChannel.HttpApi });
+        TestSchedulerAuthorizationService policy = new();
+        policy.Allowed.Add("acme");
+        DashboardActionLog log = CreateWithPolicy(store, policy);
+
+        (await log.ReadLatest(schedulerName: null, via: null, maxCount: 10)).Should().HaveCount(4);
+
+        policy.Asked.Select(asked => asked.Resource).Should().BeEquivalentTo(
+            [new SchedulerResource("ACME"), new SchedulerResource("globex")]);
+        (await log.ReadLatest(schedulerName: null, OperatorChannel.HttpApi, maxCount: 10)).Should().ContainSingle()
+            .Which.Target.Should().Be("script");
+    }
+
+    /// <summary>With no policy for schedulers the log is every scheduler's, and nothing is asked.</summary>
+    [Test]
+    public async Task WithNoPolicyTheLogIsEverySchedulers()
+    {
+        DashboardActionLogService store = StoreOf(("acme", 2), ("globex", 2));
+        TestSchedulerAuthorizationService policy = new();
+        DashboardActionLog log = CreateWithPolicy(store, policy, policyName: null);
+
+        (await log.ReadLatest(schedulerName: null, via: null, maxCount: 10)).Should().HaveCount(4);
+
+        policy.Asked.Should().BeEmpty();
+    }
+
+    private static DashboardActionLogService StoreOf(params (string Scheduler, int Count)[] schedulers)
+    {
+        DashboardActionLogService store = new();
+        foreach ((string scheduler, int count) in schedulers)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                store.Record(new DashboardActionLogEntry(DateTimeOffset.UnixEpoch, scheduler, "PauseJob", scheduler + ".job-" + index, true, null));
+            }
+        }
+
+        return store;
+    }
+
+    private static DashboardActionLog CreateWithPolicy(
+        DashboardActionLogService store,
+        TestSchedulerAuthorizationService policy,
+        string? policyName = "SchedulerOwner")
+    {
+        TestAuthenticationStateProvider authentication = new();
+        SchedulerAuthorization authorization = new(
+            Options.Create(new QuartzDashboardOptions { SchedulerAuthorizationPolicy = policyName }),
+            policy,
+            authentication);
+        return new DashboardActionLog(
+            store, new RecordingLogger(), authentication, new SchedulerState(A.Fake<IHttpContextAccessor>()), authorization: authorization);
     }
 
     private const string Node = "acme-node-1";
