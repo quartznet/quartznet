@@ -79,8 +79,8 @@ public class DashboardStylesheetTest
         foreach (Match block in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
         {
             string body = block.Groups[2].Value;
-            // A block that declares the colours, not a rule that uses them.
-            if (!body.Contains("--qz-color-text:", StringComparison.Ordinal))
+            // A block that declares the colours, not a rule that uses them, nor the one that pairs those of two others.
+            if (!body.Contains("--qz-color-text:", StringComparison.Ordinal) || body.Contains("light-dark(", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -140,6 +140,45 @@ public class DashboardStylesheetTest
                 "History's run badges are 12 px text on the info tint, the pair checked above; on the old tokens they were 4.24:1 in light and 3.13:1 in dark");
         Rules(css, ".qz-brand-mark-hand").Should().ContainSingle().Which.Should().Contain("color: var(--qz-color-brand);",
             "the mark's hand and ticks take the brand green checked above");
+    }
+
+    /// <summary>
+    /// A page in an application's own layout is light or dark as the application is: each colour is a pair of the two
+    /// themes', chosen by the <c>color-scheme</c> that the page inherits. The pairs are the colours checked above.
+    /// </summary>
+    [Test]
+    public void APageInAnApplicationsLayoutPairsTheTwoThemes()
+    {
+        string css = Stylesheet();
+        Match block = Regex.Match(css, @"@supports \(color: light-dark\([^{]*\{\s*\.qz-embedded\[data-theme=""system""\]:where\(:not\(\.qz-dashboard \*\)\) \{([^}]*)\}");
+        block.Success.Should().BeTrue("a browser without light-dark() keeps the colours of the visitor's system");
+        string paired = block.Groups[1].Value;
+        paired.Should().Contain("color-scheme: inherit;", "the application's decides, not the light one every dashboard starts with");
+
+        Dictionary<string, string> light = Tokens(Rules(css, ".qz-dashboard[data-theme=\"light\"]:where(:not(.qz-dashboard *))").Single());
+        Dictionary<string, string> dark = Tokens(Rules(css, ".qz-dashboard[data-theme=\"dark\"]:where(:not(.qz-dashboard *))").Single());
+        Dictionary<string, string> pairs = Tokens(paired);
+
+        pairs.Keys.Should().BeEquivalentTo(light.Keys, "a token left out keeps the colour of the visitor's system");
+        foreach ((string token, string pair) in pairs)
+        {
+            if (token.StartsWith("--qz-icon-", StringComparison.Ordinal))
+            {
+                string stroke = "#" + Regex.Match(pair, "stroke='%23([0-9a-f]{6})'").Groups[1].Value;
+                Contrast(stroke, light["--qz-color-surface"]).Should().BeGreaterThanOrEqualTo(3, $"{token} is one grey for both");
+                Contrast(stroke, dark["--qz-color-surface"]).Should().BeGreaterThanOrEqualTo(3, $"{token} is one grey for both");
+                continue;
+            }
+
+            const string Pair = @"light-dark\((#\w+|rgba\([^)]*\)), (#\w+|rgba\([^)]*\))\)";
+            Regex.Replace(pair, Pair, "$1").Should().Be(light[token], $"{token} is the light theme's in a light application");
+            Colours(Regex.Replace(pair, Pair, "$2")).Should().Equal(Colours(dark[token]), $"{token} has the dark theme's colours in a dark one");
+        }
+
+        static Dictionary<string, string> Tokens(string body) => Regex.Matches(body, @"(?m)^\s*(--qz-[\w-]+): (.*);\s*$")
+            .ToDictionary(static token => token.Groups[1].Value, static token => token.Groups[2].Value);
+
+        static List<string> Colours(string value) => Regex.Matches(value, @"#\w+|rgba\([^)]*\)").Select(static colour => colour.Value).ToList();
     }
 
     /// <summary>
@@ -215,11 +254,12 @@ public class DashboardStylesheetTest
             OutermostDashboard,
             ".qz-dashboard[data-theme=\"light\"]:where(:not(.qz-dashboard *))",
             ".qz-dashboard[data-theme=\"dark\"]:where(:not(.qz-dashboard *))",
+            ".qz-embedded[data-theme=\"system\"]:where(:not(.qz-dashboard *))",
             OutermostDashboard,
             OutermostEmbedded,
             ".qz-embedded",
             ".qz-embedded:has(.qz-page-timeline):where(:not(.qz-dashboard *))"
-        ], "the four theme blocks, the root and what an application's layout changes of it; the bare one is the column");
+        ], "the four theme blocks and the one that pairs them, the root and what an application's layout changes of it; the bare one is the column");
     }
 
     /// <summary>
@@ -267,6 +307,14 @@ public class DashboardStylesheetTest
         Regex.Matches(css, @"([^{}]+)\{[^{}]*position: sticky;[^{}]*\}").Select(static rule => rule.Groups[1].Value.Trim())
             .Should().Equal([".qz-items-scroll > .qz-items-table thead th", ".qz-agenda-selection-bar", ".qz-timeline-sticky"],
                 "each of them is in one of the three above; a new one needs one too");
+        foreach (string bar in new[] { ".qz-agenda-selection-bar", ".qz-timeline-sticky" })
+        {
+            Rules(css, bar).Should().Contain(static body => body.Contains("top: var(--qz-sticky-top, 0px);", StringComparison.Ordinal),
+                $"{bar} scrolls with the application's document, and stops under the header the application says it has");
+        }
+
+        Rules(css, ".qz-content").Should().Contain(static body => body.Contains("--qz-sticky-top: 0px;", StringComparison.Ordinal),
+            "the dashboard's own layout scrolls inside itself, under no header of the application");
     }
 
     /// <summary>
@@ -477,7 +525,7 @@ public class DashboardStylesheetTest
         foreach (Match block in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
         {
             string body = block.Groups[2].Value;
-            if (!body.Contains("--qz-color-text:", StringComparison.Ordinal))
+            if (!body.Contains("--qz-color-text:", StringComparison.Ordinal) || body.Contains("light-dark(", StringComparison.Ordinal))
             {
                 continue;
             }

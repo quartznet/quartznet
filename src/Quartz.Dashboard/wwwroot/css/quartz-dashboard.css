@@ -11,7 +11,8 @@
 
 /* The tokens live on .qz-dashboard, not :root, so a host that embeds the dashboard in a Blazor app of its own
    keeps its document untouched. Four blocks carry the theme colours: light by default, dark by preference, and
-   the two explicit choices of the header's Theme select, which win over the preference either way.
+   the two explicit choices of the header's Theme select, which win over the preference either way. A fifth pairs them
+   for a page in an application's own layout.
 
    Only the outermost .qz-dashboard sets a theme and a size. In an application's own layout each page brings one
    (.qz-embedded), and an application that draws one around the pages itself keeps the theme, the tokens and the size it
@@ -365,6 +366,71 @@
     --qz-shadow-lg: 0 14px 24px -6px rgba(0, 0, 0, 0.55), 0 4px 8px -2px rgba(0, 0, 0, 0.35);
     --qz-shadow-xl: 0 28px 56px -12px rgba(0, 0, 0, 0.7);
     --qz-backdrop: rgba(3, 5, 9, 0.66);
+}
+
+/* A page in an application's own layout, where the visitor chose no theme: light or dark as the application is, by the
+   color-scheme the page inherits from it. An application that declares none is light, whatever the visitor's system.
+   Each colour is the light theme's and the dark one's above. Only a colour can be a pair: an icon has one grey that
+   reads on both, and a shadow the light theme's lengths. A browser without light-dark() follows the visitor's system. */
+@supports (color: light-dark(#ffffff, #000000)) {
+    .qz-embedded[data-theme="system"]:where(:not(.qz-dashboard *)) {
+        color-scheme: inherit;
+
+        --qz-color-primary: light-dark(#2563eb, #2f66e6);
+        --qz-color-primary-hover: light-dark(#1d4ed8, #2557d6);
+        --qz-color-primary-light: light-dark(#eef4ff, #18253f);
+        --qz-color-primary-soft: light-dark(#eef4ff, #18253f);
+        --qz-color-primary-text: light-dark(#1d4ed8, #86aefc);
+        --qz-color-focus: light-dark(#2563eb, #86aefc);
+        --qz-color-secondary: light-dark(#667085, #8d97a6);
+        --qz-color-secondary-hover: light-dark(#475467, #b1b9c5);
+        --qz-color-bg: light-dark(#f5f6f8, #0c0f14);
+        --qz-color-surface: light-dark(#ffffff, #14181f);
+        --qz-color-surface-hover: light-dark(#f2f4f7, #1e242e);
+        --qz-color-surface-alt: light-dark(#f8f9fb, #191e26);
+        --qz-color-surface-raised: light-dark(#ffffff, #1b2029);
+        --qz-color-border: light-dark(#e4e7ec, #262c37);
+        --qz-color-border-strong: light-dark(#d0d5dd, #343c49);
+        --qz-color-border-control: light-dark(#7d8696, #5f6a7c);
+        --qz-color-text: light-dark(#101828, #e7eaef);
+        --qz-color-text-secondary: light-dark(#475467, #b1b9c5);
+        --qz-color-text-muted: light-dark(#5f6b7c, #8d97a6);
+        --qz-color-text-inverse: light-dark(#ffffff, #ffffff);
+        --qz-color-link: light-dark(#1d4ed8, #86aefc);
+        --qz-color-link-hover: light-dark(#1e40af, #adc8ff);
+        --qz-color-success: light-dark(#15803d, #4cc07a);
+        --qz-color-success-bg: light-dark(#e9f7ee, #11281b);
+        --qz-color-warning: light-dark(#a65c00, #e2a64a);
+        --qz-color-warning-bg: light-dark(#fdf3e1, #2b2111);
+        --qz-color-danger: light-dark(#d02b20, #f47b70);
+        --qz-color-danger-bg: light-dark(#fdeeec, #2f1716);
+        --qz-color-danger-hover: light-dark(#b42318, #f9968d);
+        --qz-color-danger-solid: light-dark(#d02b20, #d33a2f);
+        --qz-color-danger-solid-hover: light-dark(#b42318, #b93228);
+        --qz-color-info: light-dark(#0b68b5, #62b3ef);
+        --qz-color-info-bg: light-dark(#e8f2fb, #10253a);
+        --qz-via-api-text: light-dark(#0b68b5, #62b3ef);
+        --qz-via-mcp-text: light-dark(#a65c00, #e2a64a);
+        --qz-color-executing: light-dark(#6d3ad6, #b39af7);
+        --qz-color-executing-bg: light-dark(#f1ecfd, #241c3d);
+        --qz-color-awaiting: light-dark(#0f766e, #46c2b2);
+        --qz-color-awaiting-bg: light-dark(#e3f4f1, #0e2a27);
+        --qz-color-brand: light-dark(#009c49, #2eb964);
+        --qz-chart-succeeded: light-dark(#047857, #05ab75);
+        --qz-chart-skipped: light-dark(#2f6fdb, #3d84d8);
+        --qz-chart-cancelled: light-dark(#a38414, #b8881a);
+        --qz-chart-failed: light-dark(#b91c1c, #c9403f);
+        --qz-chart-p50: light-dark(#0d9488, #2bb3a3);
+        --qz-chart-p95: light-dark(#7c3aed, #9b7cf4);
+        --qz-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8696' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        --qz-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8696' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.34-4.34'/%3E%3C/svg%3E");
+        --qz-shadow-xs: 0 1px 2px light-dark(rgba(16, 24, 40, 0.05), rgba(0, 0, 0, 0.35));
+        --qz-shadow-sm: 0 1px 3px light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.45)), 0 1px 2px light-dark(rgba(16, 24, 40, 0.04), rgba(0, 0, 0, 0.3));
+        --qz-shadow-md: 0 4px 8px -2px light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.5)), 0 2px 4px -2px light-dark(rgba(16, 24, 40, 0.05), rgba(0, 0, 0, 0.35));
+        --qz-shadow-lg: 0 12px 16px -4px light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.55)), 0 4px 6px -2px light-dark(rgba(16, 24, 40, 0.03), rgba(0, 0, 0, 0.35));
+        --qz-shadow-xl: 0 24px 48px -12px light-dark(rgba(16, 24, 40, 0.18), rgba(0, 0, 0, 0.7));
+        --qz-backdrop: light-dark(rgba(16, 24, 40, 0.45), rgba(3, 5, 9, 0.66));
+    }
 }
 
 /* ==========================================================================
@@ -900,6 +966,8 @@
 
 /* Scroll panel for the viewport-tall layout; Timeline sticky pins to the top of this box. */
 .qz-content {
+    /* It scrolls under no header of the application, whatever that says of its own pages. */
+    --qz-sticky-top: 0px;
     /* A scroller is the containing block of what it scrolls, here and in .qz-sidebar and the listings' scrollers. A
        visually hidden label (.qz-sr-only) is absolutely positioned, and the Agenda's thousand of them had no positioned
        ancestor: they escaped their table, its scroller and this panel to the window, made the document 69,000 px tall,
@@ -1242,7 +1310,7 @@
     font-size: var(--qz-font-size-xs);
 }
 
-/* Sticky axis uses top: 0; the former 8px inset is on .qz-page-timeline. */
+/* Sticky axis uses no offset; the former 8px inset is on .qz-page-timeline. */
 .qz-content:has(.qz-page-timeline),
 .qz-embedded:has(.qz-page-timeline):where(:not(.qz-dashboard *)) {
     padding-top: 0;
@@ -5821,10 +5889,12 @@
 }
 
 /* The selection bar: always there while fires are listed, so ticking a box moves nothing, and pinned to the top of
-   the content pane, so its count and actions stay in view however far down the listing a box was ticked. */
+   the content pane, so its count and actions stay in view however far down the listing a box was ticked. In an
+   application's own layout it stands under the application's sticky header, whose height the application says in
+   --qz-sticky-top, as the Timeline's axis does. */
 .qz-agenda-selection-bar {
     position: sticky;
-    top: 0;
+    top: var(--qz-sticky-top, 0px);
     z-index: 4;
     display: flex;
     flex-wrap: wrap;
@@ -6130,7 +6200,7 @@
 
 .qz-timeline-sticky {
     position: sticky;
-    top: 0;
+    top: var(--qz-sticky-top, 0px);
     z-index: 4;
     width: calc(100% + 2px);
     margin: 0 -1px;

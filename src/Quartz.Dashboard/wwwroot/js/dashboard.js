@@ -556,7 +556,7 @@
         },
 
         /**
-         * Toggle .qz-timeline-sticky-pinned when stuck under .qz-header (drops top radius). DOM only.
+         * Toggle .qz-timeline-sticky-pinned when stuck under the header (drops top radius). DOM only.
          */
         attachTimelineStickyPin: function (stickyElement) {
             if (!stickyElement) {
@@ -566,7 +566,9 @@
             this.detachTimelineStickyPin(stickyElement);
 
             const scrollRoot = stickyElement.closest(".qz-content");
-            // -1px top rootMargin: stuck flush → not fully visible → ratio < 1.
+            // Where it sticks: under an application's own sticky header, not at the top (--qz-sticky-top).
+            const top = parseFloat(getComputedStyle(stickyElement).top) || 0;
+            // 1px more in the top rootMargin: stuck flush → not fully visible → ratio < 1.
             const observer = new IntersectionObserver(
                 function (entries) {
                     const entry = entries[0];
@@ -581,7 +583,7 @@
                 {
                     root: scrollRoot,
                     threshold: [1],
-                    rootMargin: "-1px 0px 0px 0px"
+                    rootMargin: -(top + 1) + "px 0px 0px 0px"
                 });
 
             observer.observe(stickyElement);
