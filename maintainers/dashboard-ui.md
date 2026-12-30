@@ -59,6 +59,19 @@ visitor's ends by being disposed.
 - **What a page does on its own waits while the browser is gone.** `AutoRefresh` skips its ticks, and a page with a
   stream asks `StillAdmitted` before it shows an event.
 
+The application's layout has neither the scheduler picker nor the toast host of `DashboardLayout`, so **the gate does
+their work, not the pages**:
+
+- **It selects the default scheduler** of those the visitor may see, when nothing is selected. An answer for a visitor who
+  has changed, or for a gate that is disposed, is dropped. Until a page is drawn for this visitor, it raises no
+  `OnSchedulerChanged`: what listens then is the page of the visitor before.
+- **A page that shows one scheduler waits for it**: a heading and a spinner (`SchedulersLoading`) stand there while the
+  listing is read, then the page, `NoScheduler` where there is none, or an `ErrorAlert` with *Retry* where the listing
+  failed. The heading of what follows takes the focus only if the waiting one had it.
+- **A page that needs none overrides `NeedsScheduler`** (Schedulers, Action Log). It is drawn at once, and hears of the
+  selection through `OnSchedulerChanged`, as under `DashboardLayout`.
+- **It draws the one `<ToastHost />`**, above the page. A page or a shared component draws none.
+
 ## Page anatomy
 
 **Every page leads with what the visitor came for.** A page added feature by feature ends with its content

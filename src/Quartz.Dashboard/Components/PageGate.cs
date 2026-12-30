@@ -48,7 +48,7 @@ internal sealed class PageGate : IDisposable
     /// <param name="schedulers">What the circuit has selected, which is one visitor's.</param>
     /// <param name="toasts">What the circuit has told the visitor, which is theirs as well.</param>
     /// <param name="dispatch">The component's <c>InvokeAsync</c>.</param>
-    /// <param name="render">The component's <c>StateHasChanged</c>.</param>
+    /// <param name="render">The component's <c>StateHasChanged</c>, or what ends in it: it draws what <see cref="Current" /> says.</param>
     /// <param name="fail">The component's <c>DispatchExceptionAsync</c>.</param>
     public PageGate(
         PageAuthorization authorization,

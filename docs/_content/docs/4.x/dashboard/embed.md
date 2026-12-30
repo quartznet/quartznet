@@ -80,6 +80,8 @@ What is different here:
 
 - **The path is fixed.** Another `DashboardPath` stops the app at startup.
 - **The sidebar, header and link back are not drawn.** Link to the [pages](pages.md) from your own menu.
+- **There is no scheduler picker.** The dashboard selects a scheduler the visitor may see, normally the first one (4.11 and later). Choose another one on the Schedulers page. It holds until the page is reloaded.
+- **The result of an action shows as a short message** (4.11 and later).
 - **The connection and static files are your app's.** Its authorization applies to them, not that of the dashboard. The pages [check the dashboard's policy](#who-may-open-the-pages) themselves.
 - **There is no *not authorized* page** for a scheduler a visitor may not see. The dashboard still refuses to read or change it. Do not link visitors to such a scheduler.
 
@@ -109,7 +111,8 @@ An open page is a Blazor connection. It learns of a sign-out, or of a role that 
 If your app has a `FallbackPolicy`, `AllowAnonymous()` on the [dashboard](index.md#when-the-app-refuses-to-start) is not enough:
 
 - At `/quartz`, also call `app.MapStaticAssets().AllowAnonymous()`. The policy blocks your app's files otherwise.
-- **On .NET 11, the files then load, but the pages do not respond.** [A bug in ASP.NET Core](https://github.com/dotnet/aspnetcore/issues/69624) applies the policy to the connection. Put the dashboard in an app without a `FallbackPolicy`.
+- **On .NET 11, an open page does not come back after a lost connection.** The visitor has to load it again. [A bug in ASP.NET Core](https://github.com/dotnet/aspnetcore/issues/69624) applies the policy to the connection. To avoid it, put the dashboard in an app without a `FallbackPolicy`.
+- **Inside your own Blazor layout, the policy also blocks the connection**, because that is your app's. Only `AllowAnonymous()` on your app's `MapRazorComponents` opens it, and that also opens every page that only your `FallbackPolicy` protects. Map the dashboard at a path of its own instead.
 
 ## Show data from somewhere else
 

@@ -98,7 +98,7 @@ app.MapQuartzDashboard().AllowAnonymous();
 - **Allow static files for everyone** when you use a `FallbackPolicy` and have a public sign-in page: `app.MapStaticAssets().AllowAnonymous()`.
 
 :::caution[Anonymous access on .NET 11]
-A dashboard mapped with `AllowAnonymous()` does not respond to clicks when the app also has a `FallbackPolicy`. ASP.NET Core [has a bug](https://github.com/dotnet/aspnetcore/issues/69624) that applies the fallback to the connection. Opening the static files does not help: use an app without a `FallbackPolicy`.
+When the app also has a `FallbackPolicy`, an open page of a dashboard mapped with `AllowAnonymous()` does not come back after a lost connection. The visitor has to load it again. ASP.NET Core [has a bug](https://github.com/dotnet/aspnetcore/issues/69624) that applies the fallback to the connection. To avoid it, use an app without a `FallbackPolicy`.
 :::
 
 ## Where your schedulers run

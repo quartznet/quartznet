@@ -176,16 +176,25 @@ internal sealed class SchedulerState
     public string? ActiveSchedulerName
     {
         get => activeSchedulerName;
-        set
-        {
-            if (schedulersListed && !string.IsNullOrWhiteSpace(value) && Find(value) is null)
-            {
-                return;
-            }
+        set => Select(value, announce: true);
+    }
 
-            if (activeSchedulerName != value)
+    /// <summary>
+    /// Assigns <see cref="ActiveSchedulerName" />, and raises <see cref="OnSchedulerChanged" /> only when
+    /// <paramref name="announce" /> says so: not where what listens is a page that is about to be removed.
+    /// </summary>
+    internal void Select(string? schedulerKey, bool announce)
+    {
+        if (schedulersListed && !string.IsNullOrWhiteSpace(schedulerKey) && Find(schedulerKey) is null)
+        {
+            return;
+        }
+
+        if (activeSchedulerName != schedulerKey)
+        {
+            activeSchedulerName = schedulerKey;
+            if (announce)
             {
-                activeSchedulerName = value;
                 OnSchedulerChanged?.Invoke(this, EventArgs.Empty);
             }
         }

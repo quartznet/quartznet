@@ -94,6 +94,20 @@ public class DashboardIconTest
         svg.Children.Should().NotBeEmpty();
     }
 
+    /// <summary>
+    /// An application's own document may not link the stylesheet, and an <c>svg</c> with no size is as wide as what holds it.
+    /// </summary>
+    [Test]
+    public void AnIconHasASizeWithoutTheStylesheet()
+    {
+        IRenderedComponent<DashboardIcon> icon = context.Render<DashboardIcon>(parameters => parameters
+            .Add(x => x.Name, "zap"));
+
+        IElement svg = icon.Find("svg");
+        svg.GetAttribute("width").Should().Be("16");
+        svg.GetAttribute("height").Should().Be("16");
+    }
+
     [Test]
     public void AnUnknownNameDrawsAnEmptyIcon()
     {
