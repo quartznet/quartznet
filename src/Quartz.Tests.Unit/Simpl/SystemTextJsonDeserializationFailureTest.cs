@@ -30,9 +30,9 @@ namespace Quartz.Tests.Unit.Simpl;
 
 /// <summary>
 /// A job store blob that <see cref="SystemTextJsonObjectSerializer" /> cannot read has to fail as
-/// <see cref="Quartz.JsonSerializationException" />, carrying the payload that could not be read and
-/// the underlying parse failure, whether the failure came from one of Quartz's converters or from the
-/// reader itself. That is the exception callers catch and the dashboard special-cases.
+/// <see cref="Quartz.JsonSerializationException" />, whether the failure came from one of Quartz's converters
+/// or from the reader itself. That is the exception callers catch and the dashboard special-cases. Its message
+/// does not quote the payload, which can hold secrets: the inner exception does, above the underlying failure.
 /// </summary>
 public class SystemTextJsonDeserializationFailureTest
 {
@@ -65,8 +65,7 @@ public class SystemTextJsonDeserializationFailureTest
             .Which;
 
         thrown.Should().BeAssignableTo<SchedulerException>();
-        thrown.Message.Should().Contain(TruncatedCalendar, "the payload that could not be read is the whole diagnostic");
-        thrown.InnerException.Should().NotBeNull("the underlying parse failure is what says where the payload broke");
+        AssertQuotedInside(thrown, TruncatedCalendar);
     }
 
     [Test]
@@ -80,8 +79,7 @@ public class SystemTextJsonDeserializationFailureTest
                 "a payload rejected on its very first token never reaches a converter, and must still fail the same way")
             .Which;
 
-        thrown.Message.Should().Contain(NotJson);
-        thrown.InnerException.Should().BeOfType<System.Text.Json.JsonException>(
+        AssertQuotedInside(thrown, NotJson).Should().BeOfType<System.Text.Json.JsonException>(
             "the reader's own refusal is what says where the payload broke");
     }
 
@@ -93,7 +91,19 @@ public class SystemTextJsonDeserializationFailureTest
         Quartz.JsonSerializationException thrown = act.Should().Throw<Quartz.JsonSerializationException>().Which;
 
         thrown.Should().BeAssignableTo<SchedulerException>();
-        thrown.Message.Should().Contain(WellFormedButNotATrigger);
+        AssertQuotedInside(thrown, WellFormedButNotATrigger);
+    }
+
+    /// <summary>
+    /// The payload is in the inner exception alone, which the log has.
+    /// </summary>
+    /// <returns>The underlying parse failure.</returns>
+    private static Exception AssertQuotedInside(Exception thrown, string payload)
+    {
+        thrown.Message.Should().Be("The stored JSON could not be deserialized, and the inner exception quotes it");
         thrown.InnerException.Should().NotBeNull();
+        thrown.InnerException.Message.Should().Contain(payload, "the payload that could not be read is the whole diagnostic");
+        thrown.InnerException.InnerException.Should().NotBeNull("the underlying parse failure is what says where the payload broke");
+        return thrown.InnerException.InnerException;
     }
 }
