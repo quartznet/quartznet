@@ -219,6 +219,8 @@
 
     private string DashboardHref => DashboardLink.To(Options.Value, "");
 
+    private protected override bool NeedsScheduler => false;
+
     protected override async Task OnInitializedAsync()
     {
         Scheduler.OnDisplayChanged += OnDisplayChanged;

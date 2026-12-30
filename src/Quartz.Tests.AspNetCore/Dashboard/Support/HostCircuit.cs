@@ -136,6 +136,12 @@ internal sealed class HostCircuit : IAsyncDisposable
     /// <summary>What the router shows.</summary>
     public IRenderedComponent<ContainerFragment> Page { get; private set; } = null!;
 
+    /// <summary>Where the browser is.</summary>
+    public string Address => browser.Services.GetRequiredService<NavigationManager>().Uri;
+
+    /// <summary>A browser's requests to the application, beside the circuit: what a prerender answers.</summary>
+    public HttpClient Client() => app.GetTestClient();
+
     /// <summary>A visitor who is signed in, and holds <paramref name="roles" />.</summary>
     public static ClaimsPrincipal Visitor(string name, params string[] roles)
     {

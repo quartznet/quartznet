@@ -15,10 +15,14 @@
 *@
 @* One of the dashboard's icons, by its Lucide name (DashboardIcons lists them). Always decorative: it sits beside
    words that say the same, so it is hidden from assistive technology, and a button that shows only an icon carries
-   an aria-label of its own. It takes the text colour and is sized by the CSS of where it is placed. *@
+   an aria-label of its own. It takes the text colour and is sized by the CSS of where it is placed. Its width and height
+   are for a document that does not link the stylesheet, as an application's own may not: an svg with neither is as wide
+   as what holds it. *@
 <svg class="@CssClass"
      xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 24 24"
+     width="16"
+     height="16"
      fill="none"
      stroke="currentColor"
      stroke-width="2"

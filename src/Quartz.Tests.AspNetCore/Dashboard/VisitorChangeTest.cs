@@ -725,20 +725,47 @@ public class VisitorChangeTest
 
         await circuit.SignInAs(HostCircuit.Visitor("another admin", Role));
         await circuit.Rendered();
+        int taken = 1;
         if (readsFirst)
         {
-            circuit.Page.FindAll("h1").Should().BeEmpty();
+            // The heading that waits for the schedulers takes the focus first, and the page takes it from there.
+            circuit.Page.Find("h1").TextContent.Should().Be("Loading schedulers");
+            await Eventually.Until(() => circuit.Script.Invocations[Focus].Count > 0);
+            circuit.Script.Invocations[Focus][0].Arguments[0].ShouldBeElementReferenceTo(circuit.Page.Find("h1"));
             read.SetResult([Scheduler]);
+            taken = 2;
         }
 
-        await Eventually.Until(() => circuit.Script.Invocations[Focus].Count > 0);
-        circuit.Script.Invocations[Focus].Should().ContainSingle();
-        circuit.Script.Invocations[Focus][0].Arguments[0].ShouldBeElementReferenceTo(circuit.Page.Find("[data-testid=page-header] h1"));
+        await Eventually.Until(() => circuit.Script.Invocations[Focus].Count >= taken);
+        circuit.Script.Invocations[Focus].Should().HaveCount(taken);
+        circuit.Script.Invocations[Focus][taken - 1].Arguments[0].ShouldBeElementReferenceTo(circuit.Page.Find("[data-testid=page-header] h1"));
 
         circuit.Navigate("/quartz/triggers");
         circuit.Page.WaitForAssertion(() => circuit.Page.Find("h1").TextContent.Should().Be("Triggers"));
         await circuit.Rendered();
-        circuit.Script.Invocations[Focus].Should().ContainSingle("the visitor went to this page");
+        circuit.Script.Invocations[Focus].Should().HaveCount(taken, "the visitor went to this page");
+    }
+
+    /// <summary>The next visitor may go elsewhere while the schedulers are listed, and keeps the focus there.</summary>
+    [Test]
+    public async Task TheNextVisitorWhoHasMovedOnKeepsTheFocus(
+        [Values(OpenedBy.ApplicationsRouter, OpenedBy.ApplicationsRouterWithoutACascade)] OpenedBy openedBy)
+    {
+        Task<string[]> listing = Task.FromResult<string[]>([Scheduler]);
+        await using HostCircuit circuit = await HostCircuit.Open(
+            StatedBy.AuthorizationPolicyOption, Admin, startsAt: "/quartz/jobs", openedBy: openedBy, listing: () => listing);
+        circuit.Page.WaitForAssertion(() => Drawn(circuit).Should().NotBeNull());
+        TaskCompletionSource<string[]> read = new();
+        listing = read.Task;
+        await circuit.SignInAs(HostCircuit.Visitor("another admin", Role));
+        await Eventually.Until(() => circuit.Script.Invocations[Focus].Count > 0);
+
+        await circuit.Page.Find("h1").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        read.SetResult([Scheduler]);
+
+        circuit.Page.WaitForAssertion(() => circuit.Page.Find("h1").TextContent.Should().Be("Jobs"));
+        await circuit.Rendered();
+        circuit.Script.Invocations[Focus].Should().ContainSingle("the visitor has moved on");
     }
 
     /// <summary>The visitor went to the page, and is reported once more while it reads what it draws its heading after.</summary>
@@ -746,7 +773,7 @@ public class VisitorChangeTest
     public async Task APageThatIsStillReadingDoesNotTakeTheFocusForItsOwnVisitor(
         [Values(OpenedBy.ApplicationsRouter, OpenedBy.ApplicationsRouterWithoutACascade)] OpenedBy openedBy)
     {
-        Task<string[]> listing = Task.FromResult<string[]>([]);
+        Task<string[]> listing = Task.FromResult<string[]>([Scheduler]);
         await using HostCircuit circuit = await HostCircuit.Open(
             StatedBy.AuthorizationPolicyOption, Admin, startsAt: "/quartz/jobs", openedBy: openedBy, listing: () => listing);
         circuit.Page.WaitForAssertion(() => Drawn(circuit).Should().NotBeNull());
@@ -754,8 +781,10 @@ public class VisitorChangeTest
         await Eventually.Until(() => circuit.Script.Invocations[Focus].Count > 0);
         TaskCompletionSource<string[]> read = new();
         listing = read.Task;
+        // With nothing selected the next page lists the schedulers first, which is what it waits for here.
+        circuit.Schedulers.ActiveSchedulerName = null;
         circuit.Navigate("/quartz/triggers");
-        circuit.Page.FindAll("h1").Should().BeEmpty();
+        circuit.Page.Find("h1").TextContent.Should().Be("Loading schedulers");
 
         await circuit.SignInAs(HostCircuit.Visitor("another admin", Role));
         read.SetResult([Scheduler]);

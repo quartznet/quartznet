@@ -167,6 +167,8 @@
     /// <summary>How many reads there have been: only the last one's entries are shown.</summary>
     private int _reads;
 
+    private protected override bool NeedsScheduler => false;
+
     protected override async Task OnInitializedAsync()
     {
         _audited = OperatorAudit.Of(Services) is not null;

@@ -4,6 +4,7 @@ using Bunit;
 
 using FakeItEasy;
 
+using Quartz.Dashboard.Components;
 using Quartz.Dashboard.Services;
 using Quartz.Tests.AspNetCore.Support;
 
@@ -470,9 +471,18 @@ public class DashboardPageTest
     {
         context.SchedulerState.ActiveSchedulerName = null;
 
-        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        IRenderedComponent<DashboardPage> page = RenderInTheDashboardsRouter();
 
         page.StatCardValue("Total Jobs").Should().Be("0");
+    }
+
+    /// <summary>
+    /// The page as the dashboard's own router draws it, at once. In an application's router, which a page rendered by
+    /// itself stands for, a scheduler is selected first.
+    /// </summary>
+    private IRenderedComponent<DashboardPage> RenderInTheDashboardsRouter()
+    {
+        return context.Render<DashboardPage>(static parameters => parameters.AddCascadingValue(new Routes()));
     }
 
     /// <summary>
@@ -645,7 +655,7 @@ public class DashboardPageTest
     {
         context.SchedulerState.ActiveSchedulerName = null;
 
-        IRenderedComponent<DashboardPage> page = context.Render<DashboardPage>();
+        IRenderedComponent<DashboardPage> page = RenderInTheDashboardsRouter();
 
         page.StatCardValue("Misfires (last 24 h)").Should().Be("—",
             "a dashboard that says '0 misfires' when it never counted is worse than one that says "

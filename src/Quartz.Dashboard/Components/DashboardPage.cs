@@ -19,6 +19,7 @@
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Rendering;
 
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
@@ -41,6 +42,12 @@ namespace Quartz.Dashboard.Components;
 /// whoever is admitted next.
 /// </para>
 /// <para>
+/// The layout there is the application's, which has neither the scheduler picker nor the toasts of the dashboard's own.
+/// So the gate selects the default scheduler before it draws a page that shows one, says so instead of that page where
+/// there is none, and draws what an action did above the page. While the schedulers are listed, a heading and a spinner
+/// stand in the page's place (<see cref="SchedulersLoading" />). A page that needs none is drawn while they are.
+/// </para>
+/// <para>
 /// The dashboard's own router (<see cref="Routes" />) asks before it draws anything, so its pages are the page at once.
 /// </para>
 /// <para>
@@ -51,9 +58,26 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
 {
     private PageGate? _gate;
     private Dictionary<string, object?> _parameters = [];
-    private bool _started;
     private bool _rendered;
     private bool _disposed;
+
+    /// <summary>Whom the page itself is drawn for, or <see langword="null" /> while something else is in its place.</summary>
+    private string? _drawnFor;
+
+    /// <summary>The last search for a scheduler, and how many there have been: only the last one's answer is used.</summary>
+    private Task _search = Task.CompletedTask;
+    private int _searches;
+    private bool _searching;
+    private string? _searchError;
+
+    /// <summary>
+    /// Whether the heading that stands while the schedulers are listed has the focus, or <see langword="null" /> while no
+    /// such heading is drawn.
+    /// </summary>
+    private bool? _waitingFocus;
+
+    /// <summary>Whether what had the focus has gone, Retry or the heading that waited, so the next heading takes it.</summary>
+    private bool _focusLeftBehind;
 
     private protected DashboardPage()
     {
@@ -88,38 +112,87 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
     /// </summary>
     private protected bool IsGate => DashboardRoutes is null && OpenedBy is null;
 
+    /// <summary>
+    /// Whether the page shows one scheduler, and in an application's router is not drawn while there is none, one that is
+    /// being looked for included.
+    /// </summary>
+    private protected virtual bool NeedsScheduler => true;
+
     /// <summary>The page for a visitor who may open it, <see cref="PageNotAuthorized" /> for one who may not.</summary>
     private protected RenderFragment Gate => builder =>
     {
         if (_gate?.Current is not { } admission)
         {
+            _drawnFor = null;
+            _waitingFocus = null;
             return;
         }
 
         if (!admission.Admitted)
         {
+            _drawnFor = null;
+            _waitingFocus = null;
             builder.OpenComponent<PageNotAuthorized>(0);
             builder.AddComponentParameter(1, nameof(PageNotAuthorized.TakesFocus), _gate.TookPageAway);
             builder.CloseComponent();
             return;
         }
 
-        builder.OpenComponent<CascadingValue<DashboardPage>>(2);
-        builder.SetKey(admission.Visitor);
-        builder.AddComponentParameter(3, nameof(CascadingValue<>.Value), this);
-        builder.AddComponentParameter(4, nameof(CascadingValue<>.IsFixed), true);
-        builder.AddComponentParameter(5, nameof(CascadingValue<>.ChildContent), (RenderFragment) (content =>
-        {
-            content.OpenComponent(0, GetType());
-            foreach ((string name, object? value) in _parameters)
-            {
-                content.AddComponentParameter(1, name, value);
-            }
+        // Above the page and no part of it: what an action did is said until it goes by itself.
+        builder.OpenComponent<ToastHost>(2);
+        builder.CloseComponent();
 
-            content.CloseComponent();
-        }));
+        builder.OpenComponent<CascadingValue<DashboardPage>>(3);
+        builder.SetKey(admission.Visitor);
+        builder.AddComponentParameter(4, nameof(CascadingValue<>.Value), this);
+        builder.AddComponentParameter(5, nameof(CascadingValue<>.IsFixed), true);
+        builder.AddComponentParameter(6, nameof(CascadingValue<>.ChildContent), (RenderFragment) (content => InPlaceOfThePage(content, admission.Visitor)));
         builder.CloseComponent();
     };
+
+    /// <summary>
+    /// The page, once there is a scheduler for it to be about if it needs one. A page that is drawn stays, whatever is
+    /// selected then.
+    /// </summary>
+    private void InPlaceOfThePage(RenderTreeBuilder builder, string visitor)
+    {
+        if (_drawnFor != visitor)
+        {
+            _drawnFor = null;
+            if (NeedsScheduler && _searching)
+            {
+                _waitingFocus ??= false;
+                builder.OpenComponent<SchedulersLoading>(0);
+                builder.CloseComponent();
+                return;
+            }
+
+            // The heading that waited goes here. It is read now: a browser may report a blur as it removes the heading.
+            _focusLeftBehind |= _waitingFocus is true;
+            _waitingFocus = null;
+
+            if (NeedsScheduler && SchedulerState.ActiveSchedulerName is null)
+            {
+                builder.OpenComponent<NoScheduler>(1);
+                // Drawn anew after each search, so that its heading takes the focus of the Retry that went.
+                builder.SetKey(_searches);
+                builder.AddComponentParameter(2, nameof(NoScheduler.Error), _searchError);
+                builder.AddComponentParameter(3, nameof(NoScheduler.OnRetry), EventCallback.Factory.Create(this, Retry));
+                builder.CloseComponent();
+                return;
+            }
+
+            _drawnFor = visitor;
+        }
+
+        builder.OpenComponent(4, GetType());
+        foreach ((string name, object? value) in _parameters)
+        {
+            builder.AddComponentParameter(5, name, value);
+        }
+
+        builder.CloseComponent();
+    }
 
     /// <inheritdoc />
     public sealed override async Task SetParametersAsync(ParameterView parameters)
@@ -129,16 +202,6 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
 
         if (!IsGate)
         {
-            if (!_started)
-            {
-                _started = true;
-                await SelectScheduler();
-                if (_disposed)
-                {
-                    return;
-                }
-            }
-
             await base.SetParametersAsync(ParameterView.Empty);
             return;
         }
@@ -154,39 +217,125 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
         }
 
         _parameters = own;
-        _gate ??= new PageGate(PageAuthorization, SchedulerState, ToastService, InvokeAsync, StateHasChanged, DispatchExceptionAsync);
+        if (_gate is null)
+        {
+            _gate = new PageGate(PageAuthorization, SchedulerState, ToastService, InvokeAsync, Draw, DispatchExceptionAsync);
+            if (NeedsScheduler)
+            {
+                SchedulerState.OnSchedulerChanged += OnSchedulerSelected;
+            }
+        }
+
         await _gate.Ask(GetType());
+
+        // A prerender waits for this, and so has the page rather than the spinner.
+        await _search;
     }
 
     /// <summary>
-    /// Whether the page this drew took the place of an open one and has the focus to take that was in there. It answers
-    /// yes once, to the page's heading (<see cref="PageHeader" />), which can come after the page has read.
+    /// Whether the heading drawn now takes the focus: the page this drew took the place of an open one and has the focus to
+    /// take that was in there, or what had it has gone, Retry or the heading that waited. It answers yes once, to the
+    /// heading drawn then (<see cref="PageHeader" />, <see cref="NoScheduler" />, <see cref="SchedulersLoading" />), which
+    /// can come after the page has read.
     /// </summary>
-    internal bool HandOverFocus() => _gate?.HandOverFocus() is true;
+    internal bool HandOverFocus()
+    {
+        bool takes = _gate?.HandOverFocus() is true || _focusLeftBehind;
+        _focusLeftBehind = false;
+        return takes;
+    }
 
     /// <summary>
-    /// In an application's router no header selects a scheduler for a visitor who came after another one, whose selection
-    /// went with them. The page selects one then, as the header does.
+    /// Says that the heading that waits for the schedulers has the focus, or that it went elsewhere. What a heading says
+    /// once it is not drawn, as it may late, is not heard.
     /// </summary>
-    private async Task SelectScheduler()
+    internal void WaitingHeadingHasFocus(bool focused)
     {
-        if (OpenedBy is null || !SchedulerState.VisitorChanged || SchedulerState.ActiveSchedulerName is not null)
+        if (_waitingFocus is not null)
         {
+            _waitingFocus = focused;
+        }
+    }
+
+    /// <summary>
+    /// The gate's render. Where the page is not drawn yet and nothing is selected, a scheduler is looked for.
+    /// </summary>
+    private void Draw()
+    {
+        if (_gate!.Current is { Admitted: true } admission && admission.Visitor != _drawnFor)
+        {
+            SearchForScheduler(admission.Visitor);
+        }
+
+        StateHasChanged();
+    }
+
+    private void SearchForScheduler(string visitor)
+    {
+        // A search that is still out is not this one, whatever it answers.
+        int number = ++_searches;
+        _searchError = null;
+        _searching = SchedulerState.ActiveSchedulerName is null;
+        if (_searching)
+        {
+            _search = SelectScheduler(visitor, number);
+        }
+    }
+
+    /// <summary>
+    /// Selects the default scheduler of those the visitor may see, as the picker in the header of the dashboard's own
+    /// layout does. An application's layout has none.
+    /// </summary>
+    private async Task SelectScheduler(string visitor, int number)
+    {
+        List<SchedulerHeaderDto>? schedulers = null;
+        string? error = null;
+        try
+        {
+            schedulers = await SchedulerAuthorization.Filter(await ApiClient.GetSchedulers());
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+        }
+
+        if (_disposed || number != _searches || _gate?.Current is not { Admitted: true } current || current.Visitor != visitor)
+        {
+            // Asked for by a visitor who has left, or for a page that has.
             return;
         }
 
-        try
+        _searching = false;
+        _searchError = error;
+        if (schedulers is not null)
         {
-            List<SchedulerHeaderDto> schedulers = await SchedulerAuthorization.Filter(await ApiClient.GetSchedulers());
-            if (!_disposed)
+            SchedulerState.AvailableSchedulers = schedulers.AsReadOnly();
+            if (SchedulerState.ActiveSchedulerName is null)
             {
-                SchedulerState.AvailableSchedulers = schedulers.AsReadOnly();
-                SchedulerState.ActiveSchedulerName ??= SchedulerState.DefaultSchedulerName;
+                // Said to a page that is this visitor's. Until one is drawn, what listens is the page of the visitor
+                // before, which would read everything again and then be removed.
+                SchedulerState.Select(SchedulerState.DefaultSchedulerName, announce: _drawnFor == visitor);
             }
         }
-        catch (Exception)
+
+        StateHasChanged();
+    }
+
+    private void Retry()
+    {
+        if (_gate?.Current is { Admitted: true } admission)
         {
-            // The page starts with none, as it does wherever nothing was selected.
+            _focusLeftBehind = true;
+            SearchForScheduler(admission.Visitor);
+        }
+    }
+
+    /// <summary>A scheduler selected while something else is in the page's place is what the page was waiting for.</summary>
+    private void OnSchedulerSelected(object? sender, EventArgs e)
+    {
+        if (_drawnFor is null)
+        {
+            _ = InvokeAsync(StateHasChanged);
         }
     }
 
@@ -214,7 +363,12 @@ public abstract class DashboardPage : ComponentBase, IHandleAfterRender, IDispos
     public void Dispose()
     {
         _disposed = true;
-        _gate?.Dispose();
+        if (_gate is not null)
+        {
+            _gate.Dispose();
+            SchedulerState.OnSchedulerChanged -= OnSchedulerSelected;
+        }
+
         Leave();
         GC.SuppressFinalize(this);
     }
