@@ -1560,6 +1560,85 @@ public class HistoryPageTest
             .MustHaveHappened());
     }
 
+    /// <summary>
+    /// Everything but the text fields applies at once, by changing the address, which hands the page its filters again:
+    /// text still waiting for Apply is not part of that address, and stays in its field.
+    /// </summary>
+    [TestCaseSource(nameof(ChangesThatApplyAtOnce))]
+    public void TypedTextWaitingForApplyStaysWhenSomethingElseChangesTheAddress(
+        Action<IRenderedComponent<History>> change,
+        Func<DashboardHistoryQuery, bool> asksForTheChange)
+    {
+        GivenHistory(60, Entry(100, node: "node-b"));
+        context.Navigate("/quartz/history?job=night");
+
+        IRenderedComponent<History> page = context.Render<History>();
+        page.Find("#history-job-filter").Change("nightly");
+        page.Find("#history-trigger-filter").Change("cron");
+        page.Find("#history-exception-type-filter").Change("System.TimeoutException");
+
+        change(page);
+
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.QueryExecutions(
+                A<DashboardHistoryQuery>.That.Matches(query => asksForTheChange(query) && query.JobFilter == "night" && query.TriggerFilter == ""),
+                A<CancellationToken>._))
+            .MustHaveHappened());
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["nightly", "cron", "System.TimeoutException"],
+            "the change applied what it names and nothing else, so what is typed is still there to apply"));
+    }
+
+    private static IEnumerable<TestCaseData> ChangesThatApplyAtOnce()
+    {
+        yield return Change("a result", page => page.Find("#history-result-succeeded").Change(true), query => query.Results is { Count: 1 } results && results.Contains(JobRunResult.Succeeded));
+        yield return Change("a node", page => page.Find("#history-node-filter").Change("node-b"), query => query.SchedulerInstanceId == "node-b");
+        yield return Change("the window", page => page.Find("#history-window-filter").Change("24h"), query => query.FiredFrom is not null);
+        yield return Change("the page", page => page.Find(".qz-pagination-controls button:last-child").Click(), query => query.Skip == 25);
+
+        static TestCaseData Change(string name, Action<IRenderedComponent<History>> change, Func<DashboardHistoryQuery, bool> asksForTheChange)
+        {
+            return new TestCaseData(change, asksForTheChange).SetArgDisplayNames(name);
+        }
+    }
+
+    [Test]
+    public void AnAddressWithAnotherValueReplacesTheTypedTextOfThatFieldOnly()
+    {
+        GivenHistory(Entry(100));
+        context.Navigate("/quartz/history?job=night&exceptionType=System.TimeoutException");
+
+        IRenderedComponent<History> page = context.Render<History>();
+        TextFilters(page).Should().Equal(["night", "", "System.TimeoutException"], "a link fills the fields it names");
+
+        page.Find("#history-job-filter").Change("nightly");
+        page.Find("#history-trigger-filter").Change("cron");
+        context.Navigate("/quartz/history?job=reports");
+
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["reports", "cron", ""],
+            "the job and the exception type have another applied value, so their fields show it, and the trigger's applied value is as it was"));
+    }
+
+    [Test]
+    public void ClearEmptiesTheTextFieldsAppliedOrOnlyTyped()
+    {
+        GivenHistory(Entry(100));
+        context.Navigate("/quartz/history?job=night");
+
+        IRenderedComponent<History> page = context.Render<History>();
+        page.Find("#history-trigger-filter").Change("cron");
+        page.Find(".qz-filter-clear").Click();
+
+        page.WaitForAssertion(() => context.CurrentUri.Should().EndWith("/quartz/history"));
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["", "", ""], "Clear drops what is typed with what is applied"));
+    }
+
+    /// <summary>What the job, the trigger and the exception type fields hold, in that order.</summary>
+    private static List<string> TextFilters(IRenderedComponent<History> page)
+    {
+        return [Text("#history-job-filter"), Text("#history-trigger-filter"), Text("#history-exception-type-filter")];
+
+        string Text(string field) => page.Find(field).GetAttribute("value") ?? string.Empty;
+    }
+
     [Test]
     public void TheResultFilterAsksForTheResultsTheUrlNames()
     {
