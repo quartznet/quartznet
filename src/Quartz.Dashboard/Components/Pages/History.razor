@@ -707,6 +707,11 @@
     private bool _loadingInProgress;
 
     /// <summary>
+    /// How many reads have started: a read writes what it read only while it is the newest.
+    /// </summary>
+    private int _reads;
+
+    /// <summary>
     /// Cancelled when the reader leaves the page, which stops the read in flight: its answer would be thrown away.
     /// </summary>
     private readonly CancellationTokenSource _cancellation = new();
@@ -970,6 +975,11 @@
     /// </summary>
     private async Task RefreshAsync()
     {
+        if (_loadingInProgress)
+        {
+            return;
+        }
+
         await LoadDataAsync();
         StateHasChanged();
     }
@@ -981,11 +991,7 @@
     /// </remarks>
     private async Task LoadDataAsync()
     {
-        if (_loadingInProgress)
-        {
-            return;
-        }
-
+        int read = ++_reads;
         _loadingInProgress = true;
         _isLoading = true;
         _historyUnavailable = false;
@@ -1004,9 +1010,20 @@
             CancellationToken cancellationToken = _cancellation.Token;
             await Authorization.LoadOperations(schedulerName, cancellationToken);
             await LoadClusterNodesAsync(schedulerName, cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
+
             if (!string.Equals(_historyScopeLoadedFor, schedulerName, StringComparison.OrdinalIgnoreCase))
             {
-                _thisNodeOnly = await HistoryScope.IsThisNodeOnly(Api, schedulerName, cancellationToken);
+                bool thisNodeOnly = await HistoryScope.IsThisNodeOnly(Api, schedulerName, cancellationToken);
+                if (read != _reads)
+                {
+                    return;
+                }
+
+                _thisNodeOnly = thisNodeOnly;
                 _historyScopeLoadedFor = schedulerName;
             }
 
@@ -1014,6 +1031,10 @@
             _windowFrom = _appliedWindow.From(now);
 
             PagedResult<DashboardHistoryEntry> page = await ReadPageAsync(schedulerName, cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
 
             int totalCount = page.TotalCount ?? page.Items.Count;
             int totalPages = Math.Max(1, (int) Math.Ceiling((double) totalCount / _pageSize));
@@ -1024,9 +1045,17 @@
             {
                 _page = totalPages;
                 page = await Api.QueryExecutions(HistoryQuery(schedulerName, _page), cancellationToken);
+                if (read != _reads)
+                {
+                    return;
+                }
             }
 
             PagedResult<DashboardMisfireEntry> misfires = await Api.QueryMisfires(MisfireQuery(schedulerName), cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
 
             ClearRows();
             _currentPageSize = _pageSize;
@@ -1038,6 +1067,10 @@
 
             ComputeAnalytics();
             await LoadStatisticsAsync(schedulerName, now, cancellationToken);
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -1068,8 +1101,11 @@
         }
         finally
         {
-            _isLoading = false;
-            _loadingInProgress = false;
+            if (read == _reads)
+            {
+                _isLoading = false;
+                _loadingInProgress = false;
+            }
         }
     }
 
@@ -1175,12 +1211,21 @@
 
         try
         {
-            _statistics = await _appliedWindow.Read(Api, StatisticsQuery(schedulerName), now, cancellationToken);
-            _statisticsAnsweredAt = now;
+            RunStatisticsView statistics = await _appliedWindow.Read(Api, StatisticsQuery(schedulerName), now, cancellationToken);
+
+            // A newer read asked for other statistics while these were out
+            if (_statisticsKey == key)
+            {
+                _statistics = statistics;
+                _statisticsAnsweredAt = now;
+            }
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            _statistics = null;
+            if (_statisticsKey == key)
+            {
+                _statistics = null;
+            }
         }
     }
 
@@ -1216,7 +1261,11 @@
 
         try
         {
-            _clusterNodes.AddRange(await Api.QueryClusterNodes(schedulerName, cancellationToken));
+            List<ClusterNodeDto> nodes = await Api.QueryClusterNodes(schedulerName, cancellationToken);
+            if (string.Equals(_clusterNodesLoadedFor, schedulerName, StringComparison.OrdinalIgnoreCase))
+            {
+                _clusterNodes.AddRange(nodes);
+            }
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {

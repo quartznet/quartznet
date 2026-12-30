@@ -161,6 +161,12 @@
     private ExecutionLimitsDto _limits = new([]);
     private string? _error;
     private bool _loadingInProgress;
+
+    /// <summary>
+    /// How many reads have started: a read writes what it read only while it is the newest.
+    /// </summary>
+    private int _reads;
+
     private bool _countsArePartial;
     private bool _hasCatchAllRow;
     private bool _hasPrefixRow;
@@ -272,17 +278,18 @@
     /// </summary>
     private async Task RefreshAsync()
     {
+        if (_loadingInProgress)
+        {
+            return;
+        }
+
         await LoadDataAsync();
         StateHasChanged();
     }
 
     private async Task LoadDataAsync()
     {
-        if (_loadingInProgress)
-        {
-            return;
-        }
-
+        int read = ++_reads;
         _loadingInProgress = true;
         _error = null;
 
@@ -305,7 +312,13 @@
             }
 
             CancellationToken cancellationToken = _cancellation.Token;
-            _limits = await Api.GetExecutionLimits(schedulerName, cancellationToken);
+            ExecutionLimitsDto limits = await Api.GetExecutionLimits(schedulerName, cancellationToken);
+            if (read != _reads)
+            {
+                return;
+            }
+
+            _limits = limits;
             if (!_limits.CanReport)
             {
                 return;
@@ -340,9 +353,18 @@
                 }
             }
 
+            if (read != _reads)
+            {
+                return;
+            }
+
             _firingsCounted = firings.Items.Count;
             _countsArePartial = firings.HasMore;
             BuildRows(_limits, firings.Items, overdue);
+        }
+        catch (Exception) when (read != _reads)
+        {
+            // A newer read writes the page, and says what went wrong with it.
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
         {
@@ -354,7 +376,10 @@
         }
         finally
         {
-            _loadingInProgress = false;
+            if (read == _reads)
+            {
+                _loadingInProgress = false;
+            }
         }
     }
 
