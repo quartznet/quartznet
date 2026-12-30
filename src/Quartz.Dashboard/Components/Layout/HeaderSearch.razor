@@ -94,7 +94,7 @@
                                      tabindex="-1"
                                      aria-selected="@(index == _active ? "true" : "false")"
                                      class="@OptionClass(option, index)"
-                                     @onclick="() => OpenElsewhere(option)">@option.Text <span class="qz-muted">@option.Kind</span></div>
+                                     @onclick="() => OpenElsewhereAsync(option)">@option.Text <span class="qz-muted">@option.Kind</span></div>
                             }
                             else
                             {
@@ -462,9 +462,10 @@
     }
 
     /// <summary>
-    /// Opens another scheduler's job or trigger: that scheduler is selected first, since the address does not name it.
+    /// Opens another scheduler's job or trigger: that scheduler is selected first, since the address does not name it, and
+    /// remembered as the picker's choice is, so the page reloads on it.
     /// </summary>
-    private void OpenElsewhere(SearchOption option)
+    private async Task OpenElsewhereAsync(SearchOption option)
     {
         Scheduler.ActiveSchedulerName = option.SchedulerKey;
 
@@ -472,6 +473,7 @@
         if (string.Equals(Scheduler.ActiveSchedulerName, option.SchedulerKey, StringComparison.OrdinalIgnoreCase))
         {
             DashboardLink.NavigateTo(Navigation, Options.Value, option.Address);
+            await Script.SetPreference(SchedulerState.SchedulerCookieName, option.SchedulerKey!);
         }
     }
 
@@ -528,7 +530,7 @@
                     }
                     else if (chosen.SchedulerKey is not null)
                     {
-                        OpenElsewhere(chosen);
+                        await OpenElsewhereAsync(chosen);
                     }
                     else
                     {

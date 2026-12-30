@@ -457,6 +457,9 @@ public class HeaderSearchTest
         search.WaitForAssertion(() => context.CurrentUri.Should().EndWith("quartz/jobs/finance/invoice-run"));
         selectedAtNavigation.Should().Equal("billing");
         context.SchedulerState.ActiveSchedulerName.Should().Be("billing");
+        search.WaitForAssertion(() => context.Invoked("quartzDashboardPrefs.set").Should().ContainSingle()
+            .Which.Arguments.Should().Equal(SchedulerState.SchedulerCookieName, "billing"),
+            TimeSpan.FromSeconds(5));
     }
 
     [Test]
