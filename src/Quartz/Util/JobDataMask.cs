@@ -280,7 +280,10 @@ internal sealed class JobDataMask
                 try
                 {
                     using JsonDocument document = JsonDocument.Parse(text);
-                    return HoldsMask(document.RootElement);
+                    JsonElement root = document.RootElement;
+
+                    // An input hidden whole may come back as a JSON string.
+                    return root.ValueKind == JsonValueKind.String ? root.ValueEquals(MaskedText) : HoldsMask(root);
                 }
                 catch (JsonException)
                 {

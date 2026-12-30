@@ -104,6 +104,7 @@ public class JobDataMaskTest
     [TestCase(SchedulerConstants.JobInput, """{"password":"x"}""", false)]
     [TestCase(SchedulerConstants.JobInput, """{"note":"••••••"}""", false)]
     [TestCase(SchedulerConstants.JobInput, "••••••", true)]
+    [TestCase(SchedulerConstants.JobInput, "\"••••••\"", true)]
     [TestCase(SchedulerConstants.JobInput, "password=x", false)]
     public void AMaskSentBackIsFoundWhereItWasGiven(string key, string value, bool found)
     {
