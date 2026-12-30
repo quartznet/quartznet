@@ -1,3 +1,5 @@
+using AngleSharp.Dom;
+
 using Bunit;
 
 using FakeItEasy;
@@ -5,6 +7,7 @@ using FakeItEasy;
 using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
@@ -148,6 +151,96 @@ public class HistoryPageTest
 
         page.WaitForAssertion(() => TextFilters(page).Should().Equal(["reports", "cron"],
             "the job has another applied value, so its field shows it, and the trigger's applied value is as it was"));
+    }
+
+    /// <summary>
+    /// The browser is still on its way to the address of the filter when Clear writes the one it seems to be on.
+    /// </summary>
+    [Test]
+    public async Task ClearBeforeTheAddressOfTheFilterComesBackStaysCleared()
+    {
+        LateNavigationManager browser = new("http://localhost/", "http://localhost/quartz/history");
+        await context.DisposeAsync();
+        context = new DashboardComponentContext(navigation: browser);
+        GivenHistory(Entry(100));
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find("#history-job-filter").Change("nightly");
+        Button(page, "Apply filters").Click();
+        Button(page, "Clear").Click();
+        while (await page.InvokeAsync(browser.Answer))
+        {
+        }
+
+        browser.Uri.Should().EndWith("/quartz/history");
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["", ""]));
+        LastQuery().JobFilter.Should().BeEmpty();
+    }
+
+    /// <summary>The pager adds to the filter whose address is under way.</summary>
+    [Test]
+    public async Task APageChosenBeforeTheAddressOfTheFilterComesBackKeepsTheFilter()
+    {
+        LateNavigationManager browser = new("http://localhost/", "http://localhost/quartz/history");
+        await context.DisposeAsync();
+        context = new DashboardComponentContext(navigation: browser);
+        A.CallTo(() => context.Api.GetHistory(A<JobHistoryQueryDto>._))
+            .ReturnsLazily((JobHistoryQueryDto query) => DashboardComponentContext.HistoryPage([Entry(100)], query.Page, totalCount: 60));
+        IRenderedComponent<History> page = context.Render<History>();
+        page.WaitForAssertion(() => page.Find(".qz-pagination-info").TextContent.Should().Be("Page 1 of 3"));
+
+        page.Find("#history-job-filter").Change("nightly");
+        Button(page, "Apply filters").Click();
+        page.Find(".qz-pagination-controls button:last-child").Click();
+        while (await page.InvokeAsync(browser.Answer))
+        {
+        }
+
+        browser.Uri.Should().EndWith("/quartz/history?page=2&job=nightly");
+        page.WaitForAssertion(() => page.Find(".qz-pagination-info").TextContent.Should().Be("Page 2 of 3"));
+        LastQuery().Should().BeEquivalentTo(new { Page = 2, JobFilter = "nightly" });
+    }
+
+    /// <summary>
+    /// The page is read again every second, and a page chosen while that read is under way is read at once: the answer
+    /// for the page before comes last, and changes nothing.
+    /// </summary>
+    [Test]
+    public async Task APageChosenWhileARefreshIsReadIsShown()
+    {
+        A.CallTo(() => context.Api.GetHistory(A<JobHistoryQueryDto>._))
+            .ReturnsLazily((JobHistoryQueryDto query) => DashboardComponentContext.HistoryPage([Entry(100)], query.Page, totalCount: 60));
+        context.Navigate("/quartz/history");
+        IRenderedComponent<History> page = context.Render<History>();
+        page.WaitForAssertion(() => page.Find(".qz-pagination-info").TextContent.Should().Be("Page 1 of 3"));
+
+        TaskCompletionSource<JobHistoryPageDto?> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        A.CallTo(() => context.Api.GetHistory(A<JobHistoryQueryDto>.That.Matches(query => query.Page == 1))).Returns(held.Task);
+        int reads = HistoryReads();
+        context.Clock.Advance(TimeSpan.FromSeconds(1));
+        page.WaitForAssertion(() => HistoryReads().Should().Be(reads + 1));
+        page.Find(".qz-pagination-controls button:last-child").Click();
+        page.WaitForAssertion(() => page.Find(".qz-pagination-info").TextContent.Should().Be("Page 2 of 3"));
+        page.WaitForAssertion(() => page.FindAll(HistoryRows).Should().ContainSingle());
+
+        int before = page.RenderCount;
+        await page.InvokeAsync(() => held.SetResult(DashboardComponentContext.HistoryPage([Entry(100), Entry(200)], 1, totalCount: 60)));
+        page.WaitForAssertion(() => page.RenderCount.Should().BeGreaterThan(before));
+
+        page.Find(".qz-pagination-info").TextContent.Should().Be("Page 2 of 3");
+        page.FindAll(HistoryRows).Should().ContainSingle("the rows are those of the page chosen");
+    }
+
+    private static IElement Button(IRenderedComponent<History> page, string text)
+    {
+        return page.FindAll("button").Single(button => button.TextContent.Trim() == text);
+    }
+
+    private JobHistoryQueryDto LastQuery()
+    {
+        return Fake.GetCalls(context.Api)
+            .Last(call => call.Method.Name == nameof(IQuartzApiClient.GetHistory))
+            .GetArgument<JobHistoryQueryDto>(0)!;
     }
 
     /// <summary>What the job and the trigger fields hold, in that order.</summary>
