@@ -312,6 +312,8 @@
     /// </summary>
     private bool _restorePlace;
 
+    private readonly PageAddress _address = new();
+
     /// <summary>The address the page wrote last, which it does not read back as a change.</summary>
     private string? _writtenAddress;
 
@@ -425,9 +427,10 @@
     /// </remarks>
     protected override async Task OnParametersSetAsync()
     {
-        if (_loaded && _writtenAddress is not null && CurrentAddress() == _writtenAddress)
+        if (_address.IsOvertaken(Navigation, Options.Value)
+            || (_loaded && _writtenAddress is not null && CurrentAddress() == _writtenAddress))
         {
-            // The page's own change of address: what it shows already says it.
+            // The page's own change of address: what it shows already says it, or something newer.
             return;
         }
 
@@ -778,7 +781,7 @@
         }
 
         _writtenAddress = parts.Count == 0 ? "agenda" : "agenda?" + string.Join("&", parts);
-        DashboardLink.ReplaceAddress(Navigation, Options.Value, _writtenAddress);
+        _address.Replace(Navigation, Options.Value, _writtenAddress);
     }
 
     private string? CurrentAddress() => DashboardLink.CurrentAddress(Navigation, Options.Value);

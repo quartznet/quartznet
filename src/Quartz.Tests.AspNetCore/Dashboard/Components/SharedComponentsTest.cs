@@ -710,6 +710,25 @@ public class SharedComponentsTest
     }
 
     /// <summary>
+    /// A page trims the filter it is given and hands it back. The space before the next word is the reader's.
+    /// </summary>
+    [Test]
+    public void TheFilterKeepsTheSpaceTypedLastWhenItsPageHandsTheTextBackTrimmed()
+    {
+        IRenderedComponent<SearchFilter> filter = context.Render<SearchFilter>();
+        filter.TypeInto("input", "demo ");
+
+        filter.Render(parameters => parameters.Add(x => x.Value, "demo"));
+        filter.Find("input").GetAttribute("value").Should().Be("demo ");
+
+        filter.Render(parameters => parameters.Add(x => x.Value, "reports"));
+        filter.Find("input").GetAttribute("value").Should().Be("reports", "another text is another filter: Back, or a link");
+
+        filter.Render(parameters => parameters.Add(x => x.Value, null));
+        filter.Find("input").GetAttribute("value").Should().BeNullOrEmpty();
+    }
+
+    /// <summary>
     /// Every page's title is PageHeader's: the title in an h1 focusable from code alone, which the page is handed, the
     /// page's actions beside it, and a description under it.
     /// </summary>

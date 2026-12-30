@@ -13,6 +13,7 @@ using Quartz.Dashboard.Components.Layout;
 using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
 using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -1699,6 +1700,32 @@ public class HistoryPageTest
 
         page.WaitForAssertion(() => context.CurrentUri.Should().EndWith("/quartz/history"));
         page.WaitForAssertion(() => TextFilters(page).Should().Equal(["", "", ""], "Clear drops what is typed with what is applied"));
+    }
+
+    /// <summary>
+    /// The browser is still on the address without a filter, so Clear took itself for done, and the filter's own address
+    /// then applied it.
+    /// </summary>
+    [Test]
+    public async Task ClearBeforeTheAddressOfTheFilterComesBackStaysCleared()
+    {
+        context.Dispose();
+        context = DashboardComponentContext.OnALateBrowser("/quartz/history", out LateNavigationManager browser);
+        GivenHistory(Entry(100));
+        IRenderedComponent<History> page = context.Render<History>();
+
+        page.Find("#history-job-filter").Change("nightly");
+        page.Find(".qz-filter-apply").Click();
+        page.Find(".qz-filter-clear").Click();
+        browser.Navigations.Should().HaveCount(2);
+
+        await page.InvokeAsync(browser.Answer);
+        await page.InvokeAsync(browser.Answer);
+
+        browser.Uri.Should().EndWith("/quartz/history");
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["", "", ""]));
+        A.CallTo(() => context.Api.QueryExecutions(A<DashboardHistoryQuery>.That.Matches(query => query.JobFilter == "nightly"), A<CancellationToken>._))
+            .MustNotHaveHappened();
     }
 
     /// <summary>What the job, the trigger and the exception type fields hold, in that order.</summary>

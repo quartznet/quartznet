@@ -101,6 +101,8 @@ public partial class Timeline : DashboardPage
     /// </summary>
     private readonly CancellationTokenSource _cancellation = new();
 
+    private readonly PageAddress _address = new();
+
     [Inject]
     private IServiceProvider Services { get; set; } = null!;
 
@@ -151,6 +153,11 @@ public partial class Timeline : DashboardPage
 
     protected override async Task OnParametersSetAsync()
     {
+        if (_address.IsOvertaken(Navigation, Options.Value))
+        {
+            return;
+        }
+
         State.ApplyQuery(WindowQuery, GroupQuery, PageQuery, PageSizeQuery, PanQuery);
         await EnsureCollapsedPreferencesLoadedAsync().ConfigureAwait(true);
         await LoadTimelineAsync().ConfigureAwait(true);
@@ -182,11 +189,10 @@ public partial class Timeline : DashboardPage
         }
 
         State.PendingUrlSync = false;
-        DashboardLink.ReplaceAddress(
+        _address.Replace(
             Navigation,
             Options.Value,
-            BuildTimelineAddress(State.Window, State.GroupFilter, State.CurrentPage, State.PageSize, State.PanOffset),
-            PathsEqual);
+            BuildTimelineAddress(State.Window, State.GroupFilter, State.CurrentPage, State.PageSize, State.PanOffset));
     }
 
     protected override void Leave()
@@ -312,7 +318,7 @@ public partial class Timeline : DashboardPage
 
         // A new address reaches the page as new parameters, which apply it
         string address = BuildTimelineAddress(window, groupFilter, page, pageSize, panOffset);
-        if (!DashboardLink.ReplaceAddress(Navigation, Options.Value, address, PathsEqual))
+        if (!_address.Replace(Navigation, Options.Value, address))
         {
             State.ApplyNavigation(window, groupFilter, page, pageSize, panOffset);
             await LoadTimelineAsync().ConfigureAwait(true);
@@ -770,19 +776,6 @@ public partial class Timeline : DashboardPage
         }
 
         return elapsed + TimeSpan.FromSeconds(1);
-    }
-
-    private static bool PathsEqual(string left, string right)
-    {
-        int leftQueryIndex = left.IndexOf('?');
-        int rightQueryIndex = right.IndexOf('?');
-        ReadOnlySpan<char> leftPath = leftQueryIndex >= 0 ? left.AsSpan(0, leftQueryIndex) : left.AsSpan();
-        ReadOnlySpan<char> rightPath = rightQueryIndex >= 0 ? right.AsSpan(0, rightQueryIndex) : right.AsSpan();
-        ReadOnlySpan<char> leftQuery = leftQueryIndex >= 0 ? left.AsSpan(leftQueryIndex) : default;
-        ReadOnlySpan<char> rightQuery = rightQueryIndex >= 0 ? right.AsSpan(rightQueryIndex) : default;
-
-        return leftPath.Equals(rightPath, StringComparison.OrdinalIgnoreCase)
-            && leftQuery.SequenceEqual(rightQuery);
     }
 
     private sealed record TriggerActionTarget(string JobGroup, string JobName, string TriggerGroup, string TriggerName)

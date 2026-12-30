@@ -248,6 +248,17 @@ internal sealed class DashboardComponentContext : BunitContext
         ActionLog = Services.GetRequiredService<DashboardActionLog>();
     }
 
+    /// <summary>
+    /// A context with a scheduler, for a case about the time between an address a page writes and the browser's answer,
+    /// which bUnit's own navigation gives at once.
+    /// </summary>
+    public static DashboardComponentContext OnALateBrowser(string relativeUri, out LateNavigationManager browser)
+    {
+        LateNavigationManager late = new("http://localhost/", "http://localhost" + relativeUri);
+        browser = late;
+        return new DashboardComponentContext(services: services => services.AddSingleton<NavigationManager>(late)).WithScheduler();
+    }
+
     public IQuartzApiClient Api { get; }
 
     /// <summary>The pages' clock: 14:23 UTC on 5 October 2026 until a case moves it.</summary>

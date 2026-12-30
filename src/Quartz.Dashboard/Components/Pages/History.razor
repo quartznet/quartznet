@@ -510,6 +510,7 @@
     private string? _error;
     private int _page = 1;
     private readonly int _pageSize = 25;
+    private readonly PageAddress _address = new();
     private int _currentPageSize = 25;
     private int _totalCount;
     private int _pageSuccessCount;
@@ -900,6 +901,11 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        if (_address.IsOvertaken(Navigation, Options.Value))
+        {
+            return;
+        }
+
         string requestedNodeFilter = (NodeFilterQuery ?? string.Empty).Trim();
         string requestedOutcomeFilter = NormalizeOutcome(OutcomeFilterQuery);
         string requestedOriginFilter = NormalizeOrigin(OriginFilterQuery);
@@ -1436,7 +1442,7 @@
             normalizedItemsFilter);
 
         // A new address reaches the page as new parameters, which apply it
-        if (!DashboardLink.ReplaceAddress(Navigation, Options.Value, updatedAddress, PathsEqual))
+        if (!_address.Replace(Navigation, Options.Value, updatedAddress))
         {
             _page = normalizedPage;
             _appliedJobFilter = normalizedJobFilter;
@@ -1454,22 +1460,6 @@
         }
 
         return Task.CompletedTask;
-    }
-
-    private static bool PathsEqual(string left, string right)
-    {
-        // The path segment compares case-insensitively (route matching is case-insensitive,
-        // so the browser URL casing may differ from the configured DashboardPath casing),
-        // while the query string compares ordinally because filter values are case-sensitive
-        int leftQueryIndex = left.IndexOf('?');
-        int rightQueryIndex = right.IndexOf('?');
-        ReadOnlySpan<char> leftPath = leftQueryIndex >= 0 ? left.AsSpan(0, leftQueryIndex) : left.AsSpan();
-        ReadOnlySpan<char> rightPath = rightQueryIndex >= 0 ? right.AsSpan(0, rightQueryIndex) : right.AsSpan();
-        ReadOnlySpan<char> leftQuery = leftQueryIndex >= 0 ? left.AsSpan(leftQueryIndex) : default;
-        ReadOnlySpan<char> rightQuery = rightQueryIndex >= 0 ? right.AsSpan(rightQueryIndex) : default;
-
-        return leftPath.Equals(rightPath, StringComparison.OrdinalIgnoreCase)
-            && leftQuery.SequenceEqual(rightQuery);
     }
 
     /// <summary>

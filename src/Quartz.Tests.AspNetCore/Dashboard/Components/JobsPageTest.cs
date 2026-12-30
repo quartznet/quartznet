@@ -14,6 +14,7 @@ using Quartz.Dashboard.Components.Pages;
 using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 using Quartz.Impl;
+using Quartz.Tests.AspNetCore.Dashboard.Support;
 using Quartz.Tests.AspNetCore.Support;
 
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
@@ -231,6 +232,43 @@ public class JobsPageTest
 
         page.WaitForAssertion(() => page.TextOfAll(".qz-key-badge-value").Should().Equal(["reports.job-2", "imports.job-2"]));
         context.CurrentUri.Should().EndWith("/quartz/jobs?name=job-2");
+    }
+
+    /// <summary>
+    /// The address of a filter comes back one round trip after the page wrote it. The reader has typed on by then: the
+    /// older address took the box and the listing back to the older filter, and the letters typed since were lost.
+    /// </summary>
+    [Test]
+    public async Task TheAddressOfAnOlderFilterThatComesBackLateDoesNotUndoTheNewerOne()
+    {
+        context.Dispose();
+        context = DashboardComponentContext.OnALateBrowser("/quartz/jobs", out LateNavigationManager browser);
+        GivenGroups(("reports", false));
+        GivenJobs(TestData.Dashboard.JobKeys("reports", 12));
+        IRenderedComponent<Jobs> page = context.Render<Jobs>();
+
+        page.TypeInto("#job-filter-name", "job-1");
+        page.WaitForAssertion(() => browser.Navigations.Should().ContainSingle());
+        page.TypeInto("#job-filter-name", "job-12");
+        page.WaitForAssertion(() => browser.Navigations.Should().HaveCount(2));
+
+        await page.InvokeAsync(browser.Answer);
+        ShouldShow("job-12", "reports.job-12");
+
+        await page.InvokeAsync(browser.Answer);
+        ShouldShow("job-12", "reports.job-12");
+        browser.Uri.Should().EndWith("/quartz/jobs?name=job-12");
+        A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>.That.Matches(query => query.NameContains == "job-1"), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+
+        await page.InvokeAsync(() => browser.Visit("http://localhost/quartz/jobs?name=job-3"));
+        ShouldShow("job-3", "reports.job-3");
+
+        void ShouldShow(string filter, string job) => page.WaitForAssertion(() =>
+        {
+            page.Find("#job-filter-name").GetAttribute("value").Should().Be(filter);
+            page.TextOfAll(".qz-key-badge-value").Should().Equal([job]);
+        });
     }
 
     [Test]

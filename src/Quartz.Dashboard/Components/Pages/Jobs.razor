@@ -291,6 +291,7 @@
     private string _filter = string.Empty;
     private string _nameFilter = string.Empty;
     private bool _loaded;
+    private readonly PageAddress _address = new();
     private bool _showDeleteConfirm;
     private string? _pendingDeleteGroup;
     private string? _pendingDeleteName;
@@ -453,10 +454,15 @@
     /// <remarks>
     /// The listing is read again only when the address names other filters than the ones applied: a
     /// filter typed here writes the address itself, and the parameters the router hands back for it are
-    /// the ones already applied.
+    /// the ones already applied, or older ones when another was typed meanwhile.
     /// </remarks>
     protected override async Task OnParametersSetAsync()
     {
+        if (_address.IsOvertaken(Navigation, Options.Value))
+        {
+            return;
+        }
+
         string group = GroupQuery?.Trim() ?? string.Empty;
         string name = NameQuery?.Trim() ?? string.Empty;
         if (_loaded && group == _filter && name == _nameFilter)
@@ -774,7 +780,7 @@
             parts.Add("name=" + Uri.EscapeDataString(_nameFilter));
         }
 
-        DashboardLink.ReplaceAddress(Navigation, Options.Value, parts.Count == 0 ? "jobs" : "jobs?" + string.Join("&", parts));
+        _address.Replace(Navigation, Options.Value, parts.Count == 0 ? "jobs" : "jobs?" + string.Join("&", parts));
         return LoadDataAsync();
     }
 
