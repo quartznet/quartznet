@@ -144,6 +144,14 @@ Assets served by the host's `app.MapStaticAssets()` (the .NET 9/10 default) and 
 With a custom `DashboardPath` this does not apply to the dashboard itself: the framework script and static assets are then served under the dashboard path by dashboard-owned endpoints that carry the dashboard's authorization metadata.
 :::
 
+### When a visitor signs out
+
+The policy is checked when the dashboard is loaded, and [inside your own Blazor app](#who-may-open-the-pages) each time one of its pages opens. A page that is already open keeps working after the visitor signs out or loses a role, so have it loaded again:
+
+- Sign out with a request to the server, such as a form post, or navigate with `forceLoad: true`.
+- Reload or close the dashboard in other tabs.
+- Inside your own Blazor app, an open page is also checked when your app reports another visitor and cascades it, for example with `AddCascadingAuthenticationState()` (3.22.16 and later).
+
 ### API key or custom authorization checks
 
 Prefer ASP.NET Core policy/handler-based authorization, so the dashboard UI and hub are enforced consistently.
