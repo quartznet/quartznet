@@ -372,9 +372,14 @@
             return;
         }
 
+        if (_options.RemoveAll(option => option.SearchesOthers) == 0)
+        {
+            // The second click of a double click, sent before the browser had heard that the option is gone.
+            return;
+        }
+
         List<SchedulerHeaderDto> others = OtherSchedulers();
         string term = _searched;
-        _options.RemoveAll(option => option.SearchesOthers);
         _active = -1;
         _searching = others.Count;
 
@@ -673,6 +678,10 @@
         catch (JSDisconnectedException)
         {
             // The listener goes with the document.
+        }
+        catch (TaskCanceledException)
+        {
+            // The circuit ended during the call, and the document with it.
         }
         catch (InvalidOperationException)
         {

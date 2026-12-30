@@ -339,6 +339,21 @@ public sealed class TriggerSchedulePreviewTest
             "The clock changes between these times: UTC+02:00 until 2027-03-27, UTC+03:00 from 2027-03-28.");
     }
 
+    /// <summary>The clock goes from 02:59 to 04:00 on that day.</summary>
+    [Test]
+    public void AClockChangeWithinADaySaysTheTimesToo()
+    {
+        TimeZoneInfo helsinki = TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki");
+        GivenTrigger(Cron(Saved, helsinki, startAt: new DateTimeOffset(2027, 3, 28, 0, 0, 0, TimeSpan.Zero)));
+
+        IRenderedComponent<TriggerDetail> page = Render();
+        Edit(page, "0 0 * * * ?");
+
+        page.WaitForAssertion(() => FireTimes(page).Should().StartWith("2027-03-28 02:00:00 +02:00"));
+        page.Find("[data-testid=schedule-preview-clock-change]").TextContent.Should().Be(
+            "The clock changes between these times: UTC+02:00 until 2027-03-28 02:00, UTC+03:00 from 2027-03-28 04:00.");
+    }
+
     [Test]
     public void FiresAtOneOffsetSayNothingAboutTheClock()
     {

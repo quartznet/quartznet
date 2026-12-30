@@ -1328,8 +1328,8 @@
 
     /// <summary>
     /// What a figure over the window is said to cover: an offered window's words, or a range's two ends in the
-    /// selected time zone, the second without its date when it is on the first's, and with seconds only when an end
-    /// has them.
+    /// selected time zone, the second without its date when it is on the first's, with seconds only when an end has
+    /// them, and with the offsets when the clock changes in between.
     /// </summary>
     private string WindowScope(RunStatisticsWindow window)
     {
@@ -1341,6 +1341,11 @@
         DateTimeOffset from = Scheduler.ConvertToSelectedTimeZone(start);
         DateTimeOffset before = Scheduler.ConvertToSelectedTimeZone(end);
         string time = from.Second != 0 || before.Second != 0 ? "HH:mm:ss" : "HH:mm";
+        if (from.Offset != before.Offset)
+        {
+            time += " zzz";
+        }
+
         string dated = "yyyy-MM-dd " + time;
 
         return from.ToString(dated, CultureInfo.InvariantCulture) + " – "

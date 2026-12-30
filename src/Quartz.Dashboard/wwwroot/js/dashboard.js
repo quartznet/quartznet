@@ -193,7 +193,8 @@
         return {
             /**
              * HeaderSearch's first render: Ctrl+K, or ⌘K on a Mac, goes to the search box from anywhere on the page,
-             * instead of to whatever the browser does with it. A Mac's Ctrl+K stays the text field's.
+             * instead of to whatever the browser does with it. A Mac's Ctrl+K stays the text field's, and an open dialog
+             * keeps the focus.
              */
             add: function (input) {
                 if (!input) {
@@ -203,7 +204,8 @@
                 const mac = navigator.platform.startsWith("Mac");
                 const listener = function (event) {
                     const command = mac ? event.metaKey : event.ctrlKey;
-                    if (!command || event.altKey || event.shiftKey || (event.key !== "k" && event.key !== "K") || !input.isConnected) {
+                    if (!command || event.altKey || event.shiftKey || (event.key !== "k" && event.key !== "K") || !input.isConnected
+                        || document.querySelector("[aria-modal='true']")) {
                         return;
                     }
 

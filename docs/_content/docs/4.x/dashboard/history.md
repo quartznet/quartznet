@@ -41,7 +41,7 @@ Every filter is part of the address, so you can share what you see:
 | Filter | Parameter |
 |---|---|
 | Time | `window=1h`, `24h`, `7d` or `30d` |
-| A range of fire times, instead of `window` | `from` and `before`, in ISO 8601 with an offset (4.11 and later) |
+| A range of fire times, instead of `window` | `from=2026-12-30T10:00:00Z` and `before=2026-12-30T11:00:00Z` (4.11 and later) |
 | Job or trigger, by a part of the name | `job`, `trigger` |
 | Exactly one job | `jobGroup` and `jobName` |
 | Exactly one trigger, with its backfills | `triggerGroup` and `triggerName` |

@@ -151,6 +151,19 @@ public class RunRangeTest
             .Contain("2026-10-05 16:45:00 – 2026-10-06 00:45:30"));
     }
 
+    /// <summary>Helsinki puts its clocks back at 04:00 on 25 October 2026, so 03:00 comes twice.</summary>
+    [Test]
+    public void ARangeOverTheRepeatedHourSaysTheOffsets()
+    {
+        GivenHistory(rows: 1);
+        context.SchedulerState.SelectedTimeZoneId = "Europe/Helsinki";
+
+        IRenderedComponent<History> page = Open("history?from=2026-10-25T00%3A00%3A00Z&before=2026-10-25T01%3A00%3A00Z");
+
+        page.WaitForAssertion(() => page.Find("[data-testid=history-range]").TextContent.Should()
+            .Contain("2026-10-25 03:00 +03:00 – 03:00 +02:00"));
+    }
+
     [Test]
     public void AnyTimeLeavesTheRange()
     {
@@ -272,6 +285,33 @@ public class RunRangeTest
     [Test]
     public void AColumnOnJobDetailLinksToTheJobsRuns()
     {
+        IRenderedComponent<JobDetail> page = OpenJobDetail();
+
+        page.WaitForAssertion(() => page.Find("[data-testid=run-statistics-bucket]").GetAttribute("href").Should()
+            .Be("quartz/history?jobGroup=billing&jobName=release-stale&" + RangeInAddress));
+    }
+
+    /// <summary>
+    /// The chart stays on screen while another scheduler is read, and a column that takes the focus draws it again.
+    /// </summary>
+    [Test]
+    public void AColumnOnJobDetailTakesTheFocusWhileAnotherSchedulerIsRead()
+    {
+        IRenderedComponent<JobDetail> page = OpenJobDetail();
+        page.WaitForElement("[data-testid=run-statistics-bucket]");
+        A.CallTo(() => context.Api.GetJobDetail("reports", A<JobKeyDto>._, A<CancellationToken>._))
+            .Returns(new ValueTask<JobDetailDto>(new TaskCompletionSource<JobDetailDto>().Task));
+        context.SchedulerState.AvailableSchedulers = [TestData.Dashboard.SchedulerHeader(), TestData.Dashboard.SchedulerHeader("reports")];
+
+        context.SchedulerState.ActiveSchedulerName = "reports";
+        page.WaitForAssertion(() => A.CallTo(() => context.Api.GetJobDetail("reports", A<JobKeyDto>._, A<CancellationToken>._)).MustHaveHappened());
+        Action focus = () => page.Find("[data-testid=run-statistics-bucket]").Focus();
+
+        focus.Should().NotThrow("the page has let the figures go, and the chart has not");
+    }
+
+    private IRenderedComponent<JobDetail> OpenJobDetail()
+    {
         GivenHistory(rows: 0);
         A.CallTo(() => context.Api.GetJobDetail(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
             .Returns(new JobDetailDto(
@@ -287,12 +327,9 @@ public class RunRangeTest
         A.CallTo(() => context.Api.GetTriggersOfJob(A<string>._, A<JobKeyDto>._, A<CancellationToken>._))
             .Returns(new List<TriggerHeaderDto>());
 
-        IRenderedComponent<JobDetail> page = context.Render<JobDetail>(parameters => parameters
+        return context.Render<JobDetail>(parameters => parameters
             .Add(x => x.Group, "billing")
             .Add(x => x.Name, "release-stale"));
-
-        page.WaitForAssertion(() => page.Find("[data-testid=run-statistics-bucket]").GetAttribute("href").Should()
-            .Be("quartz/history?jobGroup=billing&jobName=release-stale&" + RangeInAddress));
     }
 
     [Test]

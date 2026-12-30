@@ -114,9 +114,10 @@
                 DateTimeOffset after = TimeZoneInfo.ConvertTime(_fires[index], zone);
                 if (before.Offset != after.Offset)
                 {
+                    string day = before.Date == after.Date ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd";
                     return string.Create(
                         CultureInfo.InvariantCulture,
-                        $"The clock changes between these times: UTC{before:zzz} until {before:yyyy-MM-dd}, UTC{after:zzz} from {after:yyyy-MM-dd}.");
+                        $"The clock changes between these times: UTC{before:zzz} until {before.ToString(day, CultureInfo.InvariantCulture)}, UTC{after:zzz} from {after.ToString(day, CultureInfo.InvariantCulture)}.");
                 }
             }
 

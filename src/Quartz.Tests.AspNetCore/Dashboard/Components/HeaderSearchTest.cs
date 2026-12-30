@@ -413,6 +413,60 @@ public class HeaderSearchTest
         A.CallTo(() => context.Api.QueryTriggers("idle", A<DashboardTriggerQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
+    /// <summary>
+    /// The visitor's listing leaves a scheduler out when they may not see it, and the search asks only the listing's.
+    /// </summary>
+    [Test]
+    public void ASchedulerTheVisitorMayNotSeeIsNotSearched()
+    {
+        A.CallTo(() => context.Api.GetSchedulers(A<CancellationToken>._)).Returns(
+        [
+            TestData.Dashboard.SchedulerHeader(),
+            TestData.Dashboard.SchedulerHeader("billing"),
+            TestData.Dashboard.SchedulerHeader("payroll"),
+        ]);
+        GivenSchedulers("billing");
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        search.WaitForElement("[data-testid=header-search-others]").Click();
+
+        search.WaitForAssertion(() => search.Find("[data-testid=header-search-none-elsewhere]"));
+        search.Markup.Should().NotContain("payroll");
+        A.CallTo(() => context.Api.QueryJobs("payroll", A<DashboardJobQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => context.Api.QueryTriggers("payroll", A<DashboardTriggerQuery>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    /// <summary>
+    /// On a slow connection the second click of a double click arrives before the browser has heard that the option is
+    /// gone. It searches nothing.
+    /// </summary>
+    [Test]
+    public void ADoubleClickSearchesTheOthersOnce()
+    {
+        GivenSchedulers("billing");
+        GivenTriggers("billing");
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.Find("input").Input("invoice");
+        IElement option = search.WaitForElement("[data-testid=header-search-others]");
+
+        // The second click lands while the first one's search is asked for, so before the option is drawn away.
+        int clicks = 1;
+        A.CallTo(() => context.Api.QueryJobs("billing", A<DashboardJobQuery>._, A<CancellationToken>._))
+            .Invokes(() =>
+            {
+                if (clicks++ == 1)
+                {
+                    option.Click();
+                }
+            })
+            .Returns(TestData.Dashboard.Page<JobKeyDto>([new JobKeyDto("finance", "invoice-run")]));
+
+        option.Click();
+
+        search.WaitForAssertion(() => search.FindAll("[data-testid=header-search-scheduler-0] div[role=option]").Should().ContainSingle());
+        A.CallTo(() => context.Api.QueryJobs("billing", A<DashboardJobQuery>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
     [Test]
     public void ASchedulerThatDoesNotAnswerIsNamedAndTheOthersAreShown()
     {
@@ -502,6 +556,23 @@ public class HeaderSearchTest
         context.DisposeComponentsAsync().GetAwaiter().GetResult();
 
         context.Invoked("quartzDashboardShortcut.remove").Should().ContainSingle().Which.Arguments.Should().Equal(7);
+    }
+
+    /// <summary>
+    /// The circuit can end while the browser is asked to stop listening. That is no error of the dashboard's.
+    /// </summary>
+    [Test]
+    public async Task ACircuitThatEndsWhileTheHeaderIsDisposedIsNoError()
+    {
+        context.JSInterop.Setup<int>("quartzDashboardShortcut.add", _ => true).SetResult(7);
+        context.JSInterop.SetupVoid("quartzDashboardShortcut.remove", _ => true).SetCanceled();
+        IRenderedComponent<HeaderSearch> search = Render();
+        search.WaitForAssertion(() => context.Invoked("quartzDashboardShortcut.add").Should().ContainSingle());
+
+        await context.DisposeComponentsAsync();
+
+        context.Invoked("quartzDashboardShortcut.remove").Should().ContainSingle();
+        context.Renderer.UnhandledException.IsCompleted.Should().BeFalse("the renderer logs what a component's disposal throws");
     }
 
     [Test]
