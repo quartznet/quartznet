@@ -91,14 +91,19 @@ public class JsonObjectSerializer : IObjectSerializer
             using var sr = new StreamReader(ms);
             return (T?) serializer.Deserialize(sr, typeof(T));
         }
-        catch (JsonSerializationException e)
+        // JsonReaderException is not a kind of JsonSerializationException, and quotes a value it cannot convert
+        catch (JsonException e) when (e is JsonSerializationException or JsonReaderException)
         {
             // The job store puts the message into its own, and the dashboard shows that one to its readers. Job data
             // can hold secrets, so only the inner exception quotes it, for the log.
-            var json = Encoding.UTF8.GetString(obj);
-            throw new JsonSerializationException(
-                "The stored JSON could not be deserialized, and the inner exception quotes it",
-                new JsonSerializationException("could not deserialize JSON: " + json, e));
+            const string Message = "The stored JSON could not be deserialized, and the inner exception quotes it";
+            var quoting = new JsonSerializationException("could not deserialize JSON: " + Encoding.UTF8.GetString(obj), e);
+            if (e is JsonReaderException reader)
+            {
+                throw new JsonReaderException(Message, reader.Path ?? "", reader.LineNumber, reader.LinePosition, quoting);
+            }
+
+            throw new JsonSerializationException(Message, quoting);
         }
     }
 

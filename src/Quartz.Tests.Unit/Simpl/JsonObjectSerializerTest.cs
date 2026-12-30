@@ -51,6 +51,27 @@ public class JsonObjectSerializerTest
         SystemTextJsonObjectSerializer.AddTriggerSerializer<JsonSerializationTestTrigger>(new JsonSerializationTestTrigger.SystemTextJsonSerializer());
     }
 
+    /// <summary>
+    /// Json.NET's reader quotes a value it cannot convert, and it does not fail with the exception of the serializer.
+    /// A store passes the message on, so the value is in the inner exceptions alone, and the type stays what it was.
+    /// </summary>
+    [Test]
+    public void AValueTheReaderCannotConvertIsQuotedInTheInnerExceptionsOnly()
+    {
+        Action read = () => newtonsoftSerializer.DeSerialize<ReaderFailureSettings>(Encoding.UTF8.GetBytes("""{"Retries":"hunter2"}"""));
+
+        JsonReaderException failure = read.Should().Throw<JsonReaderException>().Which;
+        failure.Message.Should().Be("The stored JSON could not be deserialized, and the inner exception quotes it");
+        failure.Path.Should().Be("Retries");
+        failure.InnerException.Message.Should().Contain("hunter2");
+        failure.InnerException.InnerException.Should().BeOfType<JsonReaderException>().Which.Message.Should().Contain("hunter2");
+    }
+
+    private sealed class ReaderFailureSettings
+    {
+        public int Retries { get; set; }
+    }
+
     [Test]
     public async Task SerializeAnnualCalendar()
     {

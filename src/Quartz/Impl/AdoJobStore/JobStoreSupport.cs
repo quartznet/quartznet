@@ -5452,11 +5452,11 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
                     Exception cause = failure.InnerException!;
                     if (cause is JobPersistenceException)
                     {
-                        Log.ErrorFormat("Caught job persistence exception: " + cause.Message, cause);
+                        Log.ErrorException("Caught job persistence exception: " + cause.Message, cause);
                     }
                     else
                     {
-                        Log.ErrorFormat("Caught exception: " + cause.Message, cause);
+                        Log.ErrorException("Caught exception: " + cause.Message, cause);
                     }
 
                     settled ??= new TriggerFiredResult?[triggers.Count];
@@ -5662,7 +5662,7 @@ public abstract class JobStoreSupport : AdoConstants, IJobStore, INextVersionJob
 
                 // TriggerFired stored the trigger ERROR because its job will not load: a failure it
                 // settled, which the attempt commits beside the fires around it rather than undoing.
-                Log.ErrorFormat("Caught job persistence exception: " + jpe.Message, jpe);
+                Log.ErrorException("Caught job persistence exception: " + jpe.Message, jpe);
                 result = new TriggerFiredResult(jpe);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
