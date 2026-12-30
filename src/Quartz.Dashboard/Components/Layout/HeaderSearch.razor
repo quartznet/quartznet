@@ -31,8 +31,9 @@
            aria-expanded="@(_open ? "true" : "false")"
            aria-controls="@(_open ? ResultsId : null)"
            aria-activedescendant="@(_open && _active >= 0 ? OptionId(_active) : null)"
-           value="@_term"
-           @oninput="OnInputAsync"
+           @bind:get="_term"
+           @bind:set="OnInputAsync"
+           @bind:event="oninput"
            @onkeydown="OnKeyDownAsync"
            @onfocus="OnFocus"
            @onfocusout="OnFocusOut" />
@@ -140,9 +141,9 @@
 
     private static string OptionId(int index) => InputId + "-option-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task OnInputAsync(ChangeEventArgs args)
+    private async Task OnInputAsync(string? text)
     {
-        _term = args.Value?.ToString() ?? string.Empty;
+        _term = text ?? string.Empty;
         _away = false;
 
         CancellationToken cancellationToken = NextKeystroke();
