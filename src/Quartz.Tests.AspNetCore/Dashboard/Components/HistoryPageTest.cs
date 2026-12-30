@@ -111,6 +111,53 @@ public class HistoryPageTest
         HistoryReads().Should().Be(reads, "nothing about the scheduler changed, so nothing is read again");
     }
 
+    /// <summary>
+    /// The pager changes the address, which hands the page its filters again: text still waiting for Apply is not part
+    /// of that address, and stays in its field.
+    /// </summary>
+    [Test]
+    public void TypedTextWaitingForApplyStaysWhenThePageChanges()
+    {
+        A.CallTo(() => context.Api.GetHistory(A<JobHistoryQueryDto>._))
+            .ReturnsLazily((JobHistoryQueryDto query) => DashboardComponentContext.HistoryPage([Entry(100)], query.Page, totalCount: 60));
+        context.Navigate("/quartz/history?job=night");
+
+        IRenderedComponent<History> page = context.Render<History>();
+        page.WaitForAssertion(() => page.Find(".qz-pagination-info").TextContent.Should().Be("Page 1 of 3"));
+        page.Find("#history-job-filter").Change("nightly");
+        page.Find("#history-trigger-filter").Change("cron");
+        page.Find(".qz-pagination-controls button:last-child").Click();
+
+        page.WaitForAssertion(() => page.Find(".qz-pagination-info").TextContent.Should().Be("Page 2 of 3"));
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["nightly", "cron"],
+            "the pager applied the page and nothing else, so what is typed is still there to apply"));
+    }
+
+    [Test]
+    public void AnAddressWithAnotherValueReplacesTheTypedTextOfThatFieldOnly()
+    {
+        GivenHistory(Entry(100));
+        context.Navigate("/quartz/history?job=night");
+
+        IRenderedComponent<History> page = context.Render<History>();
+        TextFilters(page).Should().Equal(["night", ""], "a link fills the fields it names");
+
+        page.Find("#history-job-filter").Change("nightly");
+        page.Find("#history-trigger-filter").Change("cron");
+        context.Navigate("/quartz/history?job=reports");
+
+        page.WaitForAssertion(() => TextFilters(page).Should().Equal(["reports", "cron"],
+            "the job has another applied value, so its field shows it, and the trigger's applied value is as it was"));
+    }
+
+    /// <summary>What the job and the trigger fields hold, in that order.</summary>
+    private static List<string> TextFilters(IRenderedComponent<History> page)
+    {
+        return [Text("#history-job-filter"), Text("#history-trigger-filter")];
+
+        string Text(string field) => page.Find(field).GetAttribute("value") ?? string.Empty;
+    }
+
     private static HistoryEntry Entry(int durationMilliseconds)
     {
         return new HistoryEntry(
