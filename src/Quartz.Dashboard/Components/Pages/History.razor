@@ -176,17 +176,32 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        string requestedJobFilter = (JobFilterQuery ?? string.Empty).Trim();
-        string requestedTriggerFilter = (TriggerFilterQuery ?? string.Empty).Trim();
         int requestedPage = Math.Max(1, PageQuery ?? 1);
 
-        _jobFilter = requestedJobFilter;
-        _triggerFilter = requestedTriggerFilter;
-        _appliedJobFilter = requestedJobFilter;
-        _appliedTriggerFilter = requestedTriggerFilter;
+        ApplyTextFilter(JobFilterQuery, ref _appliedJobFilter, ref _jobFilter);
+        ApplyTextFilter(TriggerFilterQuery, ref _appliedTriggerFilter, ref _triggerFilter);
         _page = requestedPage;
 
         await LoadDataAsync();
+    }
+
+    /// <summary>
+    /// Applies a text filter the address names, and shows it in its field when it is not the one applied already.
+    /// </summary>
+    /// <remarks>
+    /// The pager changes the address at once, with the text applied and not the text typed. Its field is left alone
+    /// then, so text waiting for <em>Apply filters</em> stays.
+    /// </remarks>
+    private static void ApplyTextFilter(string? query, ref string applied, ref string field)
+    {
+        string requested = (query ?? string.Empty).Trim();
+        if (string.Equals(requested, applied, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        applied = requested;
+        field = requested;
     }
 
     private async void OnSchedulerChanged(object? sender, EventArgs e)
