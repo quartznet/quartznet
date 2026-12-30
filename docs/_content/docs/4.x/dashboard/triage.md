@@ -4,7 +4,7 @@ description: Use the dashboard to find failing jobs, explain why a trigger does 
 liquid: true
 ---
 
-Start on the Overview. **Needs attention** lists what is wrong right now, and each entry leads to its cause (4.9 and later).
+Start on the Overview. **Needs attention** lists what is wrong right now, and each entry leads to its cause (4.9 and later). When several applications share the dashboard, start on [Schedulers](pages.md#schedulers), which says which of them need attention (4.11 and later).
 
 {% screenshot "attention", alt: "Needs attention lists an overdue trigger and a job that failed several times in a row.", height: 858 %}
 

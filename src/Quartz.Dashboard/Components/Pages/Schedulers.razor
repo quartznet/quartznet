@@ -1,4 +1,5 @@
 @page "/quartz/schedulers"
+@using System.Globalization
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Options
 @using Quartz
@@ -19,14 +20,15 @@
 }
 
 <div class="qz-page">
+    <AutoRefresh Every="TimeSpan.FromSeconds(30)" Refresh="RefreshAsync" />
     <PageHeader Title="Schedulers"
                 Description="The fleet: every scheduler this process registered, whether or not one has been built, and every scheduler reached through a target — an HTTP target, an agent, a store attached to this dashboard, or the cluster several targets turned out to be.">
         <Actions>
-            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_refreshing" />
+            <LastUpdated At="@_lastUpdatedAt" StaleReason="@_staleReason" OnRefresh="RefreshAsync" RefreshDisabled="@_reading" />
         </Actions>
     </PageHeader>
 
-    @if (_isLoading)
+    @if (_isLoading && _rows.Count == 0)
     {
         <LoadingSpinner />
     }
@@ -36,15 +38,20 @@
         <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
     }
 
+    @if (_summary is not null)
+    {
+        <p class="qz-figures" data-testid="fleet-attention">@_summary</p>
+    }
+
     @* Scrolls inside its own box when its ten columns are wider than the page, never the page sideways. *@
     <div class="qz-table-scroll" data-qz-main="@(!_isLoading)">
     <table class="qz-table">
         <thead>
             <tr>
                 <th>Target</th>
-                <th>Reached</th>
                 <th>Scheduler</th>
                 <th>Status</th>
+                <th>Needs attention</th>
                 <th>Nodes</th>
                 <th>Job store</th>
                 <th>Threads</th>
@@ -74,8 +81,9 @@
                             {
                                 @Dash
                             }
+
+                            <div class="qz-muted" style="font-size: var(--qz-font-size-xs);">@Reached(row.Header)</div>
                         </td>
-                        <td>@Reached(row.Header)</td>
                         <td>
                             @if (row.Header.IsCreated)
                             {
@@ -109,6 +117,32 @@
                             @if (!string.IsNullOrWhiteSpace(row.Error))
                             {
                                 <div class="qz-muted" style="font-size: var(--qz-font-size-xs);">@row.Error</div>
+                            }
+                        </td>
+                        <td data-testid="fleet-attention-cell">
+                            @if (!row.Header.IsCreated)
+                            {
+                                @Dash
+                            }
+                            else if (!row.AttentionAnswered)
+                            {
+                                <span class="qz-muted">Reading…</span>
+                            }
+                            else if (row.Attention is { } attention && AttentionText(attention) is { } needs)
+                            {
+                                <a class="qz-failing-badge"
+                                   href="@DashboardHref"
+                                   aria-label="@(row.Header.SchedulerName + ": " + needs + ". Open its overview")"
+                                   @onclick="() => SelectAsync(row.Header.Key)"
+                                   @onclick:preventDefault>@needs</a>
+                            }
+                            else if (row.Attention is { Jobs: 0, Overdue: 0 })
+                            {
+                                <span class="qz-muted">None</span>
+                            }
+                            else
+                            {
+                                @Dash
                             }
                         </td>
                         <td>
@@ -211,8 +245,14 @@
     /// </summary>
     private string? _staleReason;
 
-    /// <summary>Whether the read the Refresh button asked for is out.</summary>
-    private bool _refreshing;
+    /// <summary>Whether a read of the fleet is out: the listing, or what each scheduler answers after it.</summary>
+    private bool _reading;
+
+    /// <summary>
+    /// The line over the table, written when every read has ended, or <see langword="null" /> where there is nothing
+    /// to say.
+    /// </summary>
+    private string? _summary;
 
     /// <summary>The clock the page says it read the fleet at.</summary>
     private TimeProvider Clock => Services.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -241,42 +281,40 @@
     }
 
     /// <summary>
-    /// The Refresh button: the fleet read again, kept on screen until the new rows arrive, and the header's
-    /// status and picker read with it. The page reads nothing on its own after it has loaded.
+    /// The Refresh button and the page's timer: the fleet read again, each row keeping what it has until its new
+    /// answer arrives, and the header's status and picker read with it. A read that is still out is not doubled.
     /// </summary>
     private async Task RefreshAsync()
     {
-        if (_refreshing)
+        if (_reading)
         {
             return;
         }
 
-        _refreshing = true;
-        try
-        {
-            await LoadDataAsync();
-        }
-        finally
-        {
-            _refreshing = false;
-        }
+        await LoadDataAsync();
 
         if (!_cancellation.IsCancellationRequested)
         {
             Scheduler.NotifyRefreshed();
+            StateHasChanged();
         }
     }
 
     /// <remarks>
-    /// The rows on screen are replaced when the new ones are all read rather than emptied before, so a refresh
-    /// whose listing fails keeps them, marked stale beside the time they were read. Only a page with nothing
-    /// read to show has the error in its place.
+    /// <para>
+    /// The rows are drawn from the listing as soon as it is there and filled in as the schedulers answer, a few at a
+    /// time and each under a deadline of its own, so that one that does not answer holds up only its own row.
+    /// </para>
+    /// <para>
+    /// A refresh whose listing fails keeps the rows, marked stale beside the time they were read. Only a page with
+    /// nothing read to show has the error in its place.
+    /// </para>
     /// </remarks>
     private async Task LoadDataAsync()
     {
-        // A refresh keeps the fleet on screen until the new rows arrive; the spinner is for a page with nothing
-        // read to show.
-        _isLoading = !_refreshing || _lastUpdatedAt is null;
+        // A refresh keeps the fleet on screen; the page reads as loading only while it has nothing read to show.
+        _reading = true;
+        _isLoading = _lastUpdatedAt is null;
         _error = null;
 
         try
@@ -300,15 +338,24 @@
                 return byTarget != 0 ? byTarget : string.CompareOrdinal(left.SchedulerName, right.SchedulerName);
             });
 
-            List<SchedulerRow> rows = [];
-            foreach (SchedulerHeaderDto header in ordered)
-            {
-                rows.Add(await LoadRowAsync(header, cancellationToken));
-            }
+            Dictionary<string, SchedulerRow> rows = ShowRows(ordered);
+            StateHasChanged();
 
-            _rows.Clear();
-            _rows.AddRange(rows);
-            _lastUpdatedAt = Clock.GetUtcNow();
+            // Only a scheduler that exists is asked anything.
+            List<SchedulerHeaderDto> created = ordered.FindAll(static header => header.IsCreated);
+            TimeProvider clock = Clock;
+
+            await Task.WhenAll(
+                FleetReader.ReadEach(created, ReadDetailAsync, answer => Show(rows[answer.Scheduler.Key], answer), clock, cancellationToken),
+                FleetReader.ReadEach(
+                    created,
+                    (header, token) => SchedulerAttention.Read(Api, header.Key, clock.GetUtcNow(), token),
+                    answer => Show(rows[answer.Scheduler.Key], answer),
+                    clock,
+                    cancellationToken));
+
+            _summary = Summarize();
+            _lastUpdatedAt = clock.GetUtcNow();
             _staleReason = null;
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
@@ -327,52 +374,157 @@
         finally
         {
             _isLoading = false;
+            _reading = false;
         }
     }
 
     /// <summary>
-    /// One registration's row: its metadata when a scheduler exists behind it, and its node count when
-    /// that scheduler's store is one that has nodes.
+    /// Puts one row for each listed scheduler on screen, with what its row before held until it answers again, and
+    /// returns them by key.
     /// </summary>
-    /// <remarks>
-    /// A scheduler that cannot answer is reported in its own row rather than allowed to escape. This is
-    /// the fleet view, and one unreachable tenant must not be the reason an operator cannot see the
-    /// others.
-    /// </remarks>
-    private async Task<SchedulerRow> LoadRowAsync(SchedulerHeaderDto header, CancellationToken cancellationToken)
+    private Dictionary<string, SchedulerRow> ShowRows(List<SchedulerHeaderDto> listed)
     {
-        if (!header.IsCreated)
+        Dictionary<string, SchedulerRow> previous = new(StringComparer.Ordinal);
+        foreach (SchedulerRow row in _rows)
         {
-            return new SchedulerRow(header);
+            previous[row.Header.Key] = row;
         }
 
-        try
+        _rows.Clear();
+        Dictionary<string, SchedulerRow> byKey = new(StringComparer.Ordinal);
+        foreach (SchedulerHeaderDto header in listed)
         {
-            SchedulerDetailDto detail = await Api.GetScheduler(header.Key, cancellationToken);
-
-            // Only a persistent, clustered store has a node table to read. A RAM store answers with the
-            // one node it is, which is a query per scheduler for an answer that is always "1". A window
-            // is asked whatever its own store says it is: it reads the cluster's check-ins because it
-            // is an observer of them, which is not the same thing as being clustered itself — and that
-            // count is the whole of what its status was derived from. A cluster's nodes are its members,
-            // which the row already carries.
-            int? nodeCount = null;
-            if (header.IsCluster)
+            SchedulerRow row = new(header);
+            if (header.IsCreated && previous.TryGetValue(header.Key, out SchedulerRow? before))
             {
-                nodeCount = header.Members.Length;
-            }
-            else if (header.IsWindow || (detail.Persistent && detail.Clustered))
-            {
-                List<ClusterNodeDto> nodes = await Api.QueryClusterNodes(header.Key, cancellationToken);
-                nodeCount = nodes.Count;
+                row.Detail = before.Detail;
+                row.NodeCount = before.NodeCount;
+                row.Error = before.Error;
+                row.Attention = before.Attention;
+                row.AttentionAnswered = before.AttentionAnswered;
             }
 
-            return new SchedulerRow(header) { Detail = detail, NodeCount = nodeCount };
+            _rows.Add(row);
+            byKey[header.Key] = row;
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+
+        return byKey;
+    }
+
+    /// <summary>
+    /// One scheduler's metadata, and its node count when its store is one that has nodes.
+    /// </summary>
+    private async Task<(SchedulerDetailDto? Detail, int? NodeCount)> ReadDetailAsync(SchedulerHeaderDto header, CancellationToken cancellationToken)
+    {
+        SchedulerDetailDto detail = await Api.GetScheduler(header.Key, cancellationToken);
+
+        // Only a persistent, clustered store has a node table to read. A RAM store answers with the
+        // one node it is, which is a query per scheduler for an answer that is always "1". A window
+        // is asked whatever its own store says it is: it reads the cluster's check-ins because it
+        // is an observer of them, which is not the same thing as being clustered itself — and that
+        // count is the whole of what its status was derived from. A cluster's nodes are its members,
+        // which the row already carries.
+        int? nodeCount = null;
+        if (header.IsCluster)
         {
-            return new SchedulerRow(header) { Error = ex.Message };
+            nodeCount = header.Members.Length;
         }
+        else if (header.IsWindow || (detail.Persistent && detail.Clustered))
+        {
+            List<ClusterNodeDto> nodes = await Api.QueryClusterNodes(header.Key, cancellationToken);
+            nodeCount = nodes.Count;
+        }
+
+        return (detail, nodeCount);
+    }
+
+    /// <summary>
+    /// A scheduler that cannot answer is reported in its own row. This is the fleet view, and one unreachable tenant
+    /// must not be the reason an operator cannot see the others.
+    /// </summary>
+    private void Show(SchedulerRow row, FleetAnswer<(SchedulerDetailDto? Detail, int? NodeCount)> answer)
+    {
+        row.Detail = answer.Value.Detail;
+        row.NodeCount = answer.Value.NodeCount;
+        row.Error = answer.Error;
+        StateHasChanged();
+    }
+
+    private void Show(SchedulerRow row, FleetAnswer<SchedulerAttention> answer)
+    {
+        row.Attention = answer.Value;
+        row.AttentionAnswered = true;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// What needs attention, as a row says it, or <see langword="null" /> when nothing is known to.
+    /// </summary>
+    private static string? AttentionText(SchedulerAttention attention)
+    {
+        List<string> parts = [];
+        if (attention.Jobs is int jobs and > 0)
+        {
+            parts.Add(jobs == 1 ? "1 job" : jobs.ToString(CultureInfo.InvariantCulture) + " jobs");
+        }
+
+        if (attention.Overdue is int overdue and > 0)
+        {
+            parts.Add(overdue.ToString(CultureInfo.InvariantCulture) + " overdue");
+        }
+
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// How many schedulers need attention, out of those that could say, and how many did not answer.
+    /// </summary>
+    private string? Summarize()
+    {
+        int created = 0;
+        int known = 0;
+        int needing = 0;
+        int silent = 0;
+        foreach (SchedulerRow row in _rows)
+        {
+            if (!row.Header.IsCreated)
+            {
+                continue;
+            }
+
+            created++;
+            if (row.Attention is not { } attention)
+            {
+                silent++;
+            }
+            else if (AttentionText(attention) is not null)
+            {
+                needing++;
+                known++;
+            }
+            else if (attention is { Jobs: 0, Overdue: 0 })
+            {
+                known++;
+            }
+        }
+
+        if (created == 0)
+        {
+            return null;
+        }
+
+        string summary = needing == 0
+            ? "No scheduler needs attention."
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"{needing} of {known} {(known == 1 ? "scheduler" : "schedulers")} {(needing == 1 ? "needs" : "need")} attention.");
+
+        if (silent > 0)
+        {
+            summary += string.Create(CultureInfo.InvariantCulture, $" {silent} did not answer.");
+        }
+
+        return summary;
     }
 
     /// <summary>
@@ -415,23 +567,35 @@
     }
 
     /// <summary>
-    /// One registration as the page shows it.
+    /// One registration as the page shows it, filled in as its scheduler answers.
     /// </summary>
-    private sealed record SchedulerRow(SchedulerHeaderDto Header)
+    private sealed class SchedulerRow(SchedulerHeaderDto header)
     {
+        public SchedulerHeaderDto Header { get; } = header;
+
         /// <summary>
         /// What the scheduler is made of, or null when nothing has built it or it could not answer.
         /// </summary>
-        public SchedulerDetailDto? Detail { get; init; }
+        public SchedulerDetailDto? Detail { get; set; }
 
         /// <summary>
         /// How many nodes the cluster has, or null when the store keeps no node table.
         /// </summary>
-        public int? NodeCount { get; init; }
+        public int? NodeCount { get; set; }
+
+        /// <summary>
+        /// Whether what needs attention has been asked for and answered, or given up on.
+        /// </summary>
+        public bool AttentionAnswered { get; set; }
+
+        /// <summary>
+        /// What needs attention, or null until it answers and when it could not.
+        /// </summary>
+        public SchedulerAttention? Attention { get; set; }
 
         /// <summary>
         /// Why the scheduler could not be read, when it could not.
         /// </summary>
-        public string? Error { get; init; }
+        public string? Error { get; set; }
     }
 }

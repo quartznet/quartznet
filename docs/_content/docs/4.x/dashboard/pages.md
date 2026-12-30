@@ -18,7 +18,7 @@ Every page shows one scheduler. Choose it in the header, and the page you are on
 | Agenda | `/quartz/agenda` | See [everything that will run](history.md#agenda) tonight or this week (4.9 and later) |
 | Live Logs | `/quartz/live` | Watch [events as they happen](history.md#live-logs) |
 | Action Log | `/quartz/actions` | See [who changed what](history.md#action-log) |
-| Schedulers | `/quartz/schedulers` | See all schedulers the dashboard knows |
+| Schedulers | `/quartz/schedulers` | See all schedulers the dashboard knows, and which [need attention](#schedulers) |
 | Cluster | `/quartz/cluster` | See the nodes of the scheduler |
 
 `/quartz` changes with your [`DashboardPath`](index.md#change-the-address). Each job, trigger, calendar and run has a page of its own, which you can link to: `/quartz/jobs/{group}/{name}`.
@@ -86,19 +86,26 @@ Times are in the time zone you pick in the header. A trigger's schedule in words
 | Currently Executing, Execution History | Every second |
 | Overview, Cluster | Every five seconds |
 | Timeline | As you set it there |
+| Schedulers | Every 30 seconds (4.11 and later) |
 | All others | When you press **Refresh** |
 
 A hidden browser tab reads nothing. If a refresh fails, the page keeps what it had and says **Stale**.
 
 ## Schedulers
 
-The list has one row for each scheduler in the app and each one it reaches elsewhere. Select a row to switch to it.
+The list has one row for each scheduler in the app and each one it reaches elsewhere. Select a scheduler's name to switch to it.
 
 | Column | Shows |
 |---|---|
-| Target | The name you gave the [other process](remote.md), [database](database.md) or [agent](agent.md). A dash for this app |
-| Reached | `this process`, `HTTP`, `agent`, `store` or `cluster` |
+| Target | The name you gave the [other process](remote.md), [database](database.md) or [agent](agent.md), or a dash for this app. Under it, how the scheduler is reached: `this process`, `HTTP`, `agent`, `store` or `cluster` |
 | Status | `not created` means that the app registered the scheduler but has not built it yet. `Unknown` means that nothing answered |
+| Needs attention | How many jobs [need attention](triage.md) and how many triggers are overdue, as a link to the scheduler's Overview (4.11 and later) |
+
+A trigger is *overdue* as on the Overview: it waits, more than 5 minutes past its fire time.
+
+- A line over the table says how many schedulers need attention, and how many did not answer (4.11 and later).
+- A dash means that the scheduler could not say, did not answer or is not built.
+- A scheduler that does not answer within 2 seconds holds up only its own row (4.11 and later).
 
 ## Cluster
 
