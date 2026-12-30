@@ -79,9 +79,10 @@ partial class Build : FalloutBuild, ICompile, IPack
     /// <see cref="UnitTestHangTimeout" /> for the integration tests.
     /// </summary>
     /// <remarks>
-    /// Longer, because the first test of a database waits for its container, whose image may have to be pulled. The
-    /// slowest leg takes about fourteen of its twenty-five minutes, so eight more still leave time to upload the dump:
-    /// the SQL Server legs that hung in December 2026 were cancelled at the limit and named no test.
+    /// Longer, because the first test of a database waits for its container. The slowest leg takes about fourteen of its
+    /// twenty-five minutes, so eight more still leave time to upload the dump: the SQL Server legs that hung in December
+    /// 2026 were cancelled at the limit and named no test. On GitHub Actions only: a first run elsewhere can pull the
+    /// images of every database before a test ends.
     /// </remarks>
     static readonly TimeSpan IntegrationTestHangTimeout = TimeSpan.FromMinutes(8);
 
@@ -1304,7 +1305,11 @@ partial class Build : FalloutBuild, ICompile, IPack
             // The unit tests' results directory, and not cleaned: the build job runs UnitTest first and
             // uploads the directory when either fails. The filter is NUnit's, which reads the same
             // TestCategory expressions under Microsoft.Testing.Platform as it did under VSTest.
-            RunTests(testRuns, TestResultsDirectory, _ => ["--filter", filter, .. HangDump(IntegrationTestHangTimeout)]);
+            RunTests(testRuns, TestResultsDirectory, _ =>
+            [
+                "--filter", filter,
+                .. GitHubActions.Instance is not null ? HangDump(IntegrationTestHangTimeout) : [],
+            ]);
         });
 
     /// <summary>
