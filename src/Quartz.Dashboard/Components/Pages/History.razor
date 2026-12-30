@@ -1030,7 +1030,7 @@
             DateTimeOffset now = Clock.GetUtcNow();
             _windowFrom = _appliedWindow.From(now);
 
-            PagedResult<DashboardHistoryEntry> page = await ReadPageAsync(schedulerName, cancellationToken);
+            PagedResult<DashboardHistoryEntry> page = await ReadPageAsync(schedulerName, read, cancellationToken);
             if (read != _reads)
             {
                 return;
@@ -1117,7 +1117,7 @@
     /// answer to the read itself — no history, or another filter it cannot apply — and <see cref="LoadDataAsync" />
     /// says which, in the source's words.
     /// </remarks>
-    private async Task<PagedResult<DashboardHistoryEntry>> ReadPageAsync(string schedulerName, CancellationToken cancellationToken)
+    private async Task<PagedResult<DashboardHistoryEntry>> ReadPageAsync(string schedulerName, int read, CancellationToken cancellationToken)
     {
         if (IncludesBackfills)
         {
@@ -1125,7 +1125,7 @@
             {
                 return await Api.QueryExecutions(HistoryQuery(schedulerName, _page), cancellationToken);
             }
-            catch (Quartz.HttpApiContract.OlderHostException ex) when (ex.HostVersion is null || ex.HostVersion < FirstBackfillsHost)
+            catch (Quartz.HttpApiContract.OlderHostException ex) when (read == _reads && (ex.HostVersion is null || ex.HostVersion < FirstBackfillsHost))
             {
                 _backfillsRefusedFor = schedulerName;
                 _backfillsRefused = ex.Message;
@@ -1213,8 +1213,8 @@
         {
             RunStatisticsView statistics = await _appliedWindow.Read(Api, StatisticsQuery(schedulerName), now, cancellationToken);
 
-            // A newer read asked for other statistics while these were out
-            if (_statisticsKey == key)
+            // Not when a newer read asked for its own while these were out
+            if (_statisticsKey == key && _statisticsReadAt == now)
             {
                 _statistics = statistics;
                 _statisticsAnsweredAt = now;
@@ -1222,7 +1222,7 @@
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            if (_statisticsKey == key)
+            if (_statisticsKey == key && _statisticsReadAt == now)
             {
                 _statistics = null;
             }

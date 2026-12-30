@@ -9,6 +9,8 @@ using Quartz.Dashboard.Components.Shared;
 using Quartz.Dashboard.Services;
 using Quartz.Tests.AspNetCore.Support;
 
+using Overview = Quartz.Dashboard.Components.Pages.Dashboard;
+
 namespace Quartz.Tests.AspNetCore.Dashboard.Components;
 
 /// <summary>
@@ -68,6 +70,32 @@ public class ChoiceDuringAReadTest
 
     [Test]
     public Task HistoryReadsTheSchedulerChosen([Values] bool fails) => ReadsTheSchedulerChosen<History>(fails);
+
+    /// <summary>The five-second read of every figure, which started for the scheduler before.</summary>
+    [Test]
+    public async Task TheOverviewKeepsTheFiguresOfTheSchedulerChosen([Values] bool fails)
+    {
+        A.CallTo(() => context.Api.QueryFireInstances(A<string>._, A<DashboardFireInstanceQuery>._, A<CancellationToken>._))
+            .Returns(TestData.Dashboard.Page<FireInstanceDto>([], 0));
+        A.CallTo(() => context.Api.QueryJobs(A<string>._, A<DashboardJobQuery>._, A<CancellationToken>._))
+            .ReturnsLazily((string scheduler, DashboardJobQuery _, CancellationToken _) => Answer(TestData.Dashboard.Page<JobKeyDto>([], Figure(scheduler))));
+        IRenderedComponent<Overview> page = context.Render<Overview>();
+
+        await ReadsTheChoice(page, Figure(TestData.SchedulerName).ToString(), Figure(Other).ToString(), fails,
+            () => page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = Other));
+    }
+
+    /// <summary>The once-a-second read of the executing count alone, which started for the scheduler before.</summary>
+    [Test]
+    public async Task TheOverviewKeepsTheExecutingCountOfTheSchedulerChosen([Values] bool fails)
+    {
+        A.CallTo(() => context.Api.QueryFireInstances(A<string>._, A<DashboardFireInstanceQuery>._, A<CancellationToken>._))
+            .ReturnsLazily((string scheduler, DashboardFireInstanceQuery _, CancellationToken _) => Answer(TestData.Dashboard.Page<FireInstanceDto>([], Figure(scheduler))));
+        IRenderedComponent<Overview> page = context.Render<Overview>();
+
+        await ReadsTheChoice(page, Figure(TestData.SchedulerName).ToString(), Figure(Other).ToString(), fails,
+            () => page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = Other), timer: 1);
+    }
 
     [Test]
     public async Task ExecutionGroupsReadTheSchedulerChosen([Values] bool fails)
@@ -133,11 +161,11 @@ public class ChoiceDuringAReadTest
             () => page.InvokeAsync(() => context.SchedulerState.ActiveSchedulerName = Other));
     }
 
-    private async Task ReadsTheChoice<TPage>(IRenderedComponent<TPage> page, string before, string after, bool fails, Action choose) where TPage : IComponent
+    private async Task ReadsTheChoice<TPage>(IRenderedComponent<TPage> page, string before, string after, bool fails, Action choose, int timer = 5) where TPage : IComponent
     {
         page.WaitForAssertion(() => page.Markup.Should().Contain(before));
         TaskCompletionSource timed = Hold();
-        context.Clock.Advance(TimeSpan.FromSeconds(5));
+        context.Clock.Advance(TimeSpan.FromSeconds(timer));
         page.WaitForAssertion(() => held.Should().Be(1, "the timed read is out"));
 
         choose();
@@ -221,6 +249,8 @@ public class ChoiceDuringAReadTest
 
         return answer;
     }
+
+    private static int Figure(string scheduler) => scheduler == Other ? 4812 : 4711;
 
     private int Reads() => Fake.GetCalls(context.Api).Count(call => call.Method.Name == nameof(IQuartzApiClient.QueryExecutions));
 
